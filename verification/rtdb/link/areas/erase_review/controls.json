@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_pending_registration_cannot_hold_a_root",
+    "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "find": "live > 0 || pending > 0 || birth || listed > 0",
+    "replace": "live > 0 || birth || listed > 0",
+    "theorem": "link_roots_remain"
+  },
+  {
+    "name": "issuer_finishes_without_a_fence",
+    "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "find": "ensures out == (ended && claims_closed && !open_upload && !roots)",
+    "replace": "ensures out == (ended && !open_upload && !roots)",
+    "theorem": "link_issuer_is_over"
+  },
+  {
     "name": "unfinished_walk_clears_every_finding",
     "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
     "find": "&& records == 0 && unnamed == 0 && !unfinished",

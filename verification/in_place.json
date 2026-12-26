@@ -22193,6 +22193,7 @@
         "rtdb_erasure::passes::erasure::searched_step::issuer_is_over": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::nothing_left": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::read_through": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+        "rtdb_erasure::passes::erasure::searched_step::roots_remain": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::search_owed": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::was_judged": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::swap::floor::SwapFloor::lease": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
@@ -22348,6 +22349,12 @@
           "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
           "find": "assert(judged@[next as int].database == database); }\n            return true;",
           "replace": "assert(judged@[next as int].database == database); }\n            return false;"
+        },
+        "a_listing_alone_cannot_keep_a_root": {
+          "function": "rtdb_erasure::passes::erasure::searched_step::roots_remain",
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "live != 0 || pending != 0 || birth || listed != 0",
+          "replace": "live != 0 || pending != 0 || birth"
         },
         "a_later_restore_replaces_the_high_water_mark": {
           "function": "rtdb_erasure::passes::erasure::unseen::newest_cap",

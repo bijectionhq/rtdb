@@ -31,12 +31,31 @@
     "proof::laws::an_issuer_that_is_not_over_keeps_the_search_owed": "verification/verus/unnamed_row/laws.rs",
     "proof::laws::a_fork_that_was_born_during_the_search_keeps_it_owed": "verification/verus/unnamed_row/laws.rs",
     "proof::searched_step::issuer_is_over": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "proof::searched_step::roots_remain": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "proof::laws::every_root_source_blocks_the_end": "verification/verus/unnamed_row/laws.rs",
     "proof::searched_step::was_judged": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
     "proof::searched_step::shared_findings": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
     "proof::searched_step::by_shared_search": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
     "proof::laws::a_shared_search_never_clears_an_unfinished_read": "verification/verus/unnamed_row/laws.rs"
   },
   "controls": {
+    "an_unlisted_birth_root_is_lost": {
+      "defect": "A birth root absent from the listing no longer blocks the end of the search.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "live != 0 || pending != 0 || birth || listed != 0",
+          "replace": "live != 0 || pending != 0 || listed != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "roots_remain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_judged_database_counts_as_open": {
       "defect": "A database that was judged counts as one that was not.",
       "mutate": [
@@ -212,7 +231,7 @@
       "mutate": [
         {
           "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
-          "find": "    ended && claims_closed && !open_upload && roots == 0\n}",
+          "find": "    ended && claims_closed && !open_upload && !roots\n}",
           "replace": "    ended && claims_closed && !open_upload\n}"
         }
       ],
@@ -229,8 +248,8 @@
       "mutate": [
         {
           "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
-          "find": "    ended && claims_closed && !open_upload && roots == 0\n}",
-          "replace": "    ended && claims_closed && roots == 0\n}"
+          "find": "    ended && claims_closed && !open_upload && !roots\n}",
+          "replace": "    ended && claims_closed && !roots\n}"
         }
       ],
       "expect": [
@@ -280,8 +299,8 @@
       "mutate": [
         {
           "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
-          "find": "    ended && claims_closed && !open_upload && roots == 0\n}",
-          "replace": "    ended && !open_upload && roots == 0\n}"
+          "find": "    ended && claims_closed && !open_upload && !roots\n}",
+          "replace": "    ended && !open_upload && !roots\n}"
         }
       ],
       "expect": [

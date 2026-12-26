@@ -68,6 +68,15 @@ theorem link_owes_reading_spec (whole before named : Bool) :
     owes_reading_spec whole before named ↔ Review.NeedsReading whole before named := by
   cases whole <;> cases before <;> cases named <;> simp [owes_reading_spec, Review.NeedsReading]
 
+theorem link_roots_remain (live pending : Nat) (birth : Bool) (listed : Nat) :
+    roots_remain live pending birth listed ↔ Review.HasRoot live pending birth listed := by
+  simp [roots_remain, Review.HasRoot]
+
+theorem link_issuer_is_over (ended closed uploading roots : Bool) :
+    issuer_is_over ended closed uploading roots ↔ Review.IssuerOver ended closed uploading roots := by
+  cases ended <;> cases closed <;> cases uploading <;> cases roots <;>
+    simp [issuer_is_over, Review.IssuerOver]
+
 theorem link_passed_spec (files held replaced sketches sections records unnamed : Nat) (unfinished : Bool) :
     passed_spec files held replaced sketches sections records unnamed unfinished ↔
       Review.AuditPassed files held replaced sketches sections records unnamed unfinished := by
@@ -112,6 +121,8 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db �
 #print axioms link_leave_open_spec
 #print axioms link_owes_reading_spec
 #print axioms link_passed_spec
+#print axioms link_roots_remain
+#print axioms link_issuer_is_over
 #print axioms link_claim_ready_spec
 #print axioms link_dischargeable
 

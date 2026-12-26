@@ -9,7 +9,7 @@
 //! past the last erase. A lost database has none, nor has one that was dropped in quarantine or that no writer could park. The
 //! roots of any ended database can also leave before a pass ran.
 
-use super::{*, searched_step::{Judged, Relative, by_own_entry, by_shared_search, issuer_is_over, nothing_left}};
+use super::{*, searched_step::{Judged, Relative, by_own_entry, by_shared_search, issuer_is_over, nothing_left, roots_remain}};
 use rtdb_unit_store::publication::ending::{EndMark, is_closed};
 use crate::{passes::collection::current_roots_unbounded, progress::{EraseEvidence, EraseProgress, EraseProgressRecords}};
 
@@ -105,7 +105,7 @@ impl Collector {
         let mut judged = Vec::new();
         for database in plan.scope(erased.issuer).await?.into_iter().filter(|database| *database != erased.issuer) {
             let settled = CollectionRecords::new(store).disposal_settled(database).await?.is_some();
-            let relative = if settled || (self.ended(database).await? && self.roots_left(database).await? == 0) {
+            let relative = if settled || (self.ended(database).await? && !self.roots_left(database).await?) {
                 Relative::Gone
             } else if let Some(at) = erase_ledger::resolution(store, domain, database, erased.issuer, erased.position).await?.last {
                 let own = erase_ledger::entry(store, domain, database, at).await?;
@@ -131,11 +131,11 @@ impl Collector {
             format!("A relative of {issuer} still reads rows of a closed unit that the erase at {position} does not name"))
     }
 
-    /// How many roots of `database`, which ended, are still listed or kept, those of a living fork's pin included.
-    async fn roots_left(&self, database: Uuid) -> Result<usize> {
+    /// Whether a root of the ended database remains, including a living fork's pin.
+    async fn roots_left(&self, database: Uuid) -> Result<bool> {
         let store = self.storage.store().as_ref();
         let retained = current_roots_unbounded(store, database, self.storage.disposed(database).await?).await?;
         let listed = store.list(Some(&rtdb_unit_store::passthrough::Passthrough::roots(database)?)).await?.len();
-        Ok(retained.cut.live.len() + retained.pending.len() + usize::from(retained.birth.is_some()) + listed)
+        Ok(roots_remain(retained.cut.live.len(), retained.pending.len(), retained.birth.is_some(), listed))
     }
 }

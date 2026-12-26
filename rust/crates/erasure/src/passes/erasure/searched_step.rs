@@ -116,14 +116,24 @@ pub(crate) open spec fn is_judged(judged: Seq<Judged>, database: u128) -> bool {
 
 }
 
+/// A pending root or a birth reference can keep a file even when the listing is empty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (live > 0 || pending > 0 || birth || listed > 0),
+))]
+// lean-link: erase_review = RTDB.Erase.Review.HasRoot
+pub(super) fn roots_remain(live: usize, pending: usize, birth: bool, listed: usize) -> bool {
+    live != 0 || pending != 0 || birth || listed != 0
+}
+
 /// Whether the issuer itself stores nothing more and opens none of its files: it `ended`, its writers can claim no further
 /// upload, none is open, and none of its `roots` is left. A lost database whose legal holds are undecided keeps its claims, so a
 /// writer that was cut off can still store a file after a reading that found no upload.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (ended && claims_closed && !open_upload && roots == 0),
+    ensures out == (ended && claims_closed && !open_upload && !roots),
 ))]
-pub(crate) fn issuer_is_over(ended: bool, claims_closed: bool, open_upload: bool, roots: usize) -> bool {
-    ended && claims_closed && !open_upload && roots == 0
+// lean-link: erase_review = RTDB.Erase.Review.IssuerOver
+pub(crate) fn issuer_is_over(ended: bool, claims_closed: bool, open_upload: bool, roots: bool) -> bool {
+    ended && claims_closed && !open_upload && !roots
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == is_judged(judged@, database)))]
@@ -217,11 +227,17 @@ mod tests {
 
     #[test]
     fn nothing_is_left_only_without_a_root_an_upload_and_an_unsearched_relative() {
-        assert!(issuer_is_over(true, true, false, 0));
-        assert!(!issuer_is_over(false, true, false, 0), "the issuer can still publish");
-        assert!(!issuer_is_over(true, false, false, 0), "a writer that was cut off can still claim an upload");
-        assert!(!issuer_is_over(true, true, true, 0), "an upload is open");
-        assert!(!issuer_is_over(true, true, false, 1), "a root is listed");
+        let empty = roots_remain(0, 0, false, 0);
+        assert!(issuer_is_over(true, true, false, empty));
+        assert!(!issuer_is_over(false, true, false, empty));
+        assert!(!issuer_is_over(true, false, false, empty));
+        assert!(!issuer_is_over(true, true, true, empty));
+        for roots in [
+            roots_remain(1, 0, false, 0), roots_remain(0, 1, false, 0), roots_remain(0, 0, true, 0),
+            roots_remain(0, 0, false, 1), roots_remain(usize::MAX, 1, false, 0),
+        ] {
+            assert!(!issuer_is_over(true, true, false, roots));
+        }
         let judged = |relatives: &[Relative]| -> Vec<Judged> {
             (2..).zip(relatives).map(|(database, &relative)| Judged { database, relative }).collect()
         };

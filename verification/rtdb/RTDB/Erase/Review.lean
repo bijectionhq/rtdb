@@ -79,6 +79,25 @@ theorem an_unread_candidate_prevents_a_clean_answer {whole before named judged :
   | false => rfl
   | true => exact False.elim (complete h candidate)
 
+/-- Each register and the independent listing can witness a surviving root. -/
+def HasRoot (live pending : Nat) (birth : Bool) (listed : Nat) : Prop :=
+  0 < live ∨ 0 < pending ∨ birth = true ∨ 0 < listed
+
+def IssuerOver (ended closed uploading roots : Bool) : Prop :=
+  ended = true ∧ closed = true ∧ uploading = false ∧ roots = false
+
+theorem ended_search_has_no_root {live pending listed : Nat} {birth ended closed uploading roots : Bool}
+    (seen : roots = true ↔ HasRoot live pending birth listed)
+    (over : IssuerOver ended closed uploading roots) :
+    live + pending + listed = 0 ∧ birth = false ∧ closed = true ∧ uploading = false := by
+  obtain ⟨_, fenced, quiet, empty⟩ := over
+  have absent : ¬ HasRoot live pending birth listed := fun h => Bool.noConfusion (empty.symm.trans (seen.mpr h))
+  unfold HasRoot at absent
+  refine ⟨by omega, ?_, fenced, quiet⟩
+  cases h : birth with
+  | false => rfl
+  | true => exact False.elim (absent (.inr (.inr (.inl h))))
+
 /-- Each finding is counted separately. A pass with no findings still needs a complete reading. -/
 def AuditPassed (files held replaced sketches sections records unnamed : Nat) (unfinished : Bool) : Prop :=
   files = 0 ∧ held = 0 ∧ replaced = 0 ∧ sketches = 0 ∧ sections = 0 ∧ records = 0 ∧ unnamed = 0 ∧ unfinished = false

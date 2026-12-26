@@ -9075,6 +9075,8 @@ rust/crates/erasure/src/passes/erasure/census_names.rs	subjects_of	shell	Reads e
 rust/crates/erasure/src/passes/erasure/census_names.rs	without_live_row	shell	collects counter and group names selected by retains_name from optional row and place sightings
 rust/crates/erasure/src/passes/erasure/content.rs	held_versions	shell	passes the call to held_versions_of; open callees: held_versions_of (fold-persisted/src/persisted/page_reader.rs)
 rust/crates/erasure/src/passes/erasure/content.rs	pages	shell	passes the call to erased_pages_of; open callees: erased_pages_of (fold-persisted/src/persisted/page_reader.rs)
+rust/crates/erasure/src/passes/erasure/ended_issuer.rs	found_unnamed	shell	Reports the positive count from by_shared_search as an audit incident and a typed refusal
+rust/crates/erasure/src/passes/erasure/ended_issuer.rs	roots_left	shell	Reads the retained roots and listing for roots_remain and propagates both read failures
 rust/crates/erasure/src/passes/erasure/fold.rs	at	shell	gives back the links that the map holds for a leaf
 rust/crates/erasure/src/passes/erasure/fold.rs	end	shell	gives back the leaf at the end of `path`
 rust/crates/erasure/src/passes/erasure/fold.rs	ends_as_before	shell	compares the end of a reader over the new links with the one it had

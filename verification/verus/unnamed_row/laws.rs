@@ -86,13 +86,20 @@ fn one_root_past_the_erase_ends_the_search(units: usize, before: Option<u64>, pa
 /// UNNAMED-9: while a root of the issuer is listed, an upload of it is open or its writers can claim one, something is left to
 /// search, however its relatives stand.
 fn an_issuer_that_is_not_over_keeps_the_search_owed(
-    claims_closed: bool, open_upload: bool, roots: usize, issuer: u128, judged: &[Judged], again: &[u128],
+    claims_closed: bool, open_upload: bool, roots: bool, issuer: u128, judged: &[Judged], again: &[u128],
 )
-    requires roots > 0 || open_upload || !claims_closed,
+    requires roots || open_upload || !claims_closed,
 {
     let over = searched_step::issuer_is_over(true, claims_closed, open_upload, roots);
     let left = searched_step::nothing_left(over, issuer, judged, again);
     assert(!left);
+}
+
+/// UNNAMED-13: neither closing writers nor an empty listing discharges a retained root.
+fn every_root_source_blocks_the_end(live: usize, pending: usize, birth: bool, listed: usize) {
+    let roots = searched_step::roots_remain(live, pending, birth, listed);
+    let over = searched_step::issuer_is_over(true, true, false, roots);
+    assert(over <==> (live == 0 && pending == 0 && !birth && listed == 0));
 }
 
 /// UNNAMED-10: the search never ends over a file that somebody still reads and nobody searched. `reads` are the files of the
