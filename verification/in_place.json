@@ -98207,6 +98207,14 @@
         "rtdb_value::cell::routing::Cell::is_home": "rust/crates/value/src/cell/routing.rs",
         "rtdb_value::cell::routing::Cell::number": "rust/crates/value/src/cell/routing.rs",
         "rtdb_value::cell::routing::Cell::place": "rust/crates/value/src/cell/routing.rs",
+        "rtdb_value::claim::claim_step::at_capacity": "rust/crates/value/src/claim_step.rs",
+        "rtdb_value::claim::claim_step::bad_range": "rust/crates/value/src/claim_step.rs",
+        "rtdb_value::claim::claim_step::bound_size": "rust/crates/value/src/claim_step.rs",
+        "rtdb_value::claim::claim_step::bounded": "rust/crates/value/src/claim_step.rs",
+        "rtdb_value::claim::claim_step::keep_parts": "rust/crates/value/src/claim_step.rs",
+        "rtdb_value::claim::claim_step::oversized": "rust/crates/value/src/claim_step.rs",
+        "rtdb_value::claim::claim_step::table_allowed": "rust/crates/value/src/claim_step.rs",
+        "rtdb_value::claim::claim_step::whole_table": "rust/crates/value/src/claim_step.rs",
         "rtdb_value::claim::limits::coarsen_table": "rust/crates/value/src/claim/limits.rs",
         "rtdb_value::claim::limits::footprint_fits": "rust/crates/value/src/claim/limits.rs",
         "rtdb_value::claim::limits::may_open_table": "rust/crates/value/src/claim/limits.rs",
@@ -103791,6 +103799,54 @@
           "find": "(48 + (chunk % 10) as u8, chunk / 10)",
           "replace": "((chunk % 10) as u8, chunk / 10)",
           "defect": "Writes a digit by its value and not in ASCII."
+        },
+        "w24_c18_claim_at_capacity": {
+          "function": "rtdb_value::claim::claim_step::at_capacity",
+          "file": "rust/crates/value/src/claim_step.rs",
+          "find": "    !super::limits::may_open_table(count)\n",
+          "replace": "    count > 32\n"
+        },
+        "w24_c18_claim_bad_range": {
+          "function": "rtdb_value::claim::claim_step::bad_range",
+          "file": "rust/crates/value/src/claim_step.rs",
+          "find": "    !fits || match reversed { Some(backwards) => backwards, None => false }\n",
+          "replace": "    !fits\n"
+        },
+        "w24_c18_claim_bound_size": {
+          "function": "rtdb_value::claim::claim_step::bound_size",
+          "file": "rust/crates/value/src/claim_step.rs",
+          "find": "    match length { Some(n) => n, None => 0 }\n",
+          "replace": "    match length { Some(n) => n, None => 1 }\n"
+        },
+        "w24_c18_claim_bounded": {
+          "function": "rtdb_value::claim::claim_step::bounded",
+          "file": "rust/crates/value/src/claim_step.rs",
+          "find": "    if fits { Some(regions) } else { None }\n",
+          "replace": "    Some(regions)\n"
+        },
+        "w24_c18_claim_keep_parts": {
+          "function": "rtdb_value::claim::claim_step::keep_parts",
+          "file": "rust/crates/value/src/claim_step.rs",
+          "find": "    if coarsen { None } else { Some(parts) }\n",
+          "replace": "    Some(parts)\n"
+        },
+        "w24_c18_claim_oversized": {
+          "function": "rtdb_value::claim::claim_step::oversized",
+          "file": "rust/crates/value/src/claim_step.rs",
+          "find": "    match measurement { Some(fits) => !fits, None => false }\n",
+          "replace": "    match measurement { Some(fits) => !fits, None => true }\n"
+        },
+        "w24_c18_claim_table_allowed": {
+          "function": "rtdb_value::claim::claim_step::table_allowed",
+          "file": "rust/crates/value/src/claim_step.rs",
+          "find": "    if known || !at_capacity(count) { Some(entry) } else { None }\n",
+          "replace": "    if !at_capacity(count) { Some(entry) } else { None }\n"
+        },
+        "w24_c18_claim_whole_table": {
+          "function": "rtdb_value::claim::claim_step::whole_table",
+          "file": "rust/crates/value/src/claim_step.rs",
+          "find": "    whole || invalid\n",
+          "replace": "    whole && invalid\n"
         },
         "w9_list_both_packed_or": {
           "function": "rtdb_value::list_value_step::both_packed_numeric",

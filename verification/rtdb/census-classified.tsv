@@ -8976,6 +8976,8 @@ rust/crates/domain/src/cell_account.rs	parse	shell	operator-names checks the acc
 rust/crates/domain/src/cell_account.rs	try_from	shell	operator-names checks the entire account is handed to parse
 rust/crates/domain/src/claim.rs	record_iids	shell	claim-reads binds the table and every standing row to iid_read and the shared recorder
 rust/crates/domain/src/claim.rs	record_table	shell	claim-reads checks one whole-table region goes to the same recorder
+rust/crates/value/src/claim.rs	encoded_len	shell	claim-reads checks that JSON writes into scratch storage complete before measuring the bytes
+rust/crates/value/src/claim.rs	fits_footprint	shell	claim-reads binds the serialized length or failure to footprint_fits
 rust/crates/domain/src/names.rs	admitted	shell	operator-names checks all four grammar calls, their typed refusals and the unmodified accepted names
 rust/crates/domain/src/names.rs	fmt	shell	operator-names checks that each formatter writes the stored text or UUID
 rust/crates/domain/src/names.rs	new	shell	operator-names checks that names_node decides and NodeId preserves the UUID or returns INVALID_NODE_ID

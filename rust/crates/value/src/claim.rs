@@ -1,5 +1,9 @@
 //! Passive, bounded read footprints.
 
+#[path = "claim_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod claim_step;
+
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use serde::{Deserialize, Serialize};
@@ -41,52 +45,57 @@ impl ClaimFootprint {
         let mut tables = BTreeMap::<TableRef, Option<BTreeSet<ClaimRegion>>>::new();
         for region in regions {
             let table = region.table();
-            if !limits::region_fits(table.schema.len(), table.table.len(), 0) {
-                return Self::default();
-            }
             let count = tables.len();
-            let entry = match tables.entry(table.clone()) {
-                Entry::Occupied(entry) => entry.into_mut(),
-                Entry::Vacant(entry) => {
-                    if !limits::may_open_table(count) { return Self::default(); }
-                    entry.insert(Some(BTreeSet::new()))
-                }
+            let candidate = if limits::region_fits(table.schema.len(), table.table.len(), 0) {
+                let entry = tables.entry(table.clone());
+                let known = matches!(&entry, Entry::Occupied(_));
+                Some((entry, known))
+            } else {
+                None
             };
-            let Some(parts) = entry.as_mut() else { continue; };
-            if matches!(region, ClaimRegion::Table(_)) || oversized_or_invalid(&region) {
-                *entry = None;
-                continue;
-            }
-            parts.insert(region);
-            if coarsen_table(parts.len()) {
-                *entry = None;
-            }
+            let Some(entry) = claim_step::table_allowed(candidate, count) else { return Self::default(); };
+            include_region(entry.or_insert_with(|| Some(BTreeSet::new())), region);
         }
-        let coarse = tables.keys().cloned().map(ClaimRegion::Table).collect();
-        let mut precise = BTreeSet::new();
-        for (table, parts) in tables {
-            match parts {
-                Some(parts) => precise.extend(parts),
-                None => { precise.insert(ClaimRegion::Table(table)); }
-            }
-        }
-        if fits_footprint(&precise) {
-            return Self(Some(precise));
-        }
-        if fits_footprint(&coarse) { Self(Some(coarse)) } else { Self::default() }
+        Self(finish_footprint(tables))
     }
 
     pub fn regions(&self) -> Option<&BTreeSet<ClaimRegion>> { self.0.as_ref() }
 }
 
-fn oversized_or_invalid(region: &ClaimRegion) -> bool {
-    if let ClaimRegion::IndexRange { index, lower, upper, .. } = region
-        && (!limits::region_fits(index.len(), lower.as_ref().map_or(0, Vec::len), upper.as_ref().map_or(0, Vec::len))
-            || lower.as_ref().zip(upper.as_ref()).is_some_and(|(lower, upper)| lower > upper))
-    {
-        return true;
+fn include_region(entry: &mut Option<BTreeSet<ClaimRegion>>, region: ClaimRegion) {
+    let Some(mut parts) = entry.take() else { return };
+    let whole = matches!(region, ClaimRegion::Table(_));
+    if claim_step::whole_table(whole, !whole && oversized_or_invalid(&region)) { return; }
+    parts.insert(region);
+    let coarsen = coarsen_table(parts.len());
+    *entry = claim_step::keep_parts(parts, coarsen);
+}
+
+fn finish_footprint(tables: BTreeMap<TableRef, Option<BTreeSet<ClaimRegion>>>) -> Option<BTreeSet<ClaimRegion>> {
+    let coarse = tables.keys().cloned().map(ClaimRegion::Table).collect();
+    let mut precise = BTreeSet::new();
+    for (table, parts) in tables {
+        match parts {
+            Some(parts) => precise.extend(parts),
+            None => { precise.insert(ClaimRegion::Table(table)); }
+        }
     }
-    encoded_len(region).is_ok_and(|len| !limits::region_fits(len, 0, 0))
+    let fits = fits_footprint(&precise);
+    claim_step::bounded(precise, fits).or_else(|| {
+        let fits = fits_footprint(&coarse);
+        claim_step::bounded(coarse, fits)
+    })
+}
+
+fn oversized_or_invalid(region: &ClaimRegion) -> bool {
+    if let ClaimRegion::IndexRange { index, lower, upper, .. } = region {
+        let fits = limits::region_fits(
+            index.len(), claim_step::bound_size(lower.as_ref().map(Vec::len)), claim_step::bound_size(upper.as_ref().map(Vec::len)),
+        );
+        let reversed = lower.as_ref().zip(upper.as_ref()).map(|(lower, upper)| lower > upper);
+        if claim_step::bad_range(fits, reversed) { return true; }
+    }
+    claim_step::oversized(encoded_len(region).ok().map(|len| limits::region_fits(len, 0, 0)))
 }
 
 fn fits_footprint(regions: &BTreeSet<ClaimRegion>) -> bool {
@@ -115,6 +124,19 @@ mod tests {
         assert!(repeated.regions().unwrap().contains(&row(0)));
         assert_eq!(ClaimFootprint::from_regions(full().chain([row(32)])), ClaimFootprint::default());
         assert!(!limits::may_open_table(usize::MAX));
+        assert_eq!(claim_step::table_allowed(Some((5, false)), usize::MAX), None);
+        assert_eq!(claim_step::table_allowed(Some((5, true)), 32), Some(5));
+    }
+
+    #[test]
+    fn a_reversed_range_coarsens_its_table_even_after_a_later_valid_read() {
+        let range = |table: &TableRef, low, high| ClaimRegion::IndexRange {
+            table: table.clone(), index: "by_id".into(), lower: Some(vec![low]), upper: Some(vec![high]),
+        };
+        let docs = TableRef::new("app", "docs");
+        let logs = TableRef::new("app", "logs");
+        let reads = ClaimFootprint::from_regions([range(&docs, 2, 1), range(&logs, 1, 1), range(&docs, 0, 3)]);
+        assert_eq!(reads.regions().unwrap(), &BTreeSet::from([ClaimRegion::Table(docs), range(&logs, 1, 1)]));
     }
 
     #[test]

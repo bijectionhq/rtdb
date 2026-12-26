@@ -1,5 +1,6 @@
 //! Composition of the production decisions at their acceptance boundaries.
 
+use crate::{claim_step, edits_step, held_copies_step, image_step, late_erase_step, layout_step};
 use vstd::prelude::*;
 
 verus! {
@@ -69,12 +70,14 @@ proof fn tags_and_body_exhaust_the_image(total: usize, tags: usize, body: usize)
 {
 }
 
-proof fn a_full_claim_can_only_extend_a_known_table(fits: bool, known: bool)
-    ensures fits, known,
+proof fn a_full_claim_can_only_extend_a_known_table(candidate: Option<(u64, bool)>, count: usize, entry: u64)
+    requires count >= 32, claim_step::admitted(candidate, count) == Some(entry),
+    ensures candidate == Some((entry, true)),
 {
 }
 
 proof fn an_invalid_region_cannot_survive_as_detail(whole: bool, detail: u64)
+    ensures claim_step::selected(detail, !claim_step::broad(whole, true)) is None,
 {
 }
 

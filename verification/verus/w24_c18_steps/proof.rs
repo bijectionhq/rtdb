@@ -10,6 +10,10 @@ mod late_erase_step;
 mod edits_step;
 #[path = "../../../rust/crates/typed-memory/src/memory/family/image_step.rs"]
 mod image_step;
+#[path = "../../../rust/crates/value/src/claim/limits.rs"]
+mod limits;
+#[path = "../../../rust/crates/value/src/claim_step.rs"]
+mod claim_step;
 
 mod laws;
 
