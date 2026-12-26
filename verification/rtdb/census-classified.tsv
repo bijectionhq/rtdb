@@ -4039,8 +4039,12 @@ rust/crates/cell/src/agent/admission.rs	tokens_at	shell	refills a float bucket w
 rust/crates/cell/src/agent/admission.rs	utilization	shell	the greatest of five fractions; wake_slots and memory_left of the verified slots_step count
 rust/crates/cell/src/agent/admission.rs	wake	shell	notifies the one waiter that is named
 rust/crates/cell/src/agent/key_watch.rs	hand_over_proved	shell	passes the proved seat to hand_over_for as the fence target; open callees: hand_over_for (cell/src/agent/mover.rs)
+rust/crates/cell/src/agent/key_watch.rs	micros	shell	projects Duration into microseconds and delegates narrowing to capped_micros
 rust/crates/cell/src/agent/key_watch.rs	no_proof	shell	wraps the supplied reason in TAKEOVER
 rust/crates/cell/src/agent/key_watch.rs	pass	shell	passes the doubts to look_at_keys; open callees: look_at_keys (this file)
+rust/crates/cell/src/agent/key_watch.rs	record_test	shell	stores the observation with its count computed by streak from seat equality and both outcomes
+rust/crates/cell/src/agent/key_watch.rs	test_due	shell	passes seat equality, elapsed microseconds and the configured intervals to seat_due
+rust/crates/cell/src/agent/key_watch.rs	wait_after	shell	converts the move_wait result to a Duration
 rust/crates/cell/src/agent/key_watch.rs	watch_segment_keys	shell	runs the key watch as a job until it is stopped; open callees: stopped_by (cell/src/passes.rs)
 rust/crates/cell/src/agent/mover.rs	certified_follower	shell	Moves databases through the residency, the dialer and the membership; mover_step holds its pacing, order and report rules
 rust/crates/cell/src/agent/mover.rs	dial_read_follower	shell	Moves databases through the residency, the dialer and the membership; mover_step holds its pacing, order and report rules

@@ -85,3 +85,55 @@ pub(super) fn test_due(last: Option<(u32, u64)>, first: u64, most: u64) -> bool 
         None => true,
     }
 }
+
+/// Continue the streak only for another identical outcome on the same writer and segment.
+/// The previous observation carries seat equality, outcome and count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out >= 1,
+        last is None ==> out == 1,
+        last is Some ==> {
+            let (same, prior, count) = last->Some_0;
+            out == if !same || prior != worked { 1 }
+                   else if count == u32::MAX { count as int }
+                   else { count + 1 }
+        },
+))]
+pub(super) fn streak(last: Option<(bool, bool, u32)>, worked: bool) -> u32 {
+    match last {
+        Some((true, prior, count)) if prior == worked => {
+            if count == u32::MAX { count } else { count + 1 }
+        }
+        _ => 1,
+    }
+}
+
+/// A test of a different seat never delays this one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> last is None || !last->Some_0.0
+        || last->Some_0.2 >= wait_to_test_of(last->Some_0.1, first, most),
+))]
+pub(super) fn seat_due(last: Option<(bool, u32, u64)>, first: u64, most: u64) -> bool {
+    let own = match last {
+        Some((true, alike, since)) => Some((alike, since)),
+        Some((false, _, _)) | None => None,
+    };
+    test_due(own, first, most)
+}
+
+/// Cap a duration in microseconds at the largest delay the scheduler can represent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <= micros, out == micros || out == u64::MAX,
+))]
+pub(super) fn capped_micros(micros: u128) -> u64 {
+    if micros > u64::MAX as u128 { u64::MAX } else { micros as u64 }
+}
+
+/// Each move doubles the wait, with a saturating exponent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == at_most(first * twice(if moves > u32::MAX { u32::MAX as nat } else { moves as nat }), u64::MAX),
+))]
+pub(super) fn move_wait(first: u64, moves: usize) -> u64 {
+    let times = if (moves as u128) > u32::MAX as u128 { u32::MAX } else { moves as u32 };
+    doubled(first, times, u64::MAX)
+}

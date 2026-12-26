@@ -37,8 +37,7 @@ const MOVES_TOLD: usize = 2;
 /// Two nodes whose keys fail in turn would otherwise pass a database back and forth for ever. The waits of one node are
 /// sums of a doubling series, so it gives a database away at most eleven times within a day.
 fn wait_after(moves: usize) -> Duration {
-    let moves = u32::try_from(moves).unwrap_or(u32::MAX);
-    Duration::from_micros(wait_step::doubled(micros(SEAT_WITHOUT_KEY_FOR), moves, u64::MAX))
+    Duration::from_micros(wait_step::move_wait(micros(SEAT_WITHOUT_KEY_FOR), moves))
 }
 
 /// How often a node tests its keys for the seats that are in doubt.
@@ -105,14 +104,14 @@ struct Tested {
 
 impl Doubt {
     fn record_test(&mut self, seat: KeySeat, at: Tick, worked: bool) {
-        let alike = self.tested.filter(|last| last.seat == seat && last.worked == worked).map_or(0, |last| last.alike);
-        self.tested = Some(Tested { seat, at, worked, alike: alike.saturating_add(1) });
+        let last = self.tested.map(|last| (last.seat == seat, last.worked, last.alike));
+        self.tested = Some(Tested { seat, at, worked, alike: wait_step::streak(last, worked) });
     }
 
     /// Whether another own test of `seat` is due at `now`.
     fn test_due(&self, seat: KeySeat, now: Tick) -> bool {
-        let last = self.tested.filter(|last| last.seat == seat).map(|last| (last.alike, micros(now.saturating_duration_since(last.at))));
-        wait_step::test_due(last, micros(LOOK_EVERY), micros(SEAT_WITHOUT_KEY_FOR))
+        let last = self.tested.map(|last| (last.seat == seat, last.alike, micros(now.saturating_duration_since(last.at))));
+        wait_step::seat_due(last, micros(LOOK_EVERY), micros(SEAT_WITHOUT_KEY_FOR))
     }
 }
 
@@ -124,7 +123,7 @@ struct KeyProof {
     successor: WriterPeer,
 }
 
-fn micros(duration: Duration) -> u64 { u64::try_from(duration.as_micros()).unwrap_or(u64::MAX) }
+fn micros(duration: Duration) -> u64 { wait_step::capped_micros(duration.as_micros()) }
 
 /// Looks at the seats in doubt until the node stops. A look treats every seat to its end before the next one begins.
 pub(super) async fn watch_segment_keys(mover: &Mover, cancellation: CancellationToken) {
@@ -332,6 +331,8 @@ mod tests {
     #[test]
     fn each_move_within_a_day_doubles_the_wait_and_eleven_fill_the_day() {
         assert_eq!(wait_after(0), SEAT_WITHOUT_KEY_FOR);
+        assert_eq!(micros(Duration::MAX), u64::MAX);
+        assert_eq!(wait_after(usize::MAX), Duration::from_micros(u64::MAX));
         for moves in 0..40 { assert!(wait_after(moves + 1) >= wait_after(moves).saturating_mul(if moves < 31 { 2 } else { 1 })); }
         let spent = |moves: usize| (1..moves).map(wait_after).sum::<Duration>();
         assert!(spent(11) < MOVES_COUNTED_FOR, "the eleventh move still fits");
@@ -366,6 +367,9 @@ mod tests {
         doubt.record_test(seat, at(5), false);
         assert!(!doubt.test_due(seat, at(14)) && doubt.test_due(seat, at(15)));
         assert!(doubt.test_due(KeySeat { segment: SegmentId(2), ..seat }, at(5)), "a roll made another segment");
+        assert!(doubt.test_due(KeySeat { writer_epoch: 2, ..seat }, at(5)));
+        assert_eq!(wait_step::streak(Some((true, false, u32::MAX)), false), u32::MAX);
+        assert_eq!(wait_step::streak(Some((false, false, u32::MAX)), false), 1);
         doubt.record_test(seat, at(15), true);
         assert!(doubt.test_due(seat, at(20)), "another outcome");
     }

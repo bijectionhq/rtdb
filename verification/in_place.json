@@ -6631,6 +6631,10 @@
         "rtdb_cell::agent::residency_step::unserved_seat_action": "rust/crates/cell/src/agent/residency_step.rs",
         "rtdb_cell::agent::residency_step::visit_runs_maintenance": "rust/crates/cell/src/agent/residency_step.rs",
         "rtdb_cell::agent::residency_step::wake_activation_kind": "rust/crates/cell/src/agent/residency_step.rs",
+        "rtdb_cell::agent::wait_step::capped_micros": "rust/crates/cell/src/agent/wait_step.rs",
+        "rtdb_cell::agent::wait_step::move_wait": "rust/crates/cell/src/agent/wait_step.rs",
+        "rtdb_cell::agent::wait_step::seat_due": "rust/crates/cell/src/agent/wait_step.rs",
+        "rtdb_cell::agent::wait_step::streak": "rust/crates/cell/src/agent/wait_step.rs",
         "rtdb_cell::agent::wait_step::doubled": "rust/crates/cell/src/agent/wait_step.rs",
         "rtdb_cell::agent::wait_step::test_due": "rust/crates/cell/src/agent/wait_step.rs",
         "rtdb_cell::agent::wait_step::twice_is_positive": "rust/crates/cell/src/agent/wait_step.rs",
@@ -7282,6 +7286,30 @@
           "file": "rust/crates/cell/src/agent/wait_step.rs",
           "find": "if wait < most { wait } else { most }\n",
           "replace": "wait\n"
+        },
+        "key_wait_wraps_micros": {
+          "function": "rtdb_cell::agent::wait_step::capped_micros",
+          "file": "rust/crates/cell/src/agent/wait_step.rs",
+          "find": "{ u64::MAX } else { micros as u64 }",
+          "replace": "{ 0 } else { micros as u64 }"
+        },
+        "key_wait_forgets_moves": {
+          "function": "rtdb_cell::agent::wait_step::move_wait",
+          "file": "rust/crates/cell/src/agent/wait_step.rs",
+          "find": "doubled(first, times, u64::MAX)",
+          "replace": "doubled(first, 0, u64::MAX)"
+        },
+        "key_wait_ignores_elapsed_time": {
+          "function": "rtdb_cell::agent::wait_step::seat_due",
+          "file": "rust/crates/cell/src/agent/wait_step.rs",
+          "find": "Some((true, alike, since)) => Some((alike, since)),",
+          "replace": "Some((true, alike, since)) => Some((alike, 0)),"
+        },
+        "key_wait_ignores_outcome": {
+          "function": "rtdb_cell::agent::wait_step::streak",
+          "file": "rust/crates/cell/src/agent/wait_step.rs",
+          "find": "if prior == worked =>",
+          "replace": "if prior != worked =>"
         },
         "a_wake_takes_a_foreign_writer": {
           "function": "rtdb_cell::lifecycle::wake_step::wake_step",
