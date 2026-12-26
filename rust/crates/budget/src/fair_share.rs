@@ -57,15 +57,44 @@ pub(crate) fn holder_limit(total: usize) -> usize {
     total - total / 4
 }
 
-/// The holder's count after taking a place, or no grant at the limit.
+/// A listed holder has one place plus those it took after the first.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct Places { extra: usize }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(crate) closed spec fn occupied(entry: Option<Places>) -> int {
+    match entry { None => 0, Some(places) => 1 + places.extra }
+}
+}
+
+/// The holder's entry after taking a place, or no grant at the limit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures match out {
-        Some(next) => next == held + 1 && next <= limit,
-        None => held >= limit,
-    },
+    ensures
+        current is None <==> occupied(current) == 0,
+        out is None <==> occupied(current) >= limit,
+        out is Some ==> occupied(out) == occupied(current) + 1 && occupied(out) <= limit,
 ))]
-pub(crate) fn take_place(held: usize, limit: usize) -> Option<usize> {
-    if held >= limit { None } else { Some(held + 1) }
+pub(crate) fn take_place(current: Option<Places>, limit: usize) -> Option<Places> {
+    if limit == 0 { return None; }
+    match current {
+        None => Some(Places { extra: 0 }),
+        Some(places) => {
+            if places.extra >= limit - 1 { return None; }
+            Some(Places { extra: places.extra + 1 })
+        }
+    }
+}
+
+/// Returning the last place removes the holder.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        occupied(out) + 1 == occupied(Some(places)),
+        out is None <==> occupied(out) == 0,
+))]
+pub(crate) fn return_place(places: Places) -> Option<Places> {
+    if places.extra == 0 { None } else { Some(Places { extra: places.extra - 1 }) }
 }
 
 /// Each holder's equal part of `all`, and at least one.

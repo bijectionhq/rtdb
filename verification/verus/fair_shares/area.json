@@ -12,6 +12,7 @@
     "proof::fair_share::databases_are_keys": "rust/crates/budget/src/fair_share.rs",
     "proof::fair_share::holder_limit": "rust/crates/budget/src/fair_share.rs",
     "proof::fair_share::take_place": "rust/crates/budget/src/fair_share.rs",
+    "proof::fair_share::return_place": "rust/crates/budget/src/fair_share.rs",
     "proof::fair_share::share": "rust/crates/budget/src/fair_share.rs",
     "proof::fair_share::owed": "rust/crates/budget/src/fair_share.rs",
     "proof::slots::slots_for": "rust/crates/budget/src/qos/slots.rs",
@@ -41,6 +42,7 @@
     "proof::tally::give": "rust/crates/value/src/tally.rs",
     "proof::tally::take": "rust/crates/value/src/tally.rs",
     "proof::laws::the_last_slot_goes_to_who_lacks_a_share": "verification/verus/fair_shares/laws.rs",
+    "proof::laws::a_place_comes_back": "verification/verus/fair_shares/laws.rs",
     "proof::laws::a_slot_comes_back": "verification/verus/fair_shares/laws.rs",
     "proof::laws::a_burst_leaves_the_others_their_shares": "verification/verus/fair_shares/laws.rs",
     "proof::laws::memory_comes_back": "verification/verus/fair_shares/laws.rs"
@@ -68,14 +70,65 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/fair_share.rs",
-          "find": "if held >= limit { None } else { Some(held + 1) }",
-          "replace": "if held >= limit { None } else { Some(held) }"
+          "find": "Some(Places { extra: places.extra + 1 })",
+          "replace": "Some(places)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/budget/src/fair_share.rs",
           "function": "take_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_place_ignores_a_zero_limit": {
+      "defect": "A holder can acquire its first place when the pool has none.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair_share.rs",
+          "find": "if limit == 0 { return None; }",
+          "replace": "if limit == 0 { return Some(Places { extra: 0 }); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair_share.rs",
+          "function": "take_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_holder_keeps_its_last_place": {
+      "defect": "A holder stays listed after returning its last place.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair_share.rs",
+          "find": "if places.extra == 0 { None }",
+          "replace": "if places.extra == 0 { Some(places) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair_share.rs",
+          "function": "return_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_holder_forgets_to_return_its_grant": {
+      "defect": "Dropping a grant retains the new count.",
+      "mutate": [
+        {
+          "file": "verification/verus/fair_shares/laws.rs",
+          "find": "Some(grant) => (true, return_place(grant)),",
+          "replace": "Some(grant) => (true, Some(grant)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fair_shares/laws.rs",
+          "function": "a_place_comes_back",
           "category": "postcondition not satisfied"
         }
       ]

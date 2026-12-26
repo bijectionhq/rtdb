@@ -342,6 +342,18 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("budget-counters", law, original, (mutant,))
 
+    def test_budget_holder_places(self):
+        for law, original, mutant in (
+            ("shared and sole holders start empty with their own limit", "each: holder_limit(total)", "each: total"),
+            ("shared and sole holders start empty with their own limit", "each: total }", "each: holder_limit(total) }"),
+            ("only a granted place updates the holder under the lock",
+             "take_place(used.get(&holder).copied(), self.each)?", "take_place(None, self.each)?"),
+            ("only a granted place updates the holder under the lock", "used.insert(holder.clone(), next);", ""),
+            ("dropping a place applies the returned count to its own holder", "*held = left,", "*held = *held,"),
+            ("dropping a place applies the returned count to its own holder", "used.remove(&self.holder);", ""),
+        ):
+            self.check_rejected_replacements("budget-counters", law, original, (mutant,))
+
     def test_budget_counter_forwarding(self):
         for law, original, mutant in (
             ("raise propagates a failed exchange before updating the peak",

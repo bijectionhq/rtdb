@@ -375,7 +375,7 @@ rust/crates/budget/src/fair.rs	rust/crates/budget	kernel+test	10	0	0	4	0	1	0	0	5
 rust/crates/budget/src/fair/share_step.rs	rust/crates/budget	kernel	2	2	0	0	0	0	0	0	0	0	2	0	tenant_share
 rust/crates/budget/src/fair/shares.rs	rust/crates/budget	kernel	9	9	0	0	0	0	0	0	0	0	9	0	fair_shares
 rust/crates/budget/src/fair/tenant.rs	rust/crates/budget	kernel	5	0	0	3	0	0	0	2	0	0	0	0	-
-rust/crates/budget/src/fair_share.rs	rust/crates/budget	kernel	4	4	0	0	0	0	0	0	0	0	4	0	fair_shares
+rust/crates/budget/src/fair_share.rs	rust/crates/budget	kernel	5	5	0	0	0	0	0	0	0	0	5	0	fair_shares
 rust/crates/budget/src/future.rs	rust/crates/budget	kernel	2	0	0	0	0	0	0	2	0	0	0	0	-
 rust/crates/budget/src/lru.rs	rust/crates/budget	kernel+test	6	0	0	1	0	4	0	0	1	0	0	0	-
 rust/crates/budget/src/memory.rs	rust/crates/budget	kernel+test	73	0	0	17	0	8	0	35	13	0	0	8	-
@@ -390,7 +390,7 @@ rust/crates/budget/src/paid.rs	rust/crates/budget	kernel+test	33	0	0	8	0	0	0	20	
 rust/crates/budget/src/paid/paid_step.rs	rust/crates/budget	kernel	12	10	0	0	0	0	0	0	0	2	10	0	w17_c10_steps
 rust/crates/budget/src/qos.rs	rust/crates/budget	kernel+test	15	0	0	6	0	0	0	2	7	0	0	0	-
 rust/crates/budget/src/qos/slots.rs	rust/crates/budget	kernel	7	6	0	0	0	0	0	0	0	1	6	0	fair_shares
-rust/crates/budget/src/shares.rs	rust/crates/budget	kernel+test	7	0	0	2	0	4	0	0	1	0	0	0	-
+rust/crates/budget/src/shares.rs	rust/crates/budget	kernel+test	8	0	0	4	0	0	0	2	2	0	0	0	-
 rust/crates/budget/src/traffic_lane.rs	rust/crates/budget	kernel+test	14	0	0	5	0	5	0	0	4	0	0	0	-
 rust/crates/budget/src/traffic_lane/lanes.rs	rust/crates/budget	kernel	11	8	1	0	0	0	0	0	0	2	9	0	traffic_lanes
 rust/crates/budget/tests/allocation_scope.rs	rust/crates/budget	test	6	0	0	0	0	0	0	0	6	0	0	0	-

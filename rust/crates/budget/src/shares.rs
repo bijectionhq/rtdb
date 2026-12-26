@@ -2,35 +2,36 @@
 
 use std::{collections::BTreeMap, sync::{Arc, Mutex, MutexGuard, PoisonError}};
 
+use crate::fair_share::{Places, holder_limit, return_place, take_place};
+
 /// The places each holder has in use: one holder leaves a quarter of them, rounded down, for all
 /// others, unless no other can exist. The limit itself is kept by its owner, such as a semaphore.
 pub struct Shares<K: Ord> {
-    used: Mutex<BTreeMap<K, usize>>,
+    used: Mutex<BTreeMap<K, Places>>,
     each: usize,
 }
 
 impl<K: Ord + Clone> Shares<K> {
     pub fn of(total: usize) -> Arc<Self> {
-        Arc::new(Self { used: Mutex::default(), each: crate::fair_share::holder_limit(total) })
+        Arc::new(Self { used: Mutex::new(BTreeMap::new()), each: holder_limit(total) })
     }
 
     /// The shares where only one holder can exist: it has every place, as a share protects nobody.
     pub fn of_one(total: usize) -> Arc<Self> {
-        Arc::new(Self { used: Mutex::default(), each: total })
+        Arc::new(Self { used: Mutex::new(BTreeMap::new()), each: total })
     }
 
     /// One more place for `holder`, returned when the result drops; none when its share is in use.
     pub fn take(self: &Arc<Self>, holder: K) -> Option<Share<K>> {
         let mut used = self.used();
-        let held = used.get(&holder).copied().unwrap_or(0);
-        let next = crate::fair_share::take_place(held, self.each)?;
+        let next = take_place(used.get(&holder).copied(), self.each)?;
         used.insert(holder.clone(), next);
         Some(Share { shares: Arc::clone(self), holder })
     }
 }
 
 impl<K: Ord> Shares<K> {
-    fn used(&self) -> MutexGuard<'_, BTreeMap<K, usize>> {
+    fn used(&self) -> MutexGuard<'_, BTreeMap<K, Places>> {
         self.used.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -48,8 +49,10 @@ impl<K: Ord> Drop for Share<K> {
     fn drop(&mut self) {
         let mut used = self.shares.used();
         if let Some(held) = used.get_mut(&self.holder) {
-            *held -= 1;
-            if *held == 0 { used.remove(&self.holder); }
+            match return_place(*held) {
+                Some(left) => *held = left,
+                None => { used.remove(&self.holder); }
+            }
         }
     }
 }
@@ -57,6 +60,24 @@ impl<K: Ord> Drop for Share<K> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_last_return_removes_the_holder() {
+        let empty = Shares::of_one(0);
+        assert!(empty.take("one").is_none());
+        assert_eq!(empty.holders(), 0);
+
+        let shares = Shares::of_one(2);
+        let first = shares.take("one").unwrap();
+        let second = shares.take("one").unwrap();
+        assert!(shares.take("one").is_none());
+        drop(first);
+        assert_eq!(shares.holders(), 1);
+        let again = shares.take("one").unwrap();
+        assert!(shares.take("one").is_none());
+        drop((again, second));
+        assert_eq!(shares.holders(), 0);
+    }
 
     #[test]
     fn a_holder_never_takes_every_place_and_returns_what_it_took() {

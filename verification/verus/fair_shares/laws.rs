@@ -4,9 +4,22 @@ use vstd::prelude::*;
 
 use rtdb_value::{coord::DatabaseId, tally::a_key_leaves};
 
-use crate::{fair_share::lacks, shares::MemoryShares, slots::{RequestSlots, reserved}};
+use crate::{fair_share::{Places, lacks, occupied, return_place, take_place}, shares::MemoryShares, slots::{RequestSlots, reserved}};
 
 verus! {
+
+/// A refusal or a grant followed by its return restores the count and the holder's membership.
+pub(crate) fn a_place_comes_back(entry: Option<Places>, limit: usize) -> (out: (bool, Option<Places>))
+    ensures
+        out.0 <==> occupied(entry) < limit,
+        occupied(out.1) == occupied(entry),
+        out.1 is None <==> entry is None,
+{
+    match take_place(entry, limit) {
+        None => (false, entry),
+        Some(grant) => (true, return_place(grant)),
+    }
+}
 
 // LAW FAIR-SHARES-1. While only the reserve is left, who has their share is refused and who lacks some of it gets the slot. A node
 // that was full and got one slot back is such a node.

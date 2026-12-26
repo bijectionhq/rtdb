@@ -26,6 +26,14 @@
       }
     },
     {
+      "paths": ["rust/crates/budget/src/shares.rs"],
+      "require": {
+        "shared and sole holders start empty with their own limit": "fn of\\(total: usize\\) -> Arc<Self> \\{\\s*Arc::new\\(Self \\{ used: Mutex::new\\(BTreeMap::new\\(\\)\\), each: holder_limit\\(total\\) \\}\\)\\s*\\}[\\s\\S]*?fn of_one\\(total: usize\\) -> Arc<Self> \\{\\s*Arc::new\\(Self \\{ used: Mutex::new\\(BTreeMap::new\\(\\)\\), each: total \\}\\)\\s*\\}",
+        "only a granted place updates the holder under the lock": "fn take\\([^{}]+\\{\\s*let mut used = self\\.used\\(\\);\\s*let next = take_place\\(used\\.get\\(&holder\\)\\.copied\\(\\), self\\.each\\)\\?;\\s*used\\.insert\\(holder\\.clone\\(\\), next\\);\\s*Some\\(Share \\{ shares: Arc::clone\\(self\\), holder \\}\\)\\s*\\}",
+        "dropping a place applies the returned count to its own holder": "fn drop\\(&mut self\\) \\{\\s*let mut used = self\\.shares\\.used\\(\\);\\s*if let Some\\(held\\) = used\\.get_mut\\(&self\\.holder\\) \\{\\s*match return_place\\(\\*held\\) \\{\\s*Some\\(left\\) => \\*held = left,\\s*None => \\{ used\\.remove\\(&self\\.holder\\); \\}\\s*\\}\\s*\\}\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/budget/src/qos.rs"],
       "require": {
         "a request leases exactly the database admitted by the governor": "fn admit_request\\([^{}]+\\{\\s*match self\\.slots\\(\\)\\.take\\(database\\) \\{\\s*Ok\\(\\(\\)\\) => Ok\\(QosLease \\{ governor: Arc::clone\\(self\\), database \\}\\),\\s*Err\\(refused\\) => Err\\(refusal\\(refused, database\\)\\),\\s*\\}\\s*\\}",
