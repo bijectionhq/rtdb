@@ -48,11 +48,19 @@ fn admission_proof_separation(is_local: bool)
 }
 
 /// Every valid boundary reconstructs the original bytes and fixes the next field's offset.
-fn nested_frame_round_trip(input: &[u8], width: usize) {
+fn nested_frame_round_trip<const N: usize>(input: &[u8], width: usize) {
     match crate::fields_rule::nested_frame(input, width) {
         Some((child, rest)) => {
             assert(child@.len() == width);
             assert(child@ + rest@ =~= input@);
+            match crate::admission_rule::exact_bytes::<N>(child) {
+                None => { assert(width != N); }
+                Some(value) => {
+                    assert(width == N);
+                    assert(value@ == child@);
+                    assert(value@ + rest@ =~= input@);
+                }
+            }
         },
         None => { assert(width > input@.len()); },
     }

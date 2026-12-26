@@ -508,6 +508,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "fixed_field_loses_contents": {
+      "defect": "The fixed-width decoder promises only the length of the decoded value.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "&& arr@ == bytes@,",
+          "replace": "&& arr@.len() == bytes@.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "nested_frame_round_trip",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }
