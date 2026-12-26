@@ -1,5 +1,6 @@
 //! Laws over the decisions that the four production callers take from their steps.
 
+use crate::{auth_step, bind_step, layout_visibility};
 use vstd::prelude::*;
 
 verus! {
@@ -28,7 +29,18 @@ proof fn a_day_between_two_that_fit_fits(earlier: i64, day: i64, later: i64)
 {
 }
 
+fn a_later_cut_still_sees_a_layout(id: u128, generation: u64, read: u64, later: u64)
+    requires read <= later,
+{
+    let before = layout_visibility::visible_layout(id, generation, read);
+    let after = layout_visibility::visible_layout(id, generation, later);
+    assert(before ==> after);
+    assert(!before && after ==> read < generation && generation <= later);
+}
 
-
+fn the_nil_id_names_no_enrollment(generation: u64, observed: u64) {
+    let unnamed = layout_visibility::visible_layout(0, generation, observed);
+    assert(!unnamed);
+}
 
 } // verus!

@@ -36,6 +36,8 @@
     "--verify-module",
     "layout_witness",
     "--verify-module",
+    "layout_visibility",
+    "--verify-module",
     "conflict_header",
     "--verify-module",
     "census_cursor",
@@ -87,7 +89,7 @@
     "laws"
   ],
   "required_functions": {
-    "proof::layout_witness::visible_layout": "rust/crates/typed/src/submit/reaction/layout/stored.rs",
+    "proof::layout_visibility::visible_layout": "rust/crates/typed/src/submit/reaction/layout/visibility.rs",
     "proof::laws::layout_witness_preserves_the_read": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::terminal_memo_layout": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::terminal_memo_round_trip": "verification/verus/canonical_codec/laws.rs",
@@ -130,8 +132,8 @@
     },
     "layout_omits_the_current_generation": {
       "defect": "A reader cannot see the layout installed at its own cut.",
-      "mutate": [{"file": "rust/crates/typed/src/submit/reaction/layout/stored.rs", "find": "id != 0 && generation != 0 && generation <= observed", "replace": "id != 0 && generation != 0 && generation < observed"}],
-      "expect": [{"file": "rust/crates/typed/src/submit/reaction/layout/stored.rs", "function": "visible_layout", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed/src/submit/reaction/layout/visibility.rs", "find": "id != 0 && generation != 0 && generation <= observed", "replace": "id != 0 && generation != 0 && generation < observed"}],
+      "expect": [{"file": "rust/crates/typed/src/submit/reaction/layout/visibility.rs", "function": "visible_layout", "category": "postcondition not satisfied"}]
     },
     "layout_swaps_cut_and_incarnation": {
       "defect": "The reader and writer agree on the wrong position of the read cut.",

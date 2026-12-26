@@ -26,6 +26,8 @@ pub mod birth_root;
 pub mod family_birth;
 #[path = "../../../rust/crates/typed/src/submit/reaction/layout/stored.rs"]
 pub mod layout_witness;
+#[path = "../../../rust/crates/typed/src/submit/reaction/layout/visibility.rs"]
+mod layout_visibility;
 #[path = "../../../rust/crates/typed/src/reservation/stored.rs"]
 pub mod conflict_header;
 #[path = "../../../rust/crates/typed/src/place_census/stored.rs"]

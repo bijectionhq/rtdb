@@ -8,6 +8,8 @@ use crate::changes::lanes::{LaneCount, Layout};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod visibility;
 
 pub struct LayoutRead {
     pub cut: TimedCut,
@@ -50,7 +52,7 @@ impl LayoutWitness {
             read_image(bytes).map_err(|_| LayoutToken::invalid())?;
         let (observed, id, generation) = (Version(observed), Uuid::from_bytes(id), Version(generation));
         let count = LaneCount::try_from(count).map_err(|_| LayoutToken::invalid())?;
-        if !stored::visible_layout(id.as_u128(), generation.0, observed.0) {
+        if !visibility::visible_layout(id.as_u128(), generation.0, observed.0) {
             return Err(LayoutToken::invalid());
         }
         Ok(Self { incarnation, observed, principal, id, layout: Layout { generation, count } })
@@ -78,6 +80,8 @@ mod tests {
         assert!(LayoutWitness::decode(&[&bytes[..], &[0]].concat()).is_err());
         let exact = LayoutWitness { layout: Layout { generation: Version(9), count }, ..witness.clone() };
         assert_eq!(LayoutWitness::decode(&exact.encode()).unwrap().layout.generation, witness.observed);
+        let last = LayoutWitness { observed: Version(u64::MAX), ..exact };
+        assert_eq!(LayoutWitness::decode(&last.encode()).unwrap().layout.generation, witness.observed);
         let unnamed = LayoutWitness { id: Uuid::nil(), ..witness.clone() };
         assert!(LayoutWitness::decode(&unnamed.encode()).is_err());
         let zero = LayoutWitness { layout: Layout { generation: Version(0), count }, ..witness.clone() };

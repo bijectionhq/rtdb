@@ -32,9 +32,7 @@
     "proof::cells_step::naming_of": "rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs",
     "proof::cells_step::qualified": "rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs",
     "proof::cells_step::is_bounded": "rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs",
-    "proof::layout_step::is_named": "rust/crates/typed/src/submit/reaction/layout_step.rs",
-    "proof::layout_step::is_seen": "rust/crates/typed/src/submit/reaction/layout_step.rs",
-    "proof::layout_step::is_admitted": "rust/crates/typed/src/submit/reaction/layout_step.rs",
+    "proof::layout_visibility::visible_layout": "rust/crates/typed/src/submit/reaction/layout/visibility.rs",
     "proof::laws::nothing_is_passed_before_the_header": "verification/verus/w26_c05_steps/laws.rs",
     "proof::laws::a_value_ends_with_its_cookie": "verification/verus/w26_c05_steps/laws.rs",
     "proof::laws::a_day_between_two_that_fit_fits": "verification/verus/w26_c05_steps/laws.rs",
@@ -43,6 +41,16 @@
     "proof::laws::the_nil_id_names_no_enrollment": "verification/verus/w26_c05_steps/laws.rs"
   },
   "controls": {
+    "a_later_cut_checks_the_wrong_generation": {
+      "defect": "The later observation compares the read cut with the generation in reverse.",
+      "mutate": [{"file":"verification/verus/w26_c05_steps/laws.rs","find":"visible_layout(id, generation, later)","replace":"visible_layout(id, later, generation)"}],
+      "expect": [{"file":"verification/verus/w26_c05_steps/laws.rs","function":"a_later_cut_still_sees_a_layout","category":"assertion failed"}]
+    },
+    "a_nil_witness_claims_the_first_id": {
+      "defect": "An unnamed witness uses the first nonzero id.",
+      "mutate": [{"file":"verification/verus/w26_c05_steps/laws.rs","find":"visible_layout(0, generation, observed)","replace":"visible_layout(1, generation, observed)"}],
+      "expect": [{"file":"verification/verus/w26_c05_steps/laws.rs","function":"the_nil_id_names_no_enrollment","category":"assertion failed"}]
+    },
     "w26_c05_auth_is_blank": {
       "defect": "Takes a tab for a part of a name.",
       "mutate": [
