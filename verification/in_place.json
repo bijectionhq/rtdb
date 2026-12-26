@@ -38323,6 +38323,7 @@
         "rtdb_net::net_step::tick_window": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::peer_window": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::live_peer": "rust/crates/net/src/net_step.rs",
+        "rtdb_net::net_step::ephemeral": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::may_dial": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::names_endpoint": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::names_memory": "rust/crates/net/src/net_step.rs",
@@ -38391,6 +38392,12 @@
           "file": "rust/crates/net/src/net_step.rs",
           "find": "        None => false,",
           "replace": "        None => true,"
+        },
+        "w16_c03_net_ephemeral": {
+          "function": "rtdb_net::net_step::ephemeral",
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "n == 0 || (n >= 2",
+          "replace": "n == 0 || (n > 2"
         },
         "w16_c03_net_may_dial": {
           "function": "rtdb_net::net_step::may_dial",

@@ -2916,13 +2916,13 @@ rust/crates/native-api/src/grpc/session_service_step.rs	rust/crates/native-api	k
 rust/crates/native-api/src/native_fields.rs	rust/crates/native-api	kernel	8	8	0	0	0	0	0	0	0	0	8	0	told
 rust/crates/native-api/src/transact.rs	rust/crates/native-api	kernel+test	53	0	0	0	0	1	0	36	16	0	0	0	-
 rust/crates/native-api/src/transact_step.rs	rust/crates/native-api	kernel	19	10	0	0	0	0	0	0	0	9	10	0	w16_c09_steps
-rust/crates/net/src/contract.rs	rust/crates/net	test	26	0	0	0	0	0	0	0	26	0	0	0	-
+rust/crates/net/src/contract.rs	rust/crates/net	test	27	0	0	0	0	0	0	0	27	0	0	0	-
 rust/crates/net/src/faulty.rs	rust/crates/net	out-of-scope	10	0	0	0	0	0	0	0	10	0	0	0	-
 rust/crates/net/src/lib.rs	rust/crates/net	kernel	44	0	0	10	0	2	8	23	0	1	0	0	-
 rust/crates/net/src/listen.rs	rust/crates/net	kernel+test	31	0	0	4	0	5	6	7	8	1	0	0	-
 rust/crates/net/src/listen/listen_step.rs	rust/crates/net	kernel	8	7	0	0	0	0	0	0	0	1	7	0	listen_step
-rust/crates/net/src/memory.rs	rust/crates/net	kernel	8	0	0	3	0	3	0	2	0	0	0	0	-
-rust/crates/net/src/net_step.rs	rust/crates/net	kernel	11	9	2	0	0	0	0	0	0	0	11	0	w16_c03_steps
+rust/crates/net/src/memory.rs	rust/crates/net	kernel	8	0	0	3	0	2	0	3	0	0	0	0	-
+rust/crates/net/src/net_step.rs	rust/crates/net	kernel	12	10	2	0	0	0	0	0	0	0	12	0	w16_c03_steps
 rust/crates/net/src/tcp.rs	rust/crates/net	kernel+test	17	0	0	5	0	0	2	9	1	0	0	0	-
 rust/crates/net/src/tls/mod.rs	rust/crates/net	kernel	10	0	0	1	0	1	2	5	0	1	0	0	-
 rust/crates/net/src/tls/pem.rs	rust/crates/net	kernel+test	7	0	0	0	0	2	0	1	4	0	0	0	-

@@ -112,3 +112,14 @@ pub(crate) fn names_memory(len: usize) -> bool {
 pub(crate) fn may_dial(left_nanos: u128) -> bool {
     left_nanos > 0
 }
+
+/// Only the unnamed address and names ending in the literal port suffix ":0" request allocation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> name@.len() == 0 || (name@.len() >= 2
+        && name@[name@.len() - 2] == 58 && name@[name@.len() - 1] == 48),
+))]
+#[allow(clippy::indexing_slicing, reason = "The length guard covers both trailing bytes.")]
+pub(crate) fn ephemeral(name: &[u8]) -> bool {
+    let n = name.len();
+    n == 0 || (n >= 2 && name[n - 2] == 58 && name[n - 1] == 48)
+}

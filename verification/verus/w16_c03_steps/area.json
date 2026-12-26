@@ -6,6 +6,7 @@
     "rust/crates/adapter-server/src/cell/heads/route/footprint.rs",
     "rust/crates/cell/src/lifecycle/desk/admission.rs",
     "rust/crates/net/src/lib.rs",
+    "rust/crates/net/src/memory.rs",
     "rust/crates/xtql/src/ast.rs"
   ],
   "flags": [
@@ -40,6 +41,7 @@
     "proof::net_step::reserved": "rust/crates/net/src/net_step.rs",
     "proof::net_step::names_endpoint": "rust/crates/net/src/net_step.rs",
     "proof::net_step::names_memory": "rust/crates/net/src/net_step.rs",
+    "proof::net_step::ephemeral": "rust/crates/net/src/net_step.rs",
     "proof::net_step::may_dial": "rust/crates/net/src/net_step.rs",
     "proof::ast_step::slot": "rust/crates/xtql/src/ast_step.rs",
     "proof::ast_step::needed": "rust/crates/xtql/src/ast_step.rs",
@@ -459,6 +461,23 @@
         {
           "file": "rust/crates/net/src/net_step.rs",
           "function": "names_memory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_net_ephemeral": {
+      "defect": "A bare :0 binds a fixed name instead of allocating one.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "n == 0 || (n >= 2",
+          "replace": "n == 0 || (n > 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "ephemeral",
           "category": "postcondition not satisfied"
         }
       ]

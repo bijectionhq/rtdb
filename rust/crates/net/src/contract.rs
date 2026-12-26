@@ -660,3 +660,13 @@ fn peer_poll_requires_all_three_clocks_to_stay_in_bounds() {
     assert!(!peer_window(9, 10, false, -1, 0));
     assert!(!peer_window(9, 10, true, 0, 0));
 }
+
+#[test]
+fn memory_allocation_requires_an_empty_name_or_exact_zero_port_suffix() {
+    for name in ["", ":0", "db:0", "[::1]:0", "π:0"] {
+        assert!(crate::net_step::ephemeral(name.as_bytes()));
+    }
+    for name in ["0", ":", "db:00", "db:01", "π0", "db:0 "] {
+        assert!(!crate::net_step::ephemeral(name.as_bytes()));
+    }
+}

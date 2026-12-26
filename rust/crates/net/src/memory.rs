@@ -92,7 +92,7 @@ impl Network for MemoryNetwork {
             NetAddress::Memory(name) => name,
             NetAddress::Tcp(socket) => socket.to_string(),
         };
-        let name = if raw_name.is_empty() || raw_name.ends_with(":0") {
+        let name = if crate::net_step::ephemeral(raw_name.as_bytes()) {
             let seq = self.board.next_ephemeral.fetch_add(1, Ordering::Relaxed);
             format!("ephemeral-{seq}")
         } else {
