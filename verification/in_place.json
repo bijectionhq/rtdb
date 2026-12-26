@@ -58906,6 +58906,9 @@
         "rtdb_lang::regex_work::capture_digit": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::capture_prefix": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::charge_search": "rust/crates/lang/src/regex_work.rs",
+        "rtdb_lang::regex_work::compile_plan": "rust/crates/lang/src/regex_work.rs",
+        "rtdb_lang::regex_work::next_match": "rust/crates/lang/src/regex_work.rs",
+        "rtdb_lang::regex_work::syntax_code": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::compile_scratch": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::empty_match": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::extend_capture": "rust/crates/lang/src/regex_work.rs",
@@ -59547,6 +59550,24 @@
           "file": "rust/crates/lang/src/regex_work.rs",
           "find": "else { return None; }",
           "replace": "else { return Some(next); }"
+        },
+        "regex_work_one_capture_table": {
+          "function": "rtdb_lang::regex_work::compile_plan",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "per_capture: 2 * nfa,",
+          "replace": "per_capture: nfa,"
+        },
+        "regex_work_invalid_nesting": {
+          "function": "rtdb_lang::regex_work::syntax_code",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "SyntaxFault::NestLimit => limit,",
+          "replace": "SyntaxFault::NestLimit => invalid,"
+        },
+        "regex_work_consume_input_once": {
+          "function": "rtdb_lang::regex_work::next_match",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "None => (Some(end), true),",
+          "replace": "None => (None, true),"
         },
         "regex_work_binary_like_bytes": {
           "function": "rtdb_lang::regex_work::binary_like_bytes",

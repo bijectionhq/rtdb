@@ -16,15 +16,15 @@ use rtdb_value::{
 
 use crate::errors::{INVALID_PATTERN, INVALID_REPLACEMENT, PATTERN_LIMIT, UNSUPPORTED_CONSTRUCT};
 use crate::regex_step::unmatched_start;
-use crate::regex_work::{Reference, charge_search, reference, replacement_flags, search_budget};
+use crate::regex_work::{
+    Reference, SyntaxFault, charge_search, compile_plan, next_match, reference,
+    replacement_flags, search_budget, syntax_code,
+};
 
 pub use crate::regex_step::bytes_like;
 pub use crate::regex_work::PATTERN_BYTES;
 
-const QUERY_NFA_LIMIT: usize = 256 * 1024;
-const QUERY_DFA_LIMIT: usize = 64 * 1024;
 const QUERY_NEST_LIMIT: u32 = 128;
-const QUERY_PROGRAM_BYTES: usize = 2 * (QUERY_NFA_LIMIT + QUERY_DFA_LIMIT);
 
 /// XTQL `like` over BINARY applies the wildcard substitutions to the hexadecimal text.
 pub fn binary_like(input: &[u8], pattern: &[u8], allocation: &AllocationScope) -> Result<bool> {
@@ -64,28 +64,28 @@ pub struct RegexProgram {
 impl RegexProgram {
     pub fn compile(pattern: &str, flags: &str, allocation: &AllocationScope) -> Result<Self> {
         let flags = RegexFlags::parse(flags)?;
-        let scratch_bytes = crate::regex_work::compile_scratch(pattern.len())
+        let plan = compile_plan(pattern.len())
             .ok_or_else(|| pattern_limit("Pattern exceeds 64 KiB"))?;
 
-        let mut reservation = allocation.memory_budget().reserve(QUERY_PROGRAM_BYTES)?;
+        let mut reservation = allocation.memory_budget().reserve(plan.program)?;
         let scratch = allocation.scratch();
-        scratch.reserve(scratch_bytes)?;
+        scratch.reserve(plan.scratch)?;
         let regex = RegexBuilder::new(pattern)
             .case_insensitive(flags.case_insensitive)
             .dot_matches_new_line(flags.dot_matches_new_line)
             .multi_line(flags.multi_line)
             .ignore_whitespace(flags.ignore_whitespace)
             .nest_limit(QUERY_NEST_LIMIT)
-            .size_limit(QUERY_NFA_LIMIT)
-            .dfa_size_limit(QUERY_DFA_LIMIT)
+            .size_limit(plan.nfa)
+            .dfa_size_limit(plan.dfa)
             .build()
             .map_err(|error| compile_error(pattern, flags, error))?;
 
         // The PikeVM fallback lazily allocates two tables of capture offsets per NFA state.
-        let capture_cache = checked_mul(2 * QUERY_NFA_LIMIT, regex.captures_len())?;
+        let capture_cache = checked_mul(plan.per_capture, regex.captures_len())?;
         Arc::get_mut(&mut reservation)
             .ok_or_else(|| pattern_limit("A regex reservation is already shared"))?
-            .cover(checked_add(QUERY_PROGRAM_BYTES, capture_cache)?)?;
+            .cover(checked_add(plan.program, capture_cache)?)?;
         Ok(Self {
             regex,
             _reservation: reservation,
@@ -108,13 +108,13 @@ fn compile_error(pattern: &str, flags: RegexFlags, error: ::regex::Error) -> Ano
         .nest_limit(QUERY_NEST_LIMIT)
         .build()
         .parse(pattern);
-    let code = match parsed.as_ref().err().map(|error| error.kind()) {
-        Some(ErrorKind::UnsupportedBackreference | ErrorKind::UnsupportedLookAround) => {
-            UNSUPPORTED_CONSTRUCT
-        }
-        Some(ErrorKind::NestLimitExceeded(_)) => PATTERN_LIMIT,
-        _ => INVALID_PATTERN,
+    let fault = match parsed.as_ref().err().map(|error| error.kind()) {
+        Some(ErrorKind::UnsupportedBackreference) => SyntaxFault::Backreference,
+        Some(ErrorKind::UnsupportedLookAround) => SyntaxFault::LookAround,
+        Some(ErrorKind::NestLimitExceeded(_)) => SyntaxFault::NestLimit,
+        _ => SyntaxFault::Other,
     };
+    let code = syntax_code(fault, UNSUPPORTED_CONSTRUCT, PATTERN_LIMIT, INVALID_PATTERN);
     Anomaly::from_code(code, error.to_string())
 }
 
@@ -169,14 +169,10 @@ impl<'a> CompiledReplacement<'a> {
             let Some(found) = regex.captures_read_at(&mut captures, text, start) else {
                 break;
             };
-            if found.is_empty() {
-                let width = text[found.end()..].chars().next().map_or(0, char::len_utf8);
-                let (next, emit) = crate::regex_work::empty_match(found.end(), width, last);
-                resume = next;
-                if !emit { continue; }
-            } else {
-                resume = Some(found.end());
-            }
+            let width = found.is_empty().then(|| text[found.end()..].chars().next().map_or(0, char::len_utf8));
+            let (next, emit) = next_match(found.end(), width, last);
+            resume = next;
+            if !emit { continue; }
 
             // Template errors are observable only when the pattern matches.
             let parts = match &parts {
@@ -346,6 +342,17 @@ mod tests {
         let error = RegexProgram::compile("(a)", "", &tight).unwrap_err();
         assert!(error.is(&Kind::Busy(BusyKind::ResourceExhausted)));
         assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn syntax_refusals_distinguish_unsupported_features_and_nesting() {
+        let scope = AllocationScope::new(&MemoryBudget::new(1 << 22)).unwrap();
+        for pattern in [r"(x)\1", "(?=x)"] {
+            assert_eq!(RegexProgram::compile(pattern, "", &scope).unwrap_err().code, UNSUPPORTED_CONSTRUCT);
+        }
+        assert_eq!(RegexProgram::compile("(", "", &scope).unwrap_err().code, INVALID_PATTERN);
+        let nested = format!("{}x{}", "(".repeat(129), ")".repeat(129));
+        assert_eq!(RegexProgram::compile(&nested, "", &scope).unwrap_err().code, PATTERN_LIMIT);
     }
 
     #[test]

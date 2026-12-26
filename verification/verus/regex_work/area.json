@@ -1,8 +1,11 @@
 {
-  "summary": "REGEXP_REPLACE accepts one optional text argument. Both introducers admit decimal references up to the last defined capture prefix. Only a dollar introduces a name, ending at the first closing brace. Each admitted regex flag preserves every earlier bit. Each search consumes its full suffix and end position from the capped linear allowance. The caller supplies lengths, match offsets, text projection and the compiled capture names.",
+  "summary": "Compilation binds scratch, automaton sizes and both capture tables, and syntax refusals distinguish unsupported constructs and nesting limits. A consuming match resumes at its end while an empty one advances one scalar and suppresses a duplicate endpoint. REGEXP_REPLACE accepts one optional text argument. Both introducers admit decimal references up to the last defined capture prefix. Only a dollar introduces a name, ending at the first closing brace. Each admitted regex flag preserves every earlier bit. Each search consumes its full suffix and end position from the capped linear allowance. The caller supplies lengths, match offsets, text projection and the compiled capture names.",
   "caller_sources": ["rust/crates/lang/src/regex.rs"],
   "flags": ["--no-external-by-default"],
   "required_functions": {
+    "proof::regex_work::compile_plan": "rust/crates/lang/src/regex_work.rs",
+    "proof::regex_work::next_match": "rust/crates/lang/src/regex_work.rs",
+    "proof::regex_work::syntax_code": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::compile_scratch": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::capture_digit": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::capture_prefix": "rust/crates/lang/src/regex_work.rs",
@@ -18,6 +21,45 @@
     "proof::regex_work::charge_search": "rust/crates/lang/src/regex_work.rs"
   },
   "controls": {
+    "one_capture_table": {
+      "defect": "Fund one capture table per NFA state instead of two.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "find": "per_capture: 2 * nfa,",
+        "replace": "per_capture: nfa,"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "function": "compile_plan",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "invalid_nesting": {
+      "defect": "A valid, deeply nested expression is reported as malformed.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "find": "SyntaxFault::NestLimit => limit,",
+        "replace": "SyntaxFault::NestLimit => invalid,"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "function": "syntax_code",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "consume_input_once": {
+      "defect": "Stop searching after the first consuming match.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "find": "None => (Some(end), true),",
+        "replace": "None => (None, true),"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "function": "next_match",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "accept_extra_replacement_options": {
       "defect": "Silently ignore an occurrence after the flags.",
       "mutate": [{

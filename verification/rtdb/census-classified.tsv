@@ -19955,6 +19955,8 @@ rust/crates/lang/src/pg_catalog.rs	table_oid	shell	uses the allocated OID or com
 rust/crates/lang/src/pg_catalog.rs	writes_relation	shell	forwards relation access to the optional catalog
 rust/crates/lang/src/pg_catalog.rs	writes_schema	shell	forwards schema access to the optional catalog
 rust/crates/lang/src/regex.rs	append	shell	Reserves the difference from replacement_capacity before appending text to the string
+rust/crates/lang/src/regex.rs	compile	shell	Applies compile_plan and parsed flags to RegexBuilder and reserves the planned scratch, program and per-capture bytes using checked budget arithmetic.
+rust/crates/lang/src/regex.rs	compile_error	shell	Translates the engine size failure directly, projects the parser error into SyntaxFault and attaches syntax_code to the diagnostic.
 rust/crates/lang/src/regex.rs	for_call	shell	Projects the optional text from the first tail value, passes the arity to replacement_flags and compiles the admitted pattern and flags.
 rust/crates/lang/src/regex.rs	invalid_replacement	shell	Attaches INVALID_REPLACEMENT to the supplied wording
 rust/crates/lang/src/regex.rs	is_match	shell	Calls the compiled regex engine directly

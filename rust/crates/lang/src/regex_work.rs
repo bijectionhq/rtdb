@@ -18,6 +18,50 @@ pub(crate) fn compile_scratch(bytes: usize) -> Option<usize> {
     if bytes > PATTERN_BYTES { None } else { Some(bytes * 64) }
 }
 
+/// The compiler holds two copies of its automata and the PikeVM may allocate
+/// two capture tables per NFA state.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct CompilePlan {
+    pub(crate) scratch: usize,
+    pub(crate) program: usize,
+    pub(crate) per_capture: usize,
+    pub(crate) nfa: usize,
+    pub(crate) dfa: usize,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> bytes <= 65536,
+    out matches Some(plan) ==> (
+        plan.scratch == 64 * bytes && plan.nfa == 262144 && plan.dfa == 65536
+        && plan.program == 2 * (plan.nfa + plan.dfa) && plan.per_capture == 2 * plan.nfa
+    ),
+))]
+pub(crate) fn compile_plan(bytes: usize) -> Option<CompilePlan> {
+    let scratch = match compile_scratch(bytes) { Some(size) => size, None => return None };
+    let nfa = 256usize * 1024;
+    let dfa = 64usize * 1024;
+    Some(CompilePlan { scratch, program: 2 * (nfa + dfa), per_capture: 2 * nfa, nfa, dfa })
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum SyntaxFault { Backreference, LookAround, NestLimit, Other }
+
+/// A parser limit is distinct from an unsupported feature and malformed syntax.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    ((fault is Backreference) || (fault is LookAround)) ==> out == unsupported,
+    fault is NestLimit ==> out == limit,
+    fault is Other ==> out == invalid,
+))]
+pub(crate) fn syntax_code<T>(fault: SyntaxFault, unsupported: T, limit: T, invalid: T) -> T {
+    match fault {
+        SyntaxFault::Backreference | SyntaxFault::LookAround => unsupported,
+        SyntaxFault::NestLimit => limit,
+        SyntaxFault::Other => invalid,
+    }
+}
+
 /// REGEXP_REPLACE admits only an optional text flag argument after its template.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     arity == 0 ==> out == Some(empty),
@@ -127,6 +171,23 @@ pub(crate) fn empty_match(end: usize, width: usize, last: Option<usize>) -> (Opt
     let next = if width == 0 { None } else { end.checked_add(width) };
     let emit = match last { Some(previous) => previous != end, None => true };
     (next, emit)
+}
+
+/// Consuming matches resume at their end, even if they immediately follow another.
+/// For an empty match the caller supplies the width of the following scalar or zero at EOF.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    empty_width is None ==> out == (Some(end), true),
+    empty_width matches Some(width) ==> (
+        ((out.0 is Some) <==> (width > 0 && end + width <= usize::MAX))
+        && (out.0 matches Some(next) ==> next > end && next == end + width)
+        && (out.1 <==> last != Some(end))
+    ),
+))]
+pub(crate) fn next_match(end: usize, empty_width: Option<usize>, last: Option<usize>) -> (Option<usize>, bool) {
+    match empty_width {
+        Some(width) => empty_match(end, width, last),
+        None => (Some(end), true),
+    }
 }
 
 #[cfg(verus_keep_ghost)]
@@ -311,7 +372,21 @@ mod tests {
     }
 
     #[test]
+    fn matching_resumes_at_the_next_possible_utf8_boundary() {
+        assert_eq!(next_match(1, None, Some(0)), (Some(1), true));
+        assert_eq!(next_match(1, Some(4), Some(1)), (Some(5), false));
+        assert_eq!(next_match(1, Some(4), None), (Some(5), true));
+        assert_eq!(next_match(5, Some(0), Some(1)), (None, true));
+        assert_eq!(next_match(5, Some(0), Some(5)), (None, false));
+    }
+
+    #[test]
     fn the_last_admitted_pattern_reserves_four_mib() {
+        let plan = compile_plan(PATTERN_BYTES).unwrap();
+        assert_eq!((plan.nfa, plan.dfa), (262_144, 65_536));
+        assert_eq!((plan.program, plan.per_capture), (655_360, 524_288));
+        assert_eq!(plan.scratch, 4_194_304);
+        assert!(compile_plan(PATTERN_BYTES + 1).is_none());
         assert_eq!(compile_scratch(0), Some(0));
         assert_eq!(compile_scratch(65_536), Some(4_194_304));
         assert_eq!(compile_scratch(65_537), None);
