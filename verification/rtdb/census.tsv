@@ -4948,7 +4948,7 @@ rust/crates/value/src/interval_step.rs	rust/crates/value	kernel	2	0	2	0	0	0	0	0	
 rust/crates/value/src/junction.rs	rust/crates/value	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	-
 rust/crates/value/src/key_bounds.rs	rust/crates/value	kernel+test	8	1	6	0	0	0	0	0	1	0	7	0	capability_chain;capability_narrowing;range_change
 rust/crates/value/src/key_order.rs	rust/crates/value	kernel+test	4	0	3	0	0	0	0	0	1	0	3	0	-
-rust/crates/value/src/key_range.rs	rust/crates/value	kernel+test	15	2	2	5	0	1	0	3	2	0	4	0	capability_chain;capability_narrowing
+rust/crates/value/src/key_range.rs	rust/crates/value	kernel+test	17	4	2	5	0	0	0	3	3	0	6	0	capability_chain;capability_narrowing
 rust/crates/value/src/keyed.rs	rust/crates/value	kernel+test	44	7	2	1	0	14	0	7	13	0	7	14	census_rows;keyed_index;missed_erases;named_versions;one_table;read_pieces;receipt_published;retirement_names
 rust/crates/value/src/keyed_index.rs	rust/crates/value	kernel+test	7	4	0	0	0	0	0	0	3	0	4	0	keyed_index
 rust/crates/value/src/keyed_step.rs	rust/crates/value	kernel	5	4	0	0	0	0	0	0	0	1	4	0	w16_c04_steps;w19_c03_steps

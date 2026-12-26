@@ -122,7 +122,13 @@ impl<'a> KeyBounds<'a> {
 
     /// The bounds of the keys that both ranges hold, or `None` where they share none.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
-        Some(shared) => shared.proper() && forall|key: Seq<u8>| #[trigger] shared.holds(key) == (self.holds(key) && other.holds(key)),
+        Some(shared) => {
+            &&& shared.proper()
+            &&& shared.low == self.low || shared.low == other.low
+            &&& shared.high == self.high || shared.high == other.high
+            &&& (shared.high == None) == (self.high == None && other.high == None)
+            &&& forall|key: Seq<u8>| #[trigger] shared.holds(key) == (self.holds(key) && other.holds(key))
+        },
         None => forall|key: Seq<u8>| !(#[trigger] self.holds(key) && other.holds(key)),
     }))]
     pub fn shared(self, other: Self) -> Option<Self> {

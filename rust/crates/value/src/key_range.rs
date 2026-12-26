@@ -110,6 +110,67 @@ impl KeyRange {
         if bounds.is_proper() { Some(range) } else { None }
     }
 
+    /// Copy the two borrowed endpoints without changing the set of keys.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.low() == shared.low@,
+        match shared.high {
+            Some(end) => out.high() == Some(end@),
+            None => out.high() == None,
+        },
+        forall|key: Seq<u8>| #[trigger] out.holds(key) == shared.holds(key),
+    ))]
+    fn own_shared(shared: KeyBounds<'_>) -> Self {
+        let mut start = Vec::with_capacity(shared.low.len());
+        start.extend_from_slice(shared.low);
+        let end = match shared.high {
+            Some(high) => {
+                let mut stop = Vec::with_capacity(high.len());
+                stop.extend_from_slice(high);
+                Some(stop)
+            }
+            None => None,
+        };
+        Self { start, end }
+    }
+
+    /// The range of the keys that both hold, or `None` where they share none ([`KeyBounds::shared`]).
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+        Some(range) => {
+            &&& range.holds(range.low())
+            &&& range.low() == self.low() || range.low() == other.low()
+            &&& range.high() == self.high() || range.high() == other.high()
+            &&& (range.high() == None) == (self.high() == None && other.high() == None)
+            &&& forall|key: Seq<u8>| #[trigger] range.holds(key) == (self.holds(key) && other.holds(key))
+        },
+        None => forall|key: Seq<u8>| !(#[trigger] self.holds(key) && other.holds(key)),
+    }))]
+    pub fn intersect(&self, other: &Self) -> Option<Self> {
+        let left = self.bounds();
+        let right = other.bounds();
+        match left.shared(right) {
+            None => {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert forall|key: Seq<u8>| !(#[trigger] self.holds(key) && other.holds(key)) by {
+                        assert(!(left.holds(key) && right.holds(key)));
+                    }
+                }
+                None
+            }
+            Some(shared) => {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    lex::order(shared.low@, shared.low@);
+                    assert(shared.holds(shared.low@));
+                    assert forall|key: Seq<u8>| #[trigger] shared.holds(key) == (self.holds(key) && other.holds(key)) by {
+                        assert(shared.holds(key) == (left.holds(key) && right.holds(key)));
+                    }
+                }
+                Some(Self::own_shared(shared))
+            }
+        }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.holds(key@)))]
     pub fn contains(&self, key: &[u8]) -> bool {
         !matches!(lex_native::compare(key, self.start.as_slice()), Ordering::Less) && match &self.end {
@@ -173,12 +234,6 @@ impl KeyRange {
     pub fn end(&self) -> Option<&[u8]> {
         self.end.as_deref()
     }
-
-    /// The range of the keys that both hold, or `None` where they share none ([`KeyBounds::shared`]).
-    pub fn intersect(&self, other: &Self) -> Option<Self> {
-        let shared = self.bounds().shared(other.bounds())?;
-        Some(Self { start: shared.low.to_vec(), end: shared.high.map(<[u8]>::to_vec) })
-    }
 }
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
@@ -234,6 +289,22 @@ mod tests {
         assert!(serde_json::from_value::<KeyRange>(serde_json::json!({"start": start, "end": stop})).is_err());
         assert!(KeyRange::bounded(Vec::new(), Vec::new()).is_err());
         assert!(KeyRange::new(Vec::new(), None).unwrap().contains(&[]));
+    }
+
+    #[test]
+    fn intersection_keeps_the_later_start_and_the_earlier_present_end() {
+        let left = KeyRange::bounded(vec![1], vec![1, 0]).unwrap();
+        let touching = KeyRange::new(vec![1, 0], None).unwrap();
+        assert_eq!(left.intersect(&touching), None);
+        assert_eq!(touching.intersect(&left), None);
+
+        let all = KeyRange::new(vec![], None).unwrap();
+        let right = KeyRange::bounded(vec![1], vec![2]).unwrap();
+        let expected = KeyRange::bounded(vec![1, 0], vec![2]).unwrap();
+        assert_eq!(right.intersect(&touching), Some(expected.clone()));
+        assert_eq!(touching.intersect(&right), Some(expected));
+        assert_eq!(all.intersect(&touching), Some(touching.clone()));
+        assert_eq!(touching.intersect(&all), Some(touching));
     }
 
     #[test]

@@ -94286,6 +94286,8 @@
         "rtdb_value::key_range::KeyRange::checked": "rust/crates/value/src/key_range.rs",
         "rtdb_value::key_range::KeyRange::contains": "rust/crates/value/src/key_range.rs",
         "rtdb_value::key_range::KeyRange::covers": "rust/crates/value/src/key_range.rs",
+        "rtdb_value::key_range::KeyRange::intersect": "rust/crates/value/src/key_range.rs",
+        "rtdb_value::key_range::KeyRange::own_shared": "rust/crates/value/src/key_range.rs",
         "rtdb_value::key_range::a_spanned_key_is_held": "rust/crates/value/src/key_range.rs",
         "rtdb_value::keyed::alter": "rust/crates/value/src/keyed.rs",
         "rtdb_value::keyed::change_one": "rust/crates/value/src/keyed.rs",
@@ -97743,6 +97745,18 @@
           "file": "rust/crates/value/src/retry_identity/minted_step.rs",
           "find": "if horizon < 0 { 0 } else { horizon }",
           "replace": "horizon"
+        },
+        "key_range_loses_an_overlap": {
+          "function": "rtdb_value::key_range::KeyRange::intersect",
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "Some(Self::own_shared(shared))",
+          "replace": "None"
+        },
+        "key_range_copies_the_start_twice": {
+          "function": "rtdb_value::key_range::KeyRange::own_shared",
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "stop.extend_from_slice(high);",
+          "replace": "stop.extend_from_slice(shared.low);"
         },
         "key_range_drops_an_end": {
           "function": "rtdb_value::key_range::KeyRange::bounds",

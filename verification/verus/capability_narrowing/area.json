@@ -16,8 +16,11 @@
     "proof::narrowing::delegation_stands": "rust/crates/trust/src/capability/narrowing.rs",
     "proof::narrowing::leaf_stands": "rust/crates/trust/src/capability/narrowing.rs",
     "proof::key_bounds::KeyBounds::is_proper": "rust/crates/value/src/key_bounds.rs",
+    "proof::key_bounds::KeyBounds::shared": "rust/crates/value/src/key_bounds.rs",
     "proof::key_range::KeyRange::bounds": "rust/crates/value/src/key_range.rs",
     "proof::key_range::KeyRange::checked": "rust/crates/value/src/key_range.rs",
+    "proof::key_range::KeyRange::own_shared": "rust/crates/value/src/key_range.rs",
+    "proof::key_range::KeyRange::intersect": "rust/crates/value/src/key_range.rs",
     "proof::key_range::KeyRange::contains": "rust/crates/value/src/key_range.rs",
     "proof::key_range::KeyRange::covers": "rust/crates/value/src/key_range.rs",
     "proof::key_range::a_spanned_key_is_held": "rust/crates/value/src/key_range.rs",
@@ -29,6 +32,42 @@
     "proof::laws::no_leaf_holds_what_a_link_above_does_not": "verification/verus/capability_narrowing/laws.rs"
   },
   "controls": {
+    "overlap_returns_the_entire_left_input": {
+      "defect": "Once any overlap exists, even the keys outside the right range are returned.",
+      "mutate": [
+        {"file": "rust/crates/value/src/key_bounds.rs", "find": "if shared.is_proper() { Some(shared) } else { None }", "replace": "if shared.is_proper() { Some(self) } else { None }"}
+      ],
+      "expect": [
+        {"file": "rust/crates/value/src/key_bounds.rs", "function": "shared", "category": "postcondition not satisfied"}
+      ]
+    },
+    "intersection_drops_the_start": {
+      "defect": "The owned intersection silently starts at the empty key.",
+      "mutate": [
+        {"file": "rust/crates/value/src/key_range.rs", "find": "        start.extend_from_slice(shared.low);\n", "replace": ""}
+      ],
+      "expect": [
+        {"file": "rust/crates/value/src/key_range.rs", "function": "own_shared", "category": "postcondition not satisfied"}
+      ]
+    },
+    "intersection_ends_at_its_start": {
+      "defect": "The owned intersection closes at the later start instead of the earlier end.",
+      "mutate": [
+        {"file": "rust/crates/value/src/key_range.rs", "find": "stop.extend_from_slice(high);", "replace": "stop.extend_from_slice(shared.low);"}
+      ],
+      "expect": [
+        {"file": "rust/crates/value/src/key_range.rs", "function": "own_shared", "category": "postcondition not satisfied"}
+      ]
+    },
+    "an_overlap_is_lost": {
+      "defect": "The ranges have a common lower key but the caller receives no intersection.",
+      "mutate": [
+        {"file": "rust/crates/value/src/key_range.rs", "find": "Some(Self::own_shared(shared))", "replace": "None"}
+      ],
+      "expect": [
+        {"file": "rust/crates/value/src/key_range.rs", "function": "intersect", "category": "postcondition not satisfied"}
+      ]
+    },
     "a_borrowed_range_loses_its_upper_bound": {
       "defect": "The borrowed range keeps its start and silently drops a finite upper bound.",
       "mutate": [
