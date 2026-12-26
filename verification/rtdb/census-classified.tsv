@@ -27391,6 +27391,7 @@ rust/crates/sql/src/expression.rs	reject_array_concat	shell	thin SQL planner/AST
 rust/crates/sql/src/expression.rs	relational_expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	relational_sort_expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	row_constructor	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	scalar_name	shell	Normalizes identifiers, passes the catalog lookup to call_name, renders the unknown-function error and invokes temporal and arity validation.
 rust/crates/sql/src/expression.rs	series	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	setting_call	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	setting_expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
@@ -27398,7 +27399,6 @@ rust/crates/sql/src/expression.rs	spelling	shell	thin SQL planner/AST shell dele
 rust/crates/sql/src/expression.rs	sum_type	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	temporal_literal_target	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	trunc_field	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
-rust/crates/sql/src/expression.rs	uri_component	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	validate_arity	shell	Maps builtins to scalar grammar rules and renders their diagnostics when accepts_arity refuses
 rust/crates/sql/src/expression.rs	validate_in_list_item	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	validate_temporal_function	shell	Projects clock and DATE_TRUNC arguments to precision_ok, temporal_call_precision_ok, accepts_arity, trunc_field and zone_fits and renders the refusals in binding order

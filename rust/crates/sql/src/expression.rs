@@ -23,7 +23,8 @@ use crate::subquery::{ExpressionAttachment, ExpressionInput, ExpressionScope, Su
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod call_step;
-use call_step::{niladic_function, period_predicate, sql_rule};
+pub(crate) use call_step::{ScalarName, Series};
+use call_step::{niladic_function, period_predicate, sql_rule, uri_component};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod expression_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -31,7 +32,7 @@ mod lowering_step;
 use lowering_step::{Fraction, FractionVerdict, Operand, OperandVerdict, OrdinaryAggregate};
 use expression_step::{
     self as step, AggregateCall, AggregateForm, ArgumentUse, CatalogAnswer, CatalogName, EffectDemand,
-    Quantifier, SleepAnswer, SumInputs, Visibility,
+    Quantifier, SleepAnswer, SumInputs,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -1164,18 +1165,6 @@ fn position_unit_function(unit: &ast::Ident) -> Result<B> {
     }
 }
 
-pub(crate) enum Series {
-    Range,
-    GenerateSeries,
-}
-
-pub(crate) enum ScalarName {
-    Builtin(B),
-    Series(Series),
-    PgSleep,
-    PgSleepFor,
-}
-
 impl ScalarName {
     pub(crate) fn builtin(&self) -> Option<B> {
         match self {
@@ -1227,10 +1216,6 @@ impl ScalarName {
     }
 }
 
-fn uri_component(id: B) -> bool {
-    matches!(id, B::UriScheme | B::UriUserInfo | B::UriHost | B::UriPort | B::UriPath | B::UriQuery | B::UriFragment)
-}
-
 pub(crate) fn scalar_name(fn_name: &ast::ObjectName, args: &[ast::CallArg]) -> Result<ScalarName> {
     let names = identifiers(fn_name);
     let unknown = || {
@@ -1240,48 +1225,13 @@ pub(crate) fn scalar_name(fn_name: &ast::ObjectName, args: &[ast::CallArg]) -> R
             .unwrap_or_else(|| object_name_str(fn_name));
         error(format!("Unknown function: {name}"))
     };
-    let ([last] | [_, last]) = names.as_slice() else {
-        return Err(unknown());
-    };
+    let last = names.last().ok_or_else(unknown)?;
     let spelling = last.normalized();
+    let schema = match names.as_slice() { [schema, _] => Some(schema.normalized()), _ => None };
     let catalog = rtdb_lang::FunctionCatalog::shared_builtins();
-    let name = if spelling == "version" && matches!(names.as_slice(), [schema, _] if schema.normalized() == "xt") {
-        ScalarName::Builtin(B::XtVersion)
-    } else if spelling == "pg_sleep" && names.len() == 1 {
-        ScalarName::PgSleep
-    } else if spelling == "pg_sleep_for" && names.len() == 1 {
-        ScalarName::PgSleepFor
-    } else {
-        match catalog.resolve(&spelling) {
-            Some(rtdb_lang::Resolved::Table(rtdb_lang::TableFnId::Range)) if !last.quoted => ScalarName::Series(Series::Range),
-            Some(rtdb_lang::Resolved::Table(rtdb_lang::TableFnId::GenerateSeries)) if !last.quoted => ScalarName::Series(Series::GenerateSeries),
-            Some(rtdb_lang::Resolved::Scalar(id)) => {
-                let visibility = match id {
-                    B::CurrentUser | B::Like | B::Ilike | B::LikeRegex
-                    | B::Double | B::MetaDouble | B::DistinctFrom | B::Compare | B::CompareNullsFirst
-                    | B::CompareNullsLast | B::GetField | B::IsTrue | B::IsFalse | B::Sleep | B::Random
-                    | B::PeriodContains | B::PeriodEquals | B::PeriodStrictlyContains | B::PeriodStrictlyOverlaps
-                    | B::PeriodPrecedes | B::PeriodStrictlyPrecedes | B::PeriodImmediatelyPrecedes
-                    | B::PeriodSucceeds | B::PeriodStrictlySucceeds | B::PeriodImmediatelySucceeds
-                    | B::PeriodLeads | B::PeriodStrictlyLeads | B::PeriodImmediatelyLeads
-                    | B::PeriodLags | B::PeriodStrictlyLags | B::PeriodImmediatelyLags => Visibility::Hidden,
-                    id if id.is_bitwise() => Visibility::Hidden,
-                    B::Coalesce | B::Length => Visibility::Plain,
-                    id if uri_component(id) => Visibility::Plain,
-                    B::CurrentSchema => Visibility::Unquoted,
-                    B::Version | B::CurrentSchemas | B::CurrentDatabase
-                    | B::Abs | B::Log10 | B::Sinh | B::Cosh | B::Tanh | B::Mod
-                    | B::FormatType | B::ColDescription | B::PgIndexamHasProperty => Visibility::Public,
-                    _ => Visibility::Unqualified,
-                };
-                if !step::name_allowed(visibility, last.quoted, names.len()) {
-                    return Err(unknown());
-                }
-                ScalarName::Builtin(id)
-            }
-            _ => return Err(unknown()),
-        }
-    };
+    let name = call_step::call_name(
+        names.len(), schema.as_deref(), &spelling, last.quoted, catalog.resolve(&spelling),
+    ).ok_or_else(unknown)?;
     if let Some(builtin) = name.builtin() {
         validate_temporal_function(builtin, args)?;
     }

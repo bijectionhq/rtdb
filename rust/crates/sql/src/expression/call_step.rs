@@ -1,9 +1,133 @@
 //! Scalar identities chosen by SQL syntax and by resolution of a shared builtin name.
 
-use rtdb_lang::ScalarId as B;
+use super::expression_step::{Visibility, name_allowed};
+use rtdb_lang::{Resolved, ScalarId as B, TableFnId};
 use rtdb_sql_syntax::ast::{NiladicFunction as N, PeriodPredicateKind as P};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Series {
+    Range,
+    GenerateSeries,
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ScalarName {
+    Builtin(B),
+    Series(Series),
+    PgSleep,
+    PgSleepFor,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) open spec fn uri_part(id: B) -> bool {
+    id is UriScheme || id is UriUserInfo || id is UriHost || id is UriPort
+        || id is UriPath || id is UriQuery || id is UriFragment
+}
+
+pub(super) open spec fn visibility_of(id: B) -> Visibility {
+    if id is BitAnd || id is BitOr || id is BitXor || id is BitNot || id is BitShiftLeft || id is BitShiftRight
+        || id is CurrentUser || id is Like || id is Ilike || id is LikeRegex
+        || id is Double || id is MetaDouble || id is DistinctFrom || id is Compare || id is CompareNullsFirst
+        || id is CompareNullsLast || id is GetField || id is IsTrue || id is IsFalse || id is Sleep || id is Random
+        || id is PeriodContains || id is PeriodEquals || id is PeriodStrictlyContains || id is PeriodStrictlyOverlaps
+        || id is PeriodPrecedes || id is PeriodStrictlyPrecedes || id is PeriodImmediatelyPrecedes
+        || id is PeriodSucceeds || id is PeriodStrictlySucceeds || id is PeriodImmediatelySucceeds
+        || id is PeriodLeads || id is PeriodStrictlyLeads || id is PeriodImmediatelyLeads
+        || id is PeriodLags || id is PeriodStrictlyLags || id is PeriodImmediatelyLags {
+        Visibility::Hidden
+    } else if id is Coalesce || id is Length || uri_part(id) {
+        Visibility::Plain
+    } else if id is CurrentSchema {
+        Visibility::Unquoted
+    } else if id is Version || id is CurrentSchemas || id is CurrentDatabase
+        || id is Abs || id is Log10 || id is Sinh || id is Cosh || id is Tanh || id is Mod
+        || id is FormatType || id is ColDescription || id is PgIndexamHasProperty {
+        Visibility::Public
+    } else {
+        Visibility::Unqualified
+    }
+}
+
+pub(super) open spec fn from_catalog(answer: Option<Resolved>, quoted: bool, parts: usize) -> Option<ScalarName> {
+    match answer {
+        Some(Resolved::Table(TableFnId::Range)) if !quoted => Some(ScalarName::Series(Series::Range)),
+        Some(Resolved::Table(TableFnId::GenerateSeries)) if !quoted => Some(ScalarName::Series(Series::GenerateSeries)),
+        Some(Resolved::Scalar(id)) => {
+            let visible = match visibility_of(id) {
+                Visibility::Hidden => false,
+                Visibility::Plain => !quoted && parts == 1,
+                Visibility::Unquoted => !quoted,
+                Visibility::Unqualified => parts == 1,
+                Visibility::Public => true,
+            };
+            if visible { Some(ScalarName::Builtin(id)) } else { None }
+        },
+        _ => None,
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == uri_part(id)))]
+pub(super) fn uri_component(id: B) -> bool {
+    matches!(id, B::UriScheme | B::UriUserInfo | B::UriHost | B::UriPort | B::UriPath | B::UriQuery | B::UriFragment)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == visibility_of(id)))]
+fn visibility(id: B) -> Visibility {
+    if id.is_bitwise() { return Visibility::Hidden; }
+    if uri_component(id) { return Visibility::Plain; }
+    match id {
+        B::CurrentUser | B::Like | B::Ilike | B::LikeRegex
+        | B::Double | B::MetaDouble | B::DistinctFrom | B::Compare | B::CompareNullsFirst
+        | B::CompareNullsLast | B::GetField | B::IsTrue | B::IsFalse | B::Sleep | B::Random
+        | B::PeriodContains | B::PeriodEquals | B::PeriodStrictlyContains | B::PeriodStrictlyOverlaps
+        | B::PeriodPrecedes | B::PeriodStrictlyPrecedes | B::PeriodImmediatelyPrecedes
+        | B::PeriodSucceeds | B::PeriodStrictlySucceeds | B::PeriodImmediatelySucceeds
+        | B::PeriodLeads | B::PeriodStrictlyLeads | B::PeriodImmediatelyLeads
+        | B::PeriodLags | B::PeriodStrictlyLags | B::PeriodImmediatelyLags => Visibility::Hidden,
+        B::Coalesce | B::Length => Visibility::Plain,
+        B::CurrentSchema => Visibility::Unquoted,
+        B::Version | B::CurrentSchemas | B::CurrentDatabase
+        | B::Abs | B::Log10 | B::Sinh | B::Cosh | B::Tanh | B::Mod
+        | B::FormatType | B::ColDescription | B::PgIndexamHasProperty => Visibility::Public,
+        _ => Visibility::Unqualified,
+    }
+}
+
+/// Syntax-specific names take precedence over a catalog entry with the same final component.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if parts != 1 && parts != 2 { None }
+        else if parts == 2 && spelling@ == "version"@ && (schema matches Some(s) && s@ == "xt"@) {
+            Some(ScalarName::Builtin(B::XtVersion))
+        } else if parts == 1 && spelling@ == "pg_sleep"@ { Some(ScalarName::PgSleep) }
+        else if parts == 1 && spelling@ == "pg_sleep_for"@ { Some(ScalarName::PgSleepFor) }
+        else { from_catalog(answer, quoted, parts) },
+))]
+pub(super) fn call_name(
+    parts: usize, schema: Option<&str>, spelling: &str, quoted: bool, answer: Option<Resolved>,
+) -> Option<ScalarName> {
+    if parts == 0 || parts > 2 { return None; }
+    if parts == 2 && spelling == "version" {
+        if let Some(prefix) = schema {
+            if prefix == "xt" { return Some(ScalarName::Builtin(B::XtVersion)); }
+        }
+    }
+    if parts == 1 && spelling == "pg_sleep" { return Some(ScalarName::PgSleep); }
+    if parts == 1 && spelling == "pg_sleep_for" { return Some(ScalarName::PgSleepFor); }
+    match answer {
+        Some(Resolved::Table(TableFnId::Range)) if !quoted => Some(ScalarName::Series(Series::Range)),
+        Some(Resolved::Table(TableFnId::GenerateSeries)) if !quoted => Some(ScalarName::Series(Series::GenerateSeries)),
+        Some(Resolved::Scalar(id)) => {
+            if name_allowed(visibility(id), quoted, parts) { Some(ScalarName::Builtin(id)) } else { None }
+        }
+        _ => None,
+    }
+}
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is CurrentDatabase <==> (n is CurrentCatalog || n is CurrentDatabase),
@@ -126,6 +250,27 @@ pub(super) fn sql_rule(id: B) -> B {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn special_names_require_their_exact_path_and_override_the_catalog() {
+        let version = Some(Resolved::Scalar(B::Version));
+        assert!(matches!(call_name(2, Some("xt"), "version", false, version), Some(ScalarName::Builtin(B::XtVersion))));
+        assert!(matches!(call_name(2, Some("pg_catalog"), "version", true, version), Some(ScalarName::Builtin(B::Version))));
+        assert!(call_name(3, Some("xt"), "version", false, version).is_none());
+        assert!(matches!(call_name(1, None, "pg_sleep_for", false, None), Some(ScalarName::PgSleepFor)));
+        assert!(call_name(2, Some("xt"), "pg_sleep", false, None).is_none());
+    }
+
+    #[test]
+    fn quoting_and_qualification_distinguish_series_and_scalar_visibility() {
+        let series = Some(Resolved::Table(TableFnId::GenerateSeries));
+        assert!(matches!(call_name(1, None, "generate_series", false, series), Some(ScalarName::Series(Series::GenerateSeries))));
+        assert!(call_name(1, None, "generate_series", true, series).is_none());
+        assert!(call_name(1, None, "bit_and", false, Some(Resolved::Scalar(B::BitAnd))).is_none());
+        assert!(call_name(1, None, "uri_path", true, Some(Resolved::Scalar(B::UriPath))).is_none());
+        assert!(call_name(2, Some("xt"), "length", false, Some(Resolved::Scalar(B::Length))).is_none());
+        assert!(call_name(1, None, "sum", false, Some(Resolved::Aggregate(rtdb_lang::AggregateId::Sum))).is_none());
+    }
 
     #[test]
     fn session_aliases_converge_and_local_timestamps_stay_local() {

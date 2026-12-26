@@ -12,6 +12,8 @@ pub use call_id::{AggregateId, Resolved, TableFnId, WindowId};
 #[path = "../../../rust/crates/sql-syntax/src/parser_step.rs"]
 mod parser_step;
 pub mod ast { pub use crate::parser_step::{NiladicFunction, PeriodPredicateKind}; }
+#[path = "../../../rust/crates/sql/src/expression/expression_step.rs"]
+mod expression_step;
 #[path = "../../../rust/crates/sql/src/expression/call_step.rs"]
 mod call_step;
 

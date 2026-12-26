@@ -77214,7 +77214,10 @@
         "rtdb_sql::control::control_step::starts_transaction": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::value_admitted": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::zone_of": "rust/crates/sql/src/control_step.rs",
+        "rtdb_sql::expression::call_step::call_name": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::niladic_function": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::expression::call_step::uri_component": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::expression::call_step::visibility": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::period_predicate": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::sql_rule": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::expression_step::aggregate_call": "rust/crates/sql/src/expression/expression_step.rs",
@@ -77891,6 +77894,30 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "if aggregate { WindowModifiers::UnsupportedCall }",
           "replace": "if !aggregate { WindowModifiers::UnsupportedCall }"
+        },
+        "sql_expose_bitwise_calls": {
+          "function": "rtdb_sql::expression::call_step::visibility",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "if id.is_bitwise() { return Visibility::Hidden; }",
+          "replace": "if id.is_bitwise() { return Visibility::Public; }"
+        },
+        "sql_lose_uri_fragment": {
+          "function": "rtdb_sql::expression::call_step::uri_component",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "B::UriQuery | B::UriFragment)",
+          "replace": "B::UriQuery)"
+        },
+        "sql_ignore_call_quoting": {
+          "function": "rtdb_sql::expression::call_step::call_name",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "name_allowed(visibility(id), quoted, parts)",
+          "replace": "name_allowed(visibility(id), false, parts)"
+        },
+        "sql_wrong_version_schema": {
+          "function": "rtdb_sql::expression::call_step::call_name",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "if prefix == \"xt\"",
+          "replace": "if prefix == \"pg_catalog\""
         },
         "sql_local_becomes_current": {
           "function": "rtdb_sql::expression::call_step::niladic_function",

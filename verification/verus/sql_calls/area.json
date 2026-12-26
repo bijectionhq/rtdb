@@ -11,6 +11,9 @@
     "--verify-module", "call_step"
   ],
   "required_functions": {
+    "proof::call_step::call_name": "rust/crates/sql/src/expression/call_step.rs",
+    "proof::call_step::uri_component": "rust/crates/sql/src/expression/call_step.rs",
+    "proof::call_step::visibility": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::niladic_function": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::period_predicate": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::sql_rule": "rust/crates/sql/src/expression/call_step.rs",
@@ -18,6 +21,26 @@
     "proof::scalar_id::ScalarId::is_bitwise": "rust/crates/lang/src/scalar_id.rs"
   },
   "controls": {
+    "expose_bitwise_calls": {
+      "defect": "Bitwise syntax becomes callable by its internal scalar name.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/call_step.rs", "find": "if id.is_bitwise() { return Visibility::Hidden; }", "replace": "if id.is_bitwise() { return Visibility::Public; }"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/call_step.rs", "function": "visibility", "category": "postcondition not satisfied"}]
+    },
+    "lose_uri_fragment": {
+      "defect": "URI fragments lose both their spelling restriction and their argument policy.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/call_step.rs", "find": "B::UriQuery | B::UriFragment)", "replace": "B::UriQuery)"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/call_step.rs", "function": "uri_component", "category": "postcondition not satisfied"}]
+    },
+    "ignore_call_quoting": {
+      "defect": "A quoted spelling bypasses the visibility rule.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/call_step.rs", "find": "name_allowed(visibility(id), quoted, parts)", "replace": "name_allowed(visibility(id), false, parts)"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/call_step.rs", "function": "call_name", "category": "postcondition not satisfied"}]
+    },
+    "wrong_version_schema": {
+      "defect": "The catalog version shadows the XT version in its own schema.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/call_step.rs", "find": "if prefix == \"xt\"", "replace": "if prefix == \"pg_catalog\""}],
+      "expect": [{"file": "rust/crates/sql/src/expression/call_step.rs", "function": "call_name", "category": "postcondition not satisfied"}]
+    },
     "local_becomes_current": {
       "defect": "A local timestamp is read as a zoned instant.",
       "mutate": [{"file": "rust/crates/sql/src/expression/call_step.rs", "find": "N::LocalTimestamp => B::LocalTimestamp,", "replace": "N::LocalTimestamp => B::CurrentTimestamp,"}],
