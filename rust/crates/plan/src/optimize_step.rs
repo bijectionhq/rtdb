@@ -6,8 +6,30 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Why the physical planner chose a join build input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JoinBuildReason { SmallerInput, KnownInput, StableTie, UnknownInputs, ExistingOrder }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JoinPlanEvidence {
+    pub build_left: bool,
+    pub build_rows: Option<u64>,
+    pub probe_rows: Option<u64>,
+    pub reason: JoinBuildReason,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+pub open spec fn explains(reason: JoinBuildReason, build: Option<u64>, probe: Option<u64>) -> bool {
+    match reason {
+        JoinBuildReason::SmallerInput => build is Some && probe is Some && build->0 < probe->0,
+        JoinBuildReason::KnownInput => build is Some && probe is None,
+        JoinBuildReason::StableTie => build is Some && build == probe,
+        JoinBuildReason::UnknownInputs => build is None && probe is None,
+        JoinBuildReason::ExistingOrder => probe is Some && (build is None || build->0 > probe->0),
+    }
+}
+
 pub open spec fn preferred(left: Option<u64>, right: Option<u64>) -> bool {
     match (left, right) {
         (Some(a), Some(b)) => a <= b,
@@ -60,6 +82,41 @@ pub(crate) fn build_estimates(left_first: bool, left: Option<u64>, right: Option
 ))]
 pub(crate) fn record_evidence(estimated: bool, inner: bool) -> bool {
     estimated && inner
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures explains(out, build_rows, probe_rows),
+))]
+fn build_reason(build_rows: Option<u64>, probe_rows: Option<u64>) -> JoinBuildReason {
+    match (build_rows, probe_rows) {
+        (Some(build), Some(probe)) if build < probe => JoinBuildReason::SmallerInput,
+        (Some(build), Some(probe)) if build == probe => JoinBuildReason::StableTie,
+        (Some(_), None) => JoinBuildReason::KnownInput,
+        (None, None) => JoinBuildReason::UnknownInputs,
+        (None, Some(_)) | (Some(_), Some(_)) => JoinBuildReason::ExistingOrder,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (estimated && inner),
+        out is Some ==> {
+            let e = out->0;
+            &&& e.build_left == (!direct || preferred(left, right))
+            &&& e.build_rows == (if e.build_left { left } else { right })
+            &&& e.probe_rows == (if e.build_left { right } else { left })
+            &&& explains(e.reason, e.build_rows, e.probe_rows)
+            &&& (direct ==> !(e.reason is ExistingOrder))
+        },
+))]
+pub(crate) fn join_evidence(
+    estimated: bool, inner: bool, direct: bool, left: Option<u64>, right: Option<u64>,
+) -> Option<JoinPlanEvidence> {
+    if !record_evidence(estimated, inner) { return None; }
+    let build_left = build_left(direct, left, right);
+    let (build_rows, probe_rows) = build_estimates(build_left, left, right);
+    let reason = build_reason(build_rows, probe_rows);
+    Some(JoinPlanEvidence { build_left, build_rows, probe_rows, reason })
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -18,6 +18,33 @@ pub(crate) open spec fn shared(rows: int, values: int) -> int { if rows == 0 { 0
 
 }
 
+/// A missing grouping sketch leaves the product unknown, even when another sketch is zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (groups is Some && values is Some),
+    out is Some ==> out->0 == product(groups->0, values->0),
+))]
+pub(crate) fn group_product(groups: Option<u64>, values: Option<u64>) -> Option<u64> {
+    match (groups, values) {
+        (Some(count), Some(distinct)) => Some(count.saturating_mul(distinct)),
+        _ => None,
+    }
+}
+
+/// Join selectivity uses the larger known key cardinality.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (left is None && right is None),
+    out is Some ==> (out == left || out == right),
+    left is Some ==> out->0 >= left->0,
+    right is Some ==> out->0 >= right->0,
+))]
+pub(crate) fn join_cardinality(left: Option<u64>, right: Option<u64>) -> Option<u64> {
+    match (left, right) {
+        (Some(a), Some(b)) => Some(if a > b { a } else { b }),
+        (Some(n), None) | (None, Some(n)) => Some(n),
+        (None, None) => None,
+    }
+}
+
 /// The smaller of two guesses, or the one that is known.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is None <==> first is None && second is None,

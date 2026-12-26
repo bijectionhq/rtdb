@@ -45,6 +45,91 @@ pub(crate) enum SplitArrayMode {
     SplitByDelim,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(crate) open spec fn removed(trim: Seq<u8>, byte: u8) -> bool {
+    exists|i: int| 0 <= i < trim.len() && #[trigger] trim[i] == byte
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == removed(trim@, byte)))]
+fn trim_member(trim: &[u8], byte: u8) -> bool {
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= trim@.len(),
+            forall|i: int| 0 <= i < at ==> #[trigger] trim@[i] != byte,
+        decreases trim@.len() - at,
+    ))]
+    while at < trim.len() {
+        #[allow(clippy::indexing_slicing, reason = "The loop stays below the length.")]
+        let current = trim[at];
+        if current == byte { return true; }
+        at += 1;
+    }
+    false
+}
+
+/// Length of the longest prefix consisting only of bytes from the trim set.
+#[cfg_attr(verus_keep_ghost, verus_spec(start => ensures
+    start <= bytes@.len(),
+    forall|i: int| 0 <= i < start ==> removed(trim@, #[trigger] bytes@[i]),
+    start < bytes@.len() ==> !removed(trim@, bytes@[start as int]),
+))]
+pub(crate) fn trim_byte_start(bytes: &[u8], trim: &[u8]) -> usize {
+    let mut start = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            start <= bytes@.len(),
+            forall|i: int| 0 <= i < start ==> removed(trim@, #[trigger] bytes@[i]),
+        decreases bytes@.len() - start,
+    ))]
+    while start < bytes.len() {
+        #[allow(clippy::indexing_slicing, reason = "The loop stays below the length.")]
+        let byte = bytes[start];
+        if !trim_member(trim, byte) { return start; }
+        start += 1;
+    }
+    start
+}
+
+/// Start of the longest suffix consisting only of bytes from the trim set.
+#[cfg_attr(verus_keep_ghost, verus_spec(end => ensures
+    end <= bytes@.len(),
+    forall|i: int| end <= i < bytes@.len() ==> removed(trim@, #[trigger] bytes@[i]),
+    end > 0 ==> !removed(trim@, bytes@[end - 1]),
+))]
+pub(crate) fn trim_byte_end(bytes: &[u8], trim: &[u8]) -> usize {
+    let mut end = bytes.len();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            end <= bytes@.len(),
+            forall|i: int| end <= i < bytes@.len() ==> removed(trim@, #[trigger] bytes@[i]),
+        decreases end,
+    ))]
+    while end > 0 {
+        #[allow(clippy::indexing_slicing, reason = "The index precedes the positive exclusive end.")]
+        let byte = bytes[end - 1];
+        if !trim_member(trim, byte) { return end; }
+        end -= 1;
+    }
+    end
+}
+
+/// The retained slice excludes only trim bytes and has no trim byte at either edge.
+#[cfg_attr(verus_keep_ghost, verus_spec(bounds => ensures
+    bounds.0 <= bounds.1 <= bytes@.len(),
+    forall|i: int| 0 <= i < bytes@.len() && (i < bounds.0 || bounds.1 <= i)
+        ==> removed(trim@, #[trigger] bytes@[i]),
+    bounds.0 < bounds.1 ==> !removed(trim@, bytes@[bounds.0 as int]),
+    bounds.0 < bounds.1 ==> !removed(trim@, bytes@[bounds.1 - 1]),
+))]
+pub(crate) fn binary_trim_bounds(bytes: &[u8], trim: &[u8]) -> (usize, usize) {
+    let start = trim_byte_start(bytes, trim);
+    let end = trim_byte_end(bytes, trim);
+    (start, binary_trim_end_clamped(start, end))
+}
+
 /// Clamps the right trim offset so `end >= start`.
 #[cfg_attr(verus_keep_ghost, verus_spec(end =>
     ensures
@@ -253,5 +338,21 @@ pub(crate) fn string_to_array_mode(
         SplitArrayMode::WholeText
     } else {
         SplitArrayMode::SplitByDelim
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn binary_trim_keeps_interior_members_and_handles_an_empty_remainder() {
+    for (bytes, trim, start, end) in [
+        (&b""[..], &b"x"[..], 0, 0),
+        (b"xyx", b"", 0, 3),
+        (b"xyx", b"xx", 1, 2),
+        (b"xyx", b"yx", 3, 0),
+        (b"\x00\xffa\x00b\xff", b"\xff\x00", 2, 5),
+    ] {
+        assert_eq!(trim_byte_start(bytes, trim), start);
+        assert_eq!(trim_byte_end(bytes, trim), end);
+        assert_eq!(binary_trim_bounds(bytes, trim), (start, end.max(start)));
     }
 }

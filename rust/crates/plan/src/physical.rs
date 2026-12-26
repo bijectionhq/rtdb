@@ -7,7 +7,7 @@ use rtdb_value::{
 };
 
 use crate::{
-    AggregateExpr, ApplyKind, BinaryOp, ColumnId, Expr, Field, JoinKind, LiteralArrowPages, MaterializedBinding, NamedExpr,
+    AggregateExpr, ApplyKind, BinaryOp, ColumnId, Expr, Field, JoinBuildReason, JoinKind, JoinPlanEvidence, LiteralArrowPages, MaterializedBinding, NamedExpr,
     OrdinalityScope, Relation, RelationNode, Scan, ScanAccess, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
     WindowFunction, number_bound::{Compared, first_rows}, sorted_prefix::{Key, sorted_by},
 };
@@ -229,10 +229,6 @@ fn replayable(mut input: &PhysicalNode) -> bool {
     }
 }
 
-/// Why the physical planner chose a join build input.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum JoinBuildReason { SmallerInput, KnownInput, StableTie, UnknownInputs, ExistingOrder }
-
 impl JoinBuildReason {
     pub fn as_str(self) -> &'static str {
         match self {
@@ -243,14 +239,6 @@ impl JoinBuildReason {
             Self::ExistingOrder => "existing-order",
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct JoinPlanEvidence {
-    pub build_left: bool,
-    pub build_rows: Option<u64>,
-    pub probe_rows: Option<u64>,
-    pub reason: JoinBuildReason,
 }
 
 /// A lowered operator tree with operator arguments and schemas backed by the bound relation.

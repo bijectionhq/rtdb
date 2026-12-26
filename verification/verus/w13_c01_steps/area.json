@@ -50,6 +50,8 @@
     "proof::lineage_secrets_step::retain_cached_founder": "rust/crates/lineage/src/lineage_secrets_step.rs",
     "proof::lineage_secrets_step::create_local_key": "rust/crates/lineage/src/lineage_secrets_step.rs",
     "proof::lineage_secrets_step::commission_matches": "rust/crates/lineage/src/lineage_secrets_step.rs",
+    "proof::optimize_step::join_evidence": "rust/crates/plan/src/optimize_step.rs",
+    "proof::optimize_step::build_reason": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::input_rank": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::build_left": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::build_estimates": "rust/crates/plan/src/optimize_step.rs",
@@ -674,6 +676,40 @@
         {
           "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
           "function": "commission_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_evidence_wrong_input": {
+      "defect": "Selects the opposite side for a direct join.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "let build_left = build_left(direct, left, right);",
+          "replace": "let build_left = !build_left(direct, left, right);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "join_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_evidence_tie": {
+      "defect": "Describes equal estimates as a smaller build.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "if build < probe => JoinBuildReason::SmallerInput",
+          "replace": "if build <= probe => JoinBuildReason::SmallerInput"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "function": "build_reason",
           "category": "postcondition not satisfied"
         }
       ]

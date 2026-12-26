@@ -1,17 +1,18 @@
 //! Chooses the rewrites of a plan and the order of its joins. `rules` holds what may be rewritten.
 
 use std::{collections::BTreeSet, sync::Arc};
-use crate::{BinaryOp, ColumnId, Expr, JoinBuildReason, JoinKind, JoinPlanEvidence, NamedExpr, QualifiedTable, Relation, RelationNode, Schema};
+use crate::{BinaryOp, ColumnId, Expr, JoinKind, NamedExpr, QualifiedTable, Relation, RelationNode, Schema};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 use crate::{Ids, PhysicalNode, Scan, ScanPath, with_children};
 use crate::can_fail::decides;
-use crate::row_estimate::{joined_rows, smaller_estimate};
+use crate::row_estimate::{group_product, join_cardinality, joined_rows, smaller_estimate};
 use crate::rules::{self, EqualityClasses, Rewrite, has_volatile_input, reorderable_join};
 #[path = "optimize_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod optimize_step;
 use optimize_step as step;
+pub use optimize_step::{JoinBuildReason, JoinPlanEvidence};
 
 pub fn prepare(relation: Arc<Relation>, decorrelates: bool) -> Result<Arc<Relation>> {
     let mut ids = Ids::after(&relation)?;
@@ -336,7 +337,7 @@ fn estimate_groups(input: &Relation, groups: &[NamedExpr], statistics: &mut dyn 
             Expr::Column { id, .. } => column_distinct(input, *id, statistics)?,
             _ => None,
         };
-        groups_at_most = groups_at_most.zip(values).map(|(product, values)| product.saturating_mul(values));
+        groups_at_most = group_product(groups_at_most, values);
     }
     Ok(smaller_estimate(rows, groups_at_most))
 }
@@ -350,7 +351,7 @@ fn estimate_join(left: &Relation, right: &Relation, condition: Option<&Expr>, st
             let (left_key, right_key) = if left.schema().get(a).is_some() { (a, b) } else { (b, a) };
             let left_values = column_distinct(left, left_key, statistics)?;
             let right_values = column_distinct(right, right_key, statistics)?;
-            left_values.max(right_values)
+            join_cardinality(left_values, right_values)
         }
         _ => None,
     };
@@ -544,16 +545,11 @@ impl<T: JoinTree> JoinInput<T> {
         let estimate = statistics.is_some();
         let (left, right) = (self.plan.logical(), other.plan.logical());
         let direct = estimate && condition.as_ref().is_some_and(|expr| direct_equijoin(expr, left.schema(), right.schema()));
-        let build_left = step::build_left(direct, self.rows, other.rows);
-        let (build_rows, probe_rows) = step::build_estimates(build_left, self.rows, other.rows);
         let literal_rows = if direct { literal_equijoin_rows(left, right, condition.as_ref()) } else { None };
         let key_values = join_distinct(left, right, statistics, condition.as_ref(), direct)?;
         let rows = literal_rows.or_else(|| joined_rows(self.rows, other.rows, direct, key_values));
         let relation = Relation::join(Arc::clone(left), Arc::clone(right), kind, condition)?;
-        let evidence = if step::record_evidence(estimate, kind == JoinKind::Inner) {
-            let reason = build_reason(build_rows, probe_rows);
-            Some(JoinPlanEvidence { build_left, build_rows, probe_rows, reason })
-        } else { None };
+        let evidence = step::join_evidence(estimate, kind == JoinKind::Inner, direct, self.rows, other.rows);
         Ok(Self { plan: T::build(relation, vec![self.plan, other.plan], evidence), rows })
     }
 }
@@ -564,20 +560,10 @@ fn join_distinct(
     Ok(match (statistics.as_mut(), condition.and_then(direct_join_columns)) {
         (Some(statistics), Some((a, b))) if direct => {
             let (own, others) = if left.schema().get(a).is_some() { (a, b) } else { (b, a) };
-            column_distinct(left, own, &mut **statistics)?.max(column_distinct(right, others, &mut **statistics)?)
+            join_cardinality(column_distinct(left, own, &mut **statistics)?, column_distinct(right, others, &mut **statistics)?)
         }
         _ => None,
     })
-}
-
-fn build_reason(build_rows: Option<u64>, probe_rows: Option<u64>) -> JoinBuildReason {
-    match (build_rows, probe_rows) {
-        (Some(build), Some(probe)) if build < probe => JoinBuildReason::SmallerInput,
-        (Some(build), Some(probe)) if build == probe => JoinBuildReason::StableTie,
-        (Some(_), None) => JoinBuildReason::KnownInput,
-        (None, None) => JoinBuildReason::UnknownInputs,
-        _ => JoinBuildReason::ExistingOrder,
-    }
 }
 
 fn flatten<T: JoinTree>(relation: &T, leaves: &mut Vec<T>, conditions: &mut Vec<Expr>) {
@@ -718,6 +704,25 @@ mod tests {
     use super::*;
     use crate::{ApplyKind, Field, WindowFunction};
     use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
+
+    #[test]
+    fn unknown_sketch_erases_group_product_but_preserves_other_join_sketch() {
+        assert_eq!(group_product(None, Some(0)), None);
+        assert_eq!(group_product(Some(u64::MAX), Some(2)), Some(u64::MAX));
+        assert_eq!(join_cardinality(None, Some(0)), Some(0));
+        assert_eq!(join_cardinality(Some(8), Some(20)), Some(20));
+    }
+
+    #[test]
+    fn only_a_direct_join_can_swap_an_unknown_build_for_a_known_probe() {
+        assert_eq!(step::join_evidence(true, true, false, None, Some(3)), Some(JoinPlanEvidence {
+            build_left: true, build_rows: None, probe_rows: Some(3), reason: JoinBuildReason::ExistingOrder,
+        }));
+        assert_eq!(step::join_evidence(true, true, true, None, Some(3)), Some(JoinPlanEvidence {
+            build_left: false, build_rows: Some(3), probe_rows: None, reason: JoinBuildReason::KnownInput,
+        }));
+        assert_eq!(step::join_evidence(true, false, false, None, Some(3)), None);
+    }
 
     fn prepare(relation: Arc<Relation>) -> Result<Arc<Relation>> {
         super::prepare(relation, true)

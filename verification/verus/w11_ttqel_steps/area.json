@@ -52,6 +52,10 @@
     "proof::batches_step::run_advance_next_row": "rust/crates/query-operators/src/sort/batches_step.rs",
     "proof::batches_step::semantic_slice_step": "rust/crates/query-operators/src/sort/batches_step.rs",
     "proof::batches_step::semantic_source_cover_bytes": "rust/crates/query-operators/src/sort/batches_step.rs",
+    "proof::string_step::trim_member": "rust/crates/lang/src/string_step.rs",
+    "proof::string_step::trim_byte_start": "rust/crates/lang/src/string_step.rs",
+    "proof::string_step::trim_byte_end": "rust/crates/lang/src/string_step.rs",
+    "proof::string_step::binary_trim_bounds": "rust/crates/lang/src/string_step.rs",
     "proof::string_step::binary_trim_end_clamped": "rust/crates/lang/src/string_step.rs",
     "proof::string_step::binary_substring_bounds": "rust/crates/lang/src/string_step.rs",
     "proof::string_step::overlay_effective_start": "rust/crates/lang/src/string_step.rs",
@@ -680,6 +684,74 @@
         {
           "file": "rust/crates/query-operators/src/sort/batches_step.rs",
           "function": "semantic_source_cover_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_trim_missing_member": {
+      "defect": "The trim set rejects a matching byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/string_step.rs",
+          "find": "if current == byte { return true; }",
+          "replace": "if current == byte { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/string_step.rs",
+          "function": "trim_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_trim_lost_prefix": {
+      "defect": "LTRIM drops the first retained byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/string_step.rs",
+          "find": "if !trim_member(trim, byte) { return start; }",
+          "replace": "if !trim_member(trim, byte) { return start + 1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/string_step.rs",
+          "function": "trim_byte_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_trim_lost_suffix": {
+      "defect": "RTRIM drops the last retained byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/string_step.rs",
+          "find": "if !trim_member(trim, byte) { return end; }",
+          "replace": "if !trim_member(trim, byte) { return end - 1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/string_step.rs",
+          "function": "trim_byte_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_trim_unclamped": {
+      "defect": "The empty result has reversed bounds when every byte belongs to the trim set.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/string_step.rs",
+          "find": "(start, binary_trim_end_clamped(start, end))",
+          "replace": "(start, end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/string_step.rs",
+          "function": "binary_trim_bounds",
           "category": "postcondition not satisfied"
         }
       ]

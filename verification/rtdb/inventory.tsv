@@ -4154,6 +4154,7 @@ rust/crates/plan/src/implied_constants.rs	implied_constants	verus	keep	r-w4-quer
 rust/crates/plan/src/join_order.rs	join_order	verus	keep	r-w4-query	A reordered run of joins has the inputs and the tests of the query, each as often (join_order).	design	active
 rust/crates/plan/src/join_push.rs	apply_shapes	verus	keep	r-w4-query	An apply becomes the join of its kind, and a selection on a mark a semi or anti join on the condition and the comparison (apply_shapes).	design	active
 rust/crates/plan/src/join_push.rs	join_push	verus	keep	r-w4-query	RTDB.Query.OuterJoin nullExtends/pushesInto/conditionPushesInto, JoinKind selectionMoves/conditionMoves (Semantics selection_on_left, condition_on_left), pushes_into_left, select_pushes_into_carried (link join_push)	design	active
+rust/crates/plan/src/join_push.rs	row_batch_policy	verus	keep	r-w4-query	Batch fill and limit requirements combine independently across operators (row_batch_policy)	design	active
 rust/crates/plan/src/join_push.rs	rule_shapes	verus	keep	r-w4-query	A rule builds the plan of its Lean rule, and only where the conditions of that rule hold (rule_shapes).	design	active
 rust/crates/plan/src/join_push.rs	test_places	verus	keep	r-w4-query	Each test that moves into an input of a join or an apply is asked in one place, and the columns stay (test_places).	design	active
 rust/crates/plan/src/key_sides.rs	key_sides	verus	keep	r-w4-query	An equality of a join is a key where each operand has one value for a row of its side (key_sides).	design	active
@@ -4333,6 +4334,8 @@ rust/crates/query-operators/src/reduction.rs	sum_total	verus	keep	r-w4-query	RTD
 rust/crates/query-operators/src/reduction.rs	variance_places	verus	keep	r-w4-query	Lean Aggregates.spread, spread_scaled: the square of an integer as exact doubles and the shifts that align the two sums of a variance (variance_places).	design	active
 rust/crates/query-operators/src/reduction.rs	w10_qqt_steps	verus	keep	r-w1-core	W10-QQT: pure Verus decision steps and state machines for typed (query/spatial, query/equijoin, judge/bounds), query-operators (group_table, reduction, vectorized_agg), and query-scan (partition) (w10_qqt_steps)	inferred	active
 rust/crates/query-operators/src/reduction_step.rs	w10_qqt_steps	verus	keep	r-w1-core	W10-QQT: pure Verus decision steps and state machines for typed (query/spatial, query/equijoin, judge/bounds), query-operators (group_table, reduction, vectorized_agg), and query-scan (partition) (w10_qqt_steps)	design	active
+rust/crates/query-operators/src/row_batch_policy.rs	row_batch_policy	verus	keep	r-w4-query	Batch fill and limit requirements combine independently across operators (row_batch_policy)	design	active
+rust/crates/query-operators/src/row_batch_policy/demand.rs	row_batch_policy	verus	keep	r-w4-query	Batch fill and limit requirements combine independently across operators (row_batch_policy)	design	active
 rust/crates/query-operators/src/row_chains.rs	row_chains	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: every row of a key is met once, in input order (spec sql.allium)	design	active
 rust/crates/query-operators/src/row_chains.rs	take_once	verus	keep	r-w4-query	RTDB.Query.Semantics the_index_answers_intersectAll/the_index_answers_exceptAll over OuterJoin standsFor, takenAfter (link take_once)	design	active
 rust/crates/query-operators/src/row_slice.rs	row_slice	verus	keep	r-w4-query	RTDB.Query.Semantics slice, slice_append: the parts that LIMIT takes of the pages are the slice of all rows.	design	active
@@ -15526,6 +15529,10 @@ verification/verus/row_at_cut/laws.rs	-	verus	keep	r-w2-fold	which stored versio
 verification/verus/row_at_cut/laws.rs	row_at_cut	verus	keep	r-w2-fold	which stored versions a rebuild at a cut takes, once each	design	active
 verification/verus/row_at_cut/proof.rs	-	verus	keep	r-w2-fold	which stored versions a rebuild at a cut takes, once each	design	active
 verification/verus/row_at_cut/proof.rs	row_at_cut	verus	keep	r-w2-fold	which stored versions a rebuild at a cut takes, once each	design	active
+verification/verus/row_batch_policy/area.json	-	verus	keep	r-w4-query	Batch fill and limit requirements combine independently across operators (row_batch_policy)	design	active
+verification/verus/row_batch_policy/area.json	row_batch_policy	verus	keep	r-w4-query	Batch fill and limit requirements combine independently across operators (row_batch_policy)	design	active
+verification/verus/row_batch_policy/proof.rs	-	verus	keep	r-w4-query	Batch fill and limit requirements combine independently across operators (row_batch_policy)	design	active
+verification/verus/row_batch_policy/proof.rs	row_batch_policy	verus	keep	r-w4-query	Batch fill and limit requirements combine independently across operators (row_batch_policy)	design	active
 verification/verus/row_chains/area.json	-	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: every row of a key is met once, in input order (spec sql.allium)	design	active
 verification/verus/row_chains/area.json	row_chains	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: every row of a key is met once, in input order (spec sql.allium)	design	active
 verification/verus/row_chains/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: every row of a key is met once, in input order (spec sql.allium)	design	active

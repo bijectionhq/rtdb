@@ -273,14 +273,6 @@ fn concat_binary_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx:
     })
 }
 
-fn trim_byte_start(bytes: &[u8], trim: &[u8]) -> usize {
-    bytes.iter().position(|byte| !trim.contains(byte)).unwrap_or(bytes.len())
-}
-
-fn trim_byte_end(bytes: &[u8], trim: &[u8]) -> usize {
-    bytes.iter().rposition(|byte| !trim.contains(byte)).map_or(0, |index| index + 1)
-}
-
 fn eval_trim(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     if args.iter().any(is_null) {
         return Ok(Value::Null);
@@ -291,8 +283,7 @@ fn eval_trim(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
             Ok(Value::Utf8(s.trim_matches(set.as_slice()).to_owned()))
         }
         [Value::Binary(bytes) | Value::FixedSizeBinary(bytes), Value::Binary(chars) | Value::FixedSizeBinary(chars)] => {
-            let start = trim_byte_start(bytes, chars);
-            let end = string_step::binary_trim_end_clamped(start, trim_byte_end(bytes, chars));
+            let (start, end) = string_step::binary_trim_bounds(bytes, chars);
             let trimmed = bytes.split_at(end).0.split_at(start).1;
             Ok(Value::Binary(trimmed.to_vec()))
         }
@@ -310,7 +301,7 @@ fn eval_ltrim(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
             Ok(Value::Utf8(s.trim_start_matches(set.as_slice()).to_owned()))
         }
         [Value::Binary(bytes) | Value::FixedSizeBinary(bytes), Value::Binary(chars) | Value::FixedSizeBinary(chars)] => {
-            let trimmed = bytes.split_at(trim_byte_start(bytes, chars)).1;
+            let trimmed = bytes.split_at(string_step::trim_byte_start(bytes, chars)).1;
             Ok(Value::Binary(trimmed.to_vec()))
         }
         _ => Err(str_err("LTRIM requires text arguments")),
@@ -327,7 +318,7 @@ fn eval_rtrim(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
             Ok(Value::Utf8(s.trim_end_matches(set.as_slice()).to_owned()))
         }
         [Value::Binary(bytes) | Value::FixedSizeBinary(bytes), Value::Binary(chars) | Value::FixedSizeBinary(chars)] => {
-            let trimmed = bytes.split_at(trim_byte_end(bytes, chars)).0;
+            let trimmed = bytes.split_at(string_step::trim_byte_end(bytes, chars)).0;
             Ok(Value::Binary(trimmed.to_vec()))
         }
         _ => Err(str_err("RTRIM requires text arguments")),

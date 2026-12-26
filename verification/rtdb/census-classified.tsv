@@ -15692,8 +15692,6 @@ rust/crates/lang/src/functions/string.rs	sql_infinities	shell	thin string scalar
 rust/crates/lang/src/functions/string.rs	str_err	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
 rust/crates/lang/src/functions/string.rs	str_values	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
 rust/crates/lang/src/functions/string.rs	trim_and_slice_defs	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
-rust/crates/lang/src/functions/string.rs	trim_byte_end	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
-rust/crates/lang/src/functions/string.rs	trim_byte_start	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
 rust/crates/lang/src/functions/string.rs	trim_def	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
 rust/crates/lang/src/functions/string.rs	utf8_nullable	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
 rust/crates/lang/src/functions/temporal.rs	age_type	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
@@ -18152,7 +18150,6 @@ rust/crates/plan/src/optimize.rs	below_join	shell	tries constant, side and join-
 rust/crates/plan/src/optimize.rs	below_projection	shell	tries projection movement and then restriction
 rust/crates/plan/src/optimize.rs	bound	shell	tries bound fusion before the unsorted bound rule
 rust/crates/plan/src/optimize.rs	build	shell	constructs the requested logical or physical join
-rust/crates/plan/src/optimize.rs	build_reason	shell	translates build and probe estimates into plan evidence
 rust/crates/plan/src/optimize.rs	choose_inputs	shell	applies keep_order to sorted and unknown estimates
 rust/crates/plan/src/optimize.rs	column_constant	shell	matches a column compared with a literal or parameter
 rust/crates/plan/src/optimize.rs	column_distinct	shell	looks up the originating column sketch

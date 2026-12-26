@@ -1,0 +1,139 @@
+{
+  "summary": "A plan fills and limits batches independently, combining requirements from projections, joins, aggregates and sorts.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/row_batch_policy.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::demand::RowBatchPolicy::merge": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+    "proof::demand::RowBatchPolicy::complete": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+    "proof::demand::RowBatchPolicy::aggregate": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+    "proof::demand::RowBatchPolicy::join": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+    "proof::demand::RowBatchPolicy::sort": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+    "proof::demand::RowBatchPolicy::project": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+    "proof::demand::crosses_inputs": "rust/crates/query-operators/src/row_batch_policy/demand.rs"
+  },
+  "controls": {
+    "merge_defect": {
+      "defect": "Forget a limit from a previously visited node.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "find": "limit: self.limit || other.limit",
+          "replace": "limit: other.limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "function": "merge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "complete_defect": {
+      "defect": "Stop traversing before both requirements are present.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "find": "        self.fill && self.limit",
+          "replace": "        self.fill || self.limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aggregate_defect": {
+      "defect": "Leave a single grouping key unbounded.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "find": "groups != 0",
+          "replace": "groups > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "function": "aggregate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_defect": {
+      "defect": "Skip filling a non-direct root join.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "find": "(nested || !direct)",
+          "replace": "nested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sort_defect": {
+      "defect": "Limit a sort on a single computed key.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "find": "keys > 1",
+          "replace": "keys > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "function": "sort",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "project_defect": {
+      "defect": "Fill a projection directly over a scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "find": "complex && !scan, limit: complex",
+          "replace": "complex, limit: complex"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "function": "project",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "crosses_inputs_defect": {
+      "defect": "Reject a reversed equality across the inputs.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "find": "else { a_right && b_left }",
+          "replace": "else { false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "function": "crosses_inputs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -33097,6 +33097,10 @@
         "rtdb_lang::series_members::member_count": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::string_step::binary_like_eligible": "rust/crates/lang/src/string_step.rs",
         "rtdb_lang::string_step::binary_substring_bounds": "rust/crates/lang/src/string_step.rs",
+        "rtdb_lang::string_step::trim_member": "rust/crates/lang/src/string_step.rs",
+        "rtdb_lang::string_step::trim_byte_start": "rust/crates/lang/src/string_step.rs",
+        "rtdb_lang::string_step::trim_byte_end": "rust/crates/lang/src/string_step.rs",
+        "rtdb_lang::string_step::binary_trim_bounds": "rust/crates/lang/src/string_step.rs",
         "rtdb_lang::string_step::binary_trim_end_clamped": "rust/crates/lang/src/string_step.rs",
         "rtdb_lang::string_step::format_null_action": "rust/crates/lang/src/string_step.rs",
         "rtdb_lang::string_step::format_specifier_action": "rust/crates/lang/src/string_step.rs",
@@ -33754,6 +33758,30 @@
           "file": "rust/crates/lang/src/string_step.rs",
           "find": "    } else if text_empty {\n        SplitArrayMode::EmptyList",
           "replace": "    } else if text_empty {\n        SplitArrayMode::WholeText"
+        },
+        "w11_ttqel_steps_trim_member": {
+          "function": "rtdb_lang::string_step::trim_member",
+          "file": "rust/crates/lang/src/string_step.rs",
+          "find": "if current == byte { return true; }",
+          "replace": "if current == byte { return false; }"
+        },
+        "w11_ttqel_steps_trim_byte_start": {
+          "function": "rtdb_lang::string_step::trim_byte_start",
+          "file": "rust/crates/lang/src/string_step.rs",
+          "find": "if !trim_member(trim, byte) { return start; }",
+          "replace": "if !trim_member(trim, byte) { return start + 1; }"
+        },
+        "w11_ttqel_steps_trim_byte_end": {
+          "function": "rtdb_lang::string_step::trim_byte_end",
+          "file": "rust/crates/lang/src/string_step.rs",
+          "find": "if !trim_member(trim, byte) { return end; }",
+          "replace": "if !trim_member(trim, byte) { return end - 1; }"
+        },
+        "w11_ttqel_steps_binary_trim_bounds": {
+          "function": "rtdb_lang::string_step::binary_trim_bounds",
+          "file": "rust/crates/lang/src/string_step.rs",
+          "find": "(start, binary_trim_end_clamped(start, end))",
+          "replace": "(start, end)"
         },
         "w11_str_trim_end_ignores_start": {
           "function": "rtdb_lang::string_step::binary_trim_end_clamped",
@@ -38527,6 +38555,10 @@
         "rtdb_plan::number_bound::first_rows": "rust/crates/plan/src/number_bound.rs",
         "rtdb_plan::one_page::one_page": "rust/crates/plan/src/one_page.rs",
         "rtdb_plan::optimize::optimize_step::build_estimates": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::join_evidence": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::optimize::optimize_step::build_reason": "rust/crates/plan/src/optimize_step.rs",
+        "rtdb_plan::row_estimate::group_product": "rust/crates/plan/src/row_estimate.rs",
+        "rtdb_plan::row_estimate::join_cardinality": "rust/crates/plan/src/row_estimate.rs",
         "rtdb_plan::optimize::optimize_step::build_left": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::consume_condition": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::equality_divisor": "rust/crates/plan/src/optimize_step.rs",
@@ -39185,6 +39217,30 @@
           "file": "rust/crates/plan/src/optimize_step.rs",
           "find": "    if left_first { (left, right) }",
           "replace": "    if left_first { (right, left) }"
+        },
+        "w13_c01_steps_join_evidence": {
+          "function": "rtdb_plan::optimize::optimize_step::join_evidence",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "let build_left = build_left(direct, left, right);",
+          "replace": "let build_left = !build_left(direct, left, right);"
+        },
+        "w13_c01_steps_build_reason": {
+          "function": "rtdb_plan::optimize::optimize_step::build_reason",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "if build < probe => JoinBuildReason::SmallerInput",
+          "replace": "if build <= probe => JoinBuildReason::SmallerInput"
+        },
+        "row_estimate_group_product": {
+          "function": "rtdb_plan::row_estimate::group_product",
+          "file": "rust/crates/plan/src/row_estimate.rs",
+          "find": "Some(count.saturating_mul(distinct))",
+          "replace": "Some(count.saturating_add(distinct))"
+        },
+        "row_estimate_join_cardinality": {
+          "function": "rtdb_plan::row_estimate::join_cardinality",
+          "file": "rust/crates/plan/src/row_estimate.rs",
+          "find": "Some(if a > b { a } else { b })",
+          "replace": "Some(if a < b { a } else { b })"
         },
         "w13_c01_optimize_build_left": {
           "function": "rtdb_plan::optimize::optimize_step::build_left",
@@ -40437,6 +40493,13 @@
         "rtdb_query_operators::row_slice::RowSlice::new": "rust/crates/query-operators/src/row_slice.rs",
         "rtdb_query_operators::row_slice::RowSlice::offset": "rust/crates/query-operators/src/row_slice.rs",
         "rtdb_query_operators::row_slice::RowSlice::pass": "rust/crates/query-operators/src/row_slice.rs",
+        "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::merge": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+        "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::complete": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+        "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::aggregate": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+        "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::join": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+        "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::sort": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+        "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::project": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+        "rtdb_query_operators::row_batch_policy::demand::crosses_inputs": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
         "rtdb_query_operators::row_slice::RowSlice::take": "rust/crates/query-operators/src/row_slice.rs",
         "rtdb_query_operators::row_tiles::a_row_has_one_tile": "rust/crates/query-operators/src/row_tiles.rs",
         "rtdb_query_operators::row_tiles::starts_after": "rust/crates/query-operators/src/row_tiles.rs",
@@ -40597,6 +40660,48 @@
         "rtdb_query_operators::window_target::run_span": "rust/crates/query-operators/src/window_target.rs"
       },
       "controls": {
+        "row_batch_policy_merge": {
+          "function": "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::merge",
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "find": "limit: self.limit || other.limit",
+          "replace": "limit: other.limit"
+        },
+        "row_batch_policy_complete": {
+          "function": "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::complete",
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "find": "        self.fill && self.limit",
+          "replace": "        self.fill || self.limit"
+        },
+        "row_batch_policy_aggregate": {
+          "function": "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::aggregate",
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "find": "groups != 0",
+          "replace": "groups > 1"
+        },
+        "row_batch_policy_join": {
+          "function": "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::join",
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "find": "(nested || !direct)",
+          "replace": "nested"
+        },
+        "row_batch_policy_sort": {
+          "function": "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::sort",
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "find": "keys > 1",
+          "replace": "keys > 0"
+        },
+        "row_batch_policy_project": {
+          "function": "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::project",
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "find": "complex && !scan, limit: complex",
+          "replace": "complex, limit: complex"
+        },
+        "row_batch_policy_crosses_inputs": {
+          "function": "rtdb_query_operators::row_batch_policy::demand::crosses_inputs",
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "find": "else { a_right && b_left }",
+          "replace": "else { false }"
+        },
         "a_full_page_ends_the_offset": {
           "function": "rtdb_query_operators::row_slice::RowSlice::take",
           "file": "rust/crates/query-operators/src/row_slice.rs",

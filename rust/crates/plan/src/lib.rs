@@ -50,7 +50,7 @@ pub use rtdb_lang::{
 pub use rtdb_text::Analyzer;
 pub use relation::*;
 pub use physical::{
-    EmissionMode, JoinBuildReason, JoinPlanEvidence, PhysicalNode, PhysicalOperator, ScanPath, WindowInputOrder, WindowKeyLayout,
+    EmissionMode, PhysicalNode, PhysicalOperator, ScanPath, WindowInputOrder, WindowKeyLayout,
     WindowNumericOrder, WindowNumericOrderColumn, WindowRowNumberLimit,
 };
 pub use statement::*;
@@ -128,5 +128,5 @@ pub use join_push::{condition_moves, extends_side};
 pub use key_sides::Side as KeySide;
 pub use rules::{conjuncts, filtered_left_unnest_source, key_side_of};
 pub use constants::{Assuming, prepare_assuming_constants};
-pub use optimize::{TableStatistics, decorrelate, order_with_statistics, prepare};
+pub use optimize::{JoinBuildReason, JoinPlanEvidence, TableStatistics, decorrelate, order_with_statistics, prepare};
 pub use rewrite::{Ids, with_children};

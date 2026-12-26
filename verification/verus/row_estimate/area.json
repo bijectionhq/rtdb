@@ -7,11 +7,47 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::row_estimate::group_product": "rust/crates/plan/src/row_estimate.rs",
+    "proof::row_estimate::join_cardinality": "rust/crates/plan/src/row_estimate.rs",
     "proof::row_estimate::smaller_estimate": "rust/crates/plan/src/row_estimate.rs",
     "proof::row_estimate::joined_rows": "rust/crates/plan/src/row_estimate.rs",
     "proof::row_estimate::share": "rust/crates/plan/src/row_estimate.rs"
   },
   "controls": {
+    "plan_group_sum": {
+      "defect": "Adds independent grouping cardinalities.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/row_estimate.rs",
+          "find": "Some(count.saturating_mul(distinct))",
+          "replace": "Some(count.saturating_add(distinct))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/row_estimate.rs",
+          "function": "group_product",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_smaller_cardinality": {
+      "defect": "Chooses the smaller key sketch for join selectivity.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/row_estimate.rs",
+          "find": "Some(if a > b { a } else { b })",
+          "replace": "Some(if a < b { a } else { b })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/row_estimate.rs",
+          "function": "join_cardinality",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_empty_side_is_unknown": {
       "defect": "A join with an empty input has an unknown size where the other input is unknown.",
       "mutate": [

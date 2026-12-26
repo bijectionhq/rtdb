@@ -1,20 +1,16 @@
 use rtdb_plan::{BinaryOp, Expr, JoinKind, PhysicalNode, PhysicalOperator as Op};
 
-#[derive(Clone, Copy, Default)]
-pub struct RowBatchPolicy {
-    pub fill: bool,
-    pub limit: bool,
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod demand;
+pub use demand::RowBatchPolicy;
 
 impl RowBatchPolicy {
     pub(crate) fn derive(root: &PhysicalNode) -> Self {
         let mut policy = Self::default();
         let mut pending = vec![(root, false)];
         while let Some((node, nested)) = pending.pop() {
-            let local = Self::local(node, nested);
-            policy.fill |= local.fill;
-            policy.limit |= local.limit;
-            if policy.fill && policy.limit { break; }
+            policy = policy.merge(Self::local(node, nested));
+            if policy.complete() { break; }
             pending.extend(node.children().iter().map(|child| (child.as_ref(), true)));
         }
         policy
@@ -23,24 +19,22 @@ impl RowBatchPolicy {
     fn local(node: &PhysicalNode, nested: bool) -> Self {
         match node.operator() {
             Op::Values { .. } | Op::Apply { .. } | Op::Mark { .. } | Op::Let { .. } => Self { fill: true, limit: false },
-            Op::Aggregate { groups, .. } => Self { fill: true, limit: !groups.is_empty() },
+            Op::Aggregate { groups, .. } => Self::aggregate(groups.len()),
             Op::ColumnTable { expr: Expr::Parameter { .. }, .. } => Self { fill: false, limit: true },
             Op::Join { kind, condition, .. } => {
-                let limit = matches!(kind, JoinKind::Left | JoinKind::Right | JoinKind::Full | JoinKind::Single | JoinKind::Semi | JoinKind::Anti);
-                let fill = kind != JoinKind::Cross && condition.as_ref().is_some_and(|condition| {
-                    let direct = matches!(node.children(), [left, right]
-                        if is_scan(left) && is_scan(right) && direct_join(left, right, condition));
-                    nested || !direct
+                let direct = !nested && kind != JoinKind::Cross && condition.as_ref().is_some_and(|condition| {
+                    matches!(node.children(), [left, right]
+                        if is_scan(left) && is_scan(right) && direct_join(left, right, condition))
                 });
-                Self { fill, limit }
+                Self::join(kind, condition.is_some(), nested, direct)
             }
-            Op::Sort { order_by, .. } | Op::SortLimit { order_by, .. } => Self {
-                fill: false,
-                limit: order_by.len() > 1 && order_by.iter().any(|key| !matches!(key.expr, Expr::Column { .. })),
-            },
+            Op::Sort { order_by, .. } | Op::SortLimit { order_by, .. } => {
+                let computed = order_by.iter().any(|key| !matches!(key.expr, Expr::Column { .. }));
+                Self::sort(order_by.len(), computed)
+            }
             Op::Project { expressions, .. } | Op::Rename { expressions, .. } | Op::Extend { expressions, .. } => {
                 let limit = expressions.iter().any(|named| !rtdb_eval::is_compute_expr(&named.expr));
-                Self { fill: limit && !node.children().first().is_some_and(|child| is_scan(child)), limit }
+                Self::project(limit, node.children().first().is_some_and(|child| is_scan(child)))
             }
             _ => Self::default(),
         }
@@ -61,8 +55,10 @@ fn direct_join(left: &PhysicalNode, right: &PhysicalNode, condition: &Expr) -> b
                 let (Expr::Column { id: a, data_type: a_type }, Expr::Column { id: b, data_type: b_type }) =
                     (first.as_ref(), second.as_ref()) else { return false; };
                 if rtdb_plan::validate_equality_types(a_type, b_type).is_err()
-                    || !((left.schema().get(*a).is_some() && right.schema().get(*b).is_some())
-                        || (right.schema().get(*a).is_some() && left.schema().get(*b).is_some()))
+                    || !demand::crosses_inputs(
+                        left.schema().get(*a).is_some(), left.schema().get(*b).is_some(),
+                        right.schema().get(*a).is_some(), right.schema().get(*b).is_some(),
+                    )
                 {
                     return false;
                 }
