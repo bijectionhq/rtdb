@@ -103,6 +103,7 @@ pub fn move_keeps_writer(sent: FenceSent, held: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (applied < fenced || applied == fenced && named),
 ))]
+// lean-link: seat_machine = RTDB.System.SuccessorCut.fenceFollows
 pub fn fence_follows(applied: u64, fenced: u64, named: bool) -> bool {
     applied < fenced || applied == fenced && named
 }

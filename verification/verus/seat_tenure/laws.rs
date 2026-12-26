@@ -6,6 +6,15 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_move_exports_only_a_successor_of_the_applied_prefix(applied: u64, end: u64, named: bool, seen: bool, held: bool) {
+    let follows = crate::occupancy::fence_follows(applied, end, named);
+    assert(follows ==> applied <= end);
+    assert(follows && applied == end ==> named);
+    let sent = fence_sent(follows, seen);
+    let kept = move_keeps_writer(sent, held);
+    assert(kept <==> held && !follows && !seen);
+}
+
 /// No writer stays on a segment that a fence of its own move may close.
 fn a_marked_fence_leaves_no_writer(confirmed: bool, held: bool) {
     let kept = move_keeps_writer(fence_sent(confirmed, true), held);

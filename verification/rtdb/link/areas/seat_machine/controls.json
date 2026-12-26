@@ -40,5 +40,19 @@
     "find": "        SeatEvent::Ack(through, epoch) => (serving, (through, epoch)),",
     "replace": "        SeatEvent::Ack(through, epoch) => (Some(epoch), (through, epoch)),",
     "theorem": "link_ack_step"
+  },
+  {
+    "name": "same_position_without_the_chain",
+    "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "find": "ensures out == (applied < fenced || applied == fenced && named),",
+    "replace": "ensures out == (applied <= fenced),",
+    "theorem": "link_fence_follows"
+  },
+  {
+    "name": "an_unconfirmed_fence_is_treated_as_unsent",
+    "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+    "find": "else if seen { FenceSent::Unconfirmed } else { FenceSent::NotSent },",
+    "replace": "else if seen { FenceSent::NotSent } else { FenceSent::NotSent },",
+    "theorem": "link_fence_sent"
   }
 ]

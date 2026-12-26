@@ -8,6 +8,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::occupancy::fence_follows": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::laws::a_move_exports_only_a_successor_of_the_applied_prefix": "verification/verus/seat_tenure/laws.rs",
     "proof::tenure_step::next_cause": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
     "proof::tenure_step::roll_waits": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
     "proof::tenure_step::roll_starts": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",

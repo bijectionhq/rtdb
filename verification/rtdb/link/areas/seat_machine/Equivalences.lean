@@ -123,4 +123,17 @@ theorem production_seat_step {Value : Type} {backend : RTDB.System.Compose.Backe
 #print axioms link_ack_step
 #print axioms production_seat_step
 
+theorem link_fence_follows (applied recovered : Nat) (named : Bool) :
+    fence_follows applied recovered named ↔ RTDB.System.SuccessorCut.fenceFollows applied recovered named := by
+  cases named <;> simp [fence_follows, RTDB.System.SuccessorCut.fenceFollows]
+
+theorem link_fence_sent (confirmed seen : Bool) :
+    fence_sent confirmed seen = sentOf (RTDB.System.SuccessorCut.fenceSent confirmed seen) := by
+  cases confirmed <;> cases seen <;> simp [fence_sent, sentOf, RTDB.System.SuccessorCut.fenceSent]
+
+#print axioms link_fence_follows
+#print axioms link_fence_sent
+#print axioms RTDB.System.SuccessorCut.a_move_preserves_the_applied_prefix
+#print axioms RTDB.System.SuccessorCut.a_seen_or_confirmed_fence_withdraws
+
 end RTDB.Link.seat_machine

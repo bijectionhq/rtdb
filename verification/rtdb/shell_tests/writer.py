@@ -10,6 +10,19 @@ from shell_tests.base import ShellCase
 
 
 class WriterShellTests(ShellCase):
+    def test_move_binds_the_readiness_checks_and_the_exact_fenced_chain(self):
+        basis = "a move runs the selected readiness checks before reading the seat"
+        named = "the applied prefix names the exact recovered segment and chain before handoff"
+        cut = "only a confirmed move supplies a successor cut"
+        for law, original, mutant in (
+            (basis, "self.ready_for_move(basis).await?;", ""),
+            (basis, "self.database.require_locally_clear()?;", ""),
+            (named, "segment.genesis.base, end, &chain", "end, end, &chain"),
+            (named, "fence_follows(applied.head.0, end.0, named)", "fence_follows(applied.head.0, end.0, true)"),
+            (cut, "Self::NotFenced(error) | Self::Unknown(error) => Err(error)", "Self::NotFenced(error) => Err(error)"),
+        ):
+            self.check_rejected_replacements("membership", law, original, (mutant,))
+
     def test_expiry_claim_and_fire_keep_one_locked_invitation(self):
         claim = "the pending arm belongs to the same invitation until answered"
         drop = "only an unanswered drop leaves expiry to the seat"

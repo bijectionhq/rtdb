@@ -124269,6 +124269,18 @@
           "find": "Invited::Unanswered => true,\n        Invited::Never => false,",
           "replace": "Invited::Unanswered => false,\n        Invited::Never => false,"
         },
+        "move_forgets_equal_chain": {
+          "function": "rtdb_writer::pipeline::seat::occupancy::fence_follows",
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "    applied < fenced || applied == fenced && named\n",
+          "replace": "    applied <= fenced\n"
+        },
+        "move_mistakes_unconfirmed_for_unsent": {
+          "function": "rtdb_writer::pipeline::seat::tenure_step::fence_sent",
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "find": "        FenceSent::Unconfirmed\n",
+          "replace": "        FenceSent::NotSent\n"
+        },
         "export_failed_receipt_read": {
           "function": "rtdb_writer::image_export::export_step::receipt_status",
           "file": "rust/crates/writer/src/image_export/export_step.rs",

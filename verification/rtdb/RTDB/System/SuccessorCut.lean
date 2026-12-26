@@ -684,4 +684,23 @@ theorem converges {M : Type} {r : Replacement M} {route : Route}
 end is refused. -/
 theorem reachesAcknowledged_refuses : reachesAcknowledged 2 3 = false := by decide
 
+def fenceFollows (applied recovered : Nat) (named : Bool) : Prop :=
+  applied < recovered ∨ (applied = recovered ∧ named = true)
+
+def fenceSent (confirmed seen : Bool) : FenceSent :=
+  if confirmed then .confirmed else if seen then .unconfirmed else .notSent
+
+theorem a_move_preserves_the_applied_prefix {applied recovered : Nat} {named : Bool}
+    (valid : fenceFollows applied recovered named) :
+    applied ≤ recovered ∧ (recovered = applied → named = true) := by
+  rcases valid with later | ⟨same, bound⟩
+  · exact ⟨Nat.le_of_lt later, fun eq => False.elim (Nat.ne_of_lt later eq.symm)⟩
+  · exact ⟨Nat.le_of_eq same, fun _ => bound⟩
+
+theorem a_seen_or_confirmed_fence_withdraws (s : Seat) (confirmed seen : Bool)
+    (sent : confirmed = true ∨ seen = true) :
+    (s.run (afterMove (fenceSent confirmed seen) s.serving.isSome)).serving = none := by
+  apply a_fence_that_may_land_leaves_no_writer
+  cases confirmed <;> cases seen <;> simp [fenceSent, FenceSent.mayClose] at sent ⊢
+
 end RTDB.System.SuccessorCut

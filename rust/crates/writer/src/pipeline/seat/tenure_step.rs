@@ -122,11 +122,9 @@ pub(crate) fn read_stands(recorded: bool, head: u64, through: u64) -> bool {
 /// How far the fence of a move got. `confirmed` says that its end came back and follows the writer, and `seen` that the seat
 /// marked a fence: it does so before one is sent. Without an answer a marked fence may still land.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        confirmed ==> out is Confirmed,
-        !confirmed && seen ==> out is Unconfirmed,
-        out is NotSent <==> !confirmed && !seen,
+    ensures out == if confirmed { FenceSent::Confirmed } else if seen { FenceSent::Unconfirmed } else { FenceSent::NotSent },
 ))]
+// lean-link: seat_machine = RTDB.System.SuccessorCut.fenceSent
 pub(crate) fn fence_sent(confirmed: bool, seen: bool) -> FenceSent {
     if confirmed {
         FenceSent::Confirmed

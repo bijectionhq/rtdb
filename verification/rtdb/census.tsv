@@ -5512,7 +5512,7 @@ rust/crates/writer/src/pipeline/log_headroom.rs	rust/crates/writer	kernel	3	0	2	
 rust/crates/writer/src/pipeline/log_pressure.rs	rust/crates/writer	kernel+test	22	0	0	2	0	4	0	7	9	0	0	0	-
 rust/crates/writer/src/pipeline/log_pressure/relief_step.rs	rust/crates/writer	kernel	14	2	11	0	0	0	0	0	0	1	13	0	log_relief
 rust/crates/writer/src/pipeline/outgrown_text.rs	rust/crates/writer	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
-rust/crates/writer/src/pipeline/park.rs	rust/crates/writer	kernel	19	0	0	4	0	7	0	5	0	3	0	0	-
+rust/crates/writer/src/pipeline/park.rs	rust/crates/writer	kernel	19	0	0	4	0	4	0	8	0	3	0	0	-
 rust/crates/writer/src/pipeline/park_step.rs	rust/crates/writer	kernel	7	7	0	0	0	0	0	0	0	0	7	0	w21_c01_steps
 rust/crates/writer/src/pipeline/pipeline_step.rs	rust/crates/writer	kernel	13	11	0	0	0	0	0	0	0	2	11	0	w10_wte_steps
 rust/crates/writer/src/pipeline/quarantine.rs	rust/crates/writer	kernel	6	0	0	0	0	0	0	6	0	0	0	0	-
@@ -5549,14 +5549,14 @@ rust/crates/writer/src/pipeline/restore/stamp_run.rs	rust/crates/writer	kernel	6
 rust/crates/writer/src/pipeline/restore/word_run.rs	rust/crates/writer	kernel	6	2	0	0	0	0	0	0	0	4	1	0	word_run
 rust/crates/writer/src/pipeline/seat.rs	rust/crates/writer	kernel+test	92	0	0	11	0	1	0	59	16	5	0	0	-
 rust/crates/writer/src/pipeline/seat/mode.rs	rust/crates/writer	kernel	3	2	0	0	0	0	0	0	0	1	2	0	receipt_evidence;seat_serving
-rust/crates/writer/src/pipeline/seat/occupancy.rs	rust/crates/writer	kernel	11	8	1	0	0	0	0	0	0	2	9	0	retained_watch_ack;seat_serving;seat_tenure;seat_view
+rust/crates/writer/src/pipeline/seat/occupancy.rs	rust/crates/writer	kernel	11	7	2	0	0	0	0	0	0	2	9	0	retained_watch_ack;seat_serving;seat_tenure;seat_view
 rust/crates/writer/src/pipeline/seat/opening_step.rs	rust/crates/writer	kernel+test	6	3	0	0	0	0	0	0	3	0	3	0	opening_step
 rust/crates/writer/src/pipeline/seat/phase.rs	rust/crates/writer	kernel	12	5	4	0	0	0	0	0	0	3	9	0	retained_watch_ack;seat_serving;seat_view
 rust/crates/writer/src/pipeline/seat/recovery_cause.rs	rust/crates/writer	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
 rust/crates/writer/src/pipeline/seat/roll_step.rs	rust/crates/writer	kernel	2	1	0	0	0	0	0	0	0	1	1	0	roll_step
 rust/crates/writer/src/pipeline/seat/seat_step.rs	rust/crates/writer	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w10_wte_steps
 rust/crates/writer/src/pipeline/seat/serving.rs	rust/crates/writer	kernel	6	6	0	0	0	0	0	0	0	0	6	0	seat_serving
-rust/crates/writer/src/pipeline/seat/tenure_step.rs	rust/crates/writer	kernel+test	10	7	0	0	0	0	0	0	1	2	7	0	seat_serving;seat_tenure
+rust/crates/writer/src/pipeline/seat/tenure_step.rs	rust/crates/writer	kernel+test	10	6	1	0	0	0	0	0	1	2	7	0	seat_serving;seat_tenure
 rust/crates/writer/src/pipeline/seat/view.rs	rust/crates/writer	kernel	15	14	0	0	0	0	0	0	0	1	14	0	seat_serving;seat_view
 rust/crates/writer/src/pipeline/seat/warm_prefix.rs	rust/crates/writer	kernel	1	1	0	0	0	0	0	0	0	0	1	0	warm_prefix
 rust/crates/writer/src/pipeline/sequencer.rs	rust/crates/writer	kernel	10	8	0	0	0	1	0	0	0	1	8	0	system_time

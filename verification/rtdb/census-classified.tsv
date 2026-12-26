@@ -38125,8 +38125,11 @@ rust/crates/writer/src/pipeline/log_pressure.rs	next_relief	shell	reads the quie
 rust/crates/writer/src/pipeline/log_pressure.rs	ran	shell	records the pause chosen by next_pause and the saturating tick deadline
 rust/crates/writer/src/pipeline/log_pressure.rs	relief_mark	shell	copies the segment, floor and latest root position from the seat and applied prefix
 rust/crates/writer/src/pipeline/log_pressure.rs	repeated	shell	projects the stored and current segment, floor, root and step equality for retry_run to select the previous run
+rust/crates/writer/src/pipeline/park.rs	confirmed	shell	Projects a fenced cut or returns the original error for both unfenced outcomes under membership.
+rust/crates/writer/src/pipeline/park.rs	fence_for_move	shell	Reads the checked seat and keeper fence, delegates prefix and withdrawal decisions to fence_follows, fence_sent and move_keeps_writer, then enacts the outcome under membership.
 rust/crates/writer/src/pipeline/park.rs	park_cold	shell	parks without a certifier
 rust/crates/writer/src/pipeline/park.rs	prepare_park	shell	refreshes the writer and gives its settled authority
+rust/crates/writer/src/pipeline/park.rs	ready_for_move	shell	Dispatches the caller-selected basis to settlement and authority checks or local clearance and seat checks under membership.
 rust/crates/writer/src/pipeline/park.rs	seal_parked	shell	seals without prepared control data
 rust/crates/writer/src/pipeline/park.rs	tail_moving	shell	Builds PARK_TAIL_MOVING after the caller has detected a moving log tail
 rust/crates/writer/src/pipeline/park.rs	tail_moving_or	shell	park_step::finds_moving_tail decides over a fresh head and the error
