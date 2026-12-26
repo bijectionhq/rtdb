@@ -40,6 +40,13 @@
     "proof::companion_step::existing": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
     "proof::companion_step::replacement": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
     "proof::companion_step::contents": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
+    "proof::search::same_scope": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
+    "proof::search::ahead": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
+    "proof::search::clock": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
+    "proof::search::probe": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
+    "proof::search::narrow": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
+    "proof::search::resolve": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
+    "proof::image::permits_image": "rust/crates/fold-persisted/src/persisted/read_demand/image.rs",
     "proof::database_step::writer": "rust/crates/session/src/node_runtime/database_step.rs",
     "proof::database_step::write_access": "rust/crates/session/src/node_runtime/database_step.rs",
     "proof::database_step::codec": "rust/crates/session/src/node_runtime/database_step.rs",
@@ -475,43 +482,43 @@
     },
     "w24_c13_read_demand_same_scope": {
       "defect": "Admits the basis of another database.",
-      "mutate": [],
-      "expect": []
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_demand/search.rs","find":"    requested == current\n","replace":"    requested <= current\n"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_demand/search.rs","function":"same_scope","category":"postcondition not satisfied"}]
     },
     "w24_c13_read_demand_retained": {
       "defect": "Synthesizes a timestamp for an unretained historical cut.",
-      "mutate": [],
-      "expect": []
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_demand/search.rs","find":"None if position == head => Some(minimum),","replace":"None if position <= head => Some(minimum),"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_demand/search.rs","function":"clock","category":"postcondition not satisfied"}]
     },
     "w24_c13_read_demand_ahead": {
       "defect": "Refuses the latest projected number.",
-      "mutate": [],
-      "expect": []
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_demand/search.rs","find":"    requested > latest\n","replace":"    requested >= latest\n"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_demand/search.rs","function":"ahead","category":"postcondition not satisfied"}]
     },
     "w24_c13_read_demand_probe": {
       "defect": "Probes the known lower endpoint.",
-      "mutate": [],
-      "expect": []
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_demand/search.rs","find":"Some(high - (high - low) / 2)","replace":"Some(low)"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_demand/search.rs","function":"probe","category":"postcondition not satisfied"}]
     },
     "w24_c13_read_demand_at_most": {
       "defect": "Excludes exact hits from the upper-bound search.",
-      "mutate": [],
-      "expect": []
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_demand/search.rs","find":"if seen <= requested { (middle, high) }","replace":"if seen < requested { (middle, high) }"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_demand/search.rs","function":"narrow","category":"postcondition not satisfied"}]
     },
     "w24_c13_read_demand_narrow": {
       "defect": "Keeps the opposite half of the history.",
-      "mutate": [],
-      "expect": []
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_demand/search.rs","find":"if seen <= requested { (middle, high) }","replace":"if seen > requested { (middle, high) }"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_demand/search.rs","function":"narrow","category":"postcondition not satisfied"}]
     },
     "w24_c13_read_demand_undone": {
       "defect": "Classifies a surviving number as undone.",
-      "mutate": [],
-      "expect": []
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_demand/search.rs","find":"if seen != requested { return Resolution::Gap; }","replace":"if seen <= requested { return Resolution::Gap; }"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_demand/search.rs","function":"resolve","category":"postcondition not satisfied"}]
     },
     "w24_c13_read_demand_readable": {
       "defect": "Makes an absent label readable.",
-      "mutate": [],
-      "expect": []
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_demand/image.rs","find":"None => false,","replace":"None => true,"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_demand/image.rs","function":"permits_image","category":"postcondition not satisfied"}]
     },
     "w24_c13_database_writer": {
       "defect": "Grants writer access to an analytical reader.",

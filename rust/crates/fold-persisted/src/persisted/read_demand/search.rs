@@ -5,6 +5,18 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Compare the complete database identifiers before projecting any position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (requested == current)))]
+pub(super) fn same_scope(requested: u128, current: u128) -> bool {
+    requested == current
+}
+
+/// The current projected position itself is eligible.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (latest < requested)))]
+pub(super) fn ahead(requested: u64, latest: u64) -> bool {
+    requested > latest
+}
+
 /// Only the head can stand without a surviving data time.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match retained {
@@ -70,6 +82,10 @@ mod tests {
 
     #[test]
     fn the_upper_probe_keeps_the_last_match_without_wrapping() {
+        assert!(same_scope(0, 0));
+        assert!(!same_scope(0, 1 << 127));
+        assert!(!ahead(u64::MAX, u64::MAX));
+        assert!(ahead(u64::MAX, u64::MAX - 1));
         assert_eq!(probe(0, u64::MAX), Some(1_u64 << 63));
         assert_eq!(probe(u64::MAX - 1, u64::MAX), Some(u64::MAX));
         assert_eq!(probe(u64::MAX, u64::MAX), None);

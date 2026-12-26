@@ -72,7 +72,7 @@ pub async fn scoped_cut(
     head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, scope: &LabelScope, projected: Basis,
 ) -> Result<ScopedCut> {
     let current = head.cut();
-    if projected.database_id() != current.basis.database_id() {
+    if !search::same_scope(u128::from_be_bytes(projected.database_id()), u128::from_be_bytes(current.basis.database_id())) {
         return Err(Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The basis belongs to another read scope"));
     }
     let at = |position: u64| async move {
@@ -83,7 +83,7 @@ pub async fn scoped_cut(
         let cut = Cut { basis, system_time };
         Ok::<_, Anomaly>((cut, projected_basis(head, storage, memory, cut, scope).await?))
     };
-    if at(current.basis.position()).await?.1 < projected.position() { return Err(basis_ahead()); }
+    if search::ahead(projected.position(), at(current.basis.position()).await?.1) { return Err(basis_ahead()); }
     let (mut low, mut high) = (0, current.basis.position());
     while let Some(middle) = search::probe(low, high) {
         (low, high) = search::narrow(low, high, middle, at(middle).await?.1, projected.position());

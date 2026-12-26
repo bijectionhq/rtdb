@@ -31876,6 +31876,8 @@
         "rtdb_fold_persisted::persisted::read_ahead::ReadAhead::start": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
         "rtdb_fold_persisted::persisted::read_ahead::first_ends": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
         "rtdb_fold_persisted::persisted::read_demand::image::permits_image": "rust/crates/fold-persisted/src/persisted/read_demand/image.rs",
+        "rtdb_fold_persisted::persisted::read_demand::search::ahead": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
+        "rtdb_fold_persisted::persisted::read_demand::search::same_scope": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
         "rtdb_fold_persisted::persisted::read_demand::search::clock": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
         "rtdb_fold_persisted::persisted::read_demand::search::narrow": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
         "rtdb_fold_persisted::persisted::read_demand::search::probe": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
@@ -32472,6 +32474,18 @@
           "file": "rust/crates/fold-persisted/src/persisted/read_demand/image.rs",
           "find": "Some(held) => held,",
           "replace": "Some(_) => true,"
+        },
+        "a_projected_cut_allows_a_different_database": {
+          "function": "rtdb_fold_persisted::persisted::read_demand::search::same_scope",
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
+          "find": "    requested == current\n",
+          "replace": "    requested >= current\n"
+        },
+        "a_projected_cut_cannot_read_the_head": {
+          "function": "rtdb_fold_persisted::persisted::read_demand::search::ahead",
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
+          "find": "    requested > latest\n",
+          "replace": "    requested >= latest\n"
         },
         "a_projected_probe_uses_the_minimum_below_the_head": {
           "function": "rtdb_fold_persisted::persisted::read_demand::search::clock",

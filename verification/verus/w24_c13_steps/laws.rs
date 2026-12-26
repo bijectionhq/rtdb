@@ -1,5 +1,6 @@
 //! Composition of the production decisions at their boundary cases.
 
+use crate::{companion_step, database_step, offsets_step, owner_counter_step, resolution_step, search};
 use vstd::prelude::*;
 
 verus! {
@@ -26,15 +27,19 @@ proof fn an_identical_retry_never_writes(tag: u64)
 {
 }
 
-proof fn a_projected_probe_preserves_the_last_eligible_position(
+/// On a monotone projection the midpoint is eligible exactly when it is at or before the last eligible position.
+fn a_projected_probe_preserves_the_last_eligible_position(
     low: u64, high: u64, last: u64, number: u64, requested: u64,
-)
+) -> (next: (u64, u64))
     requires
         low <= last <= high, low < high,
-    ensures ({
-        next.0 <= last <= next.1 && next.1 - next.0 < high - low
-    }),
+        (number <= requested) <==> (high - (high - low) / 2 <= last),
+    ensures
+        next.0 <= last <= next.1,
+        next.1 - next.0 < high - low,
 {
+    let middle = search::probe(low, high).unwrap();
+    search::narrow(low, high, middle, number, requested)
 }
 
 proof fn an_attachment_opens_without_charges_even_when_read_only(ticket: u64)

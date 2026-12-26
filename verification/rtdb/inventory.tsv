@@ -2837,8 +2837,11 @@ rust/crates/fold-persisted/src/persisted/point_routes.rs	point_evidence	verus	ke
 rust/crates/fold-persisted/src/persisted/read_ahead.rs	read_ahead	verus	keep	r-w2-fold	What a scan reads ahead: starts, total, holds (window, configured bytes and memory left, one page always)	design	active
 rust/crates/fold-persisted/src/persisted/read_demand.rs	batch_asked	verus	keep	r-w2-fold	Reads surviving batch times at the last matching projected position and refuses restore gaps	inferred	active
 rust/crates/fold-persisted/src/persisted/read_demand.rs	visible_slices	verus	keep	r-w2-fold	Only a governed put with a named label supplies read-set membership to the scoped image decision	inferred	active
+rust/crates/fold-persisted/src/persisted/read_demand.rs	w24_c13_steps	verus	keep	r-w2-fold	The reader checks the database and projected head before probing	inferred	active
 rust/crates/fold-persisted/src/persisted/read_demand/image.rs	visible_slices	verus	keep	r-w2-fold	RTDB.Read.Visibility.imageAllowed requires positive read-set evidence for a scoped row image	design	active
+rust/crates/fold-persisted/src/persisted/read_demand/image.rs	w24_c13_steps	verus	keep	r-w2-fold	A missing label supplies no evidence for a projected image	design	active
 rust/crates/fold-persisted/src/persisted/read_demand/search.rs	batch_asked	verus	keep	r-w2-fold	Projected probes shrink the interval around the last match and a restore cap never fills a gap	design	active
+rust/crates/fold-persisted/src/persisted/read_demand/search.rs	w24_c13_steps	verus	keep	r-w2-fold	Only a matching scope at or below the projected head can search for the last eligible cut	design	active
 rust/crates/fold-persisted/src/persisted/read_set.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/fold-persisted/src/persisted/read_set.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/fold-persisted/src/persisted/read_set.rs	settled_values	verus	keep	r-w2-fold	Small values of the fold with every method proved: caps of inherited files, placed cells, place versions and rows of dropped tables.	inferred	active
