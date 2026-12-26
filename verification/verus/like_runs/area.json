@@ -1,5 +1,5 @@
 {
-  "summary": "A text is LIKE a pattern exactly where the pattern's first run stands at its start, the last at its end, and the others between them in order and apart. Taking each run where it fits first decides that. Read, not proved: that Run::strip_start, strip_end and strip_through of like.rs answer as finds_start, finds_end and finds_first say, that a run takes one number of characters, and that LikeProgram::new cuts a pattern into its runs.",
+  "summary": "Escapes precede wildcards and only adjacent percent signs coalesce. A text is LIKE a pattern exactly where the pattern's first run stands at its start, the last at its end, and the others between them in order and apart. Taking each run where it fits first decides that. Read, not proved: that Run::strip_start, strip_end and strip_through of like.rs answer as finds_start, finds_end and finds_first say, that a run takes one number of characters, and that LikeProgram::new cuts a pattern into its runs.",
   "caller_sources": [
     "rust/crates/lang/src/like.rs"
   ],
@@ -7,12 +7,39 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::like_runs::token": "rust/crates/lang/src/like_runs.rs",
     "proof::like_runs::like": "rust/crates/lang/src/like_runs.rs",
     "proof::like_runs::in_order": "rust/crates/lang/src/like_runs.rs",
     "proof::like_runs::first_fit_is_enough": "rust/crates/lang/src/like_runs.rs",
     "proof::like_runs::the_ends_are_fixed": "rust/crates/lang/src/like_runs.rs"
   },
   "controls": {
+    "underscore_escape_ignored": {
+      "defect": "Treat the escape marker as a wildcard when it is an underscore.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/like_runs.rs",
+        "find": "if marker == ch { return Token::Escape; }",
+        "replace": "if marker == ch && ch != '_' { return Token::Escape; }"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/like_runs.rs",
+        "function": "token",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "leading_percent_lost": {
+      "defect": "Skip the initial empty run so that a leading wildcard anchors the following literal.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/like_runs.rs",
+        "find": "if first || !empty { Token::FinishRun }",
+        "replace": "if !empty { Token::FinishRun }"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/like_runs.rs",
+        "function": "token",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_text_after_the_pattern_is_passed_over": {
       "defect": "'abc' is LIKE 'ab'.",
       "mutate": [

@@ -10,6 +10,33 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// One step at a pattern character outside an escape pair.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Token { Escape, FinishRun, RepeatedPercent, Any, Literal }
+
+/// Escape takes precedence even when the escape character is itself a wildcard.
+/// Preserve a leading empty run, but coalesce adjacent percent signs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Escape <==> escape == Some(ch),
+    out is FinishRun <==> (escape != Some(ch) && ch == '%' && (first || !empty)),
+    out is RepeatedPercent <==> (escape != Some(ch) && ch == '%' && !first && empty),
+    out is Any <==> (escape != Some(ch) && ch == '_'),
+    out is Literal <==> (escape != Some(ch) && ch != '%' && ch != '_'),
+))]
+pub(crate) fn token(ch: char, escape: Option<char>, first: bool, empty: bool) -> Token {
+    if let Some(marker) = escape {
+        if marker == ch { return Token::Escape; }
+    }
+    if ch == '%' {
+        if first || !empty { Token::FinishRun } else { Token::RepeatedPercent }
+    } else if ch == '_' {
+        Token::Any
+    } else {
+        Token::Literal
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 

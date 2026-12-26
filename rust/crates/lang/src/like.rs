@@ -10,6 +10,8 @@ use regex_syntax::hir::{ClassUnicode, ClassUnicodeRange};
 use rtdb_budget::{allocation::{AllocationScope, checked_add, checked_mul}, memory::MemoryReservation};
 use rtdb_value::error::Result;
 
+use crate::like_runs::{Token, token};
+
 /// A compiled `LIKE` pattern.
 #[derive(Clone, Debug)]
 pub struct LikeProgram {
@@ -40,15 +42,15 @@ impl LikeProgram {
         let mut places = Vec::new();
         let mut chars = pattern.chars();
         while let Some(ch) = chars.next() {
-            let place = match ch {
-                ch if escape == Some(ch) => Place::of(chars.next()?, case_insensitive),
-                '%' => {
-                    // Two `%` in a row stand for one.
-                    if runs.is_empty() || !places.is_empty() { runs.push(Run::of(std::mem::take(&mut places))); }
+            let place = match token(ch, escape, runs.is_empty(), places.is_empty()) {
+                Token::Escape => Place::of(chars.next()?, case_insensitive),
+                Token::FinishRun => {
+                    runs.push(Run::of(std::mem::take(&mut places)));
                     continue;
                 }
-                '_' => Place::Any,
-                ch => Place::of(ch, case_insensitive),
+                Token::RepeatedPercent => continue,
+                Token::Any => Place::Any,
+                Token::Literal => Place::of(ch, case_insensitive),
             };
             places.push(place);
         }
@@ -208,6 +210,10 @@ mod tests {
     fn a_pattern_matches_what_its_regular_expression_matches() {
         agrees(&words(&['a', 'é', '%', '_'], 5), &words(&['a', 'é', '\n'], 5), None, false);
         agrees(&words(&['a', '!', '%', '_'], 4), &words(&['a', '!', '%', '_'], 4), Some('!'), false);
+        for escape in ['%', '_'] {
+            let samples = words(&['a', '%', '_'], 3);
+            agrees(&samples, &samples, Some(escape), false);
+        }
         let letters = ['k', 'K', '\u{212a}', 's', 'ſ', 'I', 'i', 'İ', 'ı', 'σ', 'ς', 'Σ', 'ß', 'ẞ', 'ǆ', 'ǅ', '\u{345}', 'ι', '1'];
         agrees(&words(&[&letters[..], &['%', '_']].concat(), 2), &words(&letters, 2), None, true);
     }
