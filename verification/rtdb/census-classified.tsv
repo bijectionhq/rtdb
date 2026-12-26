@@ -8914,6 +8914,16 @@ rust/crates/flight-sql/src/ticket.rs	validate	shell	thin Flight SQL protocol/tic
 rust/crates/flight-sql/src/ticket.rs	validate_member_scope_set	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/ticket.rs	validate_run_basis	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/ticket.rs	validate_transaction_query	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
+rust/crates/fold-core/src/digest.rs	chain_link	shell	supplies the link domain and ordered pair to hash_digests
+rust/crates/fold-core/src/digest.rs	chain_seed	shell	supplies the seed domain and database ID to hash_digests
+rust/crates/fold-core/src/digest.rs	hash_digests	shell	streams the domain and fixed-width fields in order into SHA-256
+rust/crates/fold-core/src/digest.rs	sigma_cat	shell	supplies the catalog domain and top page digest to hash_digests
+rust/crates/fold-core/src/digest.rs	stored_frame_digest	shell	passes the stored bytes directly to SHA-256
+rust/crates/fold-core/src/erasure/dependency.rs	any_digest	shell	reads the cached ANY unit digest
+rust/crates/fold-core/src/erasure/dependency.rs	reserved	shell	concatenates the fixed dependency domain with one tag byte
+rust/crates/fold-core/src/erasure/dependency.rs	unresolved_digest	shell	reads the cached UNRESOLVED unit digest
+rust/crates/fold-core/src/erasure/dependency.rs	withheld	shell	passes the WITHHELD tag to reserved
+rust/crates/fold-core/src/erasure/dependency.rs	withheld_digest	shell	reads the cached WITHHELD unit digest
 rust/crates/fold-core/src/erasure/mask.rs	add	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	admitted_custody_edeps	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	affected_rows	shell	thin erasure-mask shell over verified mask_step and erasure steps
@@ -9002,7 +9012,15 @@ rust/crates/fold-core/src/erasure/mask.rs	with_left_rows	shell	thin erasure-mask
 rust/crates/fold-core/src/erasure/mask.rs	within_source_prefix	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	without	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	without_rows_erased_above	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/policy.rs	acknowledge_by	shell	passes the recorded duration and delivery margin to lapse::arm_less
+rust/crates/fold-core/src/erasure/policy.rs	is_offered	shell	converts durations to nanoseconds for bound_step::within
+rust/crates/fold-core/src/erasure/policy.rs	new	shell	bound_step::within and fits decide in-flight admission, policy construction copies deployment constants
+rust/crates/fold-core/src/erasure/policy.rs	recorded	shell	maps is_offered to the recorded-bound refusal or the duration wrapper
+rust/crates/fold-core/src/erasure/policy.rs	require_acknowledged	shell	maps lapse::before_reserve to the acknowledgement result
+rust/crates/fold-core/src/erasure/policy.rs	with_bounds	shell	bound_step::admits_regime decides acceptance before the policy is constructed
+rust/crates/fold-core/src/temporal/basis.rs	at_genesis	shell	maps event_step::genesis to a basis at the minimum cap or a typed refusal
 rust/crates/fold-core/src/temporal/basis.rs	from_floor	shell	basis_step::from_floor decides
+rust/crates/fold-core/src/temporal/basis.rs	new	shell	maps basis_step::addresses to an applied horizon or a typed refusal
 rust/crates/fold-core/src/temporal/mod.rs	admit	shell	settles pending cells before admitting the next interval
 rust/crates/fold-core/src/temporal/mod.rs	calculate	shell	materializes a visited polygon
 rust/crates/fold-core/src/temporal/mod.rs	ceiling_size	shell	constructs the allocation overflow error
@@ -9033,6 +9051,13 @@ rust/crates/fold-core/src/temporal/repr/coverage.rs	admit	shell	reserves and ins
 rust/crates/fold-core/src/temporal/repr/coverage.rs	visit	shell	advances calculator state and streams each_uncovered after adds_coverage and runs_after_join
 rust/crates/fold-core/src/temporal/repr/point_cell.rs	new	shell	initializes the resolver when single_cell admits both axes
 rust/crates/fold-core/src/temporal/repr/point_cell.rs	new_with_basis	shell	checks the cap and installs the supplied basis in a new resolver
+rust/crates/fold-core/src/temporal/time_map.rs	anchored_receipt_id	shell	wraps address::encode output as a binary ID, open callee receipt_digest
+rust/crates/fold-core/src/temporal/time_map.rs	batches_columns	shell	materializes the fixed batch schema
+rust/crates/fold-core/src/temporal/time_map.rs	batches_table	shell	constructs the fixed batch table reference
+rust/crates/fold-core/src/temporal/time_map.rs	receipt_anchor	shell	address::decode decides acceptance against the digest from the open receipt_digest
+rust/crates/fold-core/src/temporal/time_map.rs	receipt_id	shell	passes the Home anchor to anchored_receipt_id
+rust/crates/fold-core/src/temporal/time_map.rs	receipts_columns	shell	materializes the fixed receipt schema
+rust/crates/fold-core/src/temporal/time_map.rs	receipts_table	shell	constructs the fixed receipt table reference
 rust/crates/fold-persisted/src/catalog/decision.rs	from	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/catalog/decision.rs	into_table	shell	returns the table decision or translates the catalog refusal variant into its typed anomaly
 rust/crates/fold-persisted/src/catalog/pages.rs	absorbed_sketches	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
@@ -10700,6 +10725,7 @@ rust/crates/fold-persisted/src/partition.rs	live_batch_bytes	shell	gives back wh
 rust/crates/fold-persisted/src/partition.rs	over	shell	gives back what `new`, `with_masks` answer for its own arguments and fields
 rust/crates/fold-persisted/src/partition.rs	resolving_snapshot	shell	gives back what `snapshot`, `with_staged` answer for its own arguments and fields
 rust/crates/fold-persisted/src/partition.rs	snapshot	shell	2 functions of this name, each: gives back what `snapshot_with_live`, `read`, `snapshot` answer for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/batch_times.rs	with_batches	shell	requests residency for just the batch table from HeadState::make_resident
 rust/crates/fold-persisted/src/persisted/history.rs	basis_retired	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/persisted/open_basis.rs	trailing_data_time	shell	one time for each answer of `trailing_time`
 rust/crates/fold-persisted/src/persisted/page_reader.rs	absorb	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
