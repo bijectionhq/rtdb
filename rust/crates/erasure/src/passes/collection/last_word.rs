@@ -142,7 +142,7 @@ impl Reclamation<'_> {
         let said = word(Asked {
             proved: false, held, destroyed, read, needs_issuer: open(Needs::Issuer), needs_pass: open(Needs::Pass), open_elsewhere: open(Needs::Elsewhere),
             // With no witness nothing is late, and the next pass asks again.
-            late: self.witnessed_lower(issuer).await.is_some_and(|lower| lower.as_timestamp() > erase_by),
+            late: word::past_deadline(self.witnessed_lower(issuer).await.map(|lower| lower.as_timestamp().0), erase_by.0),
             given_up: records.receipt_given_up(committed).await?,
         });
         if said != Word::Unproven { return Ok(said); }

@@ -18541,6 +18541,7 @@
         "rtdb_erasure::passes::collection::erase_retirement::members::shared": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
         "rtdb_erasure::passes::collection::last_word::word::include_relative": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
         "rtdb_erasure::passes::collection::last_word::word::issuer_destroyed": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+        "rtdb_erasure::passes::collection::last_word::word::past_deadline": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
         "rtdb_erasure::passes::collection::last_word::word::may_judge": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
         "rtdb_erasure::passes::collection::last_word::word::publication_need": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
         "rtdb_erasure::passes::collection::last_word::word::repair": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
@@ -19041,6 +19042,18 @@
           "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
           "find": "gone && !lost_region",
           "replace": "gone"
+        },
+        "missing_witness_expires_wait": {
+          "function": "rtdb_erasure::passes::collection::last_word::word::past_deadline",
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "Some(at) => at > deadline, None => false",
+          "replace": "Some(at) => at > deadline, None => true"
+        },
+        "deadline_equality_expires_wait": {
+          "function": "rtdb_erasure::passes::collection::last_word::word::past_deadline",
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "Some(at) => at > deadline, None => false",
+          "replace": "Some(at) => at >= deadline, None => false"
         },
         "erase_last_word_may_judge": {
           "function": "rtdb_erasure::passes::collection::last_word::word::may_judge",

@@ -8603,6 +8603,9 @@ rust/crates/erasure/src/passes/collection/disposal_evidence.rs	wait	shell	names 
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	waits	shell	keeps the wait beside the verdict and answers unknown
 rust/crates/erasure/src/passes/collection/disposed_log.rs	retire	shell	settles the drops, the terminal segments and the releases, in that order; open callees: retire_terminal_segments (reclaim-ledger/src/collection.rs), settle_database_releases (reclaim-ledger/src/collection/keeper_release.rs)
 rust/crates/erasure/src/passes/collection/history_floor.rs	collection_catalog	shell	installs the catalog of the published root; open callees: page_cache (erasure/src/storage.rs)
+rust/crates/erasure/src/passes/collection/last_word.rs	lost_log_settled	shell	Checks LostEnd and retires keys before returning only a Settled ledger deadline, propagating errors other than an absent log
+rust/crates/erasure/src/passes/collection/last_word.rs	named	shell	Exhaustively projects the database from each database-scoped missing line and returns none for family evidence
+rust/crates/erasure/src/passes/collection/last_word.rs	owing	shell	Reads the last word and committed entry, returning the entry only when publish_settled reports no receipt
 rust/crates/erasure/src/passes/collection/last_word.rs	record_repair	shell	Projects damage, key loss and format errors for word::repair
 rust/crates/erasure/src/passes/collection/last_word.rs	set_aside	shell	propagates errors without a record_repair and reports the unread ledger before returning Wait
 rust/crates/erasure/src/passes/collection/last_word.rs	way_out	shell	Formats the operator message for the selected repair and names the unread object

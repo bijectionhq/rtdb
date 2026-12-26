@@ -12,6 +12,17 @@ fn doubt_survives_settlement(gone: bool, lost_region: bool, first: bool, next: b
     assert(destroyed <==> gone && !lost_region && first && next);
 }
 
+/// With only outside evidence outstanding, neither silence nor equality can justify giving up.
+fn outside_evidence_waits_for_a_strict_witness(lower: Option<i64>, deadline: i64) {
+    let late = crate::word::past_deadline(lower, deadline);
+    let said = word(Asked {
+        proved: false, held: false, destroyed: true, read: false, needs_issuer: false,
+        needs_pass: false, open_elsewhere: true, late, given_up: false,
+    });
+    assert((said is Unproven) <==> (lower matches Some(at) && at > deadline));
+    assert(!late ==> said is Wait);
+}
+
 /// LAST-WORD-1: a legal hold is never ended by time. While one applies, nobody is told that the content is destroyed, and the
 /// ledger stays.
 fn a_hold_keeps_the_ledger(asked: Asked)

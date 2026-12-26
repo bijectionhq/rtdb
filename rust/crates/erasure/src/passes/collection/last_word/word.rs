@@ -21,6 +21,14 @@ pub(super) enum Needs {
     Elsewhere,
 }
 
+/// Only a keeper lower bound strictly beyond the deadline can end a time-based wait.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (lower matches Some(at) && at > deadline),
+))]
+pub(super) fn past_deadline(lower: Option<i64>, deadline: i64) -> bool {
+    match lower { Some(at) => at > deadline, None => false }
+}
+
 /// Only the ended issuer can no longer publish.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Issuer <==> issuer,

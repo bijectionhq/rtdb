@@ -14,6 +14,8 @@
     "laws"
   ],
   "required_functions": {
+    "proof::word::past_deadline": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+    "proof::laws::outside_evidence_waits_for_a_strict_witness": "verification/verus/erase_last_word/laws.rs",
     "proof::word::issuer_destroyed": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
     "proof::word::include_relative": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
     "proof::laws::doubt_survives_settlement": "verification/verus/erase_last_word/laws.rs",
@@ -41,6 +43,40 @@
     "proof::word::may_judge": "rust/crates/erasure/src/passes/collection/last_word/word.rs"
   },
   "controls": {
+    "deadline_equality_expires_wait": {
+      "defect": "An exact lower bound at the deadline ends a wait too early.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "Some(at) => at > deadline, None => false",
+          "replace": "Some(at) => at >= deadline, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "function": "past_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_witness_expires_wait": {
+      "defect": "Keeper silence is treated as proof the legal deadline passed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "Some(at) => at > deadline, None => false",
+          "replace": "Some(at) => at > deadline, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "function": "past_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "issuer_destroyed": {
       "defect": "A lost region is ignored.",
       "mutate": [
