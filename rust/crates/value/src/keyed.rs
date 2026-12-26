@@ -51,21 +51,25 @@ verus! {
         spec fn has(&self, item: T) -> bool;
     }
 
-    /// Every stored entry has a name, including when a caller borrows part of the key.
+    /// Every stored entry has exactly one name, including when a caller borrows part of the key.
     pub trait Stored<S>: Sized {
         spec fn stored(self) -> S;
         proof fn covers(key: S)
             ensures exists|item: Self| #[trigger] <Self as Stored<S>>::stored(item) == key;
+        proof fn same_name(left: Self, right: Self)
+            ensures (<Self as Stored<S>>::stored(left) == <Self as Stored<S>>::stored(right)) == (left == right);
     }
 
     impl<T> Stored<T> for T {
         open spec fn stored(self) -> T { self }
         proof fn covers(key: T) { assert(<T as Stored<T>>::stored(key) == key); }
+        proof fn same_name(left: T, right: T) {}
     }
 
     impl<T> Stored<T> for &T {
         open spec fn stored(self) -> T { *self }
         proof fn covers(key: T) { assert(<&T as Stored<T>>::stored(&key) == key); }
+        proof fn same_name(left: Self, right: Self) {}
     }
 
     impl<A, T> Stored<(A, T)> for (A, &T) {
@@ -73,6 +77,7 @@ verus! {
         proof fn covers(key: (A, T)) {
             assert(<(A, &T) as Stored<(A, T)>>::stored((key.0, &key.1)) == key);
         }
+        proof fn same_name(left: Self, right: Self) {}
     }
 
     impl<S: Ord, T: Stored<S>> Contained<T> for BTreeSet<S> {

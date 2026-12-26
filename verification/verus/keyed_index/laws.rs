@@ -1,7 +1,7 @@
 //! Laws of the indexes that stand beside a map.
 
 use crate::{
-    keyed::{Contained, EmptyGroup, Grouped, Members, Rows},
+    keyed::{Contained, EmptyGroup, Grouped, Members, Rows, Stored},
     keyed_index::{Noted, _VERUS_VERIFIED_relist, listed, no_empty_list, notes, relist, renote},
 };
 use std::collections::BTreeSet;
@@ -19,6 +19,33 @@ fn standard_group_starts_empty() -> (out: bool)
     EmptyGroup::<u64>::is_none(&owned)
         && EmptyGroup::<&u64>::is_none(&borrowed)
         && EmptyGroup::<(u64, &u64)>::is_none(&paired)
+}
+
+/// The membership frame in the caller's names is exactly the point edit in the stored keys.
+/// Both directions matter when the caller borrows only part of a key.
+pub proof fn standard_membership_frame<S: Ord, T: Stored<S>>(
+    before: BTreeSet<S>, after: BTreeSet<S>, item: T, present: bool,
+)
+    ensures
+        (forall|other: T| #[trigger] after.has(other) == if other == item { present } else { before.has(other) })
+            <==> after@ == if present { before@.insert(<T as Stored<S>>::stored(item)) } else { before@.remove(<T as Stored<S>>::stored(item)) },
+{
+    let name = <T as Stored<S>>::stored(item);
+    let edited = if present { before@.insert(name) } else { before@.remove(name) };
+    if forall|other: T| #[trigger] after.has(other) == if other == item { present } else { before.has(other) } {
+        assert forall|key: S| #[trigger] after@.contains(key) == edited.contains(key) by {
+            T::covers(key);
+            let other = choose|other: T| <T as Stored<S>>::stored(other) == key;
+            <T as Stored<S>>::same_name(item, other);
+            assert(after.has(other) == if other == item { present } else { before.has(other) });
+        }
+        assert(after@ =~= edited);
+    }
+    if after@ == edited {
+        assert forall|other: T| #[trigger] after.has(other) == if other == item { present } else { before.has(other) } by {
+            <T as Stored<S>>::same_name(item, other);
+        }
+    }
 }
 
 /// The calendar and the marks say of every key what its entry says.

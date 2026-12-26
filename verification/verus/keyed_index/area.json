@@ -13,6 +13,7 @@
     "alloc::collections::btree::set::BTreeSet::is_none": "rust/crates/value/src/keyed.rs",
     "proof::keyed::alter": "rust/crates/value/src/keyed.rs",
     "proof::laws::standard_group_starts_empty": "verification/verus/keyed_index/laws.rs",
+    "proof::laws::standard_membership_frame": "verification/verus/keyed_index/laws.rs",
     "proof::keyed_index::renote": "rust/crates/value/src/keyed_index.rs",
     "proof::keyed_index::list_under": "rust/crates/value/src/keyed_index.rs",
     "proof::keyed_index::relist": "rust/crates/value/src/keyed_index.rs",
@@ -23,6 +24,23 @@
     "proof::laws::a_row_is_found_where_it_counts": "verification/verus/keyed_index/laws.rs"
   },
   "controls": {
+    "removing_a_name_keeps_its_stored_key": {
+      "defect": "A removal in the caller's names is reported as an insertion into the stored keys.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "find": "else { before@.remove(<T as Stored<S>>::stored(item)) }",
+          "replace": "else { before@.insert(<T as Stored<S>>::stored(item)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "standard_membership_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_standard_group_reverses_emptiness": {
       "defect": "A nonempty group is discarded while an empty one remains in the index.",
       "mutate": [
