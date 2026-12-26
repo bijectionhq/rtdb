@@ -4286,7 +4286,8 @@ rust/crates/tx/src/transact/adapter_resolve/deadlines.rs	rust/crates/tx	kernel+t
 rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs	rust/crates/tx	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w22_c11_steps
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	rust/crates/tx	kernel+test	28	0	0	1	0	3	0	14	9	1	0	0	-
 rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs	rust/crates/tx	kernel+test	16	2	11	0	0	0	0	0	3	0	13	0	w21_c12_steps
-rust/crates/tx/src/transact/adapter_resolve/expiry.rs	rust/crates/tx	kernel	7	0	0	0	0	4	0	3	0	0	0	0	-
+rust/crates/tx/src/transact/adapter_resolve/expiry.rs	rust/crates/tx	kernel	7	0	0	0	0	0	0	7	0	0	0	0	-
+rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs	rust/crates/tx	kernel+test	10	5	3	0	0	0	0	0	1	1	8	0	w26_c13_steps
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	rust/crates/tx	kernel+test	8	0	0	0	0	1	0	6	1	0	0	0	-
 rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs	rust/crates/tx	kernel	10	7	3	0	0	0	0	0	0	0	10	0	w23_c18_steps
 rust/crates/tx/src/transact/adapter_resolve/licence.rs	rust/crates/tx	kernel	8	3	0	0	0	0	0	0	0	5	3	0	write_licence

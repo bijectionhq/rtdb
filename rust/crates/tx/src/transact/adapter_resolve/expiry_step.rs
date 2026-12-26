@@ -6,18 +6,27 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(crate) enum Entry { Skip, Malformed, Keep }
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: predecessor_step
+pub(crate) enum Entry {
+    Skip,
+    Malformed,
+    Keep,
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.expirySelected
 pub open spec fn selected(place_in_window: Option<bool>) -> bool {
     place_in_window == Some(true)
 }
 
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.expiryAddress
 pub open spec fn addressable(place: usize, id: usize) -> bool {
     place <= u16::MAX && id > 0
 }
 
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.expiryEntry
 pub(crate) open spec fn decision(place_in_window: Option<bool>, place: usize, id: usize) -> Entry {
     if !selected(place_in_window) { Entry::Skip }
     else if addressable(place, id) { Entry::Keep }
@@ -90,5 +99,22 @@ pub(crate) fn take_address<P, I>(plan: Entry, place: P, id: I) -> Result<Option<
         Entry::Skip => Ok(None),
         Entry::Malformed => Err(()),
         Entry::Keep => Ok(Some((place, id))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_selected_well_formed_expiry_yields_an_address() {
+        let longest = usize::from(u16::MAX);
+        for admitted in [None, Some(false)] {
+            assert_eq!(take_address(entry_plan(admitted, longest + 1, 0), 7, 9), Ok(None));
+        }
+        assert_eq!(take_address(entry_plan(Some(true), longest + 1, 1), 7, 9), Err(()));
+        assert_eq!(take_address(entry_plan(Some(true), longest, 0), 7, 9), Err(()));
+        assert_eq!(take_address(entry_plan(Some(true), longest, 1), 7, 9), Ok(Some((7, 9))));
+        assert_eq!(decoded::<u8>(None), Err(()));
     }
 }

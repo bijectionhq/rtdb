@@ -71,6 +71,7 @@
     "proof::laws::one_certificate_cannot_name_two_homes": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::each_new_level_reserves_two_ranges_per_cell": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::a_displayed_revision_has_a_nonempty_bounded_prefix": "verification/verus/w26_c13_steps/laws.rs",
+    "proof::laws::selected_expiry_keeps_its_address_or_refuses": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::only_a_selected_invalid_address_refuses": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::charging_the_parts_preserves_the_budget": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::spatial_and_staged_reservations_agree_on_overflow": "verification/verus/w26_c13_steps/laws.rs"

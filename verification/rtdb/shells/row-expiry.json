@@ -84,6 +84,8 @@
         "rust/crates/tx/src/transact/adapter_resolve/expiry.rs"
       ],
       "require": {
+        "every expiry range uses the predicate and both decision bounds": "let through = through\\.map\\(\\|through\\| through\\.0\\);\\s*let Some\\(\\(from, to\\)\\) = step::scan_bounds\\(sought_ends\\(after\\.0, through\\)\\) else \\{ return Ok\\(keys\\) \\};\\s*let ranges = PlaceSeeks::of\\(predicate\\)\\.expiry_ranges\\(from, to\\);\\s*for \\(entry, _\\) in seeks\\(view, &Index::Expires\\.of\\(table\\), ranges\\)\\?\\.into_iter\\(\\)\\.flatten\\(\\) \\{",
+        "a selected expiry contributes its exact address or refuses the read": "let \\(place, expires, id\\) = step::decoded\\(index::split_expires_key\\(entry\\)\\)\\.map_err\\(\\|\\(\\)\\| invalid_record\\(\\)\\)\\?;\\s*let admitted = ends_in\\(expires, after\\.0, through\\)\\.then\\(\\|\\| predicate\\.admits_place\\(&place\\)\\);\\s*let plan = step::entry_plan\\(admitted, place\\.len\\(\\), id\\.len\\(\\)\\);\\s*if let Some\\(\\(place, id\\)\\) = step::take_address\\(plan, place, id\\)\\.map_err\\(\\|\\(\\)\\| invalid_record\\(\\)\\)\\? \\{\\s*keys\\.insert\\(rtdb_value::place::row_key\\(&place, id\\)\\);\\s*\\}\\s*\\}\\s*Ok\\(keys\\)",
         "the rows that can end a witness are live at its basis": "fn\\s+expiring_rows\\(\\s*view: &View<'_>, defined: &Defined, predicate: &Predicate, basis: Option<Cut>, live_at: Timestamp,\\s*\\)[\\s\\S]*?\\.filter\\(\\|event\\| basis\\.is_none_or\\(\\|basis\\| !event_after\\(event, basis\\)\\)\\)[\\s\\S]*?\\.filter\\(\\|\\(_, row\\)\\|\\s*predicate\\.admits_place\\(&row\\.place\\)\\s*&&\\s*typed::ends_by_time\\(row\\.expires,\\s*live_at\\.0\\)\\)"
       }
     },

@@ -59,6 +59,13 @@ proof fn only_a_selected_invalid_address_refuses(admitted: Option<bool>, place: 
 {
 }
 
+fn selected_expiry_keeps_its_address_or_refuses<P, I>(place: P, id: I, bytes: usize, width: usize) {
+    let plan = expiry_step::entry_plan(Some(true), bytes, width);
+    let taken = expiry_step::take_address(plan, place, id);
+    assert(taken is Err <==> (bytes > u16::MAX || width == 0));
+    assert(taken is Ok ==> taken == Ok(Some((place, id))));
+}
+
 fn charging_the_parts_preserves_the_budget(prior: usize, first: usize, second: usize, limit: usize) {
     let mid = staged_admission::charge_bytes(Some(prior), first, limit);
     let end = staged_admission::charge_bytes(mid, second, limit);

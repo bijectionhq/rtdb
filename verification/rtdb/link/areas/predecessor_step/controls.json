@@ -1,5 +1,26 @@
 [
   {
+    "name": "an_excluded_place_is_selected",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+    "find": "place_in_window == Some(true)",
+    "replace": "place_in_window == Some(false)",
+    "theorem": "link_selected"
+  },
+  {
+    "name": "the_last_representable_place_is_lost",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+    "find": "place <= u16::MAX && id > 0",
+    "replace": "place < u16::MAX && id > 0",
+    "theorem": "link_addressable"
+  },
+  {
+    "name": "a_selected_malformed_address_disappears",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+    "find": "    else { Entry::Malformed }\n}",
+    "replace": "    else { Entry::Skip }\n}",
+    "theorem": "link_decision"
+  },
+  {
     "name": "a_stage_without_a_definition_is_public",
     "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
     "find": "None => StageAccess::Refused,",

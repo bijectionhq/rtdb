@@ -114,6 +114,25 @@ theorem mint_without_grant (assignment : Option Int) (head floor bound limit : I
 def expired (expiry basis : Int) (through : Option Int) : Prop :=
   basis < expiry ∧ ∀ last, through = some last → expiry ≤ last
 
+def expirySelected (admitted : Option Bool) : Prop := admitted = some true
+
+def expiryAddress (place id : Nat) : Prop := place ≤ 65535 ∧ 0 < id
+
+inductive ExpiryEntry where
+  | skip
+  | malformed
+  | keep
+
+def expiryEntry (admitted : Option Bool) (place id : Nat) : ExpiryEntry :=
+  match admitted with
+  | some true => if place ≤ 65535 ∧ 0 < id then .keep else .malformed
+  | _ => .skip
+
+theorem selected_expiry_never_skips (place id : Nat) :
+    expiryEntry (some true) place id ≠ .skip ∧
+    (expiryEntry (some true) place id = .malformed ↔ ¬ expiryAddress place id) := by
+  by_cases fits : place ≤ 65535 ∧ 0 < id <;> simp [expiryEntry, expiryAddress, fits]
+
 theorem splitting_a_window_keeps_every_expiry {basis middle last expiry : Int}
     (ordered : basis ≤ middle) (bounded : middle ≤ last) :
     expired expiry basis (some last) ↔

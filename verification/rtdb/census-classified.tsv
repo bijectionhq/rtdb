@@ -30795,6 +30795,7 @@ rust/crates/tx/src/transact/adapter_resolve/expiry.rs	expired_event	shell	Reads 
 rust/crates/tx/src/transact/adapter_resolve/expiry.rs	expired_put	shell	Projects only a Put and passes its decoded deadline to expiry_live_at before attaching the version and key
 rust/crates/tx/src/transact/adapter_resolve/expiry.rs	expiring_keys	shell	Scans the ranges from sought_ends and collects expiry addresses admitted by ends_in and admits_place
 rust/crates/tx/src/transact/adapter_resolve/expiry.rs	expiring_rows	shell	Selects histories at the requested basis and passes visible rows through place and lifetime checks.
+rust/crates/tx/src/transact/adapter_resolve/expiry.rs	expiry_event_version	shell	Copies the event IID, system time, transaction version and ordinal into VersionId under expiry-folded-total.
 rust/crates/tx/src/transact/adapter_resolve/expiry.rs	expiry_group	shell	Decodes a stored put and forwards the image and version to the typed projection.
 rust/crates/tx/src/transact/adapter_resolve/expiry.rs	verify_expiry_transfers	shell	Reads each selected predecessor and compares the reconstructed expiry evidence including its group.
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	answer	shell	wraps a typed answer and maps the index building refusal to its receipt outcome

@@ -74,6 +74,32 @@ theorem link_ends_in_spec (expiry basis : Int) (through : Option Int) :
     ends_in_spec expiry basis through ↔ Predecessor.expired expiry basis through := by
   cases through <;> simp [ends_in_spec, Predecessor.expired]
 
+theorem link_selected (admitted : Option Bool) :
+    selected admitted ↔ Predecessor.expirySelected admitted := by
+  simp [selected, Predecessor.expirySelected]
+
+theorem link_addressable (place id : Nat) :
+    addressable place id ↔ Predecessor.expiryAddress place id := by
+  simp [addressable, Predecessor.expiryAddress]
+
+def expiryOf : Predecessor.ExpiryEntry → Entry
+  | .skip => .Skip
+  | .malformed => .Malformed
+  | .keep => .Keep
+
+theorem link_decision (admitted : Option Bool) (place id : Nat) :
+    decision admitted place id = expiryOf (Predecessor.expiryEntry admitted place id) := by
+  cases admitted with
+  | none => simp [decision, selected, Predecessor.expiryEntry, expiryOf]
+  | some present =>
+    by_cases fits : place ≤ 65535 ∧ 0 < id <;>
+      cases present <;> simp [decision, selected, addressable, Predecessor.expiryEntry, expiryOf, fits]
+
+#print axioms link_selected
+#print axioms link_addressable
+#print axioms link_decision
+#print axioms Predecessor.selected_expiry_never_skips
+
 def editOf : Predecessor.Edit → EditAt
   | .before => .Before
   | .told pos => .Told pos
