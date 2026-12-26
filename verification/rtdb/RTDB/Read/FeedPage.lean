@@ -92,6 +92,24 @@ def wouldTruncate (kept limit : Nat) : Prop := limit ≤ kept
 
 namespace Assembly
 
+def openWindow (after through head count : Nat) : Prop :=
+  after ≤ through ∧ through ≤ head ∧ 0 < count
+
+def restoreHere (cap after marker head : Nat) : Prop :=
+  cap ≤ after ∧ after < marker ∧ marker ≤ head
+
+def witnessEnd (after invalidated upper : Nat) : Nat :=
+  max after (min invalidated upper)
+
+/-- Invalidation before the opening is quiet.
+The positions after the cursor in the common prefix must be covered by both bounds. -/
+theorem witness_prefix {after upper head count : Nat} (opened : openWindow after upper head count)
+    (invalidated p : Nat) (later : after < p) :
+    openWindow after (witnessEnd after invalidated upper) head count ∧
+      (p ≤ witnessEnd after invalidated upper ↔ p ≤ invalidated ∧ p ≤ upper) := by
+  unfold openWindow at opened ⊢
+  simp only [witnessEnd, Nat.min_def, Nat.max_def] <;> grind
+
 /-- A native ordinal or a wire writer-key / interest pair is relative to
 the commit. Every nonempty run of one identity is one delivery. -/
 abbrev Identity := Nat × Nat × Nat
@@ -296,6 +314,11 @@ theorem a_page_gives_each_stored_version {D : Type} {earlier : D → D → Prop}
 /-- A page from `after` through `through` leaves the restore of `[cap, marker)` for a later page. -/
 def clear (after through cap marker : Nat) : Prop :=
   ¬ (cap ≤ after ∧ after < marker) ∧ (after < cap → through ≤ cap)
+
+theorem marker_excludes_clear_page {cap after marker head : Nat}
+    (restored : Assembly.restoreHere cap after marker head) (through : Nat) :
+    ¬ clear after through cap marker :=
+  fun page => page.1 ⟨restored.1, restored.2.1⟩
 
 theorem an_undone_version_is_on_no_page {after through cap marker at_ : Nat} (stays : clear after through cap marker)
     (later : after < at_) (within : at_ ≤ through) : ¬ (cap < at_ ∧ at_ < marker) := by

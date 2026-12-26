@@ -14,6 +14,9 @@ use rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, labels::ReaderScope
 
 use super::{FeedSpan, MemoryDatabase, RegisteredWitness, WitnessChanges};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod feed_step;
+
 pub enum Source<'a> {
     Rows(Selection),
     Positioned(&'a RegisteredWitness),
@@ -57,7 +60,7 @@ impl MemoryDatabase {
         match reply {
             Changes::Expired(_) => Ok(None),
             Changes::Restored { cap, at, .. } => {
-                if cap.0 > after.version().0 || after.version().0 >= at.0 || at.0 > self.head {
+                if !feed_step::restore_here(cap.0, after.version().0, at.0, self.head) {
                     return Err(InvalidPage::Window);
                 }
                 Ok(None)
@@ -81,7 +84,7 @@ impl MemoryDatabase {
         mut project: impl FnMut(usize, TimedCut, ReceiptedChange) -> Result<Option<T>, E>,
     ) -> Result<FeedSpan<Merged<T>>, ReadError<E>> {
         let Window { after, through, limits, sources, scope, now, holds_nothing, mut work } = window;
-        if after > through || through.0 > self.head || sources.is_empty()
+        if !feed_step::open_window(after.0, through.0, self.head, sources.len())
             || (holds_nothing && sources.iter().any(|source| matches!(source, Source::Positioned(_))))
         {
             return Err(ReadError::Admission(InvalidPage::Window));
@@ -110,7 +113,7 @@ impl MemoryDatabase {
                         WitnessChanges::Page(page) => (page, self.head),
                         WitnessChanges::Invalidated(at) => {
                             work.charge(0, 1).map_err(ReadError::Work)?;
-                            merged.cover(at.0.min(upper).max(after.0));
+                            merged.cover(feed_step::witness_end(after.0, at.0, upper));
                             break;
                         }
                     },

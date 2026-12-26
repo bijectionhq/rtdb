@@ -10,6 +10,24 @@ namespace RTDB.Link.feed_delivery
 
 open RTDB.Read
 
+theorem link_open_window (after through head count : Nat) :
+    open_window after through head count ↔ FeedPage.Assembly.openWindow after through head count := by
+  simp [open_window, FeedPage.Assembly.openWindow, and_assoc]
+
+theorem link_restore_here (cap after marker head : Nat) :
+    restore_here cap after marker head ↔ FeedPage.Assembly.restoreHere cap after marker head := by
+  simp [restore_here, FeedPage.Assembly.restoreHere, and_assoc]
+
+theorem link_witness_bound (after invalidated upper : Nat) :
+    witness_bound after invalidated upper = FeedPage.Assembly.witnessEnd after invalidated upper := by
+  simp only [witness_bound, FeedPage.Assembly.witnessEnd, Nat.min_def, Nat.max_def] <;> grind
+
+#print axioms link_open_window
+#print axioms link_restore_here
+#print axioms link_witness_bound
+#print axioms FeedPage.Assembly.witness_prefix
+#print axioms FeedPage.marker_excludes_clear_page
+
 theorem link_scoped_window (raw floor projected after upper : Nat) :
     scoped_window raw floor projected after upper ↔ FeedPage.scopedWindow raw floor projected after upper := by
   simp [scoped_window, FeedPage.scopedWindow, FeedPage.within, and_assoc]

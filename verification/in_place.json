@@ -105591,6 +105591,9 @@
         "rtdb_typed_memory::durable::writer::writer_step::pending_clock": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::receipt_origin": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::states": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+        "rtdb_typed_memory::memory::feeds::feed_step::open_window": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+        "rtdb_typed_memory::memory::feeds::feed_step::restore_here": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+        "rtdb_typed_memory::memory::feeds::feed_step::witness_end": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
         "rtdb_typed_memory::memory::clock_step::all_held": "rust/crates/typed-memory/src/memory/clock_step.rs",
         "rtdb_typed_memory::memory::clock_step::carries_register": "rust/crates/typed-memory/src/memory/clock_step.rs",
         "rtdb_typed_memory::memory::clock_step::clock_move": "rust/crates/typed-memory/src/memory/clock_step.rs",
@@ -108020,6 +108023,24 @@
           "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
           "find": "    shared_ledger && shared_key\n",
           "replace": "    shared_ledger\n"
+        },
+        "unregistered_window": {
+          "function": "rtdb_typed_memory::memory::feeds::feed_step::open_window",
+          "file": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+          "find": "count != 0 && after <= through && through <= head",
+          "replace": "after <= through && through <= head"
+        },
+        "restore_repeated_at_marker": {
+          "function": "rtdb_typed_memory::memory::feeds::feed_step::restore_here",
+          "file": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+          "find": "marker > after && head >= marker",
+          "replace": "marker >= after && head >= marker"
+        },
+        "expired_witness_rewinds": {
+          "function": "rtdb_typed_memory::memory::feeds::feed_step::witness_end",
+          "file": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+          "find": "if invalidated <= after || upper <= after { return after; }",
+          "replace": "if upper <= after { return after; }"
         },
         "w25_c01_clock_all_held": {
           "function": "rtdb_typed_memory::memory::clock_step::all_held",

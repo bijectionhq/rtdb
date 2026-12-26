@@ -3,6 +3,9 @@
 #[path = "../../../rust/crates/typed/src/changes/delivery.rs"]
 mod delivery;
 
+#[path = "../../../rust/crates/typed-memory/src/memory/feeds/feed_step.rs"]
+mod feed_step;
+
 #[path = "../../../rust/crates/typed/src/changes/replaced.rs"]
 mod replaced;
 

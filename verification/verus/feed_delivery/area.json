@@ -16,6 +16,7 @@
     "rust/crates/tx/src/transact/db_writer.rs",
     "rust/crates/writer/src/pipeline/writer/firing_sources.rs",
     "rust/crates/typed-memory/src/memory.rs",
+    "rust/crates/typed-memory/src/memory/feeds.rs",
     "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs",
     "rust/crates/typed-memory/src/memory/purge.rs"
   ],
@@ -25,6 +26,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::feed_step::open_window": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+    "proof::feed_step::restore_here": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+    "proof::feed_step::witness_end": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+    "proof::laws::invalidation_keeps_a_subwindow": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::restore_requires_a_marker": "verification/verus/feed_delivery/laws.rs",
     "proof::page_end::group_step": "rust/crates/database/src/feeds/page_end.rs",
     "proof::page_end::before_stop": "rust/crates/database/src/feeds/page_end.rs",
     "proof::page_step::in_page": "rust/crates/session/src/visibility/page_step.rs",
@@ -158,6 +164,21 @@
     "proof::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs"
   },
   "controls": {
+    "unregistered_window": {
+      "defect": "An opening with no sources can certify a quiet prefix.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/feeds/feed_step.rs","find":"count != 0 && after <= through && through <= head","replace":"after <= through && through <= head"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/feeds/feed_step.rs","function":"open_window","category":"postcondition not satisfied"}]
+    },
+    "restore_repeated_at_marker": {
+      "defect": "The marker is returned again when resuming at its own commit.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/feeds/feed_step.rs","find":"marker > after && head >= marker","replace":"marker >= after && head >= marker"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/feeds/feed_step.rs","function":"restore_here","category":"postcondition not satisfied"}]
+    },
+    "expired_witness_rewinds": {
+      "defect": "A previously invalidated witness rewinds the reader.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/feeds/feed_step.rs","find":"if invalidated <= after || upper <= after { return after; }","replace":"if upper <= after { return after; }"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/feeds/feed_step.rs","function":"witness_end","category":"postcondition not satisfied"}]
+    },
     "a_late_source_reopens_the_window": {
       "defect": "The later source raises the shared bound.",
       "mutate": [{"file":"rust/crates/typed/src/changes/delivery.rs","find":"if current <= offered { current } else { offered }","replace":"if current >= offered { current } else { offered }"}],

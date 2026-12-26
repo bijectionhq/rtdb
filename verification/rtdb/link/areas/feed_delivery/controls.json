@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_window_without_any_registration",
+    "file": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+    "find": "after <= through && through <= head && count > 0",
+    "replace": "after <= through && through <= head",
+    "theorem": "link_open_window"
+  },
+  {
+    "name": "a_cursor_repeats_its_restore_marker",
+    "file": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+    "find": "cap <= after && after < marker && marker <= head",
+    "replace": "cap <= after && after <= marker && marker <= head",
+    "theorem": "link_restore_here"
+  },
+  {
+    "name": "a_stale_witness_rewinds_coverage",
+    "file": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+    "find": "if stop < after { after } else { stop }",
+    "replace": "stop",
+    "theorem": "link_witness_bound"
+  },
+  {
     "name": "a_longer_source_extends_the_intersection",
     "file": "rust/crates/typed/src/changes/delivery.rs",
     "find": "if offered < current { offered } else { current }",
