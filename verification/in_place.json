@@ -40015,6 +40015,10 @@
         "rtdb_log::segment_step::page_matches_request": "rust/crates/log/src/segment_step.rs",
         "rtdb_log::segment_step::page_read_step": "rust/crates/log/src/segment_step.rs",
         "rtdb_log::segment_step::segment_error_code_class": "rust/crates/log/src/segment_step.rs",
+        "rtdb_log::segment_step::covers_escrow": "rust/crates/log/src/segment_step.rs",
+        "rtdb_log::segment_step::roll_bytes": "rust/crates/log/src/segment_step.rs",
+        "rtdb_log::segment_step::silence_micros": "rust/crates/log/src/segment_step.rs",
+        "rtdb_log::segment_step::silence_millis": "rust/crates/log/src/segment_step.rs",
         "rtdb_log::segment_step::trimmed_page_step": "rust/crates/log/src/segment_step.rs",
         "rtdb_log::served::breaks::Breaks::begin": "rust/crates/log/src/served/breaks.rs",
         "rtdb_log::served::breaks::Breaks::new": "rust/crates/log/src/served/breaks.rs",
@@ -40296,6 +40300,30 @@
           "file": "rust/crates/log/src/segment_log/packet_end.rs",
           "find": "chain: if opens { before } else { Some((segment, seal.previous)) },",
           "replace": "chain: Some((segment, seal.previous)),"
+        },
+        "segment_step_refuse_exact_escrow": {
+          "function": "rtdb_log::segment_step::covers_escrow",
+          "file": "rust/crates/log/src/segment_step.rs",
+          "find": "    quota >= unpublished",
+          "replace": "    quota > unpublished"
+        },
+        "segment_step_zero_roll_threshold": {
+          "function": "rtdb_log::segment_step::roll_bytes",
+          "file": "rust/crates/log/src/segment_step.rs",
+          "find": "{ if quota < 4 { 1 } else { quota / 4 } }",
+          "replace": "{ quota / 4 }"
+        },
+        "segment_step_silence_unit_short": {
+          "function": "rtdb_log::segment_step::silence_micros",
+          "file": "rust/crates/log/src/segment_step.rs",
+          "find": "    ms.saturating_mul(1_000)",
+          "replace": "    ms.saturating_mul(100)"
+        },
+        "segment_step_round_silence_up": {
+          "function": "rtdb_log::segment_step::silence_millis",
+          "file": "rust/crates/log/src/segment_step.rs",
+          "find": "    us / 1_000",
+          "replace": "    us.saturating_add(999) / 1_000"
         },
         "sparse_overwide": {
           "function": "rtdb_log::seal_pack::seek::needed",
