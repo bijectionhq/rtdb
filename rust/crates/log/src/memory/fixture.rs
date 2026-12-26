@@ -602,7 +602,8 @@ mod keeper_cell_tests {
             let born = log.birth(&db, Birth::empty(db.db, bytes::Bytes::from_static(b"empty"))).await.unwrap();
             let head = log.seal(logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
             let Head::Hot { genesis, .. } = head.value else { panic!("expected a hot head") };
-            assert_eq!(genesis.nonce >> 64, issued_ms);
+            assert_eq!(genesis.issued_ms(), issued_ms);
+            assert_eq!(genesis.header().issued_ms(), issued_ms);
         }
     }
 

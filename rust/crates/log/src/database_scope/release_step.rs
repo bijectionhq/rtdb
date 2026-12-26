@@ -73,9 +73,9 @@ pub(super) fn ends_after_base(base: u64, through: u64) -> bool {
 }
 
 /// Whether two names of a segment's keepers ask the same members to let go of the same bytes.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_database && same_segment && same_members)))]
-pub(super) fn same_duty(same_database: bool, same_segment: bool, same_members: bool) -> bool {
-    same_database && same_segment && same_members
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_database && same_segment && same_members && same_issue)))]
+pub(super) fn same_duty(same_database: bool, same_segment: bool, same_members: bool, same_issue: bool) -> bool {
+    same_database && same_segment && same_members && same_issue
 }
 
 /// How a history ended.
@@ -140,15 +140,4 @@ pub(super) fn newest(ended: Ended, rests: Rests, end: u64) -> Newest {
 ))]
 pub(super) fn inspection<T>(port: Option<T>, same_database: bool, same_pool: bool) -> Option<T> {
     if same_database && same_pool { port } else { None }
-}
-
-/// Clamp the entire elapsed margin before narrowing it to the issue clock.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        successor + margin <= u64::MAX ==> out == successor + margin,
-        successor + margin > u64::MAX ==> out == u64::MAX,
-        out >= successor,
-))]
-pub(super) fn issued_by(successor: u64, margin: u128) -> u64 {
-    if margin > (u64::MAX - successor) as u128 { u64::MAX } else { successor + margin as u64 }
 }

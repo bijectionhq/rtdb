@@ -3,7 +3,7 @@ use logkeeper_contract::{
 };
 
 use super::{
-    DatabaseLog, SegmentKeepers, HistoryGivenUp, keeper_release::{header_issued_ms, predecessor_issued_by_ms}, release_step,
+    DatabaseLog, SegmentKeepers, HistoryGivenUp, release_step,
 };
 
 pub enum TerminalSegments {
@@ -142,13 +142,13 @@ impl DatabaseLog {
                 return Err(Refusal::Corrupted);
             }
             let previous = match &current.genesis.predecessor {
-                Predecessor::Segment { id, members, base, end, .. } => {
+                Predecessor::Segment { id, members, base, end, header, .. } => {
                     let older = match self.segments.genesis(current.db(), *id, members).await {
                         Ok(older) if older.id == *id && older.genesis.base == *base && older.members() == members.as_slice() => LocalLink::Opened(older),
                         Ok(_) => return Err(Refusal::Corrupted),
                         Err(refusal) if undescribed(&refusal) => LocalLink::Named {
                             db: current.db().clone(), id: *id, members: members.clone(), base: *base,
-                            issued_by_ms: predecessor_issued_by_ms(&current.genesis),
+                            issued_by_ms: header.issued_ms(),
                         },
                         Err(error) => return Err(error),
                     };
@@ -181,7 +181,7 @@ impl DatabaseLog {
             Ok(_) => Err(Refusal::Corrupted),
             Err(refusal) if undescribed(&refusal) => Ok(LocalLink::Named {
                 db: header.db.clone(), id: header.id(), members: header.members.clone(), base: header.base,
-                issued_by_ms: header_issued_ms(header),
+                issued_by_ms: header.issued_ms(),
             }),
             Err(error) => Err(error),
         }

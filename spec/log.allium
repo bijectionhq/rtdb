@@ -479,6 +479,8 @@
 -- Each settled form returns only the original parked base. A second position is corruption.
 -- Recording or reopening a committed private end requires Logkeeper's ParkCheckpoint for that segment and writer tip.
 -- A quorum must attest to the exact end and chain before that receipt can authorize a Park without contacting keepers.
+-- The rewind receipt masks through that end. Reopening refuses the inherited masking position.
+-- The root must carry the same position, chain and masking frontier before a rewind can prepare any control record or Park.
 -- A cancelled private rewind either installed no segment or has a quorum fence ending exactly one position below the working base.
 -- A fence can release only its own working segment under the same database, retry and predecessor epoch.
 -- The pending bytes are the same before and after the append, so only a fence of the segment they name decides for a stopped writer.
@@ -1357,6 +1359,8 @@ rule RecordDeclaredLoss {
     -- The seal waits out the lost writer's lease after that, so the register asks every member once more between its judgement of the End and the conditional write, and any answer refuses LOSS_REFUTED with nothing written (log/src/scoped_head/replaced_members.rs refuse_an_answering_member). An End without a root needs a sender that can ask: with none, the register refuses it.
     -- A member that returns between its silence to that question and the write is not seen.
     -- Only a recovery that got nothing from the keepers leads to that question (cell/src/decide.rs keepers_gave_nothing). An error of the object store, a register, a key or a permission refuses the loss and changes nothing.
+    -- An undecodable response counts as an answer even if an operator recorded that store as destroyed.
+    -- Logkeeper judges signed absence against the segment's own issue time, available even in a successor's retained predecessor header.
     -- Every member is asked in the birth and once more right before the seal. An answer other than a signed absence outranks the statement and refuses LOSS_REFUTED. A silent member that is not named refuses LOSS_EVIDENCE. A stored root at the segment's end refuses LOSS_BOUNDARY_PENDING. A root object at or below that end that does not open refuses with its own error, because it can hold the records once it is put back.
     -- The End's control record accounts for every member of the segment it gives up, with the lost range and who stated it (log/src/lost_end.rs GivenUp, cell/src/lifecycle/acts.rs LossOrder). A reader refuses an End without a root whose record does not (LossRecord::open).
     -- The birth and the seal each read the durable point. The cell seals only when the successor's birth basis is the point the End declares (rtdb_log seat::matches_loss_basis), the rule the successor's first seat applies. That seat also asks that the End declares the loss of exactly this database and names this successor (lost_end/link.rs link, laws LOSS-LINK-1 to 3).

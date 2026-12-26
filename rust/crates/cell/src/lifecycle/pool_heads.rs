@@ -2714,7 +2714,7 @@ mod tests {
                 let previous = Lsn(at.0 - 1);
                 let (end, seal) = private.restored_end(&segment, previous, at, fence.recovered().1).await.unwrap().unwrap();
                 let kept = private.keep_end(&segment, end, seal, fence.certificate().clone()).unwrap();
-                let root = rtdb_log::ParkedRoot::assumed(Bytes::from_static(b"restored"), at, end.chain(), Lsn(0));
+                let root = rtdb_log::ParkedRoot::assumed(Bytes::from_static(b"restored"), at, end.chain(), at);
                 let cut = rtdb_log::scoped_head::RecordedCut::parked(None, [3; 32]);
                 private.seal_parked_rewind(head.version, root, cut, None, None, &kept).await.unwrap();
             }

@@ -491,6 +491,8 @@ It is refused at its next step, and its retry starts again.
 The receipt keeps a rootless sealed checkpoint for the private segment.
 Recording or reopening it requires Logkeeper's `ParkCheckpoint` under fresh or retained trust respectively.
 A quorum selecting the maximum cannot issue this receipt until a quorum attests to holding that exact end and chain.
+Logkeeper requires the retained checkpoint to mask through its end because the receipt carries no records to replay.
+The rewind masks its own position, so RTDB records that position and checks the parked root against the receipt before preparing the seal.
 RTDB checks the restore packet against the receipt and passes that checkpoint with the Park envelope to Logkeeper's `Heads::park_from_fence`.
 Logkeeper checks the bound register input, the retained writer tip and a quorum of signed replies at the exact end and chain.
 It plans and posts the ordinary Park without contacting the keepers again.
@@ -753,7 +755,8 @@ The same extent partition selects the objects to tombstone on retirement.
 
 [Keeper release](../../rust/crates/log/src/database_scope/keeper_release.rs) uses the same read-only API to ask whether a store holds a segment.
 Logkeeper checks fresh signatures, store identity and the time after which an absence is final.
-A refusal or unverified reply counts as an answer and leaves the duty open.
+The issuance time comes from Logkeeper's genesis or the exact predecessor header retained by its successor.
+A refusal or unverified reply, including a malformed response, counts as an answer and leaves the duty open.
 An authenticated replacement can identify its own store only.
 RTDB controls the deadline and decides whether an operator's destruction record covers an original store that did not answer.
 

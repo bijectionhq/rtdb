@@ -13,7 +13,6 @@
   ],
   "required_functions": {
     "proof::release_step::inspection": "rust/crates/log/src/database_scope/release_step.rs",
-    "proof::release_step::issued_by": "rust/crates/log/src/database_scope/release_step.rs",
     "proof::laws::release_authority": "verification/verus/release_walk/laws.rs",
     "proof::release_step::seen": "rust/crates/log/src/database_scope/release_step.rs",
     "proof::release_step::answered": "rust/crates/log/src/database_scope/release_step.rs",
@@ -38,23 +37,6 @@
         {
           "file": "rust/crates/log/src/database_scope/release_step.rs",
           "function": "inspection",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "lose_clock_margin_on_overflow": {
-      "defect": "Allow early release when the witness margin overflows.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/release_step.rs",
-          "find": "as u128 { u64::MAX } else { successor + margin as u64 }",
-          "replace": "as u128 { successor } else { successor + margin as u64 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/release_step.rs",
-          "function": "issued_by",
           "category": "postcondition not satisfied"
         }
       ]
@@ -149,8 +131,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/database_scope/release_step.rs",
-          "find": "    same_database && same_segment && same_members\n",
-          "replace": "    same_database && same_segment\n"
+          "find": "    same_database && same_segment && same_members && same_issue\n",
+          "replace": "    same_database && same_segment && same_issue\n"
         }
       ],
       "expect": [

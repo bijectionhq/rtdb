@@ -414,6 +414,8 @@ mod tests {
             },
             segment: SegmentId(9), members: vec![member(1), member(2), member(3)], issued_by_ms: 5,
         }).unwrap();
+        let inconsistent = SegmentKeepers { issued_by_ms: 4, ..row.kept.clone() };
+        assert!(!row.kept.names_the_same(&inconsistent));
         row.members[1] = MemberBytes::Released;
         let key = row.key().encode().unwrap();
         assert_eq!(KeeperRelease::decode(&key, database, &row.encode().unwrap()).unwrap(), row);

@@ -14,7 +14,7 @@ use logkeeper::RegisterError;
 use logkeeper_contract::{DbRef, HeadRecord};
 
 use super::ScopedHeadRegisters;
-use crate::database_scope::{DatabaseLog, keeper_release::header_issued_ms};
+use crate::database_scope::DatabaseLog;
 
 /// The handles whose End is on its way to the register. A handle holds the port to the keepers of its own pool, which the
 /// registers do not.
@@ -59,7 +59,7 @@ impl ScopedHeadRegisters {
             code: crate::errors::REFUSED_UNAVAILABLE.name.to_owned(),
             detail: "No handle can ask the keepers of the segment that this End gives up".into(),
         })?;
-        let owing = log.members_not_empty(&given_up.db, given_up.id(), given_up.members.as_slice(), header_issued_ms(given_up))
+        let owing = log.members_not_empty(&given_up.db, given_up.id(), given_up.members.as_slice(), given_up.issued_ms())
             .await.map_err(|refusal| RegisterError::Refused {
                 code: crate::errors::LOG_SCOPE.name.to_owned(),
                 detail: format!("The keepers of the segment that this End gives up cannot be asked: {refusal:?}"),

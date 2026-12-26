@@ -730,7 +730,7 @@ async fn a_restore_is_parked_from_the_end_that_its_receipt_keeps() {
             else { panic!("expected the private segment"); };
         let segment = writer.segment().clone();
         let at = segment.genesis.base;
-        writer.send(at, vec![Record::plain(Bytes::from_static(b"private"), [3; 32])]).unwrap().await.unwrap();
+        writer.send(at, vec![Record::masking(Bytes::from_static(b"private"), [3; 32])]).unwrap().await.unwrap();
         drop(writer);
         silence().await;
         let fence = private.fence_restore(&segment).await.unwrap();
@@ -745,6 +745,10 @@ async fn a_restore_is_parked_from_the_end_that_its_receipt_keeps() {
         assert!(log.kept_end(&segment, previous, Lsn(at.0 + 1), &stored).is_none(), "it ends at another position");
         assert!(log.kept_end(&segment, previous, at, &stored[..stored.len() - 1]).is_none());
         let mut altered = logkeeper_contract::Checkpoint::decode(&stored).unwrap();
+        assert_eq!(altered.last_masking, at);
+        altered.last_masking = segment.genesis.masking_base;
+        assert!(log.kept_end(&segment, previous, at, &altered.bytes()).is_none(), "a rewind masks its own position");
+        altered.last_masking = at;
         altered.chain[0] ^= 1;
         assert!(log.kept_end(&segment, previous, at, &altered.bytes()).is_none(), "the receipt binds the chain");
         let mut certificate = fence.certificate().clone();
@@ -763,7 +767,7 @@ async fn a_restore_is_parked_from_the_end_that_its_receipt_keeps() {
             1_000, logkeeper_contract::ClockBounds::DEFAULT, [0; 32],
         ).unwrap());
         let selected = logkeeper_contract::Checkpoint::sealed(
-            &segment, at, end.chain(), logkeeper_contract::NO_ROOT, segment.genesis.masking_base, certificate.clone(), Some(seal),
+            &segment, at, end.chain(), logkeeper_contract::NO_ROOT, at, certificate.clone(), Some(seal),
         );
         assert!(selected.verify_evidence(identities.as_ref()).is_ok());
         assert!(private.keep_end(&segment, end, seal, certificate).is_none());
@@ -772,8 +776,13 @@ async fn a_restore_is_parked_from_the_end_that_its_receipt_keeps() {
         let (_, _, standing) = registers.restore_state(&log.db, [9; 32], epoch).await.unwrap().unwrap();
         let finisher = log.for_restore(&standing).unwrap();
         if given_up { standing.give_up(crate::given_up::GivenUp::assumed()).await.unwrap(); }
-        let park = |root: &'static [u8]| crate::ParkedRoot::assumed(Bytes::from_static(root), at, end.chain(), Lsn(0));
+        let park = |root: &'static [u8]| crate::ParkedRoot::assumed(Bytes::from_static(root), at, end.chain(), at);
         let cut = crate::scoped_head::RecordedCut::parked(None, [3; 32]);
+        let stale = crate::ParkedRoot::assumed(Bytes::from_static(b"restored"), at, end.chain(), segment.genesis.masking_base);
+        assert_eq!(
+            finisher.seal_parked_rewind(head.version, stale, cut, None, None, &kept).await,
+            Err(WriteError::Definite(Refusal::InvalidBasis)),
+        );
         let parked = finisher.seal_parked_rewind(head.version, park(b"restored"), cut, None, None, &kept).await;
         if given_up {
             parked.unwrap_err();
@@ -783,6 +792,7 @@ async fn a_restore_is_parked_from_the_end_that_its_receipt_keeps() {
         let parked = parked.unwrap();
         assert_eq!(parked.version.0, head.version.0 + 1);
         assert_eq!(parked.value.recorded(), at);
+        assert!(matches!(&parked.value, logkeeper_contract::Head::Cold(image) if image.cut.last_masking == at));
         assert_eq!(finisher.head().await.unwrap(), parked);
         // Another finisher cut a root of its own over the same record.
         private.seal_parked_rewind(head.version, park(b"other"), cut, None, None, &kept).await.unwrap_err();
@@ -2434,13 +2444,35 @@ async fn giving_up_a_replaced_segment_never_reaches_the_records_of_an_older_one(
 #[tokio::test(start_paused = true)]
 async fn a_member_that_comes_back_before_the_end_is_written_refuses_the_loss() {
     use crate::{lost_end::{LostSegment, Survivor}, unread::DestroyedStores as _};
-    use logkeeper_contract::{Ending, Head, LossEvidence, Lsn, Record, RootBasis};
+    use logkeeper::{KeeperPort, PortError};
+    use logkeeper_contract::{BoxFuture, Ending, Head, IdentitySignature, KeyDigest, LossEvidence, Lsn, Record, RootBasis, SignKind};
+    use logkeeper_proto::{SegReply, SegRequest};
+
+    struct Probes {
+        port: Arc<dyn KeeperPort>,
+        malformed: std::sync::Mutex<Option<KeeperId>>,
+    }
+
+    impl KeeperPort for Probes {
+        fn key(&self) -> KeyDigest { self.port.key() }
+        fn node(&self) -> NodeId { self.port.node() }
+        fn sign(&self, kind: SignKind, bytes: &[u8]) -> std::io::Result<IdentitySignature> {
+            self.port.sign(kind, bytes)
+        }
+        fn call(&self, keeper: KeeperId, request: SegRequest) -> BoxFuture<'_, Result<SegReply, PortError>> {
+            if *self.malformed.lock().unwrap() == Some(keeper) && matches!(&request, SegRequest::Absence { .. }) {
+                return Box::pin(async { Err(PortError::InvalidReply) });
+            }
+            self.port.call(keeper, request)
+        }
+    }
 
     let cell = CellId::new("cell").unwrap();
     let pool = logkeeper_testkit::test_pool("pool");
     let keepers = MemoryKeepers::new(9, 3, 1000).in_cell(cell.clone()).unwrap();
     let port = keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone());
     let (registers, keys) = (Arc::new(MemoryRegisters::new()), Arc::new(MemorySegmentKeys::new()));
+    let probes = Arc::new(Probes { port: port.clone(), malformed: std::sync::Mutex::new(None) });
     let open = |placed: &[logkeeper_contract::Member]| {
         let tier = LogTier::new(
             super::KeeperBoundary::standard(port.clone(), Placement::Static(placed.to_vec())), registers.clone(), cell.clone(),
@@ -2449,7 +2481,7 @@ async fn a_member_that_comes_back_before_the_end_is_written_refuses_the_loss() {
         ).unwrap();
         let log = crate::PoolLog::new(
             tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell: cell.clone(), pool: pool.clone() },
-        ).with_scoped_heads(tier.scoped_heads()).with_own_keepers(port.clone()).database(uuid::Uuid::from_u128(75));
+        ).with_scoped_heads(tier.scoped_heads()).with_own_keepers(probes.clone()).database(uuid::Uuid::from_u128(75));
         (tier, log)
     };
     let all = keepers.members();
@@ -2484,6 +2516,13 @@ async fn a_member_that_comes_back_before_the_end_is_written_refuses_the_loss() {
         durable: Some(end.clone()),
         successor: Some(crate::log_address::successor_ref(pool.clone(), uuid::Uuid::from_u128(76))),
     });
+
+    *probes.malformed.lock().unwrap() = Some(replaced[0].keeper);
+    let refused = second.seal_terminal_at(head.version, next.clone(), order.clone()).await.err().unwrap();
+    assert!(matches!(&refused, WriteError::Definite(Refusal::JudgeRefused { code, detail })
+        if code == crate::errors::LOSS_REFUTED.name && detail.contains(&format!("{:032x}", replaced[0].keeper.0))), "{refused:?}");
+    assert_eq!(second.head().await.unwrap(), head, "an undecodable answer vetoes the destruction statement");
+    *probes.malformed.lock().unwrap() = None;
 
     keepers.restart(replaced[1].keeper);
     let refused = second.seal_terminal_at(head.version, next.clone(), order.clone()).await.err().unwrap();

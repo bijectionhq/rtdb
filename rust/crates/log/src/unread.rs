@@ -6,7 +6,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
     DatabaseLog, HistoryHolding, HistoryRead, HistoryRelease, SegmentRetirementProbe,
-    database_scope::{GoneKey, SegmentKeepers, keeper_release::{Owing, header_issued_ms, predecessor_issued_by_ms}},
+    database_scope::{GoneKey, SegmentKeepers, keeper_release::Owing},
     log_error, sealed_frame::SealedFrames,
     ended::LogEnded,
     lost_end::GivenUp,
@@ -159,7 +159,7 @@ struct Named<'a> {
     db: &'a DbRef,
     id: SegmentId,
     members: &'a [Member],
-    /// A time by which its genesis was issued ([`SegmentKeepers::issued_by_ms`](crate::database_scope::SegmentKeepers)).
+    /// Its genesis issue time ([`SegmentKeepers::issued_by_ms`](crate::database_scope::SegmentKeepers)).
     issued_by_ms: u64,
     base: Lsn,
     end: Lsn,
@@ -359,11 +359,11 @@ impl DatabaseLog {
 
     async fn link_below(&self, segment: &SegmentRef, at: Lsn) -> Result<Link> {
         match &segment.genesis.predecessor {
-            Predecessor::Segment { id, base, members, end, .. } => {
+            Predecessor::Segment { id, base, members, end, header, .. } => {
                 let answer = predecessor_answer(self.predecessor_evidence(segment).await);
                 self.link_to(answer, &Named {
                     db: segment.db(), id: *id, members: members.as_slice(),
-                    issued_by_ms: predecessor_issued_by_ms(&segment.genesis), base: *base, end: *end,
+                    issued_by_ms: header.issued_ms(), base: *base, end: *end,
                 }).await
             }
             Predecessor::Checkpoint(checkpoint) if checkpoint.db.same_database(&self.db) =>
@@ -375,7 +375,7 @@ impl DatabaseLog {
     async fn link_to_checkpoint(&self, checkpoint: &Checkpoint, at: Lsn) -> Result<Link> {
         let header = checkpoint.genesis();
         self.link_to(chain_answer(self.checkpoint_genesis(checkpoint, at).await), &Named {
-            db: &header.db, id: header.id(), members: header.members.as_slice(), issued_by_ms: header_issued_ms(header),
+            db: &header.db, id: header.id(), members: header.members.as_slice(), issued_by_ms: header.issued_ms(),
             base: header.base, end: checkpoint.through,
         }).await
     }
@@ -423,7 +423,7 @@ impl DatabaseLog {
         };
         if unread_step::is_below(from.0, header.base.0) { return Err(log_error(Refusal::InvalidBasis)); }
         let named = Named {
-            db: &header.db, id: header.id(), members: header.members.as_slice(), issued_by_ms: header_issued_ms(header),
+            db: &header.db, id: header.id(), members: header.members.as_slice(), issued_by_ms: header.issued_ms(),
             base: header.base, end: end.through,
         };
         match self.stored_nowhere(&named, from.0, stated).await {
@@ -473,7 +473,7 @@ impl DatabaseLog {
             db: lost.db(), id: lost.id, members: lost.members(), issued_by_ms: lost.genesis.issued_ms(), base: lost.genesis.base, end,
         };
         let replaced = head.value.unrooted_segment().map(|header| Named {
-            db: &header.db, id: header.id(), members: header.members.as_slice(), issued_by_ms: header_issued_ms(header),
+            db: &header.db, id: header.id(), members: header.members.as_slice(), issued_by_ms: header.issued_ms(),
             base: header.base, end,
         });
         for named in [Some(last), replaced].into_iter().flatten() {

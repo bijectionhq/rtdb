@@ -221,7 +221,7 @@
         "rust/crates/log/src/scoped_head/replaced_members.rs"
       ],
       "require": {
-        "an End without a root is refused when nobody can ask, and when a member answers": "let\\s+Some\\(given_up\\)\\s+=\\s+next\\.head\\.unrooted_segment\\(\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};\\s+let\\s+log\\s+=\\s+self\\.loss_asker\\(\\&next\\.db\\)\\.ok_or_else\\(\\|\\|\\s+RegisterError::Refused\\s+\\{[\\s\\S]*?\\}\\)\\?;\\s+let\\s+owing\\s+=\\s+log\\.members_not_empty\\(\\&given_up\\.db,\\s+given_up\\.id\\(\\),\\s+given_up\\.members\\.as_slice\\(\\),\\s+header_issued_ms\\(given_up\\)\\)[\\s\\S]*?\\}\\)\\?;\\s+let\\s+answering:\\s+Vec<_>\\s+=\\s+owing\\.iter\\(\\)\\.filter\\(\\|owing\\|\\s+owing\\.answered\\)[^;]*;\\s+if\\s+answering\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+Err\\(RegisterError::Refused\\s+\\{\\s+code:\\s+crate::errors::LOSS_REFUTED\\.name\\.to_owned\\(\\),"
+        "an End without a root is refused when nobody can ask, and when a member answers": "let\\s+Some\\(given_up\\)\\s+=\\s+next\\.head\\.unrooted_segment\\(\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};\\s+let\\s+log\\s+=\\s+self\\.loss_asker\\(\\&next\\.db\\)\\.ok_or_else\\(\\|\\|\\s+RegisterError::Refused\\s+\\{[\\s\\S]*?\\}\\)\\?;\\s+let\\s+owing\\s+=\\s+log\\.members_not_empty\\(\\&given_up\\.db,\\s+given_up\\.id\\(\\),\\s+given_up\\.members\\.as_slice\\(\\),\\s+given_up\\.issued_ms\\(\\)\\)[\\s\\S]*?\\}\\)\\?;\\s+let\\s+answering:\\s+Vec<_>\\s+=\\s+owing\\.iter\\(\\)\\.filter\\(\\|owing\\|\\s+owing\\.answered\\)[^;]*;\\s+if\\s+answering\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+Err\\(RegisterError::Refused\\s+\\{\\s+code:\\s+crate::errors::LOSS_REFUTED\\.name\\.to_owned\\(\\),"
       }
     },
     {

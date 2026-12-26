@@ -1943,6 +1943,7 @@ impl DatabaseLog {
         &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, row_deadlines: Option<RootsStep>, standing: Option<Bytes>,
         kept: &crate::KeptEnd,
     ) -> WriteResult<Versioned<Head>> {
+        if !next.matches_rewind(kept) { return Err(Refusal::InvalidBasis.into()); }
         let control = match standing {
             None => None,
             Some(standing) => {

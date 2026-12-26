@@ -15,8 +15,8 @@ use futures::future::{Either, join_all, select};
 use bijection_effects::Monotonic;
 use logkeeper::{KeeperInspection, KeeperPort, MemberAbsence};
 use logkeeper_contract::{
-    D_SEG, DbRef, EndCause, Head, EvidenceVerifier, MAX_WITNESS_STEP, Member, Predecessor, ReadResult, Refusal, ReleaseAnswer,
-    RootBasis, SegmentGenesis, SegmentHeader, SegmentId, SegmentRef, SignedDrop,
+    DbRef, EndCause, Head, EvidenceVerifier, Member, Predecessor, ReadResult, Refusal, ReleaseAnswer,
+    RootBasis, SegmentHeader, SegmentId, SegmentRef, SignedDrop,
 };
 
 use super::{DatabaseLog, PoolLog, RegionalSegmentDrop, release_step};
@@ -37,15 +37,17 @@ pub struct SegmentKeepers {
     pub db: DbRef,
     pub segment: SegmentId,
     pub members: Vec<Member>,
-    /// A time, in Unix milliseconds, by which the segment's genesis was issued. A store that says it never held the segment
+    /// The genesis issue time in Unix milliseconds, taken from the segment or its retained header. A store that says it never held the segment
     /// counts only once no genesis that old can still reach it.
     pub issued_by_ms: u64,
 }
 
 impl SegmentKeepers {
-    /// Whether both name the same segment with the same keepers. What named them can bound the issue time differently.
+    /// Whether both name the same segment with the same keepers. The segment binds the issue time too.
     pub fn names_the_same(&self, other: &Self) -> bool {
-        release_step::same_duty(self.db == other.db, self.segment == other.segment, self.members == other.members)
+        release_step::same_duty(
+            self.db == other.db, self.segment == other.segment, self.members == other.members, self.issued_by_ms == other.issued_by_ms,
+        )
     }
 }
 
@@ -53,17 +55,6 @@ impl From<&SegmentRef> for SegmentKeepers {
     fn from(segment: &SegmentRef) -> Self {
         Self { db: segment.db().clone(), segment: segment.id, members: segment.members().to_vec(), issued_by_ms: segment.genesis.issued_ms() }
     }
-}
-
-/// When the genesis that `header` was taken from was issued.
-pub(crate) fn header_issued_ms(header: &SegmentHeader) -> u64 { (header.nonce >> 64) as u64 }
-
-/// A time by which the genesis that `successor` continues was issued, when only its successor names it. The two come from
-/// two nodes' clocks. Keepers take a genesis at most `MAX_WITNESS_STEP` ahead of their own clock and less than `D_SEG` behind
-/// it. The second step covers how far the clocks of two keepers can lie apart.
-pub(crate) fn predecessor_issued_by_ms(successor: &SegmentGenesis) -> u64 {
-    let margin = D_SEG.saturating_add(MAX_WITNESS_STEP.saturating_mul(2));
-    release_step::issued_by(successor.issued_ms(), margin.as_millis())
 }
 
 /// Shows that one genesis member stores nothing of one segment. Only [`DatabaseLog::release_members`] makes one, from
@@ -86,7 +77,7 @@ impl MemberReleased {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Owing {
     pub(crate) member: Member,
-    /// Its own store gave another answer, so that store exists and may hold the segment.
+    /// An answer, including an undecodable one, prevents assuming the original store is gone.
     pub(crate) answered: bool,
 }
 
@@ -303,16 +294,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn release_scope_and_issue_clock_boundaries() {
-        use release_step::{inspection, issued_by};
+    fn only_the_owning_pool_can_inspect_the_segment() {
+        use release_step::inspection;
         assert_eq!(inspection(Some(7), true, true), Some(7));
         assert_eq!(inspection(Some(7), false, true), None);
         assert_eq!(inspection(Some(7), true, false), None);
         assert_eq!(inspection(None::<u8>, true, true), None);
-        assert_eq!(issued_by(7, 9), 16);
-        assert_eq!(issued_by(u64::MAX - 1, 1), u64::MAX);
-        assert_eq!(issued_by(u64::MAX - 1, 2), u64::MAX);
-        assert_eq!(issued_by(1, u128::MAX), u64::MAX);
     }
 
     #[test]

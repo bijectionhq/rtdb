@@ -110,12 +110,13 @@ impl KeptEnd {
 
 impl DatabaseLog {
     /// The compared `end` of a restore's `segment`, with the evidence that a receipt keeps.
-    /// Fresh evidence: the fence of this restore.
+    /// The rewind masks its own position. Its receipt and the root cut from
+    /// it both carry that position even if the previous image masked less.
     pub fn keep_end(
         &self, segment: &SegmentRef, end: ComparedEnd, seal: BatchSeal, certificate: FenceCertificate,
     ) -> Option<KeptEnd> {
         let fence = Checkpoint::sealed(
-            segment, end.through, end.chain, NO_ROOT, segment.genesis.masking_base, certificate, Some(seal),
+            segment, end.through, end.chain, NO_ROOT, end.through, certificate, Some(seal),
         );
         let park = ParkCheckpoint::verify_now(segment, fence, self.verifier.now()).ok()?;
         KeptEnd::of(segment, seal.previous_last, end.through, park)
@@ -146,6 +147,12 @@ impl ParkedRoot {
     }
 
     pub(crate) fn through(&self) -> Lsn { self.end.through }
+
+    /// A rewind masks the packet it just committed. An inherited masking
+    /// position belongs to a stamp and cannot finish a rewind.
+    pub(crate) fn matches_rewind(&self, kept: &KeptEnd) -> bool {
+        self.end == kept.end() && self.last_masking == self.end.through
+    }
 
     /// The seal that parks the head on this root. The log gives the root its basis.
     pub(crate) fn into_next(self) -> Next {
