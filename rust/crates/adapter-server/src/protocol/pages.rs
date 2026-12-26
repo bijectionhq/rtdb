@@ -781,12 +781,10 @@ fn only_an_answer_that_never_fits_names_the_memory_limit() {
     assert_eq!(unanswered(&tonic::Status::internal("no rows")), Reason::Unavailable(proto::Empty {}));
 }
 
-/// Consume the completed page so callers cannot measure an earlier projection
-/// without the sealed cursors, recorded recipes or clock evidence.
-pub(crate) fn bounded_read_page(page: proto::ReadPage, ceiling: Option<u64>) -> Outcome<proto::ReadPage> {
-    if let Some(limit) = ceiling
-        && u64::try_from(prost::Message::encoded_len(&page)).map_or(true, |bytes| bytes > limit)
-    {
+/// Early transport refusal for the completed projection, including recipes and clock evidence.
+/// gRPC also limits the enclosing reply. The caller's logical ceiling applies independently per answer.
+pub(crate) fn bounded_read_page(page: proto::ReadPage, limit: u64) -> Outcome<proto::ReadPage> {
+    if u64::try_from(prost::Message::encoded_len(&page)).map_or(true, |bytes| bytes > limit) {
         return Err(Reason::LimitExceeded(proto::refusal::LimitExceeded {
             kind: proto::refusal::LimitKind::PageBytes.into(),
             limit: Some(limit),
@@ -957,12 +955,28 @@ mod tests {
         let exact = prost::Message::encoded_len(&page) as u64;
         assert!(exact > early + 128);
         for cap in [early, exact - 1] {
-            let Reason::LimitExceeded(error) = bounded_read_page(page.clone(), Some(cap)).unwrap_err() else { panic!() };
+            let Reason::LimitExceeded(error) = bounded_read_page(page.clone(), cap).unwrap_err() else { panic!() };
             assert_eq!(error.kind(), proto::refusal::LimitKind::PageBytes);
             assert_eq!(error.limit, Some(cap));
             assert!(error.feed_item.is_none());
         }
-        assert_eq!(bounded_read_page(page.clone(), Some(exact)).unwrap(), page);
+        assert_eq!(bounded_read_page(page.clone(), exact).unwrap(), page);
+    }
+
+    #[test]
+    fn two_answers_fit_individually_even_when_their_envelope_exceeds_the_logical_limit() {
+        use rtdb_typed::{query::Answer, read::{AdapterRow, AnswerCharge}};
+        let cap = size_of::<u64>() as u64;
+        let mut page = proto::ReadPage::default();
+        for count in [1, 2] {
+            let answer: Answer<AdapterRow> = Answer::Count(count);
+            let mut charge = AnswerCharge::new(Some(cap));
+            charge.materialized(&answer, None);
+            assert!(charge.fits());
+            page.answers.push(proto::Answer { answer_recipe: vec![1; 128].into(), ..Default::default() });
+        }
+        assert!(prost::Message::encoded_len(&page) as u64 > cap);
+        assert!(bounded_read_page(page, MAX_GRPC_MESSAGE_BYTES as u64).is_ok());
     }
 
     #[test]

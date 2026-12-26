@@ -1706,12 +1706,12 @@ An ordinary sibling still selects a bounded prefix in `answer_at`, even when the
 Zero `max_page_bytes` is refused `InvalidRequest`.
 When a single indivisible hit or page metadata exceeds `max_page_bytes`, the engine refuses `LimitExceeded(PageBytes)` carrying only the caller's own ceiling before copying the oversized row, without disclosing hidden row sizes.
 A page of rows refused for its first row also says how many bytes that row needs (`first_row_exceeds_page`): the reader may see the row, and can raise the ceiling once.
-The materialized estimates fund selection and early refusal.
-At live `DataService::read` and sealed `sealed_snapshot_read`, `bounded_read_page` also compares the completed protobuf `ReadPage` against the same ceiling.
-This includes all queries, IPC bodies, cursor tokens, observations, recipes, definitions, work, audit and clock evidence together, excluding the reply envelope and transport framing.
-The live stream checks after the opening clock round, including relayed pages.
-An equal length fits.
-A larger encoded page terminates delivery with the caller's limit and no page or cursor, even when individual projections fit.
+The materialized estimates fund selection and early refusal. RTDB's `AnswerCharge` judges each finished answer in both engines and in readers that retain Arrow batches.
+It uses the original row image before client projection, the same footprint size for a native and sealed dependency, and all side cursors, ranked metadata, component reports and contributor frames.
+Columnar readers count values and units independently of batch splitting, padding and retained buffer capacity.
+Live and sealed deliveries separately compare the completed protobuf page, including recipes, definitions, work, audit and clock evidence, to the server transport limit.
+That limit also applies to the enclosing gRPC message. A batch of individually fitting answers can exceed a single answer's ceiling and still be delivered.
+Equality fits in both decisions. An oversize delivery stops without a cursor and identifies the limit that failed.
 Re-trimming after recording would change the authenticated answer.
 A refusal or interruption here can leave retained bodies and does not retract any earlier delivered page.
 This contract is advertised as `typed.read-page-bytes`.

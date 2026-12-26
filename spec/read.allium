@@ -2976,8 +2976,12 @@ entity ReadWithEpoch {
 -- Each ordinary sibling selects its own byte-bounded prefix before answer recording.
 -- Optional positive `max_page_bytes` on `ReadRequest` and `SealedReadRequest` (`typed.read-page-bytes`) bounds each materialized output page (kept hits plus cursor, footprint, and side metadata) without clamping internal corpus index scanning, returning a valid byte-bounded prefix with exact continuation or refusing `LimitExceeded(PageBytes)` with only the caller's own ceiling before copying an indivisible oversized hit.
 -- The refusal of a row page also says how many bytes its first row needs, so that the caller can raise the ceiling once.
--- On the live and sealed Data routes the same ceiling also bounds the complete encoded ReadPage, including every answer and all attached evidence.
--- Measure after the last clock witness, before yielding that page, excluding the enclosing reply and transport framing.
+-- Each query gets its own ceiling. Charge row images before client projection, keysets, section continuations,
+-- all ranked footprints, metadata, vector and fusion reports, each join side and its cursor, and the join cursor.
+-- A sealed footprint uses the same slot width as an open one. Count contributor frames pay their admitted charge.
+-- Count, total, aggregate, first-expiry, empty-range and schema pages pay for the values or definitions they return.
+-- The live and sealed Data routes independently bound the completed encoded ReadPage by the server transport limit.
+-- Measure after the last clock witness, before yielding. The gRPC frame limit still applies to the enclosing reply.
 -- Equality fits and overflow refuses PageBytes with only the requested ceiling, without returning a cursor or rewriting an authenticated answer.
 -- A late refusal need not undo held evidence or earlier deliveries.
 -- A committed head opening with no queries or descriptions may carry witnessed_hi_micros from a fresh keeper round begun after capture.

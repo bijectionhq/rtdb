@@ -29,7 +29,7 @@ use crate::{
 pub(super) const MAX_RANKED_HITS: usize = 128;
 
 /// Fixed per-hit structural overhead accounted on materialized ranked and row pages.
-pub const RANKED_HIT_OVERHEAD_BYTES: u64 = 192;
+pub const RANKED_HIT_OVERHEAD_BYTES: u64 = ranked_step::RANKED_HIT_OVERHEAD;
 
 /// Checked byte estimate for one projected hit on a materialized output page.
 pub fn checked_projected_hit_bytes(row: &Row, project: &Projection) -> Option<u64> {
@@ -38,7 +38,11 @@ pub fn checked_projected_hit_bytes(row: &Row, project: &Projection) -> Option<u6
 
 /// Checked byte estimate for one already-projected row on a materialized output page.
 pub fn checked_row_page_bytes(row: &Row) -> Option<u64> {
-    ranked_step::hit_page_bytes(row.held_bytes())
+    checked_row_image_bytes(row.held_bytes())
+}
+
+pub(crate) fn checked_row_image_bytes(held: usize) -> Option<u64> {
+    ranked_step::hit_page_bytes(held)
 }
 
 fn checked_cursor_bytes_for_position(position: &RankedPosition) -> Option<u64> {
@@ -63,7 +67,8 @@ pub fn checked_ranked_cursor_bytes(cursor: &RankedCursor) -> Option<u64> {
 /// Checked byte estimate for a [`ReadFootprint`] carried on a materialized page.
 pub fn checked_footprint_bytes<D>(footprint: &ReadFootprint<D>) -> Option<u64> {
     let mut total = ranked_step::footprint_base_bytes(
-        size_of::<ReadFootprint<D>>(),
+        // Sealing a derived footprint changes its Rust layout, not its logical page charge.
+        size_of::<ReadFootprint>(),
         footprint.table.schema.len(),
         footprint.table.name.len(),
     )?;

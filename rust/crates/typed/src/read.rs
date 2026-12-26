@@ -68,6 +68,8 @@ use crate::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod after_window;
 mod analytics;
+mod answer_charge;
+pub use answer_charge::AnswerCharge;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer_step;
 mod empty_range;
@@ -1023,9 +1025,13 @@ impl<'q> TypedPages<'q> {
         cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
     ) -> Result<ReadResult> {
         self.check()?;
-        evaluate_pages(
+        let result = evaluate_pages(
             captured, admission, definitions, self.queries, cut, scope, erasures, incarnation, clock, report, self.max_page_bytes,
-        ).await
+        ).await?;
+        if self.max_page_bytes.is_some() {
+            for answer in &result.answers { answer.check_page_bytes(self.max_page_bytes)?; }
+        }
+        Ok(result)
     }
 }
 
@@ -1163,7 +1169,6 @@ async fn evaluate_pages<S: SectionSource>(
     for (number, query) in queries.iter().enumerate() {
         let Shape::Fuse { components, .. } = &query.shape else {
             let answer = individual.next().ok_or_else(|| invalid_predicate("An ordinary query has no answer"))?;
-            check_materialized_answer_bytes(&answer.answer, max_page_bytes)?;
             answers.push(answer);
             continue;
         };
@@ -1351,7 +1356,6 @@ async fn join_answer<S: SectionSource>(
     page.resume = None;
     page.rows = kept;
     answer.answer = Answer::Joined { left: page, right: pages, right_def: Box::new(right_def.clone()), resume };
-    check_materialized_answer_bytes(&answer.answer, max_page_bytes)?;
     answer.section_footprint = None;
     answer.row_erasure = None;
     let mut work = if clock.is_some() && !parts.is_empty() { vec![QueryWork::joined(parts.into_iter())] } else { Vec::new() };
@@ -1465,7 +1469,6 @@ async fn nearest_answer<S: SectionSource>(
     };
     page.rows = page.rows.into_iter().map(|((row, origin), score)| ((project.apply(row), origin), score)).collect();
     answer.answer = Answer::Joined { left: page, right: pages, right_def: Box::new(right_def.clone()), resume };
-    check_materialized_answer_bytes(&answer.answer, max_page_bytes)?;
     answer.section_footprint = None;
     answer.row_erasure = None;
     let mut work = if clock.is_some() && !parts.is_empty() { vec![QueryWork::joined(parts.into_iter())] } else { Vec::new() };
@@ -1610,7 +1613,6 @@ async fn answer_at<S: SectionSource>(
                         row.columns.remove("accepted_micros");
                     }
                 }
-                check_materialized_answer_bytes(&answer, max_page_bytes)?;
                 row_erasures[number] = Some(erasure.into());
                 section_answers[number] = Some((answer, Some(ReadFootprint::from(&query.predicate))));
             }
@@ -2103,13 +2105,6 @@ async fn answer_at<S: SectionSource>(
         let membership = indexed[number].take();
         let (answer, section_footprint) = if query.is_describe() {
             let described = describe(captured, defined, cut.system_time).await?;
-            if let Some(cap) = max_page_bytes {
-                let bytes = crate::query::checked_described_bytes(&described)
-                    .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
-                if bytes > cap {
-                    return Err(crate::errors::read_page_bytes_exceeded(cap));
-                }
-            }
             (Answer::Described(described), None)
         } else if let Some(result) = section_answers[number].take() {
             result
@@ -4243,79 +4238,6 @@ fn page_rows<R: Clone>(
         rows.push((project.copy(entry.row), entry.extra.clone()));
     }
     Ok((rows, false))
-}
-
-fn check_materialized_answer_bytes(answer: &Answer<AdapterRow>, max_page_bytes: Option<u64>) -> Result<()> {
-    let Some(cap) = max_page_bytes else { return Ok(()) };
-    let mut page = PageBytes::new(cap);
-    hold_answer(answer, &mut |part: Option<u64>| if page.holds(part) { Ok(()) } else { Err(crate::errors::read_page_bytes_exceeded(cap)) })
-}
-
-/// Holds each part of an answer that has a size of its own against the ceiling of its page.
-fn hold_answer(answer: &Answer<AdapterRow>, hold: &mut impl FnMut(Option<u64>) -> Result<()>) -> Result<()> {
-    match answer {
-        Answer::Rows { rows, resume } => {
-            hold_each(resume.iter().map(crate::query::checked_keyset_bytes), hold)?;
-            hold_rows(rows, hold)
-        }
-        Answer::SectionRows { rows, .. } => {
-            hold(Some(256))?;
-            hold_rows(rows, hold)
-        }
-        Answer::Ranked(page) => hold_ranked(page, hold),
-        Answer::Nearest { page, .. } => hold_nearest(page, hold),
-        Answer::Described(described) => hold(crate::query::checked_described_bytes(described)),
-        Answer::Joined { left, right, resume, .. } => hold_joined(left, right, resume.as_ref(), hold),
-        Answer::Fused { page, footprints, served, truncated } => {
-            hold_fused(page, footprints, crate::query::checked_fused_report_bytes(served, truncated), hold)
-        }
-        // These hold no rows. The reply weighs the finished page of every answer (`bounded_read_page`).
-        Answer::Count(_) | Answer::Groups(_) | Answer::SectionAggregate { .. } | Answer::Total { .. }
-        | Answer::EmptyRange { .. } | Answer::FirstExpiry(_) => Ok(()),
-    }
-}
-
-fn hold_each(parts: impl Iterator<Item = Option<u64>>, hold: &mut impl FnMut(Option<u64>) -> Result<()>) -> Result<()> {
-    for part in parts { hold(part)?; }
-    Ok(())
-}
-
-fn hold_rows(rows: &[AdapterRow], hold: &mut impl FnMut(Option<u64>) -> Result<()>) -> Result<()> {
-    hold_each(rows.iter().map(|(row, _)| crate::query::checked_row_page_bytes(row)), hold)
-}
-
-fn hold_ranked(page: &RankedPage<AdapterRow>, hold: &mut impl FnMut(Option<u64>) -> Result<()>) -> Result<()> {
-    hold(crate::query::checked_footprint_bytes(&page.footprint))?;
-    hold_each(page.resume.iter().map(crate::query::checked_ranked_cursor_bytes), hold)?;
-    hold_each(page.meta.iter().map(crate::query::checked_ranked_page_meta_bytes), hold)?;
-    hold_each(page.rows.iter().map(|((row, _), _)| crate::query::checked_row_page_bytes(row)), hold)
-}
-
-fn hold_nearest(page: &RankedPage<AdapterRow>, hold: &mut impl FnMut(Option<u64>) -> Result<()>) -> Result<()> {
-    hold_ranked(page, hold)?;
-    hold(Some(std::mem::size_of::<crate::query::VectorServed>() as u64))
-}
-
-fn hold_fused(
-    page: &RankedPage<crate::query::FusedHit<AdapterRow>>, footprints: &[ReadFootprint], report: Option<u64>,
-    hold: &mut impl FnMut(Option<u64>) -> Result<()>,
-) -> Result<()> {
-    hold(crate::query::checked_footprint_bytes(&page.footprint))?;
-    hold(report)?;
-    hold_each(page.resume.iter().map(crate::query::checked_ranked_cursor_bytes), hold)?;
-    hold_each(footprints.iter().map(crate::query::checked_footprint_bytes), hold)?;
-    hold_each(page.rows.iter().map(|(hit, _)| crate::query::checked_row_page_bytes(&hit.row.0)), hold)
-}
-
-fn hold_joined(
-    left: &RankedPage<AdapterRow>, right: &[RankedPage<AdapterRow>], resume: Option<&JoinCursor>,
-    hold: &mut impl FnMut(Option<u64>) -> Result<()>,
-) -> Result<()> {
-    hold_ranked(left, hold)?;
-    for page in right { hold_ranked(page, hold)?; }
-    let Some(cursor) = resume else { return Ok(()) };
-    hold(Some(std::mem::size_of::<JoinCursor>() as u64))?;
-    hold_each([&cursor.left, &cursor.right].into_iter().flatten().map(crate::query::checked_ranked_cursor_bytes), hold)
 }
 
 /// Answers rows, counts and aggregates over visible inputs the caller already holds, charging the groups it folds and the

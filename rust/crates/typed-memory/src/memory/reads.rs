@@ -260,6 +260,7 @@ impl MemoryDatabase {
             answer.count_contributors = Some(count_contributors::page(
                 &source, defined, &mut budget, scope, query, cut, answer, observation, request,
             ).await?);
+            answer.check_page_bytes(options.max_page_bytes)?;
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
             let current = family.closed_units(id);

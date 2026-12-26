@@ -1342,9 +1342,8 @@ impl DataService {
 
     async fn read(&self, request: Request<proto::ReadRequest>) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         let report = ReadReport::from(request.get_ref().report_work);
-        let ceiling = request.get_ref().max_page_bytes;
         let continues = rtdb_adapter_api::typed::continues(&request.get_ref().queries);
-        self.read_with_report(request, &report, ceiling).await
+        self.read_with_report(request, &report).await
             .map_err(|error| continuation::told_status(Verb::Read, continues, read_status(error, &report)))
     }
 
@@ -1352,7 +1351,7 @@ impl DataService {
     // through the last yield even when the inner stream has already finished.
     fn read_replies(
         replies: Replies<proto::ReadReply>, controls: RequestControls, charged: Arc<MemoryReservation>,
-        report: ReadReport, ceiling: Option<u64>, continues: bool,
+        report: ReadReport, continues: bool,
     ) -> Replies<proto::ReadReply> {
         Box::pin(async_stream::try_stream! {
             let _admission = (controls, charged);
@@ -1366,7 +1365,7 @@ impl DataService {
                 // Opening reads acquire the upper clock witness after the adapter
                 // has sealed its answers. Charge the actual outgoing projection.
                 if let Some(Outcome::Page(page)) = reply.outcome {
-                    match crate::protocol::pages::bounded_read_page(page, ceiling) {
+                    match crate::protocol::pages::bounded_read_page(page, MAX_MESSAGE_BYTES as u64) {
                         Ok(page) => reply.outcome = Some(Outcome::Page(page)),
                         Err(reason) => {
                             reply.outcome = Some(Outcome::Refusal(verbs::read_refusal_with_work(Verb::Read, reason, &report)));
@@ -1381,7 +1380,7 @@ impl DataService {
     }
 
     async fn read_with_report(
-        &self, request: Request<proto::ReadRequest>, report: &ReadReport, ceiling: Option<u64>,
+        &self, request: Request<proto::ReadRequest>, report: &ReadReport,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
@@ -1398,7 +1397,7 @@ impl DataService {
         let query_bytes = read_request_bytes(&mut body) - resume_bytes;
         let charged = charge(admitted.memory(), 32 * query_bytes + 4 * resume_bytes, 1)?;
         let response = self.route_read(admitted, request_metadata, body, egress, report, deadline).await?;
-        Ok(response.map(|replies| Self::read_replies(replies, controls, charged, report.clone(), ceiling, continues)))
+        Ok(response.map(|replies| Self::read_replies(replies, controls, charged, report.clone(), continues)))
     }
 
     async fn route_read(
@@ -4836,7 +4835,7 @@ mod tests {
             };
             let charged = memory.reserve_with_backing(512, [Arc::clone(&backing)].into_iter()).unwrap();
             let replies = futures::stream::iter([Ok(proto::ReadReply::default())]).boxed();
-            DataService::read_replies(replies, controls, charged, ReadReport::default(), None, false)
+            DataService::read_replies(replies, controls, charged, ReadReport::default(), false)
         };
         let cancelled = open();
         let mut stalled = open();
@@ -4864,7 +4863,7 @@ mod tests {
             _scan_permit: Some(gate.try_acquire(TrafficLane::Interactive).unwrap()),
         };
         let replies = futures::stream::iter([Ok(proto::ReadReply::default())]).chain(futures::stream::pending()).boxed();
-        let mut stream = DataService::read_replies(replies, controls, charge(&memory, 32, 1).unwrap(), ReadReport::default(), None, false);
+        let mut stream = DataService::read_replies(replies, controls, charge(&memory, 32, 1).unwrap(), ReadReport::default(), false);
         assert!(stream.next().await.unwrap().is_ok());
         assert!(gate.try_acquire(TrafficLane::Interactive).is_err());
         assert!(charge(&memory, 32, 1).is_err());

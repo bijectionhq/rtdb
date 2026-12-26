@@ -1142,11 +1142,15 @@ impl Row {
 
     /// The bytes this row holds in memory, as a clone of it allocates them.
     pub fn held_bytes(&self) -> usize {
-        let units = self.units.iter().fold(0usize, |bytes, unit| {
+        Self::image_bytes(self.id.len(), self.place.len(), &self.units, crate::workspace::fields_bytes(&self.columns))
+    }
+
+    /// Shared by a materialized row and the same logical row still in Arrow arrays.
+    pub(crate) fn image_bytes(id: usize, place: usize, units: &BTreeSet<Vec<u8>>, fields: usize) -> usize {
+        let units = units.iter().fold(0usize, |bytes, unit| {
             bytes.saturating_add(crate::workspace::entry_bytes::<Vec<u8>, ()>()).saturating_add(unit.len())
         });
-        size_of::<Self>().saturating_add(self.place.len()).saturating_add(self.id.len()).saturating_add(units)
-            .saturating_add(crate::workspace::fields_bytes(&self.columns))
+        size_of::<Self>().saturating_add(place).saturating_add(id).saturating_add(units).saturating_add(fields)
     }
 
     /// The key and value bytes a submit's envelope charges each time a put names this row (`AppendEnvelope`): its

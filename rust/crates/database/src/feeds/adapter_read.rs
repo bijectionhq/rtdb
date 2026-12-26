@@ -670,6 +670,7 @@ async fn read_typed_at_mode_inner(
         answer.count_contributors = Some(count_contributors::page(
             &source, defined, &mut admission, scope, query, cut, answer, observation, request,
         ).await?);
+        answer.check_page_bytes(max_page_bytes)?;
     }
     let records = result.record_pages(
         &source, &mut admission, &definitions, cut, incarnation, scope, queries, record_answers && redemption.is_none(), Ok,
