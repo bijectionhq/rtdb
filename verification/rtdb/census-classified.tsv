@@ -33260,7 +33260,6 @@ rust/crates/value/src/exact_sum.rs	average	shell	reads the double of the proved 
 rust/crates/value/src/exact_sum.rs	special_name	shell	writes the name that sum_step::special_text chooses
 rust/crates/value/src/exact_sum.rs	total	shell	names the case that the proved chosen gives
 rust/crates/value/src/id.rs	as_value	shell	maps each kind of id to its value
-rust/crates/value/src/id.rs	at	shell	certified: of_row gives the address
 rust/crates/value/src/id.rs	between	shell	certified: among decides; words the refusal
 rust/crates/value/src/id.rs	cell	shell	of gives the iid of a placed row; a home table has one cell
 rust/crates/value/src/id.rs	eq	shell	certified: keys_alike decides; compares the tables and the keyings
@@ -33270,7 +33269,6 @@ rust/crates/value/src/id.rs	from_slice	shell	certified: exactly decides; words t
 rust/crates/value/src/id.rs	from_subkey	shell	certified: seed_word and seed_half take the bytes; reads each as a number
 rust/crates/value/src/id.rs	hll_hash	shell	certified: low_word takes the word; runs the keyed hash
 rust/crates/value/src/id.rs	iid	shell	certified: of_row decides; words the refusal
-rust/crates/value/src/id.rs	iid_at	shell	passes the place and the id on
 rust/crates/value/src/id.rs	invalid	shell	builds one refusal
 rust/crates/value/src/id.rs	new	shell	certified: stated decides a typed range; words the refusal
 rust/crates/value/src/id.rs	of	shell	certified: placing::locality decides; asks for the iid at that place
