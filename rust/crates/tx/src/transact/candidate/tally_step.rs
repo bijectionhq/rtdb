@@ -8,7 +8,13 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.groupActive
 pub open spec fn active(current: Option<u64>, epoch: u64) -> bool { current == Some(epoch) }
+
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.countedGroup
+pub open spec fn counted_spec(unplaced: bool, current: Option<u64>, epoch: u64) -> bool {
+    !unplaced && current == Some(epoch)
+}
 
 pub open spec fn rebuild(count: usize, dropped: bool) -> bool { count > 0 && !dropped }
 
@@ -119,4 +125,50 @@ pub(crate) fn has_future(now: i64, last: i64) -> bool {
 ))]
 pub(crate) fn earliest(held: i64, valid: i64) -> i64 {
     if held < valid { held } else { valid }
+}
+
+/// An unplaced row is evidence for admission, never an ordinary group to check.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == counted_spec(unplaced, current, epoch),
+))]
+pub(crate) fn counted(unplaced: bool, current: Option<u64>, epoch: u64) -> bool {
+    !unplaced && current_epoch(current, epoch)
+}
+
+/// The unplaced read on an increase precedes resolving the saved group read.
+/// The flag records the completed unplaced lookup even if the group itself could not be read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.1 == (check == Some(Ok::<(), E>(()))),
+        check matches Some(Err(error)) ==> out.0 == Err::<T, E>(error),
+        (check is None || out.1) ==> out.0 == held,
+))]
+pub(crate) fn prepare_merge<T, E>(held: Result<T, E>, check: Option<Result<(), E>>) -> (Result<T, E>, bool) {
+    match check {
+        Some(Err(error)) => (Err(error), false),
+        Some(Ok(())) => (held, true),
+        None => (held, false),
+    }
+}
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Counting {
+    Fixed(i64),
+    Sweep,
+    Empty,
+}
+
+/// A fixed-time constraint remains decidable even when no future interval can be formed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        fixed matches Some(at) ==> out == Counting::Fixed(at),
+        (out is Sweep) <==> (fixed is None && now < last),
+        (out is Empty) <==> (fixed is None && now >= last),
+))]
+pub(crate) fn counting(fixed: Option<i64>, now: i64, last: i64) -> Counting {
+    match fixed {
+        Some(at) => Counting::Fixed(at),
+        None => if has_future(now, last) { Counting::Sweep } else { Counting::Empty },
+    }
 }

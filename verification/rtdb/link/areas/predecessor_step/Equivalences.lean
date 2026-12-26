@@ -75,6 +75,16 @@ theorem link_same_round_spec (same_meta catalog mask : Bool) (pinned applied : N
       Predecessor.sameRound same_meta catalog mask pinned applied assigned time := by
   cases same_meta <;> cases catalog <;> cases mask <;> simp [same_round_spec, Predecessor.sameRound, and_assoc]
 
+theorem link_active (current : Option Nat) (epoch : Nat) :
+    active current epoch ↔ Predecessor.groupActive current epoch := by
+  simp [active, Predecessor.groupActive]
+
+theorem link_counted_spec (unplaced : Bool) (current : Option Nat) (epoch : Nat) :
+    counted_spec unplaced current epoch ↔ Predecessor.countedGroup unplaced current epoch := by
+  cases unplaced <;> simp [counted_spec, Predecessor.countedGroup, Predecessor.groupActive]
+
+#print axioms link_active
+#print axioms link_counted_spec
 #print axioms link_same_round_spec
 #print axioms link_copied_spec
 #print axioms link_binding_clock_spec

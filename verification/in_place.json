@@ -82306,6 +82306,8 @@
         "rtdb_tx::transact::candidate::segment_steps::steps": "rust/crates/tx/src/transact/candidate/segment_steps.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::capacity": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::count_declared": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+        "rtdb_tx::transact::candidate::tally::tally_step::counted": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+        "rtdb_tx::transact::candidate::tally::tally_step::counting": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::current_epoch": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::earliest": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::has_future": "rust/crates/tx/src/transact/candidate/tally_step.rs",
@@ -82313,6 +82315,7 @@
         "rtdb_tx::transact::candidate::tally::tally_step::keep_version": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::moves_count": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::own_prefix": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+        "rtdb_tx::transact::candidate::tally::tally_step::prepare_merge": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::remember": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::tallied": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate_step::column_name_valid": "rust/crates/tx/src/transact/candidate_step.rs",
@@ -85229,6 +85232,24 @@
           "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
           "find": "    count != 0 && !dropped\n}\n",
           "replace": "    count != 0\n}\n"
+        },
+        "w20_c12_tally_counted": {
+          "function": "rtdb_tx::transact::candidate::tally::tally_step::counted",
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "find": "!unplaced && current_epoch(current, epoch)",
+          "replace": "!unplaced || current_epoch(current, epoch)"
+        },
+        "w20_c12_tally_counting": {
+          "function": "rtdb_tx::transact::candidate::tally::tally_step::counting",
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "find": "if has_future(now, last) { Counting::Sweep }",
+          "replace": "if has_future(now, last) { Counting::Empty }"
+        },
+        "w20_c12_tally_prepare_merge": {
+          "function": "rtdb_tx::transact::candidate::tally::tally_step::prepare_merge",
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "find": "Some(Ok(())) => (held, true)",
+          "replace": "Some(Ok(())) => (held, false)"
         },
         "w20_c12_tally_current_epoch": {
           "function": "rtdb_tx::transact::candidate::tally::tally_step::current_epoch",

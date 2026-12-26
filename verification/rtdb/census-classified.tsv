@@ -29490,12 +29490,17 @@ rust/crates/tx/src/transact/candidate.rs	write_definition	shell	thin candidate d
 rust/crates/tx/src/transact/candidate.rs	write_scope_error	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate/tally.rs	check_grouped_clearance	shell	passes each fixed label to the clearance check
 rust/crates/tx/src/transact/candidate/tally.rs	check_grouped_counts	shell	binds each raise to the unplaced tally and maps capacity to the typed unknown or full refusal
+rust/crates/tx/src/transact/candidate/tally.rs	constrained_groups	shell	looks up the active rule and epoch and filters named groups through counted
+rust/crates/tx/src/transact/candidate/tally.rs	contribution	shell	dispatches counting to a fixed visible version or visible_segments and projects the segment_steps endpoints
 rust/crates/tx/src/transact/candidate/tally.rs	counted_from	shell	folds rule times into the earliest read time
 rust/crates/tx/src/transact/candidate/tally.rs	group_count	shell	reads the candidate tally or decodes its visible stored row
 rust/crates/tx/src/transact/candidate/tally.rs	install_declared	shell	installs nonzero changes into fresh group counts
+rust/crates/tx/src/transact/candidate/tally.rs	merge_tallies	shell	reads the group and any unplaced evidence required by raises before prepare_merge and the checked GroupCount merge
+rust/crates/tx/src/transact/candidate/tally.rs	redeclared	shell	looks up a declaration by its complete table, constraint name and counting epoch
 rust/crates/tx/src/transact/candidate/tally.rs	remember	shell	saves the first standing history of a tallied row
 rust/crates/tx/src/transact/candidate/tally.rs	remember_erased	shell	saves the first tolerant history for erasure
 rust/crates/tx/src/transact/candidate/tally.rs	tallied	shell	looks up grouped constraints for tally admission
+rust/crates/tx/src/transact/candidate/tally.rs	tolerant	shell	aligns missing columns with the read history using own_prefix and filters generation evidence through keep_version
 rust/crates/tx/src/transact/checked.rs	after	shell	checks posting before append and reports early recorded commits after the shared record check
 rust/crates/tx/src/transact/checked.rs	evidence_not_read	shell	formats the missing read and attaches only the table selected by visible_table
 rust/crates/tx/src/transact/checked.rs	left	shell	installs declared placements on the supplied snapshot and metadata

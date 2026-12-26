@@ -39,6 +39,23 @@ fn unplaced_rows_block_raises_first(raised: bool, unknown: Result<bool, u8>, n: 
     } else { Ok::<tally::Capacity, u8>(measured) });
 }
 
+/// Reading the unplaced tally cannot erase a failed group lookup or admit a failed raise.
+fn a_raise_needs_both_readings(held: Result<u64, u8>, unplaced: Result<(), u8>) {
+    let (read, raised) = tally::prepare_merge(held, Some(unplaced));
+    match unplaced {
+        Ok(()) => assert(raised && read == held),
+        Err(error) => assert(!raised && read == Err::<u64, u8>(error)),
+    }
+    let (removal, marked) = tally::prepare_merge(held, None);
+    assert(!marked && removal == held);
+}
+
+fn fixed_counts_survive_the_last_instant(at: i64, last: i64) {
+    let fixed = tally::counting(Some(at), last, last);
+    let sweep = tally::counting(None, last, last);
+    assert(fixed == tally::Counting::Fixed(at) && sweep is Empty);
+}
+
 proof fn one_current_epoch_per_constraint(current: Option<u64>, first: u64, second: u64)
     requires tally::active(current, first), tally::active(current, second),
     ensures first == second,

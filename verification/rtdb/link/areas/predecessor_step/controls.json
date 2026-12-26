@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_missing_epoch_is_current",
+    "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "find": "{ current == Some(epoch) }",
+    "replace": "{ current == None || current == Some(epoch) }",
+    "theorem": "link_active"
+  },
+  {
+    "name": "charge_the_unplaced_tally",
+    "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "find": "!unplaced && current == Some(epoch)",
+    "replace": "current == Some(epoch)",
+    "theorem": "link_counted_spec"
+  },
+  {
     "name": "replay_accepts_a_changed_catalog",
     "file": "rust/crates/tx/src/transact/answer_replay/comparison.rs",
     "find": "same_meta && catalog && mask && pinned == applied",

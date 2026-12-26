@@ -15,6 +15,23 @@ theorem mask_changes_invalidate_even_at_the_same_position (pos : Nat) (clock : I
     ¬ sameRound true true false pos pos clock clock := by
   simp [sameRound]
 
+def groupActive (current : Option Nat) (epoch : Nat) : Prop :=
+  current = some epoch
+
+def countedGroup (unplaced : Bool) (current : Option Nat) (epoch : Nat) : Prop :=
+  unplaced = false ∧ groupActive current epoch
+
+/-- An unplaced tally can veto a raise but is never itself checked against a group limit. -/
+theorem an_unplaced_tally_is_never_an_ordinary_group (current : Option Nat) (epoch : Nat) :
+    ¬ countedGroup true current epoch := by
+  simp [countedGroup]
+
+theorem two_counted_rows_share_the_epoch {current : Option Nat} {a b : Nat} {left right : Bool}
+    (first : countedGroup left current a) (second : countedGroup right current b) : a = b := by
+  have ha : current = some a := first.2
+  have hb : current = some b := second.2
+  exact Option.some.inj (ha.symm.trans hb)
+
 def bindingClock (assignment : Option Int) (head : Int) : Int :=
   assignment.getD head
 

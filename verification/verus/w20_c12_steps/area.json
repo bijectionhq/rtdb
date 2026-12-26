@@ -16,6 +16,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::tally_step::counted": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "proof::tally_step::counting": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "proof::tally_step::prepare_merge": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "proof::laws::a_raise_needs_both_readings": "verification/verus/w20_c12_steps/laws.rs",
+    "proof::laws::fixed_counts_survive_the_last_instant": "verification/verus/w20_c12_steps/laws.rs",
     "proof::typed_columns_step::can_define": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
     "proof::typed_columns_step::covers": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
     "proof::typed_columns_step::replace_history": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
@@ -88,6 +93,31 @@
     "proof::laws::failed_renewals_cannot_advance_the_end": "verification/verus/w20_c12_steps/laws.rs"
   },
   "controls": {
+    "unplaced_counts_as_a_group": {
+      "defect": "The unplaced sentinel is subject to the capacity limit like a named group.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/candidate/tally_step.rs","find":"!unplaced && current_epoch(current, epoch)","replace":"current_epoch(current, epoch)"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/candidate/tally_step.rs","function":"counted","category":"postcondition not satisfied"}]
+    },
+    "a_failed_unplaced_read_allows_a_merge": {
+      "defect": "The old group count is accepted after an inconclusive unplaced lookup.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/candidate/tally_step.rs","find":"Some(Err(error)) => (Err(error), false)","replace":"Some(Err(error)) => (held, false)"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/candidate/tally_step.rs","function":"prepare_merge","category":"postcondition not satisfied"}]
+    },
+    "a_fixed_time_is_replaced_by_the_head": {
+      "defect": "The constraint uses the head time for a fixed-time count.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/candidate/tally_step.rs","find":"Some(at) => Counting::Fixed(at)","replace":"Some(at) => Counting::Fixed(now)"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/candidate/tally_step.rs","function":"counting","category":"postcondition not satisfied"}]
+    },
+    "a_raise_is_treated_as_a_removal": {
+      "defect": "The caller discards the unplaced lookup on an increase.",
+      "mutate": [{"file":"verification/verus/w20_c12_steps/laws.rs","find":"tally::prepare_merge(held, Some(unplaced))","replace":"tally::prepare_merge(held, None)"}],
+      "expect": [{"file":"verification/verus/w20_c12_steps/laws.rs","function":"a_raise_needs_both_readings","category":"assertion failed"}]
+    },
+    "discard_a_fixed_rule_at_the_last_instant": {
+      "defect": "A fixed constraint is treated as a future sweep with no remaining time.",
+      "mutate": [{"file":"verification/verus/w20_c12_steps/laws.rs","find":"tally::counting(Some(at), last, last)","replace":"tally::counting(None, last, last)"}],
+      "expect": [{"file":"verification/verus/w20_c12_steps/laws.rs","function":"fixed_counts_survive_the_last_instant","category":"assertion failed"}]
+    },
     "fused_reuses_vector_tag": {
       "defect": "A fused answer uses a distance tag.",
       "mutate": [{"file": "verification/verus/w20_c12_steps/laws.rs", "find": "if fused { Shape::Fused } else { Shape::Text }", "replace": "if fused { Shape::Vector } else { Shape::Text }"}],

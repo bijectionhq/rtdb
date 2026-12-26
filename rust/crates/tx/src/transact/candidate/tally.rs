@@ -125,11 +125,10 @@ impl Candidate<'_> {
             let steps = steps.into_iter().filter(|(_, delta)| step::moves_count(*delta)).collect::<Vec<_>>();
             if steps.is_empty() { continue; }
             let held = self.group_count(&group);
-            if GroupCount::raises(&steps) {
-                // Asked for before the first refusal, so that one round brings both rows.
-                self.group_count(&group.unplaced())?;
-                self.raised.insert(group.clone());
-            }
+            // Asked for before the first refusal, so that one round brings both rows.
+            let check = GroupCount::raises(&steps).then(|| self.group_count(&group.unplaced()).map(|_| ()));
+            let (held, raised) = step::prepare_merge(held, check);
+            if raised { self.raised.insert(group.clone()); }
             let count = held?.merged(&steps, now)?;
             self.counts.insert(group, count);
         }
@@ -217,10 +216,10 @@ impl Candidate<'_> {
     }
 
     fn constrained_groups(&self) -> impl Iterator<Item = (&CountedGroup, &GroupedCount, &GroupCount)> {
-        self.counts.iter().filter(|(counted, _)| !counted.is_unplaced()).filter_map(|(counted, count)| {
+        self.counts.iter().filter_map(|(counted, count)| {
             let rule = self.meta.table(&counted.table)?.grouped_constraints.get(&counted.constraint)?;
-            step::current_epoch(self.meta.group_count_epoch(&counted.table, &counted.constraint), counted.epoch)
-                .then_some((counted, rule, count))
+            let current = self.meta.group_count_epoch(&counted.table, &counted.constraint);
+            step::counted(counted.is_unplaced(), current, counted.epoch).then_some((counted, rule, count))
         })
     }
 
@@ -275,13 +274,17 @@ fn accumulate(groups: &mut BTreeMap<CountedGroup, Steps>, moved: Contribution, s
 fn contribution(rule: &GroupedCount, history: &Before, now: Timestamp) -> Result<Contribution> {
     let mut found = Contribution::default();
     let mut add = |version: &Version, from, until| add_segment(&mut found, rule, history, version, from, until);
-    if let Some(at) = rule.valid_at {
-        if let Some(version) = visible(&history.versions, at) { add(version, Timestamp::MIN, None)?; }
-    } else if step::has_future(now.0, Timestamp::MAX.0) {
-        for (start, end, version) in visible_segments(&history.versions, Interval::new(now, Timestamp::MAX)?) {
-            let (from, until) = segment_steps::steps(start.0, end.0, now.0);
-            add(version, Timestamp(from), until.map(Timestamp))?;
+    match step::counting(rule.valid_at.map(|at| at.0), now.0, Timestamp::MAX.0) {
+        step::Counting::Fixed(at) => {
+            if let Some(version) = visible(&history.versions, Timestamp(at)) { add(version, Timestamp::MIN, None)?; }
         }
+        step::Counting::Sweep => {
+            for (start, end, version) in visible_segments(&history.versions, Interval::new(now, Timestamp::MAX)?) {
+                let (from, until) = segment_steps::steps(start.0, end.0, now.0);
+                add(version, Timestamp(from), until.map(Timestamp))?;
+            }
+        }
+        step::Counting::Empty => {}
     }
     Ok(found)
 }
@@ -311,6 +314,18 @@ mod tests {
 
     fn rule(valid_at: Option<Timestamp>) -> GroupedCount {
         GroupedCount { column: "room".into(), prefix_bytes: None, equals: BTreeMap::new(), valid_at, n: 1 }
+    }
+
+    #[test]
+    fn unplaced_failure_precedes_a_missing_group_and_only_a_completed_raise_is_marked() {
+        let missing: std::result::Result<u64, u8> = Err(4);
+        assert_eq!(step::prepare_merge(missing, Some(Err(7))), (Err(7), false));
+        assert_eq!(step::prepare_merge(missing, Some(Ok(()))), (Err(4), true));
+        assert_eq!(step::prepare_merge(missing, None), (Err(4), false));
+        assert_eq!(step::prepare_merge(Ok::<_, u8>(9), Some(Ok(()))), (Ok(9), true));
+        assert!(!step::counted(true, Some(9), 9));
+        assert!(!step::counted(false, Some(8), 9));
+        assert!(step::counted(false, Some(9), 9));
     }
 
     #[test]
@@ -424,6 +439,8 @@ mod tests {
         assert_eq!(contribution(&rule(Some(Timestamp(15))), &sound(&history), Timestamp(100))?.groups,
             BTreeMap::from([(b"a".to_vec(), Steps::from([(Timestamp::MIN, 1)]))]));
         assert!(contribution(&rule(Some(Timestamp(40))), &sound(&history), Timestamp(100))?.groups.is_empty());
+        assert!(contribution(&rule(None), &sound(&history), Timestamp::MAX)?.groups.is_empty());
+        assert!(!contribution(&rule(Some(Timestamp(15))), &sound(&history), Timestamp::MAX)?.groups.is_empty());
         Ok(())
     }
 }
