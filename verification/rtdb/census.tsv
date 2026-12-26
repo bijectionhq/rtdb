@@ -1725,7 +1725,7 @@ rust/crates/fold-persisted/src/persisted/read_ahead.rs	rust/crates/fold-persiste
 rust/crates/fold-persisted/src/persisted/read_demand.rs	rust/crates/fold-persisted	kernel	10	0	0	0	0	5	0	4	0	1	0	0	-
 rust/crates/fold-persisted/src/persisted/read_set.rs	rust/crates/fold-persisted	kernel	42	0	0	6	0	0	0	36	0	0	0	0	-
 rust/crates/fold-persisted/src/persisted/read_set/account.rs	rust/crates/fold-persisted	kernel	5	5	0	0	0	0	0	0	0	0	5	0	receipt_lifetime;receipt_visibility
-rust/crates/fold-persisted/src/persisted/read_set/aside.rs	rust/crates/fold-persisted	kernel+test	9	0	0	0	0	8	0	0	1	0	0	0	-
+rust/crates/fold-persisted/src/persisted/read_set/aside.rs	rust/crates/fold-persisted	kernel+test	9	0	0	0	0	4	0	4	1	0	0	0	-
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	rust/crates/fold-persisted	kernel+test	33	0	0	0	0	5	0	8	20	0	0	0	-
 rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs	rust/crates/fold-persisted	kernel+test	13	9	0	0	0	0	0	0	2	2	9	0	w20_c09_steps
 rust/crates/fold-persisted/src/persisted/read_set/carried_step.rs	rust/crates/fold-persisted	kernel	2	1	0	0	0	0	0	0	0	1	1	0	resolved_posting
@@ -1838,7 +1838,8 @@ rust/crates/fold-persisted/src/typed_columns.rs	rust/crates/fold-persisted	kerne
 rust/crates/fold-persisted/src/typed_columns/visibility.rs	rust/crates/fold-persisted	kernel+test	12	7	0	0	0	0	0	0	5	0	7	0	definition_line;w20_c12_steps
 rust/crates/fold-persisted/src/typed_definition.rs	rust/crates/fold-persisted	kernel+test	7	0	0	1	0	2	0	3	1	0	0	0	-
 rust/crates/fold-persisted/src/typed_definition/envelope.rs	rust/crates/fold-persisted	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	definition_line
-rust/crates/fold-persisted/src/unread_cell.rs	rust/crates/fold-persisted	kernel	6	0	0	0	0	6	0	0	0	0	0	0	-
+rust/crates/fold-persisted/src/unread_cell.rs	rust/crates/fold-persisted	kernel	6	0	0	0	0	1	0	5	0	0	0	0	-
+rust/crates/fold-persisted/src/unread_cell/evidence.rs	rust/crates/fold-persisted	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	masked_row
 rust/crates/fold-persisted/tests/deps.rs	rust/crates/fold-persisted	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/format/build.rs	rust/crates/format	test	2	0	0	0	0	0	0	0	2	0	0	0	-
 rust/crates/format/examples/batch_probe.rs	rust/crates/format	test	3	0	0	0	0	0	0	0	3	0	0	0	-

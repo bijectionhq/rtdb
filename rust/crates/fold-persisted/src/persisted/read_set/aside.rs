@@ -8,6 +8,7 @@ use rtdb_format::batch::EventBatch;
 use rtdb_value::row_fate::{RowFate, RowRead, row_fate};
 
 use super::*;
+use crate::unread_cell::evidence;
 
 /// A version of a row by its place in the order of events: system time, transaction version and ordinal.
 type VersionName = (Timestamp, u64, u64);
@@ -36,8 +37,10 @@ impl AsideCells {
 
     /// The columns that `event` lacks. A version without its document lacks none.
     pub(super) fn of(&self, table: &TableRef, event: &StoredEvent) -> Option<&BTreeSet<String>> {
-        if self.0.is_empty() || !matches!(event.operation, StoredOperation::Put(_)) { return None; }
-        self.0.get(&(table.clone(), event.iid))?.get(&name(&event.header()))
+        if self.0.is_empty() { return None; }
+        let header = event.header();
+        if !evidence::keeps_mark(Some(header.op)) { return None; }
+        self.0.get(&(table.clone(), event.iid))?.get(&name(&header))
     }
 
     /// The columns that one of `events` lacks.
@@ -67,15 +70,17 @@ impl AsideCells {
         &mut self, table: &TableRef, batch: &EventBatch, row: usize, columns: Option<&[String]>, read: Result<StoredEvent>,
     ) -> Result<StoredEvent> {
         let refusal = match read { Ok(event) => return Ok(event), Err(refusal) => refusal };
-        let Ok((mut event, mut unread)) = batch.read_event_set_aside(row) else { return Err(refusal) };
-        if let Some(columns) = columns {
-            unread.retain(|column| columns.contains(column));
-            if let StoredOperation::Put(cells) = &mut event.operation {
-                let more: Vec<String> = cells.keys().filter(|column| !columns.contains(column)).cloned().collect();
-                for column in more { let _ = cells.remove(&column); }
+        let retry = batch.read_event_set_aside(row).ok().map(|(mut event, mut unread)| {
+            if let Some(columns) = columns {
+                unread.retain(|column| columns.contains(column));
+                if let StoredOperation::Put(cells) = &mut event.operation {
+                    let more: Vec<String> = cells.keys().filter(|column| !columns.contains(column)).cloned().collect();
+                    for column in more { let _ = cells.remove(&column); }
+                }
             }
-        }
-        if unread.is_empty() { return Err(refusal); }
+            (event, evidence::projected(unread))
+        });
+        let (event, unread, _) = evidence::recover(refusal, retry)?;
         self.note(table, event.iid, &event.header(), unread);
         Ok(event)
     }

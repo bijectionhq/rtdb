@@ -27264,6 +27264,9 @@
         "rtdb_fold_persisted::typed_columns::visibility::replace_history": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
         "rtdb_fold_persisted::typed_definition::envelope::begin": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
         "rtdb_fold_persisted::typed_definition::envelope::payload": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+        "rtdb_fold_persisted::unread_cell::evidence::keeps_mark": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
+        "rtdb_fold_persisted::unread_cell::evidence::projected": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
+        "rtdb_fold_persisted::unread_cell::evidence::recover": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
         "rtdb_fold_persisted::catalog::pages::section_sizes::section_step::grown": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
         "rtdb_fold_persisted::catalog::pages::section_sizes::section_step::larger": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
         "rtdb_fold_persisted::catalog::pages::section_sizes::section_step::lies_on": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
@@ -27891,6 +27894,24 @@
           "file": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
           "find": "    Ok(rest)",
           "replace": "    Ok(bytes)"
+        },
+        "unread_delete_still_needs_a_document": {
+          "function": "rtdb_fold_persisted::unread_cell::evidence::keeps_mark",
+          "file": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
+          "find": "Some(EventOp::Delete | EventOp::Erase | EventOp::Redacted) => false,",
+          "replace": "Some(EventOp::Delete) => true, Some(EventOp::Erase | EventOp::Redacted) => false,"
+        },
+        "unread_projection_accepts_no_marks": {
+          "function": "rtdb_fold_persisted::unread_cell::evidence::projected",
+          "file": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
+          "find": "if columns.is_empty() { None } else { Some(columns) }",
+          "replace": "Some(columns)"
+        },
+        "unread_retry_rejects_located_damage": {
+          "function": "rtdb_fold_persisted::unread_cell::evidence::recover",
+          "file": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
+          "find": "=> Ok((event, mark, refusal)),",
+          "replace": "=> Err(refusal),"
         },
         "decimal_shape_uses_a_smaller_precision": {
           "function": "rtdb_fold_persisted::typed_cell::layout::decimal_shape",

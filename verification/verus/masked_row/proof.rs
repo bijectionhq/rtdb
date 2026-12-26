@@ -23,6 +23,9 @@ mod read_op;
 #[path = "../../../rust/crates/fold-persisted/src/erasure/event_step.rs"]
 mod event_step;
 
+#[path = "../../../rust/crates/fold-persisted/src/unread_cell/evidence.rs"]
+mod evidence;
+
 mod laws;
 
 fn main() {}

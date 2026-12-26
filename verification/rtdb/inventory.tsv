@@ -2560,6 +2560,7 @@ rust/crates/fold-persisted/src/persisted/read_set.rs	settled_values	verus	keep	r
 rust/crates/fold-persisted/src/persisted/read_set.rs	w16_c02_steps	verus	keep	r-w1-core	W16-C02: Pure decisions for read sets, installation orders, member roles, zone spellings, firing sources and text queries. (w16_c02_steps)	inferred	active
 rust/crates/fold-persisted/src/persisted/read_set/account.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/fold-persisted/src/persisted/read_set/account.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
+rust/crates/fold-persisted/src/persisted/read_set/aside.rs	masked_row	verus	keep	r-w2-fold	Only damaged projected cells of a retained document contribute marks	inferred	active
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	chosen_rows	verus	keep	r-w1-core	What a rule chose from a list of rows: none missing, none twice, in order; the partners of a join and the rows under a key (chosen_rows)	inferred	active
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	page_choice	verus	keep	r-w2-fold	RTDB.Read.FileReach: which file and page a read of keys or histories may leave out, by what it looks for and what the page records [spec/read.allium]	inferred	active
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	page_fetch	verus	keep	r-w2-fold	RTDB.Read.FileReach: in which order a read sends for its pages, and that it loses none of them between sending and reading [spec/read.allium]	inferred	active
@@ -2743,6 +2744,8 @@ rust/crates/fold-persisted/src/typed_columns/visibility.rs	definition_line	verus
 rust/crates/fold-persisted/src/typed_columns/visibility.rs	w20_c12_steps	verus	keep	r-w1-core	Registry reads intersect both limits and choose earlier generations only after a drop	design	active
 rust/crates/fold-persisted/src/typed_definition.rs	definition_line	verus	keep	r-w2-fold	The typed registry checks the version before decoding the definition	inferred	active
 rust/crates/fold-persisted/src/typed_definition/envelope.rs	definition_line	verus	keep	r-w2-fold	The current registry prefix releases exactly the bytes written after it	design	active
+rust/crates/fold-persisted/src/unread_cell.rs	masked_row	verus	keep	r-w2-fold	The whole-row reader retains the first refusal with its location until the mask decides	inferred	active
+rust/crates/fold-persisted/src/unread_cell/evidence.rs	masked_row	verus	keep	r-w2-fold	Recovery requires a damaged cell in scope and a shown marker requires a surviving put	design	active
 rust/crates/fold/src/branches/store/effect_key.rs	hosted_held_index_apply	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
 rust/crates/fold/src/branches/store/effect_key.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/fold/src/branches/store/effect_key.rs	hosted_ordinary_multikey_replay	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired

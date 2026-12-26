@@ -5,6 +5,25 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A visible marker can stop a read only when the mask left a put.
+fn marked_after_mask(mask: EventMask, op: EventOp) -> (out: bool)
+    ensures out <==> mask.leaves(op) == Some(EventOp::Put),
+{
+    let shown = crate::read_op::operation(mask, op);
+    shown.is_some() && crate::evidence::keeps_mark(shown)
+}
+
+/// A retry without a damaged column in the requested projection cannot displace the first refusal.
+fn projected_recovery<T, C, E>(event: T, damaged: Vec<C>, refusal: E) -> (out: Result<(T, Vec<C>, E), E>)
+    ensures
+        out is Err <==> damaged@.len() == 0,
+        out matches Err(original) ==> original == refusal,
+        out matches Ok((row, columns, original)) ==> row == event && columns@ == damaged@ && original == refusal,
+{
+    let columns = crate::evidence::projected(damaged);
+    crate::evidence::recover(refusal, Some((event, columns)))
+}
+
 /// The operation that stands in the place of a row of `op`, where one stays.
 pub(crate) open spec fn stands(row: MaskedRow, op: EventOp) -> Option<EventOp> {
     match row {

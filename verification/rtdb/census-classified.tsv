@@ -12179,6 +12179,10 @@ rust/crates/fold-persisted/src/persisted/read_set.rs	seek	shell	one lookup, or a
 rust/crates/fold-persisted/src/persisted/read_set.rs	shown	shell	one lookup, or a miss
 rust/crates/fold-persisted/src/persisted/read_set.rs	since	shell	one lookup; else changed_since reads the whole history
 rust/crates/fold-persisted/src/persisted/read_set.rs	standing	shell	held_from decides; else believed reads the whole history
+rust/crates/fold-persisted/src/persisted/read_set/aside.rs	columns	shell	collects the column names from every row and version in the mark map
+rust/crates/fold-persisted/src/persisted/read_set/aside.rs	name	shell	projects the system time, transaction version and ordinal from one header
+rust/crates/fold-persisted/src/persisted/read_set/aside.rs	of	shell	looks up the row and version only for an operation accepted by keeps_mark
+rust/crates/fold-persisted/src/persisted/read_set/aside.rs	of_all	shell	collects the union of marks returned by of for the supplied events
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	believed_histories	shell	Builds standing windows and projects each history to its stored events.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	histories_since	shell	Builds a since window for each supplied basis and projects the histories to events.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	open_to	shell	Enumerates the row identifiers selected by the path and file predicates through is_open.
@@ -12804,6 +12808,11 @@ rust/crates/fold-persisted/src/typed_columns.rs	through_head	shell	opens the his
 rust/crates/fold-persisted/src/typed_definition.rs	decode_definition	shell	projects the binary definition cell into the optional bytes judged by envelope::payload
 rust/crates/fold-persisted/src/typed_definition.rs	decode_definition_bytes	shell	maps the two envelope errors to invalid rows and delegates the returned payload to Serde
 rust/crates/fold-persisted/src/typed_definition.rs	encode_definition	shell	streams the Serde definition after envelope::begin and wraps the resulting binary cell
+rust/crates/fold-persisted/src/unread_cell.rs	of	shell	deserializes the unread cell context from an anomaly
+rust/crates/fold-persisted/src/unread_cell.rs	on_page	shell	attaches the page number to an existing unread cell context
+rust/crates/fold-persisted/src/unread_cell.rs	told	shell	logs the table and cell location and returns the original result
+rust/crates/fold-persisted/src/unread_cell.rs	told_by	shell	attaches the serialized cell location to the original refusal when serialization succeeds
+rust/crates/fold-persisted/src/unread_cell.rs	whole_row	shell	forwards the source and identity judgement to judged_row and reports the result through told
 rust/crates/format/src/alp.rs	aggregate	shell	merges each run of a range
 rust/crates/format/src/alp.rs	aggregate_range	shell	one call with the ordered sum
 rust/crates/format/src/alp.rs	aggregate_range_scaled	shell	one call with the scaled sum

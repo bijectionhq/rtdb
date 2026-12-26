@@ -6,11 +6,14 @@
 use std::convert::Infallible;
 
 use rtdb_catalog::CatalogTrie;
-use rtdb_format::{batch::EventBatch, event::{StoredEvent, StoredOperation}};
+use rtdb_format::{batch::EventBatch, event::StoredEvent};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, row_fate::{RowFate, RowRead, row_fate}};
 use serde::{Deserialize, Serialize};
 
 use crate::live::RowSource;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod evidence;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnreadCell {
@@ -51,19 +54,17 @@ pub(crate) fn judged_row<W>(
 ) -> Result<std::result::Result<StoredEvent, W>> {
     let (event, unread) = match read {
         Ok(event) => (event, None),
-        Err(refusal) => match batch.read_event_set_aside(row) {
-            Ok((event, columns)) => match columns.into_iter().next() {
-                Some(column) => (event, Some((column, refusal))),
-                None => return Err(refusal),
-            },
-            Err(_) => return Err(refusal),
+        Err(refusal) => {
+            let retry = batch.read_event_set_aside(row).ok().map(|(event, columns)| (event, columns.into_iter().next()));
+            let (event, column, refusal) = evidence::recover(refusal, retry)?;
+            (event, Some((column, refusal)))
         },
     };
     let iid = event.iid;
     let judged = judge(event);
-    let documented = judged.as_ref().is_ok_and(|event| matches!(event.operation, StoredOperation::Put(_)));
+    let shown = judged.as_ref().ok().map(|event| event.header().op);
     let read = match unread {
-        Some((column, refusal)) if documented || judged.is_err() => RowRead::Unread((
+        Some((column, refusal)) if evidence::keeps_mark(shown) => RowRead::Unread((
             UnreadCell { file: file.map(|file| file.data_key().to_string()), page: None, iid: iid.to_string(), column }, refusal,
         )),
         _ => RowRead::Whole,

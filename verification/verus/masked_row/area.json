@@ -1,6 +1,8 @@
 {
   "summary": "What a mask makes of a row of the live index: it stays, it becomes an erase marker or a tombstone, or it is a delete that loses what it carried. The operation that stands is the one that the mask leaves, so a flush of a masked live index and a rewrite of a file agree. Readers skip attachments at an already masked coordinate, distinguish delete units from put columns and disclose a redaction only to a reader of every row.",
   "caller_sources": [
+    "rust/crates/fold-persisted/src/unread_cell.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/aside.rs",
     "rust/crates/fold-persisted/src/live/state/table.rs",
     "rust/crates/fold-persisted/src/erasure.rs"
   ],
@@ -8,6 +10,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::evidence::recover": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
+    "proof::evidence::projected": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
+    "proof::evidence::keeps_mark": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
+    "proof::laws::projected_recovery": "verification/verus/masked_row/laws.rs",
+    "proof::laws::marked_after_mask": "verification/verus/masked_row/laws.rs",
     "proof::laws::receipt_attachments": "verification/verus/masked_row/laws.rs",
     "proof::event_step::needs_columns": "rust/crates/fold-persisted/src/erasure/event_step.rs",
     "proof::event_step::seen_of": "rust/crates/fold-persisted/src/erasure/event_step.rs",
@@ -21,6 +28,51 @@
     "proof::laws::a_masked_read_discloses_only_the_permitted_operation": "verification/verus/masked_row/laws.rs"
   },
   "controls": {
+    "rejects_a_located_cell": {
+      "defect": "The reader stops before the caller can judge whether an erase removed the damaged put.",
+      "mutate": [
+        {"file": "rust/crates/fold-persisted/src/unread_cell/evidence.rs", "find": "=> Ok((event, mark, refusal)),", "replace": "=> Err(refusal),"}
+      ],
+      "expect": [
+        {"file": "rust/crates/fold-persisted/src/unread_cell/evidence.rs", "function": "recover", "category": "postcondition not satisfied"}
+      ]
+    },
+    "empty_projection_supplies_evidence": {
+      "defect": "The retry displaces a decoder refusal even though none of the requested cells explains it.",
+      "mutate": [
+        {"file": "rust/crates/fold-persisted/src/unread_cell/evidence.rs", "find": "if columns.is_empty() { None } else { Some(columns) }", "replace": "Some(columns)"}
+      ],
+      "expect": [
+        {"file": "rust/crates/fold-persisted/src/unread_cell/evidence.rs", "function": "projected", "category": "postcondition not satisfied"}
+      ]
+    },
+    "delete_keeps_the_damaged_document": {
+      "defect": "The erased document of a tombstone still blocks a read.",
+      "mutate": [
+        {"file": "rust/crates/fold-persisted/src/unread_cell/evidence.rs", "find": "Some(EventOp::Delete | EventOp::Erase | EventOp::Redacted) => false,", "replace": "Some(EventOp::Delete) => true, Some(EventOp::Erase | EventOp::Redacted) => false,"}
+      ],
+      "expect": [
+        {"file": "rust/crates/fold-persisted/src/unread_cell/evidence.rs", "function": "keeps_mark", "category": "postcondition not satisfied"}
+      ]
+    },
+    "hidden_marks_are_reported": {
+      "defect": "A mark stops a read even when the mask hid the entire row.",
+      "mutate": [
+        {"file": "verification/verus/masked_row/laws.rs", "find": "shown.is_some() && crate::evidence::keeps_mark(shown)", "replace": "crate::evidence::keeps_mark(shown)"}
+      ],
+      "expect": [
+        {"file": "verification/verus/masked_row/laws.rs", "function": "marked_after_mask", "category": "postcondition not satisfied"}
+      ]
+    },
+    "projection_loses_its_only_way_to_recover": {
+      "defect": "The projected reader loses the affected columns before inspecting the evidence.",
+      "mutate": [
+        {"file": "verification/verus/masked_row/laws.rs", "find": "crate::evidence::projected(damaged)", "replace": "crate::evidence::projected(Vec::<C>::new())"}
+      ],
+      "expect": [
+        {"file": "verification/verus/masked_row/laws.rs", "function": "projected_recovery", "category": "postcondition not satisfied"}
+      ]
+    },
     "receipt_requires_existing_closure": {
       "defect": "Require a prior closure before reading receipt dependencies.",
       "mutate": [

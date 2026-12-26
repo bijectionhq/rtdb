@@ -419,6 +419,13 @@ fn a_row_with_a_cell_that_no_reader_decodes_is_kept_and_erased_like_any_other() 
     assert_eq!(crate::unread_cell::whole_row(&table, &source(1)).unwrap().iid, Iid([2; 16]));
     let hidden = crate::unread_cell::judged_row(rows.view(), 0, None, rows.view().read_event(0), |_| Err::<StoredEvent, _>("erased"));
     assert_eq!(hidden.unwrap(), Err("erased"), "an erased row stops no work, whatever its cells hold");
+    let deleted = crate::unread_cell::judged_row(rows.view(), 0, None, rows.view().read_event(0), |mut event| {
+        event.operation = StoredOperation::DELETE;
+        Ok::<_, ()>(event)
+    });
+    assert_eq!(deleted.unwrap().unwrap().operation, StoredOperation::DELETE);
+    let unrelated = crate::unread_cell::judged_row(rows.view(), 1, None, rows.view().read_event(0), Ok::<_, ()>);
+    assert_eq!(unrelated.unwrap_err().code, refused.code);
     let live = LiveTable::new(table.clone(), TrieConfig::default())
         .append(&TableWrite::new(StructFields::new(), Some(rows)), Timestamp(1)).unwrap();
     let erasing = |row: u8| {
