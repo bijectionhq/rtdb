@@ -12,10 +12,13 @@
 use crate::query::equijoin::Mode;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod algebra_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidence;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod properties;
 
+use algebra_step::{JoinedName, Paging, Rows};
 pub use evidence::{
     AchievedMaintenance, AdmittedPlan, ExecutionOutcome, ExecutionSource, FallbackReason, MaintainedAdmissionEvidence,
     MaintainedKind, MaintainedLiveCheck, MaintainedScopeBinding, RequestedApproximation, RequestedProperties,
@@ -25,6 +28,53 @@ pub use properties::{
     GovernedMaintenanceObligations, Identity, Maintenance, Multiplicity, MultiplicityNeed, Order, OrderTerm, Properties,
     RankOrder, Requirements, ValidTime,
 };
+
+const fn rows_of(multiplicity: Multiplicity) -> Rows {
+    match multiplicity {
+        Multiplicity::AtMostOne => Rows::AtMostOne,
+        Multiplicity::Unique => Rows::Unique,
+        Multiplicity::Bag => Rows::Bag,
+        Multiplicity::CountedBag => Rows::Counted,
+    }
+}
+
+const fn multiplicity_of(rows: Rows) -> Multiplicity {
+    match rows {
+        Rows::AtMostOne => Multiplicity::AtMostOne,
+        Rows::Unique => Multiplicity::Unique,
+        Rows::Bag => Multiplicity::Bag,
+        Rows::Counted => Multiplicity::CountedBag,
+    }
+}
+
+const fn continuation_of(paging: Paging) -> Continuation {
+    match paging {
+        Paging::Unpaged => Continuation::None,
+        Paging::Forbidden => Continuation::Forbidden,
+        Paging::Seek => Continuation::OrderedSeek { binding: CursorBinding::FULL, tie_broken: true },
+        Paging::Recompute => Continuation::RecomputesPerPage { binding: CursorBinding::FULL },
+    }
+}
+
+/// The continuation of an input under an operator whose order is `total` or not.
+const fn reordered(continuation: Continuation, total: bool) -> Continuation {
+    match continuation {
+        Continuation::OrderedSeek { binding, tie_broken } => {
+            Continuation::OrderedSeek { binding, tie_broken: algebra_step::seek_stays_total(tie_broken, total) }
+        },
+        other => other,
+    }
+}
+
+/// What an operator that adds up rows asks of an input. A `weight_aware` one reads the number of copies of each.
+fn weighed(weight_aware: bool, requires_exact: bool) -> Requirements {
+    Requirements {
+        multiplicity: if weight_aware { MultiplicityNeed::WeightAware } else { MultiplicityNeed::UnweightedOnly },
+        requires_exact,
+        requires_clear_fields: true,
+        ..Requirements::default()
+    }
+}
 
 impl Disclosure {
     pub const PUBLIC: Self = Self {
@@ -79,7 +129,7 @@ impl Properties {
         paged: bool,
         logical_limit: Option<u64>,
     ) -> Self {
-        let clock_bound = valid_time.requires_clock_invalidation() || disclosure.expiry_enforced;
+        let clock_bound = algebra_step::clock_bound(valid_time.requires_clock_invalidation(), disclosure.expiry_enforced);
         let erasure_bound = disclosure.erasure_unit_sensitive;
         let identity = match valid_time {
             ValidTime::Atemporal => Identity::FactId,
@@ -87,11 +137,7 @@ impl Properties {
                 Identity::EntitySlice
             },
         };
-        let continuation = if paged {
-            Continuation::OrderedSeek { binding: CursorBinding::FULL, tie_broken: true }
-        } else {
-            Continuation::None
-        };
+        let continuation = continuation_of(algebra_step::read_paging(false, paged));
         Self {
             order: Order::Index { leading, descending, tie_broken_by_id: true },
             identity,
@@ -122,17 +168,11 @@ impl Properties {
             return Err(CompositionRefusal::DisclosureUnsatisfied);
         }
         // Recall-bounded approximate vector reads forbid exact continuation paging.
-        if paged && approximation.is_recall_bounded() {
+        if algebra_step::pages_approximately(paged, approximation.is_recall_bounded()) {
             return Err(CompositionRefusal::ApproximateNotAllowed);
         }
-        let continuation = if approximation.is_recall_bounded() {
-            Continuation::Forbidden
-        } else if paged {
-            Continuation::OrderedSeek { binding: CursorBinding::FULL, tie_broken: true }
-        } else {
-            Continuation::None
-        };
         let calibrated = approximation.is_recall_bounded();
+        let continuation = continuation_of(algebra_step::read_paging(calibrated, paged));
         Ok(Self {
             order: Order::Rank { kind, tie_broken: true },
             identity: Identity::FactId,
@@ -161,7 +201,7 @@ impl Properties {
         disclosure: Disclosure,
         logical_limit: Option<u64>,
     ) -> Self {
-        let clock_bound = valid_time.requires_clock_invalidation() || disclosure.expiry_enforced;
+        let clock_bound = algebra_step::clock_bound(valid_time.requires_clock_invalidation(), disclosure.expiry_enforced);
         Self {
             order: Order::ValidTime { ascending: true },
             identity: Identity::EntitySlice,
@@ -235,21 +275,13 @@ pub fn compose_project(
         return Err(CompositionRefusal::DisclosureUnsatisfied);
     }
     input.satisfies(Requirements::default())?;
-    if input.multiplicity == Multiplicity::CountedBag && spec.drops_key_columns {
+    if algebra_step::merges_counts(rows_of(input.multiplicity), spec.drops_key_columns) {
         return Err(CompositionRefusal::MultiplicityCollapse);
     }
     let order = if spec.keeps_order_columns { input.order.clone() } else { Order::Unordered };
     let identity = if spec.keeps_identity { input.identity } else { Identity::Anonymous };
-    let multiplicity = match (input.multiplicity, spec.keeps_identity) {
-        (Multiplicity::Unique, false) => Multiplicity::Bag,
-        (other, _) => other,
-    };
-    let continuation = match input.continuation {
-        Continuation::OrderedSeek { binding, .. } if !order.is_tie_broken() => {
-            Continuation::OrderedSeek { binding, tie_broken: false }
-        },
-        other => other,
-    };
+    let multiplicity = multiplicity_of(algebra_step::projected_rows(rows_of(input.multiplicity), spec.keeps_identity));
+    let continuation = reordered(input.continuation, order.is_tie_broken());
     Ok(Properties {
         order,
         identity,
@@ -302,12 +334,7 @@ pub fn compose_join(
     if !spec.clear_keys {
         return Err(CompositionRefusal::DisclosureUnsatisfied);
     }
-    let mult_need = if spec.weight_aware {
-        MultiplicityNeed::WeightAware
-    } else {
-        MultiplicityNeed::UnweightedOnly
-    };
-    let req = Requirements { multiplicity: mult_need, requires_clear_fields: true, ..Requirements::default() };
+    let req = weighed(spec.weight_aware, false);
     left.satisfies(req)?;
     right.satisfies(req)?;
 
@@ -321,32 +348,14 @@ pub fn compose_join(
         Order::Unordered
     };
 
-    let identity = match spec.mode {
-        Mode::Semi | Mode::Anti => left.identity,
-        Mode::Inner | Mode::Left => {
-            if spec.streaming && left.identity.is_stable() && right.identity.is_stable() {
-                Identity::Pair
-            } else {
-                Identity::Anonymous
-            }
-        },
-    };
-
-    let multiplicity = match (spec.mode, left.multiplicity, right.multiplicity, spec.right_unique) {
-        (Mode::Semi | Mode::Anti, m, _, _) => m,
-        (Mode::Inner | Mode::Left, Multiplicity::CountedBag, _, _)
-        | (Mode::Inner | Mode::Left, _, Multiplicity::CountedBag, _) => Multiplicity::CountedBag,
-        (Mode::Inner | Mode::Left, m, Multiplicity::AtMostOne | Multiplicity::Unique, true) => m,
-        (Mode::Inner | Mode::Left, _, _, _) => Multiplicity::Bag,
-    };
-
-    let continuation = if approximation.is_recall_bounded() || spec.pending_erasure {
-        Continuation::Forbidden
-    } else if spec.streaming {
-        Continuation::OrderedSeek { binding: CursorBinding::FULL, tie_broken: true }
-    } else {
-        Continuation::RecomputesPerPage { binding: CursorBinding::FULL }
-    };
+    let one_sided = matches!(spec.mode, Mode::Semi | Mode::Anti);
+    let identity = joined_identity(left.identity, right.identity, one_sided, spec.streaming);
+    let multiplicity = multiplicity_of(algebra_step::joined_rows(
+        one_sided, rows_of(left.multiplicity), rows_of(right.multiplicity), spec.right_unique,
+    ));
+    let continuation = continuation_of(algebra_step::joined_paging(
+        approximation.is_recall_bounded(), spec.pending_erasure, spec.streaming,
+    ));
 
     let bounds = left.bounds.join(right.bounds, spec.logical_limit);
 
@@ -361,6 +370,14 @@ pub fn compose_join(
         continuation,
         bounds,
     })
+}
+
+const fn joined_identity(left: Identity, right: Identity, one_sided: bool, streaming: bool) -> Identity {
+    match algebra_step::joined_name(one_sided, streaming, left.is_stable(), right.is_stable()) {
+        JoinedName::Left => left,
+        JoinedName::Pair => Identity::Pair,
+        JoinedName::Nothing => Identity::Anonymous,
+    }
 }
 
 /// Guard checking whether a downstream reference to right-side columns is allowed after `mode`.
@@ -383,6 +400,12 @@ pub struct GroupSpec {
     pub continuation: Continuation,
 }
 
+/// Whether a group over `continuation` may split its replies. The caller names the continuation, so it is read as given.
+const fn splits_replies(pending_erasure: bool, continuation: Continuation) -> bool {
+    let paging = if matches!(continuation, Continuation::Forbidden) { Paging::Forbidden } else { Paging::Recompute };
+    algebra_step::splits_replies(pending_erasure, paging)
+}
+
 /// Compose a group / aggregate over an input.
 pub fn compose_group(
     input: &Properties,
@@ -391,26 +414,13 @@ pub fn compose_group(
     if !spec.clear_fields {
         return Err(CompositionRefusal::DisclosureUnsatisfied);
     }
-    input.satisfies(Requirements {
-        multiplicity: if spec.weight_aware {
-            MultiplicityNeed::WeightAware
-        } else {
-            MultiplicityNeed::UnweightedOnly
-        },
-        requires_exact: true,
-        requires_clear_fields: true,
-        ..Requirements::default()
-    })?;
+    input.satisfies(weighed(spec.weight_aware, true))?;
     let terms = spec
         .by
         .iter()
         .map(|column| OrderTerm { column: column.clone(), descending: false, nulls_last: true })
         .collect();
-    let multiplicity = if spec.by.is_empty() {
-        Multiplicity::AtMostOne
-    } else {
-        Multiplicity::Unique
-    };
+    let multiplicity = multiplicity_of(algebra_step::grouped_rows(spec.by.len()));
     let continuation = if spec.pending_erasure {
         Continuation::Forbidden
     } else {
@@ -430,7 +440,7 @@ pub fn compose_group(
             logical_limit: spec.logical_limit,
             work_charged: true,
             workspace_charged: true,
-            reply_byte_split: !spec.pending_erasure && !matches!(continuation, Continuation::Forbidden),
+            reply_byte_split: splits_replies(spec.pending_erasure, continuation),
         },
     })
 }
@@ -518,36 +528,11 @@ pub fn compose_window(
     if !spec.clear_fields {
         return Err(CompositionRefusal::DisclosureUnsatisfied);
     }
-    input.satisfies(Requirements {
-        multiplicity: MultiplicityNeed::WeightAware,
-        requires_exact: true,
-        requires_clear_fields: true,
-        ..Requirements::default()
-    })?;
-    let multiplicity = if spec.is_deduplicate {
-        if spec.partitioned {
-            Multiplicity::Unique
-        } else {
-            Multiplicity::AtMostOne
-        }
-    } else if spec.counted_output {
-        Multiplicity::CountedBag
-    } else {
-        match input.multiplicity {
-            Multiplicity::AtMostOne => Multiplicity::AtMostOne,
-            Multiplicity::Unique => Multiplicity::Unique,
-            Multiplicity::Bag | Multiplicity::CountedBag => Multiplicity::Bag,
-        }
-    };
-    let continuation = if !spec.paged {
-        Continuation::None
-    } else if spec.pending_erasure {
-        Continuation::Forbidden
-    } else if spec.streaming_index {
-        Continuation::OrderedSeek { binding: CursorBinding::FULL, tie_broken: true }
-    } else {
-        Continuation::RecomputesPerPage { binding: CursorBinding::FULL }
-    };
+    input.satisfies(weighed(true, true))?;
+    let multiplicity = multiplicity_of(algebra_step::window_rows(
+        spec.is_deduplicate, spec.partitioned, spec.counted_output, rows_of(input.multiplicity),
+    ));
+    let paging = algebra_step::window_paging(spec.paged, spec.pending_erasure, spec.streaming_index);
     let dependency = Dependency { maintenance: Maintenance::SnapshotOnly, ..input.dependency }
         .resting_on(input.valid_time, input.disclosure);
     Ok(Properties {
@@ -558,12 +543,12 @@ pub fn compose_window(
         disclosure: input.disclosure,
         dependency,
         approximation: input.approximation,
-        continuation,
+        continuation: continuation_of(paging),
         bounds: Bounds {
             logical_limit: spec.logical_limit,
             work_charged: true,
             workspace_charged: true,
-            reply_byte_split: !spec.pending_erasure && !matches!(continuation, Continuation::Forbidden),
+            reply_byte_split: algebra_step::splits_replies(spec.pending_erasure, paging),
         },
     })
 }
@@ -583,7 +568,7 @@ impl RequestedApproximation {
     /// Unifies `exact || recall >= 1.0` across kernel algebra, host ranked watch classification,
     /// and RTDB planning.
     pub fn for_vector(exact: bool, recall: Option<f64>) -> Self {
-        if exact || recall.is_some_and(|target| target >= 1.0) {
+        if algebra_step::wants_exact(exact, recall.is_some_and(|target| target >= 1.0)) {
             Self::ExactOnly
         } else {
             Self::RecallBoundedAllowed
@@ -669,10 +654,14 @@ impl ExecutionSource {
             Self::RetainedPageHit => "retained_hit",
             Self::OrderedSeekPage => "resumable_seek",
             Self::RecomputedAfterMiss { .. } => "recomputed",
-            Self::Rebaselined { .. } => "rebaselined",
-            Self::Restarted { .. } => "restarted",
+            Self::Rebaselined { .. } | Self::Restarted { .. } => self.began_again(),
             Self::SilenceCertified => "silence_certified",
         }
+    }
+
+    /// The token of a view that began again: with another base, or from nothing.
+    const fn began_again(&self) -> &'static str {
+        if matches!(self, Self::Restarted { .. }) { "restarted" } else { "rebaselined" }
     }
 
     pub const fn fallback_reason(&self) -> Option<FallbackReason> {
@@ -778,11 +767,7 @@ pub fn compose_union_all(
     let (Some((first, others)), 2..) = (branches.split_first(), branches.len()) else {
         return Err(CompositionRefusal::DisclosureUnsatisfied);
     };
-    let req = Requirements {
-        multiplicity: MultiplicityNeed::UnweightedOnly,
-        requires_clear_fields: true,
-        ..Requirements::default()
-    };
+    let req = weighed(false, false);
     first.satisfies(req)?;
     let mut basis = first.basis();
     let mut approximation = first.approximation;
@@ -794,11 +779,7 @@ pub fn compose_union_all(
         bounds = bounds.join(branch.bounds, logical_limit);
     }
     let Basis { valid_time, disclosure, dependency } = basis;
-    let continuation = if approximation.is_recall_bounded() || pending_erasure {
-        Continuation::Forbidden
-    } else {
-        Continuation::RecomputesPerPage { binding: CursorBinding::FULL }
-    };
+    let continuation = continuation_of(algebra_step::joined_paging(approximation.is_recall_bounded(), pending_erasure, false));
     bounds.logical_limit = logical_limit;
     Ok(Properties {
         order: Order::Unordered,
@@ -811,6 +792,13 @@ pub fn compose_union_all(
         continuation,
         bounds,
     })
+}
+
+/// The exactness of an input after a limit. An exact ranking is then exact only down to its depth.
+const fn limited(input: &Properties, limited: bool, paged: bool) -> Approximation {
+    let exact = matches!(input.approximation, Approximation::Exact);
+    let ranked = matches!(input.order, Order::Rank { .. });
+    if algebra_step::ends_at_depth(exact, ranked, limited, paged) { Approximation::DepthTruncated } else { input.approximation }
 }
 
 /// Compose an explicit sort and limit (`by ... first(n)`) over an input.
@@ -826,22 +814,12 @@ pub fn compose_order_limit(
         requires_clear_fields: true,
         ..Requirements::default()
     })?;
-    if spec.paged && input.approximation.is_recall_bounded() {
+    if algebra_step::pages_approximately(spec.paged, input.approximation.is_recall_bounded()) {
         return Err(CompositionRefusal::ApproximateNotAllowed);
     }
     let logical_limit = rtdb_value::tighter_limit::tighter_limit(input.bounds.logical_limit, spec.limit);
-    let approximation = match (input.approximation, spec.limit, spec.paged) {
-        (Approximation::Exact, Some(_), false) if matches!(input.order, Order::Rank { .. }) => {
-            Approximation::DepthTruncated
-        },
-        (other, _, _) => other,
-    };
-    let continuation = match input.continuation {
-        Continuation::OrderedSeek { binding, .. } if !spec.tie_broken => {
-            Continuation::OrderedSeek { binding, tie_broken: false }
-        },
-        other => other,
-    };
+    let approximation = limited(input, spec.limit.is_some(), spec.paged);
+    let continuation = reordered(input.continuation, spec.tie_broken);
     Ok(Properties {
         order: Order::GroupKey { terms: spec.terms, key_tie_broken: spec.tie_broken },
         approximation,

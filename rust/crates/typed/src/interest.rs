@@ -2,6 +2,8 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod scan;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod interest_step;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,6 +13,8 @@ use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, hash::Digest, labels
 use sha2::{Digest as _, Sha256};
 
 use crate::{filter::{Filter, NamedPlaces, Predicate, ValidSelect, WitnessSelection, places::{self, Stands}}, model::{Defined, Row, TableDef, TableName}, read::{self, SectionSource}, summary_witness::SummaryWitness};
+
+use interest_step::{Adds, Delivers};
 
 /// The same evidence is required on both sides of each matching edit.
 /// An empty column set still delivers the row envelope and valid-time slices.
@@ -22,6 +26,14 @@ pub enum ChangeProjection {
 }
 
 impl ChangeProjection {
+    fn delivers(&self) -> Delivers {
+        match self {
+            Self::Full => Delivers::All,
+            Self::Ids => Delivers::Envelope,
+            Self::Columns(_) => Delivers::Named,
+        }
+    }
+
     pub fn check(&self, def: &TableDef) -> Result<()> {
         if let Self::Columns(columns) = self
             && columns.iter().any(|name| def.column(name).is_none())
@@ -150,7 +162,8 @@ pub async fn indexed_change_window(
     use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
 
     let opening = history.capture(after).await?;
-    if opening.pin.cut.basis.position() != after || through < after || expected.is_some_and(|digest| digest != opening.pin.digest) {
+    let same = expected.map(|digest| digest == opening.pin.digest);
+    if !interest_step::opening_stands(opening.pin.cut.basis.position(), after, through, same) {
         return Err(DerivedReadToken::invalid());
     }
     let mut through_cut = opening.pin.cut;
@@ -158,7 +171,8 @@ pub async fn indexed_change_window(
     let mut compared = after;
     while let Some(position) = scan::next(after, compared, through, INDEXED_CHANGE_WINDOW) {
         let snapshot = history.capture(position).await?;
-        if snapshot.pin.cut.basis != rtdb_value::coord::Cut::new(opening.pin.cut.basis.database_id(), position) {
+        let at = snapshot.pin.cut.basis;
+        if !interest_step::is_next(at.database_id() == opening.pin.cut.basis.database_id(), at.position(), position) {
             return Err(DerivedReadToken::invalid());
         }
         if snapshot.pin.digest != opening.pin.digest {
@@ -181,13 +195,14 @@ impl IndexedChangeWindow {
             return None;
         }
         let pin = RegistryPin { cut, digest: self.opening.pin.digest };
-        Some((pin, self.changed.filter(|_| cut == self.through)))
+        let tells = interest_step::tells_change(cut == self.through, self.changed.is_some());
+        Some((pin, if tells { self.changed } else { None }))
     }
 }
 
 impl Selection {
     pub fn check_projection(&self, def: &TableDef) -> Result<()> {
-        if def.instant_series() && (self.filter.is_some() || matches!(self.projection, ChangeProjection::Columns(_))) {
+        if interest_step::narrows_series(def.instant_series(), self.filter.is_some(), self.projection.delivers()) {
             return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Series changes require an unfiltered full or ids selection"));
         }
         self.projection.check(def)?;
@@ -201,11 +216,17 @@ impl Selection {
     /// Union the fields needed for matching and delivery within one table and reader scope.
     /// System cells are retained separately by storage.
     pub fn include_fields(&self, fields: &mut Option<BTreeSet<String>>) {
-        let Some(names) = fields else { return };
-        match &self.projection {
-            ChangeProjection::Full => { *fields = None; return; }
-            ChangeProjection::Ids => {}
-            ChangeProjection::Columns(columns) => names.extend(columns.iter().cloned()),
+        match interest_step::adds(fields.is_none(), self.projection.delivers()) {
+            Adds::Nothing => {}
+            Adds::Everything => *fields = None,
+            Adds::Own => if let Some(names) = fields { self.own_fields(names); },
+        }
+    }
+
+    /// Adds the columns that the selection names and the fields of its filter.
+    fn own_fields(&self, names: &mut BTreeSet<String>) {
+        if let ChangeProjection::Columns(columns) = &self.projection {
+            names.extend(columns.iter().cloned());
         }
         if let Some(filter) = &self.filter {
             crate::filter::collect_filter_fields(filter, names);
@@ -243,7 +264,8 @@ impl Selection {
     }
 
     pub fn matches(&self, row: &Row) -> bool {
-        self.admits_place(&row.place) && self.filter.as_ref().is_none_or(|filter| filter.matches(row))
+        let placed = self.admits_place(&row.place);
+        interest_step::selects(placed, self.filter.as_ref().filter(|_| placed).map(|filter| filter.matches(row)))
     }
 }
 
@@ -252,7 +274,7 @@ pub struct PlaceFamilyRows(Selection);
 
 impl PlaceFamilyRows {
     pub fn new(table: TableName, family: Vec<u8>) -> Option<Self> {
-        if family.len() > usize::from(u16::MAX) || rtdb_value::place::family_of(&family) != family.as_slice() {
+        if !interest_step::names_family(family.len(), rtdb_value::place::family_of(&family) == family.as_slice()) {
             return None;
         }
         Some(Self(Selection {
@@ -273,19 +295,18 @@ impl WitnessInterest {
     /// The retained evidence and row projection are both charged to the feed's residency limit.
     pub fn captured_bytes(&self) -> Result<usize> {
         use rtdb_index_witness::witness::witness_encoding;
-        let sized = || -> bincode::Result<u64> {
+        let sized = || -> bincode::Result<usize> {
             let evidence = witness_encoding().serialized_size(&self.evidence)?;
-            let rows = self.rows.as_ref().map(|rows| witness_encoding().serialized_size(rows)).transpose()?.unwrap_or(0);
-            Ok(evidence.saturating_add(rows))
+            let rows = self.rows.as_ref().map(|rows| witness_encoding().serialized_size(rows)).transpose()?;
+            Ok(interest_step::captured_bytes(evidence, rows))
         };
-        sized().map(|bytes| usize::try_from(bytes).unwrap_or(usize::MAX))
-            .map_err(|_| <rtdb_index::read_token::DerivedReadToken as rtdb_index::read_token::TokenPayload>::invalid())
+        sized().map_err(|_| <rtdb_index::read_token::DerivedReadToken as rtdb_index::read_token::TokenPayload>::invalid())
     }
 
     pub fn new(evidence: WitnessEvidence<WitnessSelection, SummaryWitness>, filter: Option<Filter>, positioned: bool) -> Self {
-        if evidence.footprint().live_summary().is_some_and(|(_, summary)| matches!(summary, SummaryWitness::EmptyRange { .. })) {
-            return Self { evidence, rows: None };
-        }
+        let watches_empty = evidence.footprint().live_summary()
+            .is_some_and(|(_, summary)| matches!(summary, SummaryWitness::EmptyRange { .. }));
+        let positioned = interest_step::delivers_rows(positioned, watches_empty);
         let rows = positioned.then(|| {
             let selected = evidence.selection().predicate();
             match evidence.footprint().membership_destinations() {

@@ -1,5 +1,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bound;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_step;
 pub use bound::{ReadConsistency, ReplicaCut, ReplicaRead};
 
 use std::sync::Arc;
@@ -172,7 +174,7 @@ impl DatabaseHandle {
     pub fn follower_ended(&self) -> bool {
         self.followed().is_some_and(|followed| {
             let applied = followed.replica.applied();
-            applied.ended || applied.fault.is_some()
+            read_step::follows_no_further(applied.ended, applied.fault.is_some())
         })
     }
 

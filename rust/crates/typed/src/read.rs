@@ -102,6 +102,8 @@ mod reader_reach;
 mod read_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_page;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod select_step;
 pub mod series;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod walk_ranges;
@@ -815,41 +817,49 @@ fn membership_columns<'a>(def: &'a TableDef, membership: MembershipOperand<'_>) 
     let Some(IndexKind::Ordered { columns }) = def.index(&membership.registry.index).map(|index| &index.kind) else {
         return Err(invalid_predicate("The place set names no ordered membership index"));
     };
-    let member_column = columns.iter().position(|name| name == &membership.registry.member_column)
-        .filter(|_| def.column(&membership.registry.member_column).is_some_and(|column| {
-            matches!(column.ty, ColumnType::Binary | ColumnType::Id)
-        }))
+    let member_column = member_position(def, columns, &membership.registry.member_column)
         .ok_or_else(|| invalid_predicate("The member column must be a declared Binary or Id column in the membership index"))?;
+    if !selector_matches(def, columns, membership.selector) {
+        return Err(invalid_predicate("The membership selector values must fit the leading ordered index columns"));
+    }
+    require_membership_table(def, membership.registry)?;
+    Ok((columns, member_column))
+}
+
+/// The place of the member column in an index, where it is declared and names a member.
+fn member_position(def: &TableDef, columns: &[String], member: &str) -> Option<usize> {
+    columns.iter().position(|name| name == member)
+        .filter(|_| def.column(member).is_some_and(|column| matches!(column.ty, ColumnType::Binary | ColumnType::Id)))
+}
+
+/// Whether each value of a selector fits the index column at its place.
+fn selector_matches(def: &TableDef, columns: &[String], selector: MembershipSelectorRef<'_>) -> bool {
     let tuple = |values: &[TypedValue]| answer_step::selector_fits(values.len(), columns.len())
         && values.iter().zip(columns).all(|(value, name)| def.column(name).is_some_and(|column| {
             answer_step::column_admits(value.is_null(), column.nullable, column.ty.admits(value))
         }));
-    let matches_columns = match membership.selector {
-        MembershipSelectorRef::Group(group) => group.len() == columns.len() && tuple(group),
+    match selector {
+        MembershipSelectorRef::Group(group) => select_step::is_whole_key(group.len(), columns.len(), tuple(group)),
         MembershipSelectorRef::Prefix(prefix) => tuple(prefix),
-        MembershipSelectorRef::Range { lower, upper } => lower.is_none_or(tuple) && upper.is_none_or(tuple),
-    };
-    if !matches_columns {
-        return Err(invalid_predicate("The membership selector values must fit the leading ordered index columns"));
+        MembershipSelectorRef::Range { lower, upper } => select_step::ends_fit(lower.map(tuple), upper.map(tuple)),
     }
+}
+
+/// Refuses a membership table whose rows expire, or that has not the valid time that the registry asks for.
+fn require_membership_table(def: &TableDef, registry: &MembershipRegistry) -> Result<()> {
     match read_step::check_membership_table(
         def.expires,
         def.valid_time(),
-        membership.registry.valid.is_some_and(|valid| valid != ValidSelect::All),
-        membership.registry.valid.is_some_and(|valid| valid.section_window().width() == 0),
+        registry.valid.is_some_and(|valid| valid != ValidSelect::All),
+        registry.valid.is_some_and(|valid| valid.section_window().width() == 0),
     ) {
-        read_step::MembershipTableCheck::Valid => {}
+        read_step::MembershipTableCheck::Valid => Ok(()),
         read_step::MembershipTableCheck::HasExpiry => {
-            return Err(invalid_predicate("A place set needs a membership index without row expiry"));
+            Err(invalid_predicate("A place set needs a membership index without row expiry"))
         }
-        read_step::MembershipTableCheck::NoValidTime => {
-            return Err(invalid_predicate("The membership table has no valid time"));
-        }
-        read_step::MembershipTableCheck::EmptyWindow => {
-            return Err(invalid_predicate("The membership valid-time window is empty"));
-        }
+        read_step::MembershipTableCheck::NoValidTime => Err(invalid_predicate("The membership table has no valid time")),
+        read_step::MembershipTableCheck::EmptyWindow => Err(invalid_predicate("The membership valid-time window is empty")),
     }
-    Ok((columns, member_column))
 }
 
 pub(crate) fn membership_valid(registry: &MembershipRegistry, captured: Timestamp) -> ValidSelect {
@@ -1312,7 +1322,7 @@ async fn join_answer<S: SectionSource>(
             }
             None => RankedPage { rows: Vec::new(), resume: None, footprint: (&right.predicate).into(), meta: None },
         };
-        remaining = remaining.checked_sub(right_page.rows.len())
+        remaining = select_step::pairs_left(remaining, right_page.rows.len())
             .ok_or_else(|| invalid_predicate("A spatial join exceeded its pair budget"))?;
         let dense = right_page.resume.clone();
         kept.push(((project.apply(row.0), row.1), score));
@@ -2574,8 +2584,8 @@ fn aggregate_page(
                                 rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted).code(),
                                 "Ordered aggregate scratch exceeds addressable memory",
                             ))?;
-                        if reserved > scratch {
-                            budget.charge((reserved - scratch) as u64)?;
+                        if let Some(more) = select_step::shortfall(scratch, reserved) {
+                            budget.charge(more as u64)?;
                             scratch = reserved;
                         }
                         let prefix = plan.prefix(entry).ok_or_else(|| Anomaly::from_code(
@@ -2595,8 +2605,8 @@ fn aggregate_page(
                         // A single large prefix stays scalar. Leave the first
                         // unbuffered key untouched for the next iteration.
                         if read_step::aggregate_batch_splits(next, analytics::BYTES, batch.is_empty()) { break; }
-                        if next > scratch {
-                            budget.charge((next - scratch) as u64)?;
+                        if let Some(more) = select_step::shortfall(scratch, next) {
+                            budget.charge(more as u64)?;
                             scratch = next;
                         }
                         bytes = next;
@@ -3465,15 +3475,25 @@ async fn score_vector_candidates<S: RankedPageSource>(
         }
         let found = captured.rows(defined, points.keys().map(|key| index::row_point(key)).collect(), budget).await?;
         require_point_groups(points.keys().map(Vec::as_slice), &found)?;
-        for (mut versions, group) in points.into_values().zip(found) {
-            for (version, (row, origin)) in group {
-                if versions.remove(&(version, visible_rank_slice(defined, &row))) {
-                    if let Some(work) = &mut work && valid.admits(&row.valid) { work.examined(1, true); }
-                    ranking.add(&row, &origin, Some(origin.rank_position(version.ordinal)), budget)?;
-                }
-            }
+        for (versions, group) in points.into_values().zip(found) {
+            rank_nominated(defined, versions, group, ranking, work.as_deref_mut(), budget, valid)?;
         }
         if let Some(limit) = flat_limit { ranking.require_flat_place_limit(limit)?; }
+    }
+    Ok(())
+}
+
+/// Ranks the `versions` of one key that were nominated, each at most once, from the `group` that the reader sees of it.
+fn rank_nominated(
+    defined: &Defined, mut versions: BTreeSet<(VersionId, Option<rtdb_index::section::ValidSlice>)>,
+    group: Vec<(VersionId, AdapterRow)>, ranking: &mut VectorRanking<'_, AdapterOrigin>, mut work: Option<&mut QueryWork>,
+    budget: &mut impl Admission, valid: ValidSelect,
+) -> Result<()> {
+    for (version, (row, origin)) in group {
+        if versions.remove(&(version, visible_rank_slice(defined, &row))) {
+            if let Some(work) = &mut work && valid.admits(&row.valid) { work.examined(1, true); }
+            ranking.add(&row, &origin, Some(origin.rank_position(version.ordinal)), budget)?;
+        }
     }
     Ok(())
 }
@@ -3780,6 +3800,11 @@ fn visible_rank_slice(defined: &Defined, row: &Row) -> Option<rtdb_index::sectio
     defined.def.valid_time().then(|| ValidSelect::Overlaps(row.valid).section_window())
 }
 
+/// The earlier of two instants at which a total has to be read again.
+fn sooner(one: Option<Timestamp>, other: Option<Timestamp>) -> Option<Timestamp> {
+    select_step::sooner(one.map(|at| at.0), other.map(|at| at.0)).map(Timestamp)
+}
+
 async fn total_answer<S: SectionSource>(
     captured: &S, frame: TotalFrame, defined: &Defined, predicate: &crate::filter::Predicate,
     name: &str, group: &[TypedValue], members: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
@@ -3830,7 +3855,7 @@ async fn total_answer<S: SectionSource>(
             kept = rtdb_index::total::add_kept(kept, carry.count)?;
             if frame.moving_valid_time && let Some(next) = carry.next_admission {
                 let boundary = rtdb_index::section::clock_at_valid_boundary(frame.live_at.0, window.from, next.0).map(Timestamp);
-                recheck_at = recheck_at.into_iter().chain(boundary).min();
+                recheck_at = sooner(recheck_at, boundary);
             }
         }
     }
@@ -3844,7 +3869,7 @@ async fn total_answer<S: SectionSource>(
                 grouped = grouped.add_expiry(&carry)?;
                 if frame.moving_valid_time && let Some(next) = boundary {
                     let next = rtdb_index::section::clock_at_valid_boundary(frame.live_at.0, window.from, next.0).map(Timestamp);
-                    recheck_at = recheck_at.into_iter().chain(next).min();
+                    recheck_at = sooner(recheck_at, next);
                 }
             }
             budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
@@ -3882,7 +3907,7 @@ async fn total_answer<S: SectionSource>(
         let read = read.with_admitted_versions(admitted.as_ref());
         let next = ranges.iter().filter_map(|range| read.total_boundary(range, window, frame.live_at.0, frame.moving_valid_time))
             .min().map(Timestamp);
-        recheck_at = recheck_at.into_iter().chain(next).min();
+        recheck_at = sooner(recheck_at, next);
         let (partial, selected) = rtdb_index::total::partial_with_contributors(&read, &ranges, window, frame.live_at.0, sums.len());
         contributors = contributors.combine(selected);
         if let Some(work) = &mut work { work.section(partial.rows > 0); }
@@ -3966,7 +3991,7 @@ async fn costed_seek<S: SectionSource>(
     let mut winner: Option<Opened<'_, S::Sections>> = None;
     let (mut costed, mut discarded_bytes) = (0usize, 0u64);
     for key in candidates() {
-        let width = places.len().saturating_mul(key.window.range_count());
+        let width = select_step::seek_ranges(places.len(), key.window.range_count());
         let (held, ranges, bytes) = if winner.is_none() {
             let before = budget.charged();
             match open_candidate(captured, key, places, width, now, budget).await? {
@@ -4033,7 +4058,7 @@ async fn costed_seek<S: SectionSource>(
         read_step::SeekOutcomeKind::StaticOrder => (Estimate::Exact(count.unwrap_or(0)), Reason::StaticOrder),
         read_step::SeekOutcomeKind::Unrepresentable => (Estimate::Withheld(Withheld::Unrepresentable), Reason::StaticOrder),
     };
-    let uncosted = answer_step::reported(total.saturating_sub(costed));
+    let uncosted = answer_step::reported(select_step::uncounted(total, costed));
     let costed = answer_step::reported(costed);
     Ok((key.clone(), entries, Choice { estimate, reason, costed, uncosted, discarded_bytes }))
 }
@@ -4150,107 +4175,147 @@ fn select_page<'r, R: Clone + 'r>(
     valid_time: bool, project: &Projection, limit: usize, after: Option<&Keyset>, budget: &mut impl Admission,
     max_page_bytes: Option<u64>,
 ) -> Result<Answer<(Row, R)>> {
-    let held = |key: &Keyset| key.0.iter()
-        .fold(std::mem::size_of::<(ReplayRow<'_, R>, usize)>(), |bytes, value| bytes.saturating_add(value.held_bytes())) as u64;
+    let mut first = page_candidates(selected, order, primary, include_place, valid_time, limit, after, budget)?;
+    let left = page_cut(None, first.len(), limit).successor.is_some();
+    if left && let Some(past) = first.pop() { budget.release(held_key_bytes::<R>(&past.key)); }
+    let (rows, cut) = page_rows(&first, project, budget, max_page_bytes)?;
+    let resume = if select_step::goes_on(left || cut, rows.len()) {
+        first.iter().take(rows.len()).next_back().map(|last| last.key.clone())
+    } else {
+        None
+    };
+    for entry in first { budget.release(held_key_bytes::<R>(&entry.key)); }
+    Ok(Answer::Rows { rows, resume })
+}
+
+/// What a page is charged for one cursor key that it holds.
+fn held_key_bytes<R>(key: &Keyset) -> u64 {
+    key.0.iter().fold(std::mem::size_of::<(ReplayRow<'_, R>, usize)>(), |bytes, value| select_step::together(bytes, value.held_bytes())) as u64
+}
+
+/// The first rows of a page in its order, each charged for its key, and one row past it, which says whether the page ends the
+/// read.
+#[allow(clippy::too_many_arguments)]
+fn page_candidates<'r, R: Clone + 'r>(
+    selected: impl Iterator<Item = (&'r Row, &'r R)>, order: &[crate::filter::OrderKey], primary: bool, include_place: bool,
+    valid_time: bool, limit: usize, after: Option<&Keyset>, budget: &mut impl Admission,
+) -> Result<Vec<ReplayRow<'r, R>>> {
     let compared = |a: &ReplayRow<'_, R>, b: &ReplayRow<'_, R>| Keyset::compare(order, &a.key, &b.key);
-    // One row past the page says whether the page ends the read.
-    let mut first = no_rows(limit + 1);
+    let mut first = no_rows(select_step::with_next(limit));
     for (row, extra) in selected {
         let key = if primary { primary_keyset(row, valid_time) }
             else { Keyset::of_page(order, row, include_place, valid_time) };
-        if after.is_some_and(|after| {
-            if primary { !Keyset::compare(order, after, &key).is_lt() }
-            else { !after.precedes_row(order, row) }
-        }) { continue; }
-        let bytes = held(&key);
+        let follows = after.map(|after| {
+            if primary { Keyset::compare(order, after, &key).is_lt() } else { after.precedes_row(order, row) }
+        });
+        if select_step::is_passed(follows) { continue; }
+        let bytes = held_key_bytes::<R>(&key);
         match offer(&mut first, ReplayRow { key, row, extra }, |a, b| compared(a, b).is_gt()) {
             Offered::Held => budget.charge(bytes)?,
             Offered::Replaced(gone) => {
                 budget.charge(bytes)?;
-                budget.release(held(&gone.key));
+                budget.release(held_key_bytes::<R>(&gone.key));
             }
             Offered::Refused(_) => {}
         }
     }
     let mut first = first.into_rows();
     first.sort_unstable_by(compared);
-    let mut more = page_cut(None, first.len(), limit).successor.is_some();
-    if more && let Some(past) = first.pop() { budget.release(held(&past.key)); }
+    Ok(first)
+}
+
+/// The copies of the rows that fit the byte ceiling, and whether it cut the page short.
+#[allow(clippy::type_complexity)]
+fn page_rows<R: Clone>(
+    first: &[ReplayRow<'_, R>], project: &Projection, budget: &mut impl Admission, max_page_bytes: Option<u64>,
+) -> Result<(Vec<(Row, R)>, bool)> {
     let mut rows = Vec::with_capacity(first.len());
     let mut page_bytes = max_page_bytes.map(PageBytes::new);
-    let mut resume_key: Option<&Keyset> = None;
-    for entry in &first {
+    for entry in first {
         if let Some(bytes) = &mut page_bytes
             && !page_takes(
                 bytes, crate::query::checked_projected_hit_bytes(entry.row, project), crate::query::checked_keyset_bytes(&entry.key),
             )?
         {
-            more = true;
-            break;
+            return Ok((rows, true));
         }
         budget.charge((project.held_bytes(entry.row) + std::mem::size_of::<R>()) as u64)?;
         rows.push((project.copy(entry.row), entry.extra.clone()));
-        resume_key = Some(&entry.key);
     }
-    let resume = if more {
-        resume_key.cloned()
-    } else {
-        None
-    };
-    for entry in first { budget.release(held(&entry.key)); }
-    Ok(Answer::Rows { rows, resume })
+    Ok((rows, false))
 }
 
 fn check_materialized_answer_bytes(answer: &Answer<AdapterRow>, max_page_bytes: Option<u64>) -> Result<()> {
-    use crate::query::{
-        checked_described_bytes, checked_footprint_bytes, checked_fused_report_bytes, checked_keyset_bytes, checked_ranked_cursor_bytes,
-        checked_ranked_page_meta_bytes, checked_row_page_bytes,
-    };
-    fn ranked(page: &RankedPage<AdapterRow>, hold: &mut impl FnMut(Option<u64>) -> Result<()>) -> Result<()> {
-        hold(checked_footprint_bytes(&page.footprint))?;
-        if let Some(cursor) = &page.resume { hold(checked_ranked_cursor_bytes(cursor))?; }
-        if let Some(meta) = &page.meta { hold(checked_ranked_page_meta_bytes(meta))?; }
-        for ((row, _), _) in &page.rows { hold(checked_row_page_bytes(row))?; }
-        Ok(())
-    }
     let Some(cap) = max_page_bytes else { return Ok(()) };
     let mut page = PageBytes::new(cap);
-    let mut hold = |part: Option<u64>| if page.holds(part) { Ok(()) } else { Err(crate::errors::read_page_bytes_exceeded(cap)) };
+    hold_answer(answer, &mut |part: Option<u64>| if page.holds(part) { Ok(()) } else { Err(crate::errors::read_page_bytes_exceeded(cap)) })
+}
+
+/// Holds each part of an answer that has a size of its own against the ceiling of its page.
+fn hold_answer(answer: &Answer<AdapterRow>, hold: &mut impl FnMut(Option<u64>) -> Result<()>) -> Result<()> {
     match answer {
         Answer::Rows { rows, resume } => {
-            if let Some(cursor) = resume { hold(checked_keyset_bytes(cursor))?; }
-            for (row, _) in rows { hold(checked_row_page_bytes(row))?; }
+            hold_each(resume.iter().map(crate::query::checked_keyset_bytes), hold)?;
+            hold_rows(rows, hold)
         }
         Answer::SectionRows { rows, .. } => {
             hold(Some(256))?;
-            for (row, _) in rows { hold(checked_row_page_bytes(row))?; }
+            hold_rows(rows, hold)
         }
-        Answer::Ranked(page) => ranked(page, &mut hold)?,
-        Answer::Nearest { page, .. } => {
-            ranked(page, &mut hold)?;
-            hold(Some(std::mem::size_of::<crate::query::VectorServed>() as u64))?;
-        }
-        Answer::Described(described) => hold(checked_described_bytes(described))?,
-        Answer::Joined { left, right, resume, .. } => {
-            ranked(left, &mut hold)?;
-            for page in right { ranked(page, &mut hold)?; }
-            if let Some(cursor) = resume {
-                hold(Some(std::mem::size_of::<JoinCursor>() as u64))?;
-                for side in [&cursor.left, &cursor.right].into_iter().flatten() { hold(checked_ranked_cursor_bytes(side))?; }
-            }
-        }
+        Answer::Ranked(page) => hold_ranked(page, hold),
+        Answer::Nearest { page, .. } => hold_nearest(page, hold),
+        Answer::Described(described) => hold(crate::query::checked_described_bytes(described)),
+        Answer::Joined { left, right, resume, .. } => hold_joined(left, right, resume.as_ref(), hold),
         Answer::Fused { page, footprints, served, truncated } => {
-            hold(checked_footprint_bytes(&page.footprint))?;
-            hold(checked_fused_report_bytes(served, truncated))?;
-            if let Some(cursor) = &page.resume { hold(checked_ranked_cursor_bytes(cursor))?; }
-            for footprint in footprints { hold(checked_footprint_bytes(footprint))?; }
-            for (hit, _) in &page.rows { hold(checked_row_page_bytes(&hit.row.0))?; }
+            hold_fused(page, footprints, crate::query::checked_fused_report_bytes(served, truncated), hold)
         }
         // These hold no rows. The reply weighs the finished page of every answer (`bounded_read_page`).
         Answer::Count(_) | Answer::Groups(_) | Answer::SectionAggregate { .. } | Answer::Total { .. }
-        | Answer::EmptyRange { .. } | Answer::FirstExpiry(_) => {}
+        | Answer::EmptyRange { .. } | Answer::FirstExpiry(_) => Ok(()),
     }
+}
+
+fn hold_each(parts: impl Iterator<Item = Option<u64>>, hold: &mut impl FnMut(Option<u64>) -> Result<()>) -> Result<()> {
+    for part in parts { hold(part)?; }
     Ok(())
+}
+
+fn hold_rows(rows: &[AdapterRow], hold: &mut impl FnMut(Option<u64>) -> Result<()>) -> Result<()> {
+    hold_each(rows.iter().map(|(row, _)| crate::query::checked_row_page_bytes(row)), hold)
+}
+
+fn hold_ranked(page: &RankedPage<AdapterRow>, hold: &mut impl FnMut(Option<u64>) -> Result<()>) -> Result<()> {
+    hold(crate::query::checked_footprint_bytes(&page.footprint))?;
+    hold_each(page.resume.iter().map(crate::query::checked_ranked_cursor_bytes), hold)?;
+    hold_each(page.meta.iter().map(crate::query::checked_ranked_page_meta_bytes), hold)?;
+    hold_each(page.rows.iter().map(|((row, _), _)| crate::query::checked_row_page_bytes(row)), hold)
+}
+
+fn hold_nearest(page: &RankedPage<AdapterRow>, hold: &mut impl FnMut(Option<u64>) -> Result<()>) -> Result<()> {
+    hold_ranked(page, hold)?;
+    hold(Some(std::mem::size_of::<crate::query::VectorServed>() as u64))
+}
+
+fn hold_fused(
+    page: &RankedPage<crate::query::FusedHit<AdapterRow>>, footprints: &[ReadFootprint], report: Option<u64>,
+    hold: &mut impl FnMut(Option<u64>) -> Result<()>,
+) -> Result<()> {
+    hold(crate::query::checked_footprint_bytes(&page.footprint))?;
+    hold(report)?;
+    hold_each(page.resume.iter().map(crate::query::checked_ranked_cursor_bytes), hold)?;
+    hold_each(footprints.iter().map(crate::query::checked_footprint_bytes), hold)?;
+    hold_each(page.rows.iter().map(|(hit, _)| crate::query::checked_row_page_bytes(&hit.row.0)), hold)
+}
+
+fn hold_joined(
+    left: &RankedPage<AdapterRow>, right: &[RankedPage<AdapterRow>], resume: Option<&JoinCursor>,
+    hold: &mut impl FnMut(Option<u64>) -> Result<()>,
+) -> Result<()> {
+    hold_ranked(left, hold)?;
+    for page in right { hold_ranked(page, hold)?; }
+    let Some(cursor) = resume else { return Ok(()) };
+    hold(Some(std::mem::size_of::<JoinCursor>() as u64))?;
+    hold_each([&cursor.left, &cursor.right].into_iter().flatten().map(crate::query::checked_ranked_cursor_bytes), hold)
 }
 
 /// Answers rows, counts and aggregates over visible inputs the caller already holds, charging the groups it folds and the

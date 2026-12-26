@@ -16,6 +16,9 @@ use rtdb_value::error::Anomaly;
 use super::{Column, Compare};
 use crate::model::{ColumnType, EXPIRES, ID, TableDef, UNITS, VALID_FROM, VALID_TO, Value};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cells_step;
+
 pub(super) use rtdb_value::error::Result;
 
 pub(super) type Mask = BooleanBuffer;
@@ -61,7 +64,7 @@ pub(super) fn flipped(mask: &Mask) -> Mask { !mask }
 
 /// Whether every row has `value`.
 pub(super) fn settled(mask: &Mask, value: bool) -> bool {
-    mask.count_set_bits() == if value { mask.len() } else { 0 }
+    cells_step::is_settled(mask.count_set_bits(), mask.len(), value)
 }
 
 /// The rows that pass `test`, which is asked for the rows of the page alone.
@@ -92,18 +95,31 @@ pub(super) fn of<'a>(page: &Page<'a>, column: &Column) -> Result<Cells<'a>> {
         Column::ValidFrom => Cells::Starts(typed(page, column)?),
         Column::ValidTo | Column::Expires => Cells::Instants(typed(page, column)?),
         Column::Units => return Err(unsupported()),
-        Column::Field(name) => match page.def.column(name).map(|column| &column.ty) {
-            Some(ColumnType::Bool) => Cells::Flags(typed(page, column)?),
-            Some(ColumnType::Int64) => Cells::Integers(typed(page, column)?),
-            Some(ColumnType::Decimal { precision, scale }) =>
-                Cells::Decimals { own: typed(page, column)?, precision: *precision, scale: *scale },
-            Some(ColumnType::Float64) => Cells::Floats(typed(page, column)?),
-            Some(ColumnType::Utf8) => Cells::Texts(typed(page, column)?),
-            Some(ColumnType::Binary) => Cells::Bytes(typed(page, column)?),
-            Some(ColumnType::Id) => Cells::Ids(typed(page, column)?),
-            Some(ColumnType::Timestamp) => Cells::Instants(typed(page, column)?),
-            _ => return Err(unsupported()),
-        },
+        Column::Field(name) => {
+            let declared = page.def.column(name).ok_or_else(unsupported)?;
+            field_cells(page, column, &declared.ty)?
+        }
+    })
+}
+
+/// The cells of a declared column of the type `ty`.
+fn field_cells<'a>(page: &Page<'a>, column: &Column, ty: &ColumnType) -> Result<Cells<'a>> {
+    Ok(match ty {
+        ColumnType::Bool => Cells::Flags(typed(page, column)?),
+        ColumnType::Utf8 => Cells::Texts(typed(page, column)?),
+        ColumnType::Binary => Cells::Bytes(typed(page, column)?),
+        ColumnType::Id => Cells::Ids(typed(page, column)?),
+        ColumnType::Timestamp => Cells::Instants(typed(page, column)?),
+        _ => return number_cells(page, column, ty),
+    })
+}
+
+fn number_cells<'a>(page: &Page<'a>, column: &Column, ty: &ColumnType) -> Result<Cells<'a>> {
+    Ok(match ty {
+        ColumnType::Int64 => Cells::Integers(typed(page, column)?),
+        ColumnType::Decimal { precision, scale } => Cells::Decimals { own: typed(page, column)?, precision: *precision, scale: *scale },
+        ColumnType::Float64 => Cells::Floats(typed(page, column)?),
+        _ => return Err(unsupported()),
     })
 }
 
@@ -146,7 +162,7 @@ pub(super) fn compared(op: Compare, cells: &Cells<'_>, value: &Value) -> Result<
         (Cells::Flags(own), Value::Bool(right)) => answered(op, *own, &Scalar::new(BooleanArray::from(vec![*right]))),
         (Cells::Integers(own), Value::Int64(right)) => answered(op, *own, &Scalar::new(Int64Array::from(vec![*right]))),
         (Cells::Decimals { own, precision, scale }, Value::Decimal { unscaled, .. }) => {
-            let right = Decimal128Array::from(vec![*unscaled]).with_precision_and_scale(*precision, *scale as i8)
+            let right = Decimal128Array::from(vec![*unscaled]).with_precision_and_scale(*precision, cells_step::arrow_scale(*scale))
                 .map_err(|error| invalid(error.to_string()))?;
             answered(op, *own, &Scalar::new(right))
         }
@@ -170,7 +186,7 @@ pub(super) fn units<'a>(page: &Page<'a>) -> Result<Units<'a>> {
 pub(super) fn span(units: &Units<'_>, at: usize) -> (usize, usize) {
     // List offsets reference the original child even for a sliced page.
     let offsets = units.lists.value_offsets();
-    if units.lists.is_valid(at) { (offsets[at] as usize, offsets[at + 1] as usize) } else { (0, 0) }
+    cells_step::member_span(units.lists.is_valid(at), offsets[at], offsets[at + 1])
 }
 
 pub(super) fn member<'a>(units: &Units<'a>, at: usize) -> Option<&'a [u8]> { read(units.members, at) }

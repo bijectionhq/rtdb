@@ -2,6 +2,9 @@
 //! together with visibility-label and erasure-unit pruning tests over leaf statistics and `RTDBDIR3` zone maps.
 //! A test that returns false proves that no row of the page satisfies the scan predicates or visibility scope.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod page_metadata_step;
+
 use std::{convert::Infallible, future::Future, ops::Bound};
 use rtdb_columnar::may_have_date64;
 
@@ -13,19 +16,21 @@ use rtdb_format::{
     trie::TemporalSummary,
     zone_map::{FLAG_HAS_UNLABELED_OR_CONTROL, FLAG_PLACE_LABELS, PageZoneMap, label_bit},
 };
-use rtdb_plan::{BinaryOp, Expr, Scan, UnaryOp};
+use rtdb_plan::{BinaryOp, Expr, Field, Scan, UnaryOp};
 use rtdb_value::{
     error::Result,
     flat_truth::mirrored,
     id::StatsSeed,
     logical::{LogicalType, ScalarType},
     time::EventHeader,
+    timestamp::Timestamp,
     truth::Relation,
     unit_digest::UnitDigest,
     value::Value,
     zone::{FixedOffset, ZoneId},
 };
 
+use self::page_metadata_step::{Clock, Side, Times};
 use crate::{RowVisibility, page_skip::{Seen, SkipTest, all, any, holds_every_row, may_match, one_of}};
 
 pub(crate) const COL_PLACE: &str = "_place";
@@ -38,6 +43,10 @@ const ZONE_SLACK: f64 = 36.0 * 3_600.0;
 /// What a comparison needs to know about its column and session besides the page.
 #[derive(Clone, Copy)]
 struct Compared<'a> { name: &'a str, data_type: &'a LogicalType, zone: ZoneId }
+
+impl<'a> Compared<'a> {
+    fn of(column: &'a Field, zone: ZoneId) -> Self { Self { name: &column.name, data_type: &column.data_type, zone } }
+}
 
 /// A passive value built once per scan, with its constant operands already evaluated.
 pub type PageTest = SkipTest<ColumnTest>;
@@ -95,108 +104,127 @@ impl PageTest {
 
     async fn build<'scan, F>(expr: &'scan Expr, scan: &'scan Scan, seed: StatsSeed, zone: ZoneId, evaluate: &impl Fn(&'scan Expr) -> F) -> Result<Self>
     where F: Future<Output = Result<Value>> {
-        let column_of = |expr: &Expr| match expr {
-            Expr::Column { id, .. } => scan.columns.iter().find(|field| field.id == *id)
-                .filter(|field| !SystemColumn::from_name(&field.name).is_some_and(SystemColumn::requires_resolution)),
-            _ => None,
-        };
-        let is_constant = |expr: &Expr| matches!(expr, Expr::Literal(_) | Expr::Parameter { .. });
-        if matches!(expr, Expr::Binary { op: BinaryOp::Eq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq, left, right }
-                if is_constant(left) && is_constant(right))
-            || matches!(expr, Expr::In { expr, values, .. } if is_constant(expr) && values.iter().all(is_constant))
-        {
-            // A comparison that fails is left to the rows, since a table without rows never makes it.
-            return Ok(match evaluate(expr).await { Ok(Value::Bool(true)) | Err(_) => Self::Always, Ok(_) => Self::Never });
-        }
+        if let Some(decided) = Self::constant(expr, evaluate).await { return Ok(decided); }
         match expr {
-            Expr::Unary { op: UnaryOp::IsNull, expr } => Ok(match column_of(expr) {
-                Some(column) if !SystemColumn::is_reserved_name(&column.name) && column.name != "_recency" =>
-                    Self::Column(ColumnTest::Missing { column: column.name.clone() }),
-                _ => Self::Always,
-            }),
-            Expr::In { expr, values, negated: false } => {
-                let Some(column) = column_of(expr) else { return Ok(Self::Always) };
-                if !values.iter().all(is_constant) { return Ok(Self::Always); }
-                let compared = Compared { name: &column.name, data_type: &column.data_type, zone };
-                let mut tests = Vec::with_capacity(values.len());
-                for item in values {
-                    let value = evaluate(item).await?;
-                    if matches!(value, Value::Null | Value::Undefined) {
-                        tests.push(Self::Never);
-                    } else {
-                        tests.push(Self::comparison(BinaryOp::Eq, compared, value, true, seed)?);
-                    }
-                }
-                Ok(any(tests))
+            Expr::Unary { op: UnaryOp::IsNull, expr } => Ok(Self::missing(tested_column(scan, expr))),
+            Expr::In { expr, values, negated: false } => Self::member(tested_column(scan, expr), values, seed, zone, evaluate).await,
+            Expr::Binary { op: op @ (BinaryOp::And | BinaryOp::Or), left, right } => {
+                let left = Box::pin(Self::build(left, scan, seed, zone, evaluate)).await?;
+                let right = Box::pin(Self::build(right, scan, seed, zone, evaluate)).await?;
+                let both = vec![left, right];
+                Ok(if *op == BinaryOp::And { all(both) } else { any(both) })
             }
-            Expr::Binary { op, left, right } => match op {
-                BinaryOp::And | BinaryOp::Or => {
-                    let left = Box::pin(Self::build(left, scan, seed, zone, evaluate)).await?;
-                    let right = Box::pin(Self::build(right, scan, seed, zone, evaluate)).await?;
-                    Ok(if *op == BinaryOp::And { all(vec![left, right]) } else { any(vec![left, right]) })
-                }
-                BinaryOp::Eq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq => {
-                    let (column, value, column_first) = match (column_of(left), column_of(right)) {
-                        (Some(column), None) if is_constant(right) => (column, right, true),
-                        (None, Some(column)) if is_constant(left) => (column, left, false),
-                        _ => return Ok(Self::Always),
-                    };
-                    let value = evaluate(value).await?;
-                    Self::comparison(*op, Compared { name: &column.name, data_type: &column.data_type, zone }, value, column_first, seed)
-                }
-                _ => Ok(Self::Always),
-            },
+            Expr::Binary { op, left, right } if is_ordering(*op) => Self::sided(*op, left, right, scan, seed, zone, evaluate).await,
             _ => Ok(Self::Always),
         }
     }
 
+    /// The test of a comparison between constants, or `None` for any other predicate. A comparison that fails is left to the
+    /// rows, since a table without rows never makes it.
+    async fn constant<'scan, F>(expr: &'scan Expr, evaluate: &impl Fn(&'scan Expr) -> F) -> Option<Self>
+    where F: Future<Output = Result<Value>> {
+        if !compares_constants(expr) { return None; }
+        let truth = match evaluate(expr).await {
+            Ok(value) => Some(matches!(value, Value::Bool(true))),
+            Err(_) => None,
+        };
+        Some(if page_metadata_step::leaves_rows(truth) { Self::Always } else { Self::Never })
+    }
+
+    /// The test of `column IS NULL`.
+    fn missing(column: Option<&Field>) -> Self {
+        match column {
+            Some(column) if page_counts_nulls(column) => Self::Column(ColumnTest::Missing { column: column.name.clone() }),
+            _ => Self::Always,
+        }
+    }
+
+    /// The test of `column IN (values)`.
+    async fn member<'scan, F>(
+        column: Option<&'scan Field>, values: &'scan [Expr], seed: StatsSeed, zone: ZoneId, evaluate: &impl Fn(&'scan Expr) -> F,
+    ) -> Result<Self>
+    where F: Future<Output = Result<Value>> {
+        let Some(column) = column else { return Ok(Self::Always) };
+        if !values.iter().all(is_constant) { return Ok(Self::Always); }
+        let mut tests = Vec::with_capacity(values.len());
+        for item in values {
+            let value = evaluate(item).await?;
+            if matches!(value, Value::Null | Value::Undefined) {
+                tests.push(Self::Never);
+            } else {
+                tests.push(Self::comparison(BinaryOp::Eq, Compared::of(column, zone), value, true, seed)?);
+            }
+        }
+        Ok(any(tests))
+    }
+
+    /// The test of `left op right`, where one of them is a column and the other a constant.
+    async fn sided<'scan, F>(
+        op: BinaryOp, left: &'scan Expr, right: &'scan Expr, scan: &'scan Scan, seed: StatsSeed, zone: ZoneId,
+        evaluate: &impl Fn(&'scan Expr) -> F,
+    ) -> Result<Self>
+    where F: Future<Output = Result<Value>> {
+        let (first, second) = (tested_column(scan, left), tested_column(scan, right));
+        let side = page_metadata_step::tested_side(first.is_some(), second.is_some(), is_constant(left), is_constant(right));
+        let (column, value, column_first) = match side {
+            Side::Left => (first, right, true),
+            Side::Right => (second, left, false),
+            Side::Neither => return Ok(Self::Always),
+        };
+        let Some(column) = column else { return Ok(Self::Always) };
+        let value = evaluate(value).await?;
+        Self::comparison(op, Compared::of(column, zone), value, column_first, seed)
+    }
+
     /// The test of `column op value`, or of `value op column`.
     fn comparison(op: BinaryOp, compared: Compared<'_>, value: Value, column_first: bool, seed: StatsSeed) -> Result<Self> {
-        let column = compared.name.to_owned();
         // The summary of a page says nothing against `<>`.
         let Some(relation) = op.relation().filter(|relation| *relation != Relation::NotEq) else { return Ok(Self::Always) };
         let relation = if column_first { relation } else { mirrored(relation) };
-        if relation != Relation::Eq {
-            if let Some(bytes) = ordered_bytes(&value) {
-                // Two kinds of bytes compare as signed bytes in the shared order, which no stored bound orders.
-                return Ok(if compared.data_type.any_scalar_leg(|leg| is_byte_backed(leg) && !same_byte_kind(leg, &value)) {
-                    Self::Always
-                } else {
-                    Self::Column(ColumnTest::ByteRange { column, relation, value: bytes.to_vec() })
-                });
-            }
-            return Ok(Self::numeric(relation, compared, &value));
-        }
+        if relation != Relation::Eq { return Ok(Self::ordered(relation, compared, value)); }
         Ok(match &value {
             // A URI equals every other spelling of itself, and the page records spellings.
             Value::Uri(_) => Self::Always,
-            Value::List(items) | Value::FixedSizeList(items) => {
-                let is_units = column == COL_UNITS;
-                let mut tests = Vec::new();
-                for item in items.iter() {
-                    if matches!(item.as_ref(), Value::Uri(_)) { continue; }
-                    if let Some(bytes) = byte_slice(item.as_ref()) {
-                        let positions = BloomFilter::byte_value_positions(item.as_ref(), seed)?;
-                        let unit_digest = (is_units && matches!(item.as_ref(), Value::Binary(_)))
-                            .then(|| UnitDigest::of(bytes).0);
-                        tests.push(Self::Column(ColumnTest::ListElementByteEq {
-                            column: column.clone(),
-                            bytes: bytes.to_vec(),
-                            positions,
-                            unit_digest,
-                        }));
-                    }
-                }
-                all(tests)
-            }
-            value => match (byte_slice(value), presence_leg(value)) {
-                (Some(bytes), _) => Self::Column(ColumnTest::ByteEq {
-                    column, bytes: bytes.to_vec(), positions: BloomFilter::byte_value_positions(value, seed)?,
-                }),
-                (None, Some(leg)) => Self::Column(ColumnTest::Presence { column, leg }),
-                (None, None) => Self::numeric(relation, compared, value),
-            },
+            Value::List(items) | Value::FixedSizeList(items) =>
+                Self::elements(compared.name, items.iter().map(|item| item.as_ref()), seed)?,
+            value => Self::equal(compared, value, seed)?,
         })
+    }
+
+    /// The test of `column relation value`, where the relation is not equality.
+    fn ordered(relation: Relation, compared: Compared<'_>, value: Value) -> Self {
+        let Some(bytes) = ordered_bytes(&value) else { return Self::numeric(relation, compared, &value) };
+        // Two kinds of bytes compare as signed bytes in the shared order, which no stored bound orders.
+        if compared.data_type.any_scalar_leg(|leg| is_byte_backed(leg) && !same_byte_kind(leg, &value)) { return Self::Always; }
+        Self::Column(ColumnTest::ByteRange { column: compared.name.to_owned(), relation, value: bytes.to_vec() })
+    }
+
+    /// The test of `column = value`, where the value is no list.
+    fn equal(compared: Compared<'_>, value: &Value, seed: StatsSeed) -> Result<Self> {
+        let column = compared.name.to_owned();
+        Ok(match (byte_slice(value), presence_leg(value)) {
+            (Some(bytes), _) => Self::Column(ColumnTest::ByteEq {
+                column, bytes: bytes.to_vec(), positions: BloomFilter::byte_value_positions(value, seed)?,
+            }),
+            (None, Some(leg)) => Self::Column(ColumnTest::Presence { column, leg }),
+            (None, None) => Self::numeric(Relation::Eq, compared, value),
+        })
+    }
+
+    /// The test of a column that equals a list of these `items`, or holds each of them.
+    fn elements<'value>(column: &str, items: impl Iterator<Item = &'value Value>, seed: StatsSeed) -> Result<Self> {
+        let is_units = column == COL_UNITS;
+        let mut tests = Vec::new();
+        for item in items.filter(|item| !matches!(item, Value::Uri(_))) {
+            let Some(bytes) = byte_slice(item) else { continue };
+            tests.push(Self::Column(ColumnTest::ListElementByteEq {
+                column: column.to_owned(),
+                bytes: bytes.to_vec(),
+                positions: BloomFilter::byte_value_positions(item, seed)?,
+                unit_digest: (is_units && matches!(item, Value::Binary(_))).then(|| UnitDigest::of(bytes).0),
+            }));
+        }
+        Ok(all(tests))
     }
 
     /// The test of a number, date-time, time or duration on the summary's scale of doubles.
@@ -215,22 +243,7 @@ impl PageTest {
     /// - An ordering also accepts values of other kinds. A page that may hold one is kept (`ColumnTest::seen`).
     fn numeric(relation: Relation, compared: Compared<'_>, value: &Value) -> Self {
         let Some((flavour, seconds)) = meta_double(value) else { return Self::Always };
-        let slack = match flavour {
-            "numbers" => 0.0,
-            _ => {
-                // Two dates or local timestamps compare as stored, and so do two zoned ones.
-                let zoned = matches!(value, Value::Timestamp { timezone: Some(_), .. });
-                let mixed = compared.data_type.any_scalar_leg(|leg| match leg {
-                    ScalarType::Timestamp { timezone: Some(_), .. } => !zoned,
-                    ScalarType::DateDay | ScalarType::DateMilli | ScalarType::Timestamp { timezone: None, .. } => zoned,
-                    _ => false,
-                });
-                // Equal readings in two units can round apart, so only a separation beyond rounding counts.
-                let rounding = seconds.abs() * f64::EPSILON * 4.0;
-                let placed = flavour == "date-times" && mixed && compared.zone.fixed_offset() != Some(FixedOffset::UTC);
-                if placed { rounding + ZONE_SLACK } else { rounding }
-            }
-        };
+        let slack = slack_of(flavour, seconds, compared, value);
         let (least, greatest) = match relation {
             Relation::Lt | Relation::LtEq => (f64::NEG_INFINITY, seconds + slack),
             Relation::Gt | Relation::GtEq => (seconds - slack, f64::INFINITY),
@@ -269,49 +282,38 @@ impl PageTest {
 impl ColumnTest {
     /// What the page's `columns` say to this test.
     fn seen<'page>(&self, columns: &'page LeafStatistics<'_>) -> Seen<ColumnStatistics<'page>> {
-        let (Self::Numeric { column: name, .. } | Self::ByteRange { column: name, .. } | Self::ByteEq { column: name, .. }
-            | Self::ListElementByteEq { column: name, .. } | Self::Presence { column: name, .. } | Self::Missing { column: name }) = self;
-        let root = columns.root_column(name);
-        if matches!(self, Self::Missing { .. }) {
-            let every = holds_every_row(columns.rows(), root.and_then(|column| column.count()));
-            return Seen { summarized: every, column: None, empty: false, beside: false };
-        }
+        let root = columns.root_column(self.column());
         let holds_beside = |flavour: &str| root.is_some_and(|column| !column.holds_only(flavour));
         let (column, beside) = match self {
+            Self::Missing { .. } => return missing_of(columns, root),
             Self::Numeric { flavour, ordering, .. } => (root, *ordering && holds_beside(flavour)),
             Self::ByteRange { .. } => (root, holds_beside("bytes")),
-            Self::ListElementByteEq { .. } => {
-                let element = columns.list_element_column(name);
+            Self::ListElementByteEq { column, .. } => {
+                let element = columns.list_element_column(column);
                 (element.or(root), element.is_none())
             }
-            Self::ByteEq { .. } | Self::Presence { .. } | Self::Missing { .. } => (root, false),
+            Self::ByteEq { .. } | Self::Presence { .. } => (root, false),
         };
-        Seen {
-            summarized: !columns.is_empty(),
-            column,
-            empty: root.is_some_and(|column| column.count() == Some(0)),
-            beside,
-        }
+        let empty = page_metadata_step::holds_nothing(Some(root.is_some()), root.and_then(|column| column.count()));
+        Seen { summarized: !columns.is_empty(), column, empty, beside }
+    }
+
+    /// The name of the tested column.
+    fn column(&self) -> &str {
+        let (Self::Numeric { column, .. } | Self::ByteRange { column, .. } | Self::ByteEq { column, .. }
+            | Self::ListElementByteEq { column, .. } | Self::Presence { column, .. } | Self::Missing { column }) = self;
+        column
     }
 
     /// Whether the values of the tested kind that `column` summarizes may satisfy this test.
     fn meets(&self, column: ColumnStatistics<'_>) -> Result<bool> {
         Ok(match self {
             Self::Numeric { flavour, least, greatest, may_have_legacy_date64, .. } => {
-                let held = match column.numeric(flavour) {
-                    // Legacy Date64 extrema rounded partial pre-epoch days toward zero.
-                    Held::Within(min, max) if *may_have_legacy_date64 && *flavour == "date-times" && min <= 0.0 =>
-                        Held::Within(min - 86_400.0, max),
-                    held => held,
-                };
+                let held = numeric_held(column, flavour, *may_have_legacy_date64);
                 // Even distinct i64s can round to the same f64. The residual owns strictness.
                 held.may_meet(Bound::Included(*least), Bound::Included(*greatest))
             }
-            Self::ByteRange { relation, value, .. } => match column.bytes() {
-                Held::Absent => false,
-                Held::Unbounded => true,
-                Held::Within(least, greatest) => byte_bounds_admit((least, greatest), *relation, value),
-            },
+            Self::ByteRange { relation, value, .. } => may_hold_ordered(column, *relation, value),
             Self::ByteEq { bytes, positions, .. } | Self::ListElementByteEq { bytes, positions, .. } =>
                 may_hold_bytes(column, bytes, positions)?,
             Self::Presence { leg, .. } => column.may_hold(leg),
@@ -321,22 +323,93 @@ impl ColumnTest {
 
     fn meets_zone_map(&self, zm: &PageZoneMap, salt: &[u8; 32]) -> bool {
         match self {
-            Self::Numeric { .. } | Self::ByteRange { .. } | Self::Presence { .. } | Self::Missing { .. } => true,
-            Self::ByteEq { column, bytes, .. } => {
-                if column == COL_PLACE
-                    && (zm.flags & FLAG_PLACE_LABELS) != 0
-                    && (zm.flags & FLAG_HAS_UNLABELED_OR_CONTROL) == 0
-                {
-                    !bytes.is_empty() && (zm.label_bloom_or_bitset & label_bit(salt, bytes)) != 0
-                } else {
-                    true
-                }
-            }
+            Self::ByteEq { column, bytes, .. } if labels_cover(column, zm) =>
+                page_metadata_step::may_hold_label(bytes.len(), zm.label_bloom_or_bitset & label_bit(salt, bytes)),
             Self::ListElementByteEq { column, unit_digest: Some(digest), .. } if column == COL_UNITS => {
                 zm.may_contain_any_erasure_unit(salt, &[*digest])
             }
-            Self::ListElementByteEq { .. } => true,
+            Self::Numeric { .. } | Self::ByteRange { .. } | Self::ByteEq { .. } | Self::ListElementByteEq { .. }
+                | Self::Presence { .. } | Self::Missing { .. } => true,
         }
+    }
+}
+
+/// Whether the labels of `zm` are those of `column`, for every row of the page.
+fn labels_cover(column: &str, zm: &PageZoneMap) -> bool {
+    page_metadata_step::labels_cover(
+        column == COL_PLACE, (zm.flags & FLAG_PLACE_LABELS) != 0, (zm.flags & FLAG_HAS_UNLABELED_OR_CONTROL) != 0,
+    )
+}
+
+fn is_constant(expr: &Expr) -> bool { matches!(expr, Expr::Literal(_) | Expr::Parameter { .. }) }
+
+fn is_ordering(op: BinaryOp) -> bool {
+    matches!(op, BinaryOp::Eq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq)
+}
+
+fn compares_constants(expr: &Expr) -> bool {
+    match expr {
+        Expr::Binary { op, left, right } => is_ordering(*op) && is_constant(left) && is_constant(right),
+        Expr::In { expr, values, .. } => is_constant(expr) && values.iter().all(is_constant),
+        _ => false,
+    }
+}
+
+/// The column that `expr` names, unless the reader has to resolve it.
+fn tested_column<'scan>(scan: &'scan Scan, expr: &Expr) -> Option<&'scan Field> {
+    match expr {
+        Expr::Column { id, .. } => scan.columns.iter().find(|field| field.id == *id)
+            .filter(|field| !SystemColumn::from_name(&field.name).is_some_and(SystemColumn::requires_resolution)),
+        _ => None,
+    }
+}
+
+fn page_counts_nulls(column: &Field) -> bool {
+    page_metadata_step::counts_nulls(SystemColumn::is_reserved_name(&column.name), column.name == "_recency")
+}
+
+/// What a page says to the test of `IS NULL`: whether its `root` column has a value in every row.
+fn missing_of<'page>(columns: &LeafStatistics<'_>, root: Option<ColumnStatistics<'page>>) -> Seen<ColumnStatistics<'page>> {
+    let every = holds_every_row(columns.rows(), root.and_then(|column| column.count()));
+    Seen { summarized: every, column: None, empty: false, beside: false }
+}
+
+/// The bounds of a column on the summary's scale. Legacy Date64 extrema rounded partial pre-epoch days toward zero.
+fn numeric_held(column: ColumnStatistics<'_>, flavour: &str, legacy: bool) -> Held<f64> {
+    match column.numeric(flavour) {
+        Held::Within(min, max) if page_metadata_step::rounded_up(legacy, flavour == "date-times", min <= 0.0) =>
+            Held::Within(min - 86_400.0, max),
+        held => held,
+    }
+}
+
+fn may_hold_ordered(column: ColumnStatistics<'_>, relation: Relation, value: &[u8]) -> bool {
+    match column.bytes() {
+        Held::Absent => false,
+        Held::Unbounded => true,
+        Held::Within(least, greatest) => byte_bounds_admit((least, greatest), relation, value),
+    }
+}
+
+/// How far a stored value that meets the constant can lie from it on the summary's scale.
+fn slack_of(flavour: &str, seconds: f64, compared: Compared<'_>, value: &Value) -> f64 {
+    if flavour == "numbers" { return 0.0; }
+    // Two dates or local timestamps compare as stored, and so do two zoned ones.
+    let zoned = matches!(value, Value::Timestamp { timezone: Some(_), .. });
+    let mixed = compared.data_type.any_scalar_leg(|leg| page_metadata_step::crosses_zone(clock_of(leg), zoned));
+    // Equal readings in two units can round apart, so only a separation beyond rounding counts.
+    let rounding = seconds.abs() * f64::EPSILON * 4.0;
+    let placed = page_metadata_step::needs_zone_room(
+        flavour == "date-times", mixed, compared.zone.fixed_offset() == Some(FixedOffset::UTC),
+    );
+    if placed { rounding + ZONE_SLACK } else { rounding }
+}
+
+fn clock_of(leg: &ScalarType) -> Clock {
+    match leg {
+        ScalarType::Timestamp { timezone: Some(_), .. } => Clock::Zoned,
+        ScalarType::DateDay | ScalarType::DateMilli | ScalarType::Timestamp { timezone: None, .. } => Clock::Local,
+        _ => Clock::Timeless,
     }
 }
 
@@ -364,10 +437,24 @@ fn same_byte_kind(leg: &ScalarType, value: &Value) -> bool {
 
 /// The reference's `_meta_double`: the flavour column a value's bounds live in, and the value on that column's scale.
 fn meta_double(value: &Value) -> Option<(&'static str, f64)> {
+    number_double(value).map(|number| ("numbers", number)).or_else(|| time_double(value))
+}
+
+fn number_double(value: &Value) -> Option<f64> {
+    Some(match value {
+        Value::I8(v) => f64::from(*v),
+        Value::I16(v) => f64::from(*v),
+        Value::I32(v) => f64::from(*v),
+        Value::I64(v) => *v as f64,
+        Value::F32(v) => f64::from(*v),
+        Value::F64(v) => *v,
+        _ => return None,
+    })
+}
+
+fn time_double(value: &Value) -> Option<(&'static str, f64)> {
     let per_second = |unit: rtdb_value::logical::TimeUnit| unit.units_per_second() as f64;
     Some(match value {
-        Value::I8(v) => ("numbers", f64::from(*v)), Value::I16(v) => ("numbers", f64::from(*v)), Value::I32(v) => ("numbers", f64::from(*v)),
-        Value::I64(v) => ("numbers", *v as f64), Value::F32(v) => ("numbers", f64::from(*v)), Value::F64(v) => ("numbers", *v),
         Value::Timestamp { value, unit, .. } => ("date-times", *value as f64 / per_second(*unit)),
         Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => ("date-times", value.date_days()? as f64 * 86_400.0),
         Value::Time { value, unit, .. } => ("times-of-day", *value as f64 / per_second(*unit)),
@@ -399,36 +486,38 @@ fn presence_leg(value: &Value) -> Option<&'static str> {
 }
 
 pub fn summarize_headers(headers: impl IntoIterator<Item = EventHeader>) -> Option<TemporalSummary> {
-    let mut result: Option<TemporalSummary> = None;
-    for event in headers {
-        let summary = result.get_or_insert(TemporalSummary { min_valid_from: event.valid_time.lower(), max_valid_to: event.valid_time.upper(), min_system_from: event.system_from, max_system_from: event.system_from });
-        summary.min_valid_from = summary.min_valid_from.min(event.valid_time.lower()); summary.max_valid_to = summary.max_valid_to.max(event.valid_time.upper());
-        summary.min_system_from = summary.min_system_from.min(event.system_from); summary.max_system_from = summary.max_system_from.max(event.system_from);
-    }
-    result
+    headers.into_iter().map(times_of).reduce(page_metadata_step::widened).map(|times| TemporalSummary {
+        min_valid_from: Timestamp(times.least_valid), max_valid_to: Timestamp(times.greatest_valid),
+        min_system_from: Timestamp(times.least_system), max_system_from: Timestamp(times.greatest_system),
+    })
 }
+
+fn times_of(event: EventHeader) -> Times {
+    Times {
+        least_valid: event.valid_time.lower().0, greatest_valid: event.valid_time.upper().0,
+        least_system: event.system_from.0, greatest_system: event.system_from.0,
+    }
+}
+
+/// The one column of which the scan keeps only the rows with a value, where the counts of a page speak of its nulls.
+fn required_column(scan: &Scan) -> Option<&Field> {
+    let [Expr::Unary { op: UnaryOp::IsNotNull, expr }] = scan.predicates.as_slice() else { return None };
+    let Expr::Column { id, .. } = expr.as_ref() else { return None };
+    let mut fields = scan.columns.iter().filter(|field| field.id == *id);
+    let (Some(field), None) = (fields.next(), fields.next()) else { return None };
+    page_counts_nulls(field).then_some(field)
+}
+
 pub fn may_satisfy_not_null(scan: &Scan, columns: &rtdb_format::metadata::LeafStatistics<'_>) -> bool {
     if rtdb_effects::buggify!("query_scan.page_metadata.bypass_not_null_prune", 120_000) {
         return true;
     }
-    let [Expr::Unary { op: UnaryOp::IsNotNull, expr }] = scan.predicates.as_slice() else {
-        return true;
-    };
-    let Expr::Column { id, .. } = expr.as_ref() else {
-        return true;
-    };
-    let mut fields = scan.columns.iter().filter(|field| field.id == *id);
-    let (Some(field), None) = (fields.next(), fields.next()) else {
-        return true;
-    };
-    if SystemColumn::is_reserved_name(&field.name) || field.name == "_recency" {
-        return true;
-    }
-    let mut matching = columns.named(&field.name).filter(|column| column.flag("root-col?") != Some(false));
+    let Some(field) = required_column(scan) else { return true };
+    let mut matching = columns.named(&field.name).filter(|column| page_metadata_step::may_be_root(column.flag("root-col?")));
     let (Some(column), None) = (matching.next(), matching.next()) else {
         return true;
     };
-    let empty = (column.flag("root-col?"), column.count()) == (Some(true), Some(0));
+    let empty = page_metadata_step::holds_nothing(column.flag("root-col?"), column.count());
     let Ok(kept) = may_match(
         &SkipTest::Column(()),
         |()| Seen { summarized: true, column: Some(()), empty, beside: true },

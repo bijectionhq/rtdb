@@ -1,0 +1,1060 @@
+{
+  "summary": "Pure decisions for change pages, read tokens, filter cells, civil dates and clocks, the rows of trie leaves, and the arguments of search scalars.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/typed/changes.rs",
+    "rust/crates/database/src/read_tokens.rs",
+    "rust/crates/typed/src/filter/cells.rs",
+    "rust/crates/value/src/calendar.rs",
+    "rust/crates/format/src/trie/memory.rs",
+    "rust/crates/lang/src/functions/search.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::changes_step::transition_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::changes_step::naming_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::changes_step::statement_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::changes_step::images_fit": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::changes_step::address_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::changes_step::series_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::changes_step::range_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::changes_step::receipt_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::changes_step::may_be_split": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::changes_step::loss_in_range": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::changes_step::stream_end": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::changes_step::image_place": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::changes_step::take_image": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::changes_step::columns_complete": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::changes_step::may_lack": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::read_tokens_step::is_own": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+    "proof::read_tokens_step::is_decided": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+    "proof::read_tokens_step::counter_cursor_bytes": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+    "proof::read_tokens_step::dues_handle_bytes": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+    "proof::read_tokens_step::sealing_overhead": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+    "proof::cells_step::is_settled": "rust/crates/typed/src/filter/cells/cells_step.rs",
+    "proof::cells_step::member_span": "rust/crates/typed/src/filter/cells/cells_step.rs",
+    "proof::cells_step::arrow_scale": "rust/crates/typed/src/filter/cells/cells_step.rs",
+    "proof::calendar_step::sign_of": "rust/crates/value/src/calendar/calendar_step.rs",
+    "proof::calendar_step::all_digits": "rust/crates/value/src/calendar/calendar_step.rs",
+    "proof::calendar_step::all_zeros": "rust/crates/value/src/calendar/calendar_step.rs",
+    "proof::calendar_step::is_year": "rust/crates/value/src/calendar/calendar_step.rs",
+    "proof::calendar_step::number_of": "rust/crates/value/src/calendar/calendar_step.rs",
+    "proof::calendar_step::signed_year": "rust/crates/value/src/calendar/calendar_step.rs",
+    "proof::calendar_step::form_of": "rust/crates/value/src/calendar/calendar_step.rs",
+    "proof::calendar_step::is_fraction": "rust/crates/value/src/calendar/calendar_step.rs",
+    "proof::calendar_step::fraction_nanos": "rust/crates/value/src/calendar/calendar_step.rs",
+    "proof::calendar_step::is_clock": "rust/crates/value/src/calendar/calendar_step.rs",
+    "proof::calendar_step::clock_nanos": "rust/crates/value/src/calendar/calendar_step.rs",
+    "proof::calendar_step::within_second": "rust/crates/value/src/calendar/calendar_step.rs",
+    "proof::calendar_step::day_nanos": "rust/crates/value/src/calendar/calendar_step.rs",
+    "proof::calendar_step::second_at": "rust/crates/value/src/calendar/calendar_step.rs",
+    "proof::calendar_step::nano_at": "rust/crates/value/src/calendar/calendar_step.rs",
+    "proof::calendar_step::epoch_second_at": "rust/crates/value/src/calendar/calendar_step.rs",
+    "proof::calendar_step::epoch_nanos_at": "rust/crates/value/src/calendar/calendar_step.rs",
+    "proof::memory_step::limits_stand": "rust/crates/format/src/trie/memory/memory_step.rs",
+    "proof::memory_step::rows_held": "rust/crates/format/src/trie/memory/memory_step.rs",
+    "proof::memory_step::holds_none": "rust/crates/format/src/trie/memory/memory_step.rs",
+    "proof::memory_step::is_settled": "rust/crates/format/src/trie/memory/memory_step.rs",
+    "proof::memory_step::range_end": "rust/crates/format/src/trie/memory/memory_step.rs",
+    "proof::memory_step::insertion": "rust/crates/format/src/trie/memory/memory_step.rs",
+    "proof::search_step::shape": "rust/crates/lang/src/functions/search/search_step.rs",
+    "proof::search_step::analyzer_place": "rust/crates/lang/src/functions/search/search_step.rs",
+    "proof::search_step::match_answer": "rust/crates/lang/src/functions/search/search_step.rs",
+    "proof::search_step::document_answer": "rust/crates/lang/src/functions/search/search_step.rs",
+    "proof::search_step::query_answer": "rust/crates/lang/src/functions/search/search_step.rs",
+    "proof::search_step::comparable": "rust/crates/lang/src/functions/search/search_step.rs",
+    "proof::search_step::probe_admitted": "rust/crates/lang/src/functions/search/search_step.rs",
+    "proof::search_step::count_of": "rust/crates/lang/src/functions/search/search_step.rs",
+    "proof::search_step::rank": "rust/crates/lang/src/functions/search/search_step.rs",
+    "proof::search_step::occurs": "rust/crates/lang/src/functions/search/search_step.rs",
+    "proof::search_step::paired": "rust/crates/lang/src/functions/search/search_step.rs",
+    "proof::laws::placing_keeps_images_apart": "verification/verus/w17_c08_steps/laws.rs",
+    "proof::laws::streams_of_a_table_never_overlap": "verification/verus/w17_c08_steps/laws.rs",
+    "proof::laws::only_a_copy_leaves_references": "verification/verus/w17_c08_steps/laws.rs",
+    "proof::laws::nothing_and_shown_never_agree": "verification/verus/w17_c08_steps/laws.rs",
+    "proof::laws::a_delete_without_a_match_has_no_evidence": "verification/verus/w17_c08_steps/laws.rs",
+    "proof::laws::four_digits_have_no_plus": "verification/verus/w17_c08_steps/laws.rs",
+    "proof::laws::a_clock_is_read_back": "verification/verus/w17_c08_steps/laws.rs",
+    "proof::laws::a_digit_more_is_a_place_more": "verification/verus/w17_c08_steps/laws.rs",
+    "proof::laws::ranges_that_meet_share_no_row": "verification/verus/w17_c08_steps/laws.rs",
+    "proof::laws::a_mask_with_rows_settles_one_way": "verification/verus/w17_c08_steps/laws.rs",
+    "proof::laws::a_null_document_hides_a_refusal": "verification/verus/w17_c08_steps/laws.rs",
+    "proof::laws::an_analyzer_adds_one_argument": "verification/verus/w17_c08_steps/laws.rs"
+  },
+  "controls": {
+    "w17_c08_changes_transition_stands": {
+      "defect": "Refuses the evidence of a put that matched no row.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "        Kind::Put => matched <= 1,\n",
+          "replace": "        Kind::Put => matched == 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "function": "transition_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_changes_naming_stands": {
+      "defect": "Lets any event say that its rows are named later.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "Kind::Other => !later,",
+          "replace": "Kind::Other => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "function": "naming_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_changes_statement_stands": {
+      "defect": "Lets a put say that it shows an image and show none.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "Statement::Shown => put && shown != 0,",
+          "replace": "Statement::Shown => put,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "function": "statement_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_changes_images_fit": {
+      "defect": "Lets a touch show images of the past.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "        Kind::Imageless => before == 0,\n",
+          "replace": "        Kind::Imageless => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "function": "images_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_changes_address_stands": {
+      "defect": "Lets an erased address name a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "receipt && place == 0 && id == 0 && before == 0",
+          "replace": "receipt && place == 0 && before == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "function": "address_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_changes_series_stands": {
+      "defect": "Lets a delivered sample carry its units.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "full && before == 0 && addressed && units == 0",
+          "replace": "full && before == 0 && addressed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "function": "series_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_changes_range_stands": {
+      "defect": "Takes an erased range that ends before it starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "        Some(above) => above,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "function": "range_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_changes_receipt_stands": {
+      "defect": "Takes a receipt that names no commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => key == 32,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "function": "receipt_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_changes_may_be_split": {
+      "defect": "Trusts the evidence of a page that does not say where it ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "        None => true,\n    };\n    stops",
+          "replace": "        None => false,\n    };\n    stops"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "function": "may_be_split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_changes_loss_in_range": {
+      "defect": "Takes a loss past the end of its page.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "    after <= lost && lost <= through\n",
+          "replace": "    after <= lost\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "function": "loss_in_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_changes_stream_end": {
+      "defect": "Forgets the streams of the table before this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "Some(length + rows as u32)",
+          "replace": "Some(rows as u32)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "function": "stream_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_changes_image_place": {
+      "defect": "Leaves a reference in its stream.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "Some(index + offset)",
+          "replace": "Some(index)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "function": "image_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_changes_take_image": {
+      "defect": "Never gives the image itself away.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "    } else if remaining == 1 {\n        Taken::Last\n",
+          "replace": "    } else if remaining == 1 {\n        Taken::Copy(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "function": "take_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_changes_columns_complete": {
+      "defect": "Refuses a projection of fewer columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "    projected || declared == sent\n",
+          "replace": "    declared == sent\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "function": "columns_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_changes_may_lack": {
+      "defect": "Fills a null into a column that allows none.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "        Some(nullable) => nullable,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "function": "may_lack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_tokens_is_own": {
+      "defect": "Seals the evidence of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+          "find": "    stated == own\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+          "function": "is_own",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_tokens_is_decided": {
+      "defect": "Takes the first of several footprints for the deciding one.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+          "find": "    footprints == 1\n",
+          "replace": "    footprints >= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+          "function": "is_decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_tokens_counter_cursor_bytes": {
+      "defect": "Leaves no room beside the key of a cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+          "find": "    key + 192\n",
+          "replace": "    key\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+          "function": "counter_cursor_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_tokens_dues_handle_bytes": {
+      "defect": "Leaves room for one end of a range.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+          "find": "    2 * key + 4 * name + 256\n",
+          "replace": "    key + 4 * name + 256\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+          "function": "dues_handle_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_tokens_sealing_overhead": {
+      "defect": "Counts the payload as overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+          "find": "    sealed - payload\n",
+          "replace": "    sealed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+          "function": "sealing_overhead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_cells_is_settled": {
+      "defect": "Takes a mask without a mark for one that marks each row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/cells/cells_step.rs",
+          "find": "if value { marked == rows }",
+          "replace": "if value { marked == 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/cells/cells_step.rs",
+          "function": "is_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_cells_member_span": {
+      "defect": "Reads the members of an absent list.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/cells/cells_step.rs",
+          "find": "else { (0, 0) }",
+          "replace": "else { (0, end as usize) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/cells/cells_step.rs",
+          "function": "member_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_cells_arrow_scale": {
+      "defect": "Compares every decimal as a whole number.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/cells/cells_step.rs",
+          "find": "    scale as i8\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/cells/cells_step.rs",
+          "function": "arrow_scale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_calendar_sign_of": {
+      "defect": "Reads a year before zero as one after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "find": "else if byte == 45 { Sign::Minus }",
+          "replace": "else if byte == 45 { Sign::Unsigned }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "function": "sign_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_calendar_all_digits": {
+      "defect": "Takes a letter for a digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "find": "bytes[next] < 48 || bytes[next] > 57",
+          "replace": "bytes[next] < 48"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "function": "all_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_calendar_all_zeros": {
+      "defect": "Takes any digits for zeros.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "find": "        if bytes[next] != 48 {\n            return false;",
+          "replace": "        if bytes[next] != 48 {\n            return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "function": "all_zeros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_calendar_is_year": {
+      "defect": "Gives one year two spellings.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "find": "Sign::Plus => 4 < digits && digits <= 10,",
+          "replace": "Sign::Plus => 4 <= digits && digits <= 10,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "function": "is_year",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_calendar_number_of": {
+      "defect": "Forgets the digits that it read.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "find": "    value\n}\n\n/// The year that a sign",
+          "replace": "    0\n}\n\n/// The year that a sign"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "function": "number_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_calendar_signed_year": {
+      "defect": "Reads each year as the year zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "find": "<= 2_147_483_647 { Some(year as i32) }",
+          "replace": "<= 2_147_483_647 { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "function": "signed_year",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_calendar_form_of": {
+      "defect": "Writes a year before zero without its sign.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "find": "        YearForm::BeforeZero\n",
+          "replace": "        YearForm::Plain\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "function": "form_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_calendar_is_fraction": {
+      "defect": "Takes letters for a fraction of a second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "find": "    digits.len() <= 9 && all_digits(digits)\n",
+          "replace": "    digits.len() <= 9\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "function": "is_fraction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_calendar_fraction_nanos": {
+      "defect": "Reads milliseconds as microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "find": "        3 => number * 1_000_000,\n",
+          "replace": "        3 => number * 1_000,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "function": "fraction_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_calendar_is_clock": {
+      "defect": "Takes a leap second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "find": "hour <= 23 && minute <= 59 && second <= 59",
+          "replace": "hour <= 23 && minute <= 59 && second <= 60"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "function": "is_clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_calendar_clock_nanos": {
+      "defect": "Drops the fraction of the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "find": " as u64 * 1_000_000_000 + nanos",
+          "replace": " as u64 * 1_000_000_000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "function": "clock_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_calendar_within_second": {
+      "defect": "Takes a whole second for a part of one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "find": "    nanos < 1_000_000_000\n",
+          "replace": "    nanos <= 1_000_000_000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "function": "within_second",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_calendar_day_nanos": {
+      "defect": "Drops the part of the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "find": "second * 1_000_000_000 + nanos as u64",
+          "replace": "second * 1_000_000_000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "function": "day_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_calendar_second_at": {
+      "defect": "Tells the minute for the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "find": "(nano_of_day / 1_000_000_000) as u32",
+          "replace": "(nano_of_day / 60_000_000_000) as u32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "function": "second_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_calendar_nano_at": {
+      "defect": "Drops the milliseconds of a reading.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "find": "(nano_of_day % 1_000_000_000) as u32",
+          "replace": "(nano_of_day % 1_000_000) as u32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "function": "nano_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_calendar_epoch_second_at": {
+      "defect": "Tells each instant as the midnight before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "find": "    day * 86_400 + second as i64\n",
+          "replace": "    day * 86_400\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "function": "epoch_second_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_calendar_epoch_nanos_at": {
+      "defect": "Drops the part of the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "find": "second as i128 * 1_000_000_000 + nano as i128",
+          "replace": "second as i128 * 1_000_000_000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "function": "epoch_nanos_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_trie_memory_limits_stand": {
+      "defect": "Takes a leaf that can hold no row.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/memory/memory_step.rs",
+          "find": "    log > 0 && page > 0\n",
+          "replace": "    log > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/memory/memory_step.rs",
+          "function": "limits_stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_trie_memory_rows_held": {
+      "defect": "Does not count the pending rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/memory/memory_step.rs",
+          "find": "    sorted + pending\n",
+          "replace": "    sorted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/memory/memory_step.rs",
+          "function": "rows_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_trie_memory_holds_none": {
+      "defect": "Takes a leaf with pending rows alone for an empty one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/memory/memory_step.rs",
+          "find": "    sorted == 0 && pending == 0\n",
+          "replace": "    sorted == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/memory/memory_step.rs",
+          "function": "holds_none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_trie_memory_is_settled": {
+      "defect": "Answers the sorted rows without the pending ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/memory/memory_step.rs",
+          "find": "    pending == 0\n}\n\n/// The exclusive",
+          "replace": "    true\n}\n\n/// The exclusive"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/memory/memory_step.rs",
+          "function": "is_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_trie_memory_range_end": {
+      "defect": "Ends a range as if it began at the first row.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/memory/memory_step.rs",
+          "find": "Some(start + count)",
+          "replace": "Some(count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/memory/memory_step.rs",
+          "function": "range_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_trie_memory_insertion": {
+      "defect": "Sorts a single row as many.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/memory/memory_step.rs",
+          "find": "    } else if rows == 1 {\n        Insertion::One\n",
+          "replace": "    } else if rows == 1 {\n        Insertion::Many\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/memory/memory_step.rs",
+          "function": "insertion",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_search_shape": {
+      "defect": "Ignores the analyzer that a call names.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "find": "        Shape::Analyzed\n",
+          "replace": "        Shape::Bare\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "function": "shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_search_analyzer_place": {
+      "defect": "Takes the first operand for the analyzer.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "find": "Shape::Analyzed => Some(operands),",
+          "replace": "Shape::Analyzed => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "function": "analyzer_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_search_match_answer": {
+      "defect": "Answers null for a query that is no text.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "find": "(_, Held::Other) => Answer::Refused,",
+          "replace": "(_, Held::Other) => Answer::Null,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "function": "match_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_search_document_answer": {
+      "defect": "Refuses a document that is no text.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "find": "        Held::Null | Held::Other => Answer::Null,\n",
+          "replace": "        Held::Null | Held::Other => Answer::Refused,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "function": "document_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_search_query_answer": {
+      "defect": "Refuses a null query.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "find": "        Held::Null => Answer::Null,\n",
+          "replace": "        Held::Null => Answer::Refused,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "function": "query_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_search_comparable": {
+      "defect": "Compares two vectors without a component.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "find": "    left == right && left != 0\n",
+          "replace": "    left == right\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "function": "comparable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_search_probe_admitted": {
+      "defect": "Takes a probe without a component.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "find": "1 <= components && components <= 4096",
+          "replace": "components <= 4096"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "function": "probe_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_search_count_of": {
+      "defect": "Takes a negative number for a count.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "find": "Some(n) => if n >= 0 { Some(n) } else { None },",
+          "replace": "Some(n) => Some(n),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "function": "count_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_search_rank": {
+      "defect": "Tells no candidate for any count.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "find": "        Rank::Admitted(count as i64)\n",
+          "replace": "        Rank::Admitted(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "function": "rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_search_occurs": {
+      "defect": "Misses a term that occurs once.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "find": "    count > 0\n",
+          "replace": "    count > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "function": "occurs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c08_search_paired": {
+      "defect": "Takes a corpus with an id that has no text.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "find": "    ids == bodies\n",
+          "replace": "    ids >= bodies\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/search/search_step.rs",
+          "function": "paired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

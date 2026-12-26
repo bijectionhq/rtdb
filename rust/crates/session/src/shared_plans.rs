@@ -11,6 +11,9 @@ use {rtdb_value::{error::{Anomaly, Result}, logical::LogicalType}, rtdb_budget::
 use rtdb_query::{CatalogSnapshot, PreparedQuery};
 use crate::shared_plan_entries::{admit, evict_oldest, find, touch};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod shared_plans_step;
+
 /// Everything besides its catalog lookups that planning a SQL statement reads.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SharedPlanKey {
@@ -23,11 +26,26 @@ pub(crate) struct SharedPlanKey {
 
 impl SharedPlanKey {
     fn retained_bytes(&self) -> Result<usize> {
-        let mut bytes = self.source.capacity().checked_add(self.timezone.capacity()).and_then(|n| n.checked_add(1024)).ok_or_else(size_error)?;
-        for path in &self.search_path { bytes = bytes.checked_add(path.capacity()).and_then(|n| n.checked_add(64)).ok_or_else(size_error)?; }
-        for ty in self.parameter_types.values() { bytes = bytes.checked_add(ty.retained_bytes()?).and_then(|n| n.checked_add(256)).ok_or_else(size_error)?; }
+        let mut bytes = grown(self.source.capacity(), self.timezone.capacity(), 1024)?;
+        for path in &self.search_path { bytes = grown(bytes, path.capacity(), 64)?; }
+        for ty in self.parameter_types.values() { bytes = grown(bytes, ty.retained_bytes()?, 256)?; }
         Ok(bytes)
     }
+}
+
+/// `bytes` with one more part of a retained size and the `overhead` of keeping it.
+fn grown(bytes: usize, part: usize, overhead: usize) -> Result<usize> {
+    shared_plans_step::grown(bytes, part, overhead).ok_or_else(size_error)
+}
+
+/// What a plan retains beside its raw expressions.
+fn plan_bytes(
+    key: &SharedPlanKey, lookups: &CatalogLookups, parameter_types: &BTreeMap<usize, LogicalType>, notices: &[SqlNotice],
+) -> Result<usize> {
+    let mut bytes = grown(key.retained_bytes()?, lookups.retained_bytes()?, 0)?;
+    for ty in parameter_types.values() { bytes = grown(bytes, ty.retained_bytes()?, 256)?; }
+    for notice in notices { bytes = grown(bytes, notice.message.capacity(), 64)?; }
+    Ok(bytes)
 }
 
 /// A plan, what its planning read from the catalog, and what binding inferred alongside it.
@@ -96,33 +114,29 @@ impl SyntaxLru {
 
     fn push(&mut self, value: Arc<CachedReadSyntax>, capacity: usize) {
         if self.index.contains_key(value.source()) { return; }
-        if self.len() >= capacity || rtdb_effects::buggify!("session::evict_oldest_syntax") {
+        if shared_plans_step::is_full(self.len(), capacity) || rtdb_effects::buggify!("session::evict_oldest_syntax") {
             self.pop_oldest();
         }
         let key: Arc<str> = Arc::from(value.source());
         let entry = Some(SyntaxSlot { key: Arc::clone(&key), value, prev: self.tail, next: None });
-        let slot = self.free.pop().unwrap_or(self.slots.len());
+        let slot = shared_plans_step::slot_for(self.free.pop(), self.slots.len());
         match self.slots.get_mut(slot) {
             Some(free) => *free = entry,
             None => self.slots.push(entry),
         }
         if let Some(prev_tail) = self.tail {
             self.slot(prev_tail).next = Some(slot);
-        } else {
-            self.head = Some(slot);
         }
-        self.tail = Some(slot);
+        (self.head, self.tail) = shared_plans_step::with_slot(self.head, self.tail, slot);
         self.index.insert(key, slot);
     }
 
     fn pop_oldest(&mut self) -> Option<Arc<CachedReadSyntax>> {
         let oldest = self.head?;
         let removed = self.vacate(oldest);
-        self.head = removed.next;
+        (self.head, self.tail) = shared_plans_step::without_slot(self.head, self.tail, None, removed.next);
         if let Some(new_head) = self.head {
             self.slot(new_head).prev = None;
-        } else {
-            self.tail = None;
         }
         self.index.remove(removed.key.as_ref());
         self.free.push(oldest);
@@ -138,28 +152,25 @@ impl SyntaxLru {
     }
 
     fn move_to_tail(&mut self, slot: usize) {
-        if self.tail == Some(slot) { return; }
+        if shared_plans_step::is_newest(self.tail, slot) { return; }
         let (prev, next) = {
             let node = self.slot(slot);
             (node.prev, node.next)
         };
-        match prev {
-            Some(p) => self.slot(p).next = next,
-            None => self.head = next,
+        if let Some(p) = prev {
+            self.slot(p).next = next;
         }
         if let Some(n) = next {
             self.slot(n).prev = prev;
         }
-        let old_tail = self.tail;
+        let (head, old_tail) = shared_plans_step::without_slot(self.head, self.tail, prev, next);
         if let Some(t) = old_tail {
             self.slot(t).next = Some(slot);
-        } else {
-            self.head = Some(slot);
         }
         let node = self.slot(slot);
         node.prev = old_tail;
         node.next = None;
-        self.tail = Some(slot);
+        (self.head, self.tail) = shared_plans_step::with_slot(head, old_tail, slot);
     }
 }
 
@@ -184,11 +195,11 @@ impl SharedPlans {
     const SYNTAX_ENTRY_BYTES: usize = 128 << 10;
 
     pub(crate) fn new(memory: &Arc<MemoryBudget>) -> Self {
-        let memory = memory.scope_with_limit((memory.limit_bytes() / 64).min(16 << 20));
-        let syntax_limit = memory.limit_bytes() / 8;
+        let memory = memory.scope_with_limit(shared_plans_step::cache_limit(memory.limit_bytes()));
+        let (plan_limit, syntax_limit) = shared_plans_step::shares(memory.limit_bytes());
         let syntax_memory = memory.scope_with_limit(syntax_limit);
-        let memory = memory.scope_with_limit(memory.limit_bytes() - syntax_limit);
-        let entry_bytes = Self::ENTRY_BYTES.min(memory.limit_bytes() / 4);
+        let memory = memory.scope_with_limit(plan_limit);
+        let entry_bytes = shared_plans_step::entry_limit(Self::ENTRY_BYTES, memory.limit_bytes());
         Self {
             memory, entry_bytes, entries: Mutex::new(Vec::new()),
             syntax_memory, syntax: Mutex::new(SyntaxLru::default()),
@@ -234,8 +245,8 @@ impl SharedPlans {
 
     /// Checks eligibility and the per-entry ceiling before extending the syntax lifetime.
     pub(crate) fn can_keep_read_syntax(&self, parsed: &ParsedStatement<'_>) -> bool {
-        let limit = Self::SYNTAX_ENTRY_BYTES.min(self.syntax_memory.limit_bytes() / 4);
-        parsed.cacheable_read_bytes().is_some_and(|bytes| bytes <= limit)
+        let limit = shared_plans_step::entry_limit(Self::SYNTAX_ENTRY_BYTES, self.syntax_memory.limit_bytes());
+        shared_plans_step::may_keep(parsed.cacheable_read_bytes(), limit)
     }
 
     /// Admits resolved syntax, evicting the least recently used entries from the syntax budget.
@@ -261,7 +272,8 @@ impl SharedPlans {
     /// Evicts the least recently used plans until a plan of the largest admitted size fits within the cache's own limit.
     pub(crate) fn entry_budget(&self) -> Arc<MemoryBudget> {
         let mut entries = self.entries.lock();
-        while self.memory.limit_bytes().saturating_sub(self.memory.used_bytes()) < self.entry_bytes && evict_oldest(&mut entries).is_some() {}
+        while shared_plans_step::lacks_room(self.memory.limit_bytes(), self.memory.used_bytes(), self.entry_bytes)
+            && evict_oldest(&mut entries).is_some() {}
         self.memory.scope_with_limit(self.entry_bytes)
     }
 
@@ -294,13 +306,7 @@ impl SharedPlans {
         &self, key: SharedPlanKey, lookups: Arc<CatalogLookups>, query: PreparedQuery,
         parameter_types: BTreeMap<usize, LogicalType>, notices: Vec<SqlNotice>,
     ) -> Result<Option<Arc<SharedPlan>>> {
-        let metadata = || -> Result<usize> {
-            let mut bytes = key.retained_bytes()?.checked_add(lookups.retained_bytes()?).ok_or_else(size_error)?;
-            for ty in parameter_types.values() { bytes = bytes.checked_add(ty.retained_bytes()?).and_then(|n| n.checked_add(256)).ok_or_else(size_error)?; }
-            for notice in &notices { bytes = bytes.checked_add(notice.message.capacity()).and_then(|n| n.checked_add(64)).ok_or_else(size_error)?; }
-            Ok(bytes)
-        };
-        let bytes = metadata()?;
+        let bytes = plan_bytes(&key, &lookups, &parameter_types, &notices)?;
         let mut entries = self.entries.lock();
         if let Some(index) = find(&entries, &key) { entries.remove(index); }
         let _metadata = loop {

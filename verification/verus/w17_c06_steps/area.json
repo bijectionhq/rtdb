@@ -1,0 +1,915 @@
+{
+  "summary": "Pure decisions for numeric text and casts, hash spills, staging roots, retained births, subquery plans and the upkeep of the writer.",
+  "caller_sources": [
+    "rust/crates/value/src/numeric.rs",
+    "rust/crates/query-operators/src/hash_spill.rs",
+    "rust/crates/fold-persisted/src/history/staging.rs",
+    "rust/crates/fold-persisted/src/durable_roots/retained.rs",
+    "rust/crates/sql/src/subquery.rs",
+    "rust/crates/writer/src/pipeline/writer.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::numeric_step::is_lost": "rust/crates/value/src/numeric/numeric_step.rs",
+    "proof::numeric_step::is_exponent": "rust/crates/value/src/numeric/numeric_step.rs",
+    "proof::numeric_step::mantissa_end": "rust/crates/value/src/numeric/numeric_step.rs",
+    "proof::numeric_step::is_digit_from": "rust/crates/value/src/numeric/numeric_step.rs",
+    "proof::numeric_step::holds_digit": "rust/crates/value/src/numeric/numeric_step.rs",
+    "proof::numeric_step::has_size": "rust/crates/value/src/numeric/numeric_step.rs",
+    "proof::numeric_step::within_long": "rust/crates/value/src/numeric/numeric_step.rs",
+    "proof::numeric_step::parsed": "rust/crates/value/src/numeric/numeric_step.rs",
+    "proof::numeric_step::format_of": "rust/crates/value/src/numeric/numeric_step.rs",
+    "proof::hash_spill_step::sum": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::product": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::quarter_left": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::group_cost": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::rows_cost": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::leaves_memory": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::held_limit": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::window_rows": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::mixed": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::fills_frame": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+    "proof::hash_spill_step::waiting_parts": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+    "proof::staging_step::restored": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+    "proof::staging_step::shape": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+    "proof::staging_step::charged": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+    "proof::staging_step::guards_stand": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+    "proof::staging_step::placed": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+    "proof::staging_step::ending": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+    "proof::staging_step::recorded": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+    "proof::staging_step::before_cutoff": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+    "proof::staging_step::only_expires": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+    "proof::retained_step::recorded_time": "rust/crates/fold-persisted/src/durable_roots/retained/retained_step.rs",
+    "proof::retained_step::reads_as_of": "rust/crates/fold-persisted/src/durable_roots/retained/retained_step.rs",
+    "proof::retained_step::path_admitted": "rust/crates/fold-persisted/src/durable_roots/retained/retained_step.rs",
+    "proof::retained_step::is_projected": "rust/crates/fold-persisted/src/durable_roots/retained/retained_step.rs",
+    "proof::retained_step::inherited": "rust/crates/fold-persisted/src/durable_roots/retained/retained_step.rs",
+    "proof::subquery_step::is_single": "rust/crates/sql/src/subquery/subquery_step.rs",
+    "proof::subquery_step::listed": "rust/crates/sql/src/subquery/subquery_step.rs",
+    "proof::subquery_step::stands_once": "rust/crates/sql/src/subquery/subquery_step.rs",
+    "proof::subquery_step::matched_by": "rust/crates/sql/src/subquery/subquery_step.rs",
+    "proof::subquery_step::writes_out": "rust/crates/sql/src/subquery/subquery_step.rs",
+    "proof::subquery_step::joins_once": "rust/crates/sql/src/subquery/subquery_step.rs",
+    "proof::subquery_step::constructs_row": "rust/crates/sql/src/subquery/subquery_step.rs",
+    "proof::subquery_step::modified": "rust/crates/sql/src/subquery/subquery_step.rs",
+    "proof::subquery_step::looks_up": "rust/crates/sql/src/subquery/subquery_step.rs",
+    "proof::subquery_step::leg_of": "rust/crates/sql/src/subquery/subquery_step.rs",
+    "proof::duty_step::swept": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+    "proof::duty_step::is_due": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+    "proof::duty_step::told": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+    "proof::duty_step::offers_again": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+    "proof::duty_step::batches_in_flight": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+    "proof::laws::a_wider_integer_holds_what_a_narrower_one_does": "verification/verus/w17_c06_steps/laws.rs",
+    "proof::laws::the_digit_of_a_size_is_no_exponent": "verification/verus/w17_c06_steps/laws.rs",
+    "proof::laws::a_number_that_was_meant_is_not_lost": "verification/verus/w17_c06_steps/laws.rs",
+    "proof::laws::a_capped_sum_forgets_its_steps": "verification/verus/w17_c06_steps/laws.rs",
+    "proof::laws::an_input_that_leaves_memory_stays_out": "verification/verus/w17_c06_steps/laws.rs",
+    "proof::laws::a_recorded_ending_stands": "verification/verus/w17_c06_steps/laws.rs",
+    "proof::laws::a_cause_takes_a_cut_always_or_never": "verification/verus/w17_c06_steps/laws.rs",
+    "proof::laws::an_undeclared_loss_refuses_the_path": "verification/verus/w17_c06_steps/laws.rs",
+    "proof::laws::one_clause_is_enough_to_refuse_a_row": "verification/verus/w17_c06_steps/laws.rs",
+    "proof::laws::a_deeper_log_never_has_fewer_batches": "verification/verus/w17_c06_steps/laws.rs",
+    "proof::laws::the_batches_in_flight_stay_under_the_deepest_charge": "verification/verus/w17_c06_steps/laws.rs"
+  },
+  "controls": {
+    "w17_c06_numeric_is_lost": {
+      "defect": "Loses a zero that was read as a zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "find": "{ true } else { zero && sized }",
+          "replace": "{ true } else { zero }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "function": "is_lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_numeric_is_exponent": {
+      "defect": "Misses the small letter of an exponent.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "find": "    byte == 69 || byte == 101\n",
+          "replace": "    byte == 69\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "function": "is_exponent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_numeric_mantissa_end": {
+      "defect": "Puts the end of the digits behind the exponent.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "find": "{ return at; }",
+          "replace": "{ return text.len(); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "function": "mantissa_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_numeric_is_digit_from": {
+      "defect": "Takes a byte below the least digit for a digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "find": "    least <= byte && byte <= 57\n",
+          "replace": "    byte <= 57\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "function": "is_digit_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_numeric_holds_digit": {
+      "defect": "Denies the digit that it found.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "find": "if is_digit_from(text[at], least) { return true; }",
+          "replace": "if is_digit_from(text[at], least) { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "function": "holds_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_numeric_has_size": {
+      "defect": "Calls a coefficient zero at its first byte that is not.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "find": "if coefficient[at] != 0 { return true; }",
+          "replace": "if coefficient[at] != 0 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "function": "has_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_numeric_within_long": {
+      "defect": "Keeps a zero in place of the value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "find": "{ Some(value) } else { None }",
+          "replace": "{ Some(0) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "function": "within_long",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_numeric_parsed": {
+      "defect": "Calls an INT that is out of range one that was read.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "find": "{ Parsed::Fits } else { Parsed::Unread }",
+          "replace": "{ Parsed::Fits } else { Parsed::Outside }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "function": "parsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_numeric_format_of": {
+      "defect": "Writes a single float as a double one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "find": "    } else if single {\n        Format::Single\n",
+          "replace": "    } else if single {\n        Format::Double\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/numeric/numeric_step.rs",
+          "function": "format_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_hash_spill_sum": {
+      "defect": "Drops what is added.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "find": "match held.checked_add(more) {\n        Some(bytes) => bytes,",
+          "replace": "match held.checked_add(more) {\n        Some(_) => held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "function": "sum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_hash_spill_product": {
+      "defect": "Charges the count and not its bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "find": "match count.checked_mul(each) {\n        Some(bytes) => bytes,",
+          "replace": "match count.checked_mul(each) {\n        Some(_) => count,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "function": "product",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_hash_spill_quarter_left": {
+      "defect": "Takes an eighth of what is left.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "find": "(limit - used) / 4",
+          "replace": "(limit - used) / 8"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "function": "quarter_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_hash_spill_group_cost": {
+      "defect": "Charges half the fixed part of a group.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "find": "    sum(192, product(aggregates, 64))",
+          "replace": "    sum(96, product(aggregates, 64))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "function": "group_cost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_hash_spill_rows_cost": {
+      "defect": "Charges one byte for each row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "find": "    sum(held, product(rows, row))",
+          "replace": "    sum(held, product(rows, 1))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "function": "rows_cost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_hash_spill_leaves_memory": {
+      "defect": "Spills an input that is just at the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "find": "fn leaves_memory(estimate: usize, limit: usize, pages: usize, rows: usize) -> bool {\n    estimate > limit",
+          "replace": "fn leaves_memory(estimate: usize, limit: usize, pages: usize, rows: usize) -> bool {\n    estimate >= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "function": "leaves_memory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_hash_spill_held_limit": {
+      "defect": "Drops the greatest limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "find": "if half < MOST_HELD { half } else { MOST_HELD }",
+          "replace": "if half < MOST_HELD { half } else { half }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "function": "held_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_hash_spill_window_rows": {
+      "defect": "Answers an empty window, so the append never ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "find": "{ rows - start } else { most }",
+          "replace": "{ rows - start } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "function": "window_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_hash_spill_mixed": {
+      "defect": "Mixes with another shift.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "find": "fn mixed(hash: u32) -> u32 {\n    let first = (hash ^ (hash >> 16u32))",
+          "replace": "fn mixed(hash: u32) -> u32 {\n    let first = (hash ^ (hash >> 17u32))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "function": "mixed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_hash_spill_fills_frame": {
+      "defect": "Keeps a full frame waiting.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "find": "    rows >= frame\n",
+          "replace": "    rows > frame\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "function": "fills_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_hash_spill_waiting_parts": {
+      "defect": "Counts the parts of the first pass alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "find": "    parts + (passes - 1) * (parts - 1)\n",
+          "replace": "    parts\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_spill/hash_spill_step.rs",
+          "function": "waiting_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_staging_restored": {
+      "defect": "Holds a section that records an empty root.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+          "find": "{ Restored::Refused } else { Restored::Held }",
+          "replace": "{ Restored::Held } else { Restored::Held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+          "function": "restored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_staging_shape": {
+      "defect": "Opens a directory that charges nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+          "find": "{ Shape::Open } else { Shape::Refused }",
+          "replace": "{ Shape::Open } else { Shape::Open }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+          "function": "shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_staging_charged": {
+      "defect": "Charges nothing for an open root.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+          "find": "        Some(bytes) => bytes,\n",
+          "replace": "        Some(_) => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+          "function": "charged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_staging_guards_stand": {
+      "defect": "Admits a guard that is in both lists.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+          "find": "absent_climbs && !shared\n",
+          "replace": "absent_climbs\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+          "function": "guards_stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_staging_placed": {
+      "defect": "Admits the position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+          "find": "if at > 0 { Some(at) } else { None }",
+          "replace": "if at > 0 { Some(at) } else { Some(at) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+          "function": "placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_staging_ending": {
+      "defect": "Reads an erase as an abandonment.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+          "find": "(Cause::Erased, None) => Some(Ending::Erased),",
+          "replace": "(Cause::Erased, None) => Some(Ending::Abandoned),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+          "function": "ending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_staging_recorded": {
+      "defect": "Records an erase as an abandonment.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+          "find": "Ending::Erased => (Cause::Erased, None),",
+          "replace": "Ending::Erased => (Cause::Abandoned, None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+          "function": "recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_staging_before_cutoff": {
+      "defect": "Admits a decision at the cutoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+          "find": "Some(end) => at < end,",
+          "replace": "Some(end) => at <= end,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+          "function": "before_cutoff",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_staging_only_expires": {
+      "defect": "Takes an edit that leaves the ledger as it was for an expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+          "find": "had_ledger && !same_ledger\n",
+          "replace": "had_ledger\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/staging_step.rs",
+          "function": "only_expires",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_retained_recorded_time": {
+      "defect": "Records the least time, which no commit has.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/retained/retained_step.rs",
+          "find": "if through == least { None }",
+          "replace": "if through == least { Some(through) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/retained/retained_step.rs",
+          "function": "recorded_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_retained_reads_as_of": {
+      "defect": "Ends every path in the birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/retained/retained_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/retained/retained_step.rs",
+          "function": "reads_as_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_retained_path_admitted": {
+      "defect": "Admits every declared loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/retained/retained_step.rs",
+          "find": "fn path_admitted(losses: Losses, found: usize, stated: bool) -> bool {\n    match losses {\n        Losses::Declared { admitted } => admitted,",
+          "replace": "fn path_admitted(losses: Losses, found: usize, stated: bool) -> bool {\n    match losses {\n        Losses::Declared { .. } => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/retained/retained_step.rs",
+          "function": "path_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_retained_is_projected": {
+      "defect": "Ignores shared files.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/retained/retained_step.rs",
+          "find": "    filtered || shared\n",
+          "replace": "    filtered\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/retained/retained_step.rs",
+          "function": "is_projected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_retained_inherited": {
+      "defect": "Inherits from a parent without a fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/retained/retained_step.rs",
+          "find": "    } else if parent != child && forked {\n",
+          "replace": "    } else if parent != child {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/retained/retained_step.rs",
+          "function": "inherited",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_subquery_is_single": {
+      "defect": "Takes many columns for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "find": "    count == 1\n",
+          "replace": "    count >= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "function": "is_single",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_subquery_listed": {
+      "defect": "Compares a ROW candidate as a scalar.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "find": "    if count <= 8 && !constructed {\n",
+          "replace": "    if count <= 8 {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_subquery_stands_once": {
+      "defect": "Puts a volatile needle beside a single candidate.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "find": "    points || (count > 1 && volatile)\n",
+          "replace": "    points || volatile\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "function": "stands_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_subquery_matched_by": {
+      "defect": "Forgets an earlier match.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "find": "Some(equal) => matched || equal,",
+          "replace": "Some(equal) => equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "function": "matched_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_subquery_writes_out": {
+      "defect": "Writes out a list with a subquery in it.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "find": "    plain && differs\n",
+          "replace": "    differs\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "function": "writes_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_subquery_joins_once": {
+      "defect": "Joins a correlated subquery once.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "find": "    scalar && arguments == 0\n",
+          "replace": "    scalar\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "function": "joins_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_subquery_constructs_row": {
+      "defect": "Takes a quoted name for the constructor.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "find": "    parts == 1 && !quoted && row\n",
+          "replace": "    parts == 1 && row\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "function": "constructs_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_subquery_modified": {
+      "defect": "Misses the units of an argument.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "find": "clauses.distinct || clauses.units || clauses.order_by {",
+          "replace": "clauses.distinct || clauses.order_by {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "function": "modified",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_subquery_looks_up": {
+      "defect": "Looks up keys of a type that no index holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "find": "lookup.parameter && lookup.key && lookup.indexed\n",
+          "replace": "lookup.parameter && lookup.key\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "function": "looks_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_subquery_leg_of": {
+      "defect": "Refuses an array that is NULL.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "find": "        Leg::Nothing\n",
+          "replace": "        Leg::Refused\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/subquery/subquery_step.rs",
+          "function": "leg_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_duty_swept": {
+      "defect": "Begins a cut after a page that appended nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+          "find": "{ Swept::Cut } else { Swept::Rest }",
+          "replace": "{ Swept::Cut } else { Swept::Cut }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+          "function": "swept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_duty_is_due": {
+      "defect": "Runs a duty before its delay has passed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+          "find": "Some(nanos) => nanos == 0,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+          "function": "is_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_duty_told": {
+      "defect": "Reports a failure after an end that was asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+          "find": "        Told::Vacated\n",
+          "replace": "        Told::Failed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_duty_offers_again": {
+      "defect": "Offers a publication whose lease has ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+          "find": "    waited < lease\n",
+          "replace": "    waited <= lease\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+          "function": "offers_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c06_duty_batches_in_flight": {
+      "defect": "Fills the pipeline without a seated log.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+          "find": "        None => 1,\n",
+          "replace": "        None => DEEPEST,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+          "function": "batches_in_flight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

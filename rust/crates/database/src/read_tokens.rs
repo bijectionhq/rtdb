@@ -1,5 +1,5 @@
 use rtdb_typed::summary_witness::SummaryWitness;
-use rtdb_typed::filter::{Filter, WitnessSelection};
+use rtdb_typed::filter::{Filter, Predicate, WitnessSelection};
 use std::sync::Arc;
 
 use {
@@ -18,6 +18,8 @@ use rtdb_typed::place_census::{Cursor as PlaceCensusCursor, PageToken as PlaceCe
 
 mod custody;
 use custody::AnswerCustody;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_tokens_step;
 
 /// A database's paging and claim evidence, bound to its [`TokenKeyRing`] port.
 #[derive(Clone)]
@@ -49,7 +51,7 @@ pub const MAX_OWNER_COUNTER_CURSOR_BYTES: usize = OwnerCounterCursor::MAX_SEALED
 
 impl TokenPayload for OwnerCounterCursor {
     const PURPOSE: &'static str = "rtdb.read/owner-counter-cursor/v2";
-    const MAX_BYTES: usize = rtdb_typed::model::MAX_KEY_BYTES + 192;
+    const MAX_BYTES: usize = read_tokens_step::counter_cursor_bytes(rtdb_typed::model::MAX_KEY_BYTES);
 
     fn invalid() -> rtdb_value::error::Anomaly {
         rtdb_value::error::Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Invalid owner counter cursor")
@@ -58,12 +60,14 @@ impl TokenPayload for OwnerCounterCursor {
 
 struct PendingDuesToken;
 
-pub const PENDING_DUES_TOKEN_OVERHEAD: usize = PendingDuesToken::MAX_SEALED_BYTES - PendingDuesToken::MAX_BYTES;
+pub const PENDING_DUES_TOKEN_OVERHEAD: usize =
+    read_tokens_step::sealing_overhead(PendingDuesToken::MAX_SEALED_BYTES, PendingDuesToken::MAX_BYTES);
 
 impl TokenPayload for PendingDuesToken {
     const PURPOSE: &'static str = "rtdb.read/pending-row-dues/v1";
-    const MAX_BYTES: usize = 2 * rtdb_history::row_deadline::MAX_ROW_DEADLINE_KEY_BYTES
-        + 4 * rtdb_typed::model::MAX_NAME_BYTES + 256;
+    const MAX_BYTES: usize = read_tokens_step::dues_handle_bytes(
+        rtdb_history::row_deadline::MAX_ROW_DEADLINE_KEY_BYTES, rtdb_typed::model::MAX_NAME_BYTES,
+    );
 
     fn invalid() -> rtdb_value::error::Anomaly {
         rtdb_value::error::Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Invalid pending row dues handle")
@@ -79,7 +83,19 @@ impl TokenPayload for ReservationConflictToken {
     }
 }
 
+/// The footprint of a guard over a predicate. One that asks for a membership has none that a predicate states.
+fn predicate_footprint(predicate: &Predicate) -> Result<Footprint> {
+    let resolved = predicate.literal_union();
+    let predicate = resolved.as_ref().unwrap_or(predicate);
+    if predicate.has_membership() { return Err(ReservationConflictToken::invalid()); }
+    Ok(Footprint::Predicate(predicate.clone()))
+}
+
 impl ReadTokens {
+    fn is_own(&self, database: [u8; 16]) -> bool {
+        read_tokens_step::is_own(u128::from_be_bytes(database), self.database_id.as_u128())
+    }
+
     pub async fn open_pending_dues(&self, token: &[u8]) -> Result<Vec<u8>> {
         let payload = tokens::open_read_token::<PendingDuesToken>(self.database_id, self.keys.as_ref(), token).await?;
         Ok(payload.to_vec())
@@ -137,7 +153,7 @@ impl ReadTokens {
 
     /// Seal the finest cover that fits. The entire place scope is the last fallback.
     pub async fn seal_witness(&self, evidence: &WitnessEvidence<WitnessSelection, SummaryWitness>) -> Result<Option<Vec<u8>>> {
-        if evidence.cut().basis.database_id() != *self.database_id.as_bytes() {
+        if !self.is_own(evidence.cut().basis.database_id()) {
             return Err(DerivedReadToken::invalid());
         }
         let Some(payload) = evidence.encode()? else { return Ok(None); };
@@ -206,7 +222,7 @@ impl ReadTokens {
     pub(crate) async fn seal_answer(
         &self, admission: &mut rtdb_unit_store::ephemeral::WitnessBatch, evidence: &RecordedAnswer,
     ) -> Result<AnswerObservation> {
-        if evidence.witness().cut().basis.database_id() != *self.database_id.as_bytes() {
+        if !self.is_own(evidence.witness().cut().basis.database_id()) {
             return Err(AnswerReadToken::invalid());
         }
         let (handle, body, recipe) = evidence.record_parts()?;
@@ -228,12 +244,7 @@ impl ReadTokens {
         }
         let footprint = match guard {
             Guard::Global { .. } => return Err(ReservationConflictToken::invalid()),
-            Guard::Absent { predicate } | Guard::Unchanged { predicate, .. } => {
-                let resolved = predicate.literal_union();
-                let predicate = resolved.as_ref().unwrap_or(predicate);
-                if predicate.has_membership() { return Err(ReservationConflictToken::invalid()); }
-                Footprint::Predicate(predicate.clone())
-            }
+            Guard::Absent { predicate } | Guard::Unchanged { predicate, .. } => predicate_footprint(predicate)?,
             Guard::Witnessed { sealed } => {
                 let witness = self.open_witness(sealed, evidence.incarnation, scope).await?;
                 Footprint::Signed { predicate: witness.selection().predicate(), dependency: witness.footprint().clone() }
@@ -269,12 +280,12 @@ impl ReadTokens {
             return Err(ReservationConflictToken::invalid());
         }
         let footprint = Footprint::decode_all(bytes).map_err(rtdb_tx::transact::reservation_refused)?;
-        if footprint.len() != 1 { return Err(ReservationConflictToken::invalid()); }
+        if !read_tokens_step::is_decided(footprint.len()) { return Err(ReservationConflictToken::invalid()); }
         Ok(AfterConflict::admitted(evidence, footprint))
     }
 
     pub async fn seal_section_cursor(&self, cursor: &SectionCursor) -> Result<Vec<u8>> {
-        if cursor.cut.database_id() != *self.database_id.as_bytes() { return Err(SectionCursorToken::invalid()); }
+        if !self.is_own(cursor.cut.database_id()) { return Err(SectionCursorToken::invalid()); }
         let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
         let token = issuer.seal_read_token::<SectionCursorToken>(&cursor.encode()?)?;
         issuer.check_readable().await?;
@@ -282,7 +293,7 @@ impl ReadTokens {
     }
 
     pub(crate) async fn seal_place_census_cursor(&self, cursor: &PlaceCensusCursor) -> Result<Vec<u8>> {
-        if cursor.cut.basis.database_id() != *self.database_id.as_bytes() { return Err(PlaceCensusPageToken::invalid()); }
+        if !self.is_own(cursor.cut.basis.database_id()) { return Err(PlaceCensusPageToken::invalid()); }
         let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
         let token = issuer.seal_read_token::<PlaceCensusPageToken>(&cursor.encode())?;
         issuer.check_readable().await?;
@@ -345,7 +356,7 @@ impl ReadTokenIssuer {
 mod tests {
     use super::*;
     use rtdb_keys::tokens::{SealingTokenKey, TokenKeyMaterial};
-    use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName};
+    use rtdb_typed::{filter::ValidSelect, model::TableName};
 
     struct Key;
 

@@ -25,6 +25,9 @@ use super::{
 };
 use crate::{PoolLogs, databases::WriterDatabases, lifecycle::desk::GenesisDatabase};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod barrier_step;
+
 /// The fixed region pair and history root every barrier of this Cell names.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BarrierPlacement {
@@ -103,7 +106,8 @@ impl WitnessBarriers {
         databases: Arc<dyn WriterDatabases>, records: ControlRecords, holders: Arc<dyn ImageHolders>, clock: Arc<dyn KeeperClock>,
     ) -> Result<Self> {
         let BarrierPlacement { source_region, partner_region, root } = &placement;
-        if source_region.is_empty() || source_region == partner_region || root.is_empty() || root.ends_with('/') {
+        let same_region = source_region == partner_region;
+        if !barrier_step::placement_stands(source_region.is_empty(), same_region, root.is_empty(), root.ends_with('/')) {
             return Err(fault("A recovery barrier needs two distinct regions and a literal history root"));
         }
         Ok(Self { witness, cell, placement, logs, databases, records, holders, clock })
@@ -159,8 +163,10 @@ impl WitnessBarriers {
     }
 
     async fn stands(&self, db: Db) -> Result<bool> {
-        let Some(log) = self.logs.routed(db).await? else { return Ok(!self.unborn(db).await?) };
-        Ok(!matches!(observe(&log).await?.head.value, Head::End { .. }))
+        let Some(log) = self.logs.routed(db).await? else {
+            return Ok(barrier_step::still_stands(false, self.unborn(db).await?));
+        };
+        Ok(barrier_step::still_stands(matches!(observe(&log).await?.head.value, Head::End { .. }), false))
     }
 
     /// Whether the birth record of `db`, which no route names, has no database behind it. The head slot in the pool of the birth
@@ -193,17 +199,7 @@ impl WitnessBarriers {
             return Ok(cut);
         }
         let refresh = self.holders.refresh_park(db, head.head.version.0).await;
-        // The reply can be lost after parking, or a candidate can decline before seating. Only the
-        // Cold head that is actually present may still contribute an eligible certificate.
-        let Some(log_after) = self.logs.routed(db).await? else { return Err(uncertifiable(db, Uncertifiable::Unrouted)) };
-        if log_after.db != log.db {
-            return Err(uncertifiable(db, Uncertifiable::Parked));
-        }
-        let head = observe(&log_after).await?;
-        let view = self.witness.view(self.cell.as_str(), &[db.0]).await?;
-        let held = self.reusable_park(db, &head, &view).await?;
-        let serves = if held.is_some() { Held::Serves { due: false } } else { Held::Nothing };
-        if let (Park::Keep, Some(cut)) = (park_refreshed(serves), held) {
+        if let Some(cut) = self.refreshed_park(db, log).await? {
             if let Err(error) = &refresh {
                 tracing::warn!(
                     cell = %self.cell.as_str(), database = %db.0, code = %error.code.name,
@@ -214,6 +210,24 @@ impl WitnessBarriers {
         }
         refresh?;
         Err(uncertifiable(db, Uncertifiable::Parked))
+    }
+
+    /// The certified image of a parked database after its refresh.
+    /// The reply can be lost after parking, or a candidate can decline before seating. Only the
+    /// Cold head that is actually present may still contribute an eligible certificate.
+    async fn refreshed_park(&self, db: Db, log: &DatabaseLog) -> Result<Option<DatabaseCut>> {
+        let Some(log_after) = self.logs.routed(db).await? else { return Err(uncertifiable(db, Uncertifiable::Unrouted)) };
+        if log_after.db != log.db {
+            return Err(uncertifiable(db, Uncertifiable::Parked));
+        }
+        let head = observe(&log_after).await?;
+        let view = self.witness.view(self.cell.as_str(), &[db.0]).await?;
+        let held = self.reusable_park(db, &head, &view).await?;
+        let serves = if held.is_some() { Held::Serves { due: false } } else { Held::Nothing };
+        Ok(match park_refreshed(serves) {
+            Park::Keep => held,
+            Park::Refresh | Park::Uncovered => None,
+        })
     }
 
     /// Whether the park image names an open erase of whole rows that has its receipt now. No import accepts that image, and one
@@ -232,7 +246,7 @@ impl WitnessBarriers {
         let Some(park) = park_binding(db, head) else { return Ok(None) };
         let Some(cut) = self.witness.parked_cut(self.cell.as_str(), &park).await? else { return Ok(None) };
         let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&head.head).map_err(rtdb_log::log_error)?;
-        Ok((cut.covered_version >= floor.position && reusable(&cut, view)).then_some(cut))
+        Ok((barrier_step::reaches_floor(cut.covered_version, floor.position) && reusable(&cut, view)).then_some(cut))
     }
 }
 
@@ -262,8 +276,9 @@ fn reusable(cut: &DatabaseCut, view: &CellRecoveryView) -> bool {
 
 fn rotation_due(cut: &DatabaseCut, view: &CellRecoveryView) -> bool {
     view.live_buckets.iter().any(|live| {
-        live.bucket.database == cut.bucket.database && live.bucket.class == cut.bucket.class
-            && live.bucket.epoch > cut.bucket.epoch && live.bucket.start <= view.now && view.now < live.bucket.expires_at
+        let (bucket, held) = (&live.bucket, &cut.bucket);
+        let same_line = bucket.database == held.database && bucket.class == held.class;
+        barrier_step::takes_over(same_line, bucket.epoch.get(), held.epoch.get(), bucket.start.0, view.now.0, bucket.expires_at.0)
     })
 }
 
@@ -296,7 +311,7 @@ impl BarrierReservation for WitnessBarriers {
     async fn accepted(&self, cell: &str, cuts: &[DatabaseCut]) -> Result<BTreeSet<uuid::Uuid>> {
         let databases: Vec<_> = cuts.iter().map(|cut| cut.bucket.database).collect();
         let view = self.witness.view(cell, &databases).await?;
-        Ok(cuts.iter().filter(|cut| cut.open_erase.is_none() && reusable(cut, &view)).map(|cut| cut.bucket.database).collect())
+        Ok(cuts.iter().filter(|cut| barrier_step::is_importable(cut.open_erase.is_some(), reusable(cut, &view))).map(|cut| cut.bucket.database).collect())
     }
 
     async fn unlisted(&self, cell: &str, known: &BTreeSet<uuid::Uuid>) -> Result<BTreeSet<uuid::Uuid>> {
@@ -304,14 +319,11 @@ impl BarrierReservation for WitnessBarriers {
         let mut unlisted = BTreeSet::new();
         for db in self.records.named_databases(&self.cell).await? {
             if known.contains(&db.0) { continue; }
-            match self.stands(db).await {
-                Ok(true) => { unlisted.insert(db.0); }
-                Ok(false) => {}
-                Err(error) => {
-                    tracing::warn!(cell, database = %db.0, code = %error.code.name, "a database without a recovery image can't be read, so it counts as one");
-                    unlisted.insert(db.0);
-                }
+            let stands = self.stands(db).await;
+            if let Err(error) = &stands {
+                tracing::warn!(cell, database = %db.0, code = %error.code.name, "a database without a recovery image can't be read, so it counts as one");
             }
+            if barrier_step::is_owed_an_image(stands.ok()) { unlisted.insert(db.0); }
         }
         Ok(unlisted)
     }

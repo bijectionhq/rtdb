@@ -16,6 +16,10 @@ use rtdb_store::register::{Cell, Db};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod births_step;
+
 pub(crate) struct ControlKeyBirths {
     control: Arc<ControlLifecycleClient>,
     records: ControlRecords,
@@ -33,8 +37,9 @@ impl ControlKeyBirths {
     }
 
     async fn directory(&self, database: Db) -> Result<ReceiptDirectory> {
-        let route = self.records.read_route(&self.cell, database).await?.ok_or_else(unknown)?;
-        if route.value.pool.as_str() != self.log.scope.pool.name.as_str() { return Err(unknown()); }
+        let route = self.records.read_route(&self.cell, database).await?;
+        let here = route.map(|route| route.value.pool.as_str() == self.log.scope.pool.name.as_str());
+        if !births_step::is_confirmed(here) { return Err(unknown()); }
         self.opener.receipt_directory(self.log.database(database.0)).await
     }
 
@@ -83,11 +88,9 @@ impl ControlKeyBirths {
     async fn disclosure(&self, principal: &Principal, birth: &ReceiptBirth) -> Result<ReaderScope> {
         let db = birth.database();
         let binding = self.records.binding(&self.cell, db).await?.ok_or_else(unknown)?;
-        if !binding.access.admits(principal.tenant_member())
-            || birth.feed_key() != rtdb_log::feed_key::at_birth(&binding.birth.feed_key, db.0)
-        {
-            return Err(unknown());
-        }
+        let feed = rtdb_log::feed_key::at_birth(&binding.birth.feed_key, db.0);
+        let same_birth = births_step::same_bytes(birth.feed_key(), &feed);
+        if !births_step::may_tell(binding.access.admits(principal.tenant_member()), same_birth) { return Err(unknown()); }
         if let Some(capability) = principal.capability() {
             let permit = capability.authorize_database(
                 self.log.scope.pool.name.as_str(), db.0.into_bytes(), birth.feed_key(), binding.access.explicit_ceilings(),
@@ -115,6 +118,29 @@ impl ControlKeyBirths {
             if permit.reader_scope() != scope { return Err(unknown()); }
         }
         Ok(())
+    }
+
+    /// A receipt is told only where the key still has the binding that it was read under, and the principal the same scope,
+    /// also at the `successor` of a lost birth.
+    async fn require_unchanged(
+        &self, principal: &Principal, key: &RetryIdentity, birth: &ReceiptBirth, successor: Option<Db>, scope: &ReaderScope,
+    ) -> Result<()> {
+        let again = self.control.original_receipt_birth(self.caller(principal)?, key).await?;
+        if !births_step::is_confirmed(again.map(|again| again == *birth)) { return Err(unknown()); }
+        if self.disclosure(principal, birth).await? != *scope { return Err(unknown()); }
+        if let Some(successor) = successor { self.require_successor_access(principal, successor, scope).await?; }
+        Ok(())
+    }
+}
+
+/// The labels that a receipt lookup is held to under `scope`, or `None` where it sees every row.
+fn shown_labels<'a>(
+    scope: &'a ReaderScope, public: &'a rtdb_value::labels::LabelScope,
+) -> Option<&'a rtdb_value::labels::LabelScope> {
+    match scope {
+        ReaderScope::Unrestricted => None,
+        ReaderScope::Scoped { labels } => Some(labels),
+        ReaderScope::PublicOnly => Some(public),
     }
 }
 
@@ -174,18 +200,19 @@ impl ControlKeyBirths {
     ) -> std::result::Result<KeyOrigin, Unserved> {
         let database = Db(Uuid::from_bytes(database));
         let existing = self.bound(principal, key).await?;
-        if existing.as_ref().is_some_and(|birth| birth.database() != database) {
+        if births_step::differs(existing.as_ref().map(|birth| birth.database() == database)) {
             return Ok(origin(existing.as_ref(), database, None));
         }
         // Control judges it again. Here the lookup has just shown that no request ran under this key, so the refusal is definite.
-        if let (None, Some(horizon)) = (&existing, key.horizon()) {
-            rtdb_tx::ledger::admit_binding(horizon, rtdb_value::timestamp::Timestamp(self.wall.now().as_micros()))
+        if let Some(horizon) = births_step::judged_horizon(existing.is_some(), key.horizon().map(|horizon| horizon.0)) {
+            rtdb_tx::ledger::admit_binding(rtdb_value::timestamp::Timestamp(horizon), rtdb_value::timestamp::Timestamp(self.wall.now().as_micros()))
                 .map_err(Anomaly::from)?;
         }
         let current = self.current(principal, database, anchor).await.map_err(|_| unknown())?;
         let original = self.control.bind_original_receipt_birth(self.caller(principal)?, key, current.clone()).await?;
         require_incarnation(&original, current.namespace())?;
-        if original.database() == database && original.feed_key() == current.feed_key() {
+        let same_feed = births_step::same_bytes(original.feed_key(), current.feed_key());
+        if births_step::binds_here(original.database() == database, same_feed) {
             require_anchor(&original, current.anchor())?;
         }
         Ok(origin(Some(&original), database, Some(current.feed_key())))
@@ -229,11 +256,7 @@ impl KeyBirths for ControlKeyBirths {
         let scope = self.disclosure(principal, &birth).await?;
         let lost = self.log.loss_chain(birth.database().0).await?;
         let public = rtdb_value::labels::LabelScope::default();
-        let labels = match &scope {
-            ReaderScope::Unrestricted => None,
-            ReaderScope::Scoped { labels } => Some(labels),
-            ReaderScope::PublicOnly => Some(&public),
-        };
+        let labels = shown_labels(&scope, &public);
         // The directory judges the key against its witnessed time before it reads the row, so an expired key is refused
         // here and a miss is never a collected receipt.
         let (history, found) = if let Some(chain) = &lost {
@@ -250,12 +273,7 @@ impl KeyBirths for ControlKeyBirths {
             let history = require_history(original, directory.position(), &birth)?;
             (history, directory.lookup(key, birth.namespace(), birth.anchor(), labels).await?)
         };
-        if self.control.original_receipt_birth(self.caller(principal)?, key).await?.as_ref() != Some(&birth)
-            || self.disclosure(principal, &birth).await? != scope
-        {
-            return Err(unknown());
-        }
-        if let Some(chain) = &lost { self.require_successor_access(principal, Db(chain.successor()), &scope).await?; }
+        self.require_unchanged(principal, key, &birth, lost.as_ref().map(|chain| Db(chain.successor())), &scope).await?;
         Ok(match found {
             Some(receipt) => OriginalReceipt::Recorded(receipt.into_answer()),
             None => OriginalReceipt::Missed(history),

@@ -16,6 +16,9 @@ use uuid::Uuid;
 use super::{edits::{Does, first_within, lies_within, may_consume, may_edit}, enrolled::Enrolled, OwedWork, ReactionAddress, AdmittedInterest, ReactionInterest, ReactionLaneMutation, ReactionMutation, require_stock};
 use crate::{changes::{LossReason, Lost, LostHistory, LostTo, lanes::{LaneCount, stale_layout}}, submit::Mutation};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decision_step;
+
 /// The bounded enrollment view at the owner predecessor, with its matching index.
 #[derive(Clone, Default)]
 pub struct ReactionRegistry {
@@ -52,7 +55,9 @@ impl ReactionRegistry {
 
     /// Wakes whoever `lost` is told to. Its wake covers what is lost, so `decision` is that of the last version lost.
     pub fn tell(&self, lost: &Lost, decision: &mut ReactionDecision) -> Result<()> {
-        if lost.what.through != decision.version() { return Err(invalid("A loss is told at the last version that it covers")); }
+        if !decision_step::told_at_its_end(lost.what.through.0, decision.version().0) {
+            return Err(invalid("A loss is told at the last version that it covers"));
+        }
         let address = match &lost.to {
             LostTo::Lane(address) => address.clone(),
             LostTo::Enrollment(id) => {
@@ -281,7 +286,7 @@ impl ReactionSlotEdit {
     /// other wake.
     fn require_settled(&self, slots: &Slots) -> Result<()> {
         let Some((event, through)) = self.consumed else { return Ok(()) };
-        if !slots.get(REACTION_PURPOSE).is_some_and(|slot| slot.is_pending_event(event)) { return Ok(()); }
+        if !decision_step::is_awaited(slots.get(REACTION_PURPOSE).map(|slot| slot.is_pending_event(event))) { return Ok(()); }
         LostHistory::owed_by_enrollment(slots).map_or(Ok(()), |owed| owed.require_settled_by(through))
     }
 }
@@ -316,7 +321,7 @@ impl InterestIndex {
             table.ordered.push(interest);
         }
         for table in tables.values_mut() {
-            table.ordered.sort_unstable_by_key(|interest| (interest.range.map_or(0, KeyHashRange::start), interest.id));
+            table.ordered.sort_unstable_by_key(|interest| (decision_step::sweep_start(interest.range.map(KeyHashRange::start)), interest.id));
         }
         Ok(Self(tables))
     }
@@ -362,8 +367,8 @@ impl InterestIndex {
         for (table, place) in places {
             let Some(interests) = self.0.get(table) else { continue; };
             for interest in &interests.ordered {
-                if interests.enrolled.precedes(&interest.id.into(), at)
-                    || interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }
+                let admits = interest.members.as_ref().map(|members| members.admits(place));
+                if !decision_step::sees_change(interests.enrolled.precedes(&interest.id.into(), at), admits) { continue; }
                 decision.observe(ReactionAddress::new(table.clone(), place, interest.id).ok_or_else(invalid_key)?);
             }
         }

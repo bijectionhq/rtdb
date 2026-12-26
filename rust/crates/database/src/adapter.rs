@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_erasure::settlement::ErasureRecords;
+use rtdb_erasure::settlement::{CommittedErase, ErasureRecords, KeptErase, RetiredErase};
 use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_tx::publication::{Part, PartKey, PublicationId};
 use rtdb_typed::{held_losses::HeldLosses, submit::HistoryWindow};
@@ -16,6 +16,10 @@ use {
 };
 
 use super::DatabaseHandle;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod adapter_step;
+use adapter_step::Teller;
 
 fn adapter_answer(receipt: Receipt) -> AdapterReceipt {
     let receipt = receipt.into_answer();
@@ -39,6 +43,39 @@ pub(crate) struct RecordedErase {
     pub(crate) retired: Option<rtdb_typed::purge::ErasureState>,
 }
 
+fn unrecorded() -> Anomaly { Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this operation ordinal") }
+
+/// What a ledger entry says of the operation at `ordinal`.
+fn entry_answer(erase: Option<CommittedErase>, ordinal: u32) -> Result<RecordedErase> {
+    let held = erase.as_ref().map(|erase| erase.entry().erase_ordinals.contains(&ordinal));
+    if !adapter_step::is_recorded(held) { return Err(unrecorded()); }
+    Ok(RecordedErase { held_losses: erase.and_then(|erase| erase.entry().held_losses.get(&ordinal).cloned()), retired: None })
+}
+
+/// What the receipt of a retired erase says of the operation at `ordinal`.
+fn receipt_answer(mut retired: RetiredErase, ordinal: u32) -> Result<RecordedErase> {
+    if !adapter_step::is_recorded(Some(retired.erase_ordinals.contains(&ordinal))) { return Err(unrecorded()); }
+    Ok(RecordedErase { held_losses: retired.held_losses.remove(&ordinal), retired: Some(retired.state) })
+}
+
+/// The state of an erase and what the operation that was asked for took from the holds.
+type KeptState = (rtdb_typed::purge::ErasureState, Option<HeldLosses>);
+
+fn answers(ordinals: &BTreeSet<u32>, ordinal: Option<u32>) -> bool {
+    adapter_step::answers_ordinal(ordinal.map(|ordinal| ordinals.contains(&ordinal)))
+}
+
+fn losses_of(losses: &BTreeMap<u32, HeldLosses>, ordinal: Option<u32>) -> Option<HeldLosses> {
+    ordinal.and_then(|ordinal| losses.get(&ordinal).cloned())
+}
+
+/// What a last word says, where it answers for `ordinal`.
+fn last_word(last: RetiredErase, ordinal: Option<u32>) -> Option<KeptState> {
+    if !answers(&last.erase_ordinals, ordinal) { return None; }
+    let lost = losses_of(&last.held_losses, ordinal);
+    Some((last.state, lost))
+}
+
 /// One erase of an ancestor, as this database can still tell of it.
 pub(crate) struct InheritedErase {
     pub(crate) state: rtdb_typed::purge::ErasureState,
@@ -55,35 +92,45 @@ impl DatabaseHandle {
     pub(crate) async fn inherited_erase(
         &self, issuer: rtdb_value::coord::DatabaseId, position: u64, ordinal: Option<u32>,
     ) -> Result<Option<InheritedErase>> {
-        use rtdb_erasure::settlement::KeptErase;
         let site = self.writes.erase_site().await?;
         let records = ErasureRecords::new(&site.store, &site.domain, issuer.uuid(), site.masking_marks());
-        let asked = |ordinals: &std::collections::BTreeSet<u32>| ordinal.is_none_or(|ordinal| ordinals.contains(&ordinal));
-        let lost = |losses: &std::collections::BTreeMap<u32, HeldLosses>| ordinal.and_then(|ordinal| losses.get(&ordinal).cloned());
-        let (state, held_losses) = match records.kept(position).await? {
-            Some(KeptErase::Receipt(last) | KeptErase::Unproven(last)) if asked(&last.erase_ordinals) => (last.state, lost(&last.held_losses)),
-            Some(KeptErase::Entry(entry)) if asked(&entry.entry().erase_ordinals) => {
-                let erased = rtdb_value::coord::Cut::new(issuer.0, position);
-                // No pin of this head is one that the issuer took.
-                let state = match Self::live_erase_status(&site, &records, erased, |_| 0).await {
-                    // The entry can go between the two reads. What is left then speaks for the erase.
-                    Err(error) => match records.kept(position).await? {
-                        Some(KeptErase::Receipt(last) | KeptErase::Unproven(last)) => last.state,
-                        Some(KeptErase::Entry(_)) => return Err(error),
-                        None => return Ok(None),
-                    },
-                    Ok(state) => state,
-                };
-                (state, lost(&entry.entry().held_losses))
-            }
-            // The issuer's own records went with its region, and the image of this family can have brought the erase.
-            None => match records.carried(position, site.database).await? {
-                Some(carried) if asked(&carried.erase_ordinals) => (carried.state, lost(&carried.held_losses)),
-                Some(_) | None => return Ok(None),
-            },
-            Some(KeptErase::Receipt(_) | KeptErase::Unproven(_) | KeptErase::Entry(_)) => return Ok(None),
-        };
+        let Some((state, held_losses)) = Self::kept_state(&site, &records, issuer, position, ordinal).await? else { return Ok(None) };
         Ok(self.writes.births_from(issuer).await?.map(|births| InheritedErase { state, held_losses, births }))
+    }
+
+    /// What `records`, those of `issuer`, still say of its erase at `position`.
+    async fn kept_state(
+        site: &rtdb_writer::EraseSite, records: &ErasureRecords<'_>, issuer: rtdb_value::coord::DatabaseId, position: u64,
+        ordinal: Option<u32>,
+    ) -> Result<Option<KeptState>> {
+        match records.kept(position).await? {
+            Some(KeptErase::Receipt(last) | KeptErase::Unproven(last)) => Ok(last_word(last, ordinal)),
+            Some(KeptErase::Entry(entry)) if answers(&entry.entry().erase_ordinals, ordinal) => {
+                let state = Self::entry_state(site, records, issuer, position).await?;
+                Ok(state.map(|state| (state, losses_of(&entry.entry().held_losses, ordinal))))
+            }
+            Some(KeptErase::Entry(_)) => Ok(None),
+            // The issuer's own records went with its region, and the image of this family can have brought the erase.
+            None => Ok(records.carried(position, site.database).await?.and_then(|carried| last_word(carried, ordinal))),
+        }
+    }
+
+    /// The state of the erase that `issuer` has an entry for at `position`. The entry can go between two reads. What is left
+    /// then speaks for the erase.
+    async fn entry_state(
+        site: &rtdb_writer::EraseSite, records: &ErasureRecords<'_>, issuer: rtdb_value::coord::DatabaseId, position: u64,
+    ) -> Result<Option<rtdb_typed::purge::ErasureState>> {
+        let erased = rtdb_value::coord::Cut::new(issuer.0, position);
+        // No pin of this head is one that the issuer took.
+        let error = match Self::live_erase_status(site, records, erased, |_| 0).await {
+            Ok(state) => return Ok(Some(state)),
+            Err(error) => error,
+        };
+        match records.kept(position).await? {
+            Some(KeptErase::Receipt(last) | KeptErase::Unproven(last)) => Ok(Some(last.state)),
+            Some(KeptErase::Entry(_)) => Err(error),
+            None => Ok(None),
+        }
     }
 
     /// Only a recorded typed operation may be signed. The immutable archive replaces the ledger at retirement, and either
@@ -91,16 +138,10 @@ impl DatabaseHandle {
     pub(crate) async fn recorded_erase(&self, position: u64, ordinal: u32) -> Result<RecordedErase> {
         let site = self.writes.erase_site().await?;
         let records = erasure_records(&site);
-        let missing = || Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this operation ordinal");
         match records.committed(position).await {
-            Ok(Some(erase)) if erase.entry().erase_ordinals.contains(&ordinal) => Ok(RecordedErase {
-                held_losses: erase.entry().held_losses.get(&ordinal).cloned(), retired: None,
-            }),
-            Ok(_) => Err(missing()),
+            Ok(erase) => entry_answer(erase, ordinal),
             Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => {
-                let mut retired = records.retired(position).await?.ok_or(error)?;
-                if !retired.erase_ordinals.contains(&ordinal) { return Err(missing()); }
-                Ok(RecordedErase { held_losses: retired.held_losses.remove(&ordinal), retired: Some(retired.state) })
+                receipt_answer(records.retired(position).await?.ok_or(error)?, ordinal)
             }
             Err(error) => Err(error),
         }
@@ -254,22 +295,29 @@ impl DatabaseHandle {
         if let Some(retired) = records.retired(position).await? {
             return Ok(retired.state);
         }
-        match Self::live_erase_status(&site, &records, erased, |time| head.pins_before(time)).await {
-            Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => {
-                records.retired(position).await?.map(|retired| retired.state).ok_or(error)
-            }
-            Err(error) if error.code == crate::errors::UNKNOWN_ERASURE && position != 0 => {
-                use rtdb_writer::cut_evidence::PositionHolder;
-                let PositionHolder::Ancestor(issuer) = self.writes.position_holder(position).await? else { return Err(error) };
-                let inherited = match issuer {
-                    Some(issuer) => self.inherited_erase(issuer, position, None).await?,
-                    None => None,
-                };
-                inherited.map(|inherited| inherited.state).ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_ISSUED_BY_ANCESTOR,
-                    "An ancestor of this database wrote the position, and nothing that is kept says whether it erased there"))
-            }
-            outcome => outcome,
+        let error = match Self::live_erase_status(&site, &records, erased, |time| head.pins_before(time)).await {
+            Ok(state) => return Ok(state),
+            Err(error) => error,
+        };
+        let (retired, unknown) =
+            (error.code == rtdb_erase_ledger::errors::ERASE_RETIRED, error.code == crate::errors::UNKNOWN_ERASURE);
+        match adapter_step::teller(retired, unknown, position) {
+            Teller::Archive => records.retired(position).await?.map(|retired| retired.state).ok_or(error),
+            Teller::Ancestor => self.ancestor_erase_status(position, error).await,
+            Teller::Nobody => Err(error),
         }
+    }
+
+    /// The state of the erase at a position that an ancestor wrote. `refused` stands where this database wrote it itself.
+    async fn ancestor_erase_status(&self, position: u64, refused: Anomaly) -> Result<rtdb_typed::purge::ErasureState> {
+        use rtdb_writer::cut_evidence::PositionHolder;
+        let PositionHolder::Ancestor(issuer) = self.writes.position_holder(position).await? else { return Err(refused) };
+        let inherited = match issuer {
+            Some(issuer) => self.inherited_erase(issuer, position, None).await?,
+            None => None,
+        };
+        inherited.map(|inherited| inherited.state).ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_ISSUED_BY_ANCESTOR,
+            "An ancestor of this database wrote the position, and nothing that is kept says whether it erased there"))
     }
 
     /// The state of the erase at `erased` from the records of its issuer, which is the database of `site` or an ancestor of it.

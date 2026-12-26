@@ -6,11 +6,14 @@
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod message_step;
+
 /// The count that these messages state of their lists, because an empty list there means less duty or more right.
 macro_rules! listed {
     ($($message:ident { $($list:ident),* }, $field:literal;)*) => {$(
         impl $message {
-            fn entries(&self) -> u64 { (0 $(+ self.$list.len())*) as u64 }
+            fn entries(&self) -> u64 { [$(self.$list.len()),*].into_iter().fold(0, crate::message_step::with_list) }
 
             /// The message with the count of its lists. Its sender calls this last.
             pub fn counted(mut self) -> Self {
@@ -54,7 +57,9 @@ pub mod data {
             ($message:ident) => {
                 impl $message {
                     /// The sender states this count after adding the last guard, fence claim or global expectation.
-                    pub fn held_conditions(&self) -> u64 { (self.guards.len() + self.fence_claims.len() + self.expect_global.len()) as u64 }
+                    pub fn held_conditions(&self) -> u64 {
+                        crate::message_step::conditions(self.guards.len(), self.fence_claims.len(), self.expect_global.len())
+                    }
                 }
             };
         }
@@ -170,23 +175,24 @@ pub mod data {
         impl Refusal {
             /// Construct a wire refusal with an explicit non-unspecified effect.
             pub fn new(reason: refusal::Reason, effect: RefusalEffect) -> Self {
-                Self {
-                    reason: Some(reason),
-                    recorded_cut: None,
-                    effect: refusal::Effect::from(effect).into(),
-                    work: Vec::new(),
-                    edep_evidence: None,
-                    registry_owners: Vec::new(),
-                    appended_nothing: false,
-                }
+                Self::said(reason, None, effect == RefusalEffect::MayHaveApplied)
             }
 
             /// Construct a durably recorded Submit refusal (DEFINITE: no mutation applied).
             pub fn recorded(cut: Cut, reason: refusal::Reason) -> Self {
+                Self::said(reason, Some(cut), false)
+            }
+
+            fn said(reason: refusal::Reason, recorded_cut: Option<Cut>, uncertain: bool) -> Self {
+                let effect = if crate::message_step::may_have_applied(recorded_cut.is_some(), uncertain) {
+                    RefusalEffect::MayHaveApplied
+                } else {
+                    RefusalEffect::NotApplied
+                };
                 Self {
                     reason: Some(reason),
-                    recorded_cut: Some(cut),
-                    effect: refusal::Effect::NotApplied.into(),
+                    recorded_cut,
+                    effect: refusal::Effect::from(effect).into(),
                     work: Vec::new(),
                     edep_evidence: None,
                     registry_owners: Vec::new(),

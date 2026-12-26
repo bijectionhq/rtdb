@@ -21,6 +21,8 @@ mod cut_slot;
 mod decisions;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod desk_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod duty_step;
 mod erase_hold;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod inquiry;
@@ -61,6 +63,7 @@ use cut_attempt::{CheckpointWork, CutIntake, checkpoint_intake};
 use cut_slot::cut_phase;
 use decisions::resolve_prefetched;
 pub(in crate::pipeline) use decisions::fewer_rows;
+use duty_step::{Swept, Told};
 use maintenance_authority::MaintenancePermit;
 use stages::{AppliedGroup, LoggedGroup};
 pub(in crate::pipeline) use stages::Unsent;
@@ -921,12 +924,16 @@ impl WriterHandle {
     /// What the writer last published. A writer whose actor a panic ended holds no seat, whatever it published last.
     pub fn status(&self) -> WriterStatus {
         let status = self.status.borrow().clone();
-        if !self.actor_gone() { return status; }
-        let mut status = status.without_actor();
-        if !self.ended.load(std::sync::atomic::Ordering::Acquire) {
-            status.failure.get_or_insert_with(pipeline_closed);
+        let gone = self.actor_gone();
+        match duty_step::told(gone, self.ended.load(std::sync::atomic::Ordering::Acquire)) {
+            Told::Published => status,
+            Told::Vacated => status.without_actor(),
+            Told::Failed => {
+                let mut status = status.without_actor();
+                status.failure.get_or_insert_with(pipeline_closed);
+                status
+            }
         }
-        status
     }
 
     /// Whether the actor is gone. It alone holds the sender of the status.
@@ -1737,7 +1744,7 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
 fn prepare_again(error: Anomaly, waited: std::time::Duration) -> Result<()> {
     let moved = Kind::Conflict(ConflictKind::PublicationMoved { cause: rtdb_value::error::PublicationMoveCause::Root });
     if !error.is(&moved) { return Err(error); }
-    if waited < WRITER_UPLOAD_LEASE { return Ok(()); }
+    if duty_step::offers_again(waited.as_nanos(), WRITER_UPLOAD_LEASE.as_nanos()) { return Ok(()); }
     Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
         "The ordered prefix moved under the publication for a whole upload lease. Replan at a fresh root"))
 }
@@ -1959,22 +1966,23 @@ impl CutSubmissionKind {
             | Submission::IdleOwnerTime { .. }
             | Submission::ReceiptWitness { .. } => Self::BarrierAfterCut,
             Submission::Write(work) if work.request.uses_erasure() => Self::ErasureWrite,
-            Submission::Control(control)
-                if matches!(
-                    control.as_ref(),
-                    ports::WriterControl::RaiseFloor { .. }
-                        | ports::WriterControl::ReclaimKeys(_)
-                        | ports::WriterControl::ReplaceDamagedRoot { .. }
-                        | ports::WriterControl::ApplyLineageMasks(_)
-                        | ports::WriterControl::FinishErases(_)
-                        | ports::WriterControl::SettleLeftHold(_)
-                ) =>
-            {
-                Self::CheckpointSensitiveControl
-            }
+            Submission::Control(control) if edits_checkpoint(control) => Self::CheckpointSensitiveControl,
             _ => Self::Other,
         }
     }
+}
+
+/// Whether a control changes what a checkpoint in progress reads.
+fn edits_checkpoint(control: &ports::WriterControl) -> bool {
+    matches!(
+        control,
+        ports::WriterControl::RaiseFloor { .. }
+            | ports::WriterControl::ReclaimKeys(_)
+            | ports::WriterControl::ReplaceDamagedRoot { .. }
+            | ports::WriterControl::ApplyLineageMasks(_)
+            | ports::WriterControl::FinishErases(_)
+            | ports::WriterControl::SettleLeftHold(_)
+    )
 }
 
 /// Owns the in-flight flush cut and the derived publications waiting for it to finish.
@@ -2101,12 +2109,12 @@ impl WriterCore {
 }
 
 impl Submission {
-    /// Draining an earlier cut can lose the prefix. Withdrawal and recovery must still run.
-    fn admit_maintenance(self, database: &WriterCore) -> Option<Self> {
+    /// What an unsettled prefix makes of the submission.
+    fn maintenance_class(&self) -> plan_step::MaintenanceClass {
         use ports::{AfterCutControl as After, WriterControl as Control};
-        use plan_step::{MaintenanceClass, MaintenanceDecision};
+        use plan_step::MaintenanceClass;
 
-        let class = match &self {
+        match self {
             Self::Flush(_) | Self::Park(_) => MaintenanceClass::SettledRequired,
             Self::Control(control) => match control.as_ref() {
                 Control::JobRoot(_) => MaintenanceClass::JobRoot,
@@ -2119,7 +2127,15 @@ impl Submission {
                 _ => MaintenanceClass::Immediate,
             },
             _ => MaintenanceClass::Immediate,
-        };
+        }
+    }
+
+    /// Draining an earlier cut can lose the prefix. Withdrawal and recovery must still run.
+    fn admit_maintenance(self, database: &WriterCore) -> Option<Self> {
+        use ports::WriterControl as Control;
+        use plan_step::{MaintenanceClass, MaintenanceDecision};
+
+        let class = self.maintenance_class();
         let settled = match class {
             MaintenanceClass::Immediate => Ok(()),
             _ => database.settled_prefix().map(|_| ()),
@@ -2254,6 +2270,29 @@ impl Writer {
     }
 }
 
+/// `due`, or the later time to which a failed attempt put it off.
+fn not_before(due: Tick, retry: Option<Tick>) -> Tick {
+    retry.map_or(due, |retry| due.max(retry))
+}
+
+/// The family hold that the writer has, and when it ends for want of use.
+async fn hold_due(gate: Option<Arc<HoldGate>>, retry: Option<Tick>) -> Option<(Arc<HoldGate>, Tick)> {
+    let gate = gate?;
+    let idle = gate.idle_deadline().await?;
+    Some((gate, not_before(idle, retry)))
+}
+
+/// When the rows in memory are old enough for a flush cut of their own.
+fn idle_cut_due(database: &WriterCore, cut_active: bool, retry: Option<Tick>) -> Option<Tick> {
+    let prefix = database.settled_prefix().ok();
+    if !plan_step::allows_idle_cut(cut_active, database.options.flush_max_age != std::time::Duration::ZERO, prefix.is_some()) {
+        return None;
+    }
+    let now = database.monotonic().now();
+    let delay = prefix?.idle_delay(Timestamp(database.options.wall.now().as_micros()))?;
+    now.checked_add(delay).map(|deadline| not_before(deadline, retry))
+}
+
 impl WriterDesk {
     fn of(writer: Writer) -> Self {
         let Writer { database, status, input, controls } = writer;
@@ -2293,29 +2332,12 @@ impl WriterDesk {
         } = self;
         revocations.bind(database);
         let hold_gate = database.seat.phase.writer().and_then(|writer| writer.hold_gate.clone());
-        let hold = match hold_gate {
-            Some(gate) => {
-                let idle = gate.idle_deadline().await;
-                idle.map(|idle| (gate, hold_retry.map_or(idle, |retry| idle.max(retry))))
-            }
-            None => None,
-        };
+        let hold = hold_due(hold_gate, *hold_retry).await;
         let monotonic = database.monotonic();
         let recovery = writer_recovery_schedule.sync(database.seat.phase.recovering(), monotonic.now())
             .or_else(|| database.unfinished_erase_due(monotonic.now()));
         let ship = database.db_log.seat().and_then(|seat| recovery_schedule.plan_next(seat, monotonic.now()));
-        let idle_cut = {
-            let prefix = database.settled_prefix().ok();
-            if plan_step::allows_idle_cut(
-                cuts.is_active(), database.options.flush_max_age != std::time::Duration::ZERO, prefix.is_some(),
-            ) && let Some(prefix) = prefix
-            {
-                let now = monotonic.now();
-                prefix.idle_delay(Timestamp(database.options.wall.now().as_micros()))
-                    .and_then(|delay| now.checked_add(delay))
-                    .map(|deadline| retry_cut.map_or(deadline, |retry| deadline.max(retry)))
-            } else { None }
-        };
+        let idle_cut = idle_cut_due(database, cuts.is_active(), *retry_cut);
         // A cut in flight is itself a step. Its end comes back here.
         let relief = if cuts.is_active() { None } else { database.next_relief(relief_schedule, monotonic.now()) };
         let seeding = database.bound_seed_delay();
@@ -2331,7 +2353,7 @@ impl WriterDesk {
         WriterEvent::Planned(Gates {
             cut: self.cuts.bar(),
             pressure: self.database.flush_pressure(),
-            seed_due: seeding.is_some_and(|delay| delay.is_zero()),
+            seed_due: duty_step::is_due(seeding.map(|delay| delay.as_nanos())),
         })
     }
 
@@ -2555,25 +2577,31 @@ impl WriterDesk {
                 self.begin_cut().await;
             }
             Upkeep::HoldLease => return self.end_idle_hold().await,
-            Upkeep::Expiry => match Box::pin(self.database.sweep_row_expiry_page()).await {
-                Ok(true) => self.begin_cut().await,
-                Ok(_) => {}
-                Err(error) => {
-                    tracing::warn!(code = %error.code.name, "The row expiry sweep will retry");
-                    self.database.defer_row_expiry();
-                }
+            Upkeep::Expiry => match duty_step::swept(self.expire_page().await) {
+                Swept::Cut => self.begin_cut().await,
+                Swept::Rest => {}
+                Swept::Retry => self.database.defer_row_expiry(),
             },
             Upkeep::Seeding => Box::pin(seed_bound(&mut self.database, &mut self.cuts.upload)).await,
-            Upkeep::Reclaim => match Box::pin(self.database.reclaim_bound_page()).await {
-                Ok(true) => self.begin_cut().await,
-                Ok(_) => {}
-                Err(error) => {
-                    tracing::warn!(code = %error.code.name, "The reclamation of ended bounds will retry");
-                    self.database.defer_bound_reclaim();
-                }
+            Upkeep::Reclaim => match duty_step::swept(self.reclaim_page().await) {
+                Swept::Cut => self.begin_cut().await,
+                Swept::Rest => {}
+                Swept::Retry => self.database.defer_bound_reclaim(),
             },
         }
         self.status.publish(&self.database);
+    }
+
+    /// Whether one page of the row expiry sweep appended, or `None` where it failed.
+    async fn expire_page(&mut self) -> Option<bool> {
+        Box::pin(self.database.sweep_row_expiry_page()).await
+            .inspect_err(|error| tracing::warn!(code = %error.code.name, "The row expiry sweep will retry")).ok()
+    }
+
+    /// Whether one page of the reclamation of ended bounds appended, or `None` where it failed.
+    async fn reclaim_page(&mut self) -> Option<bool> {
+        Box::pin(self.database.reclaim_bound_page()).await
+            .inspect_err(|error| tracing::warn!(code = %error.code.name, "The reclamation of ended bounds will retry")).ok()
     }
 
     async fn begin_cut(&mut self) {
@@ -2601,7 +2629,7 @@ impl WriterDesk {
                     control: pending.is_some(),
                     barrier: barrier.is_some(),
                     settled: database.settled_prefix().is_ok(),
-                    expiry: database.row_expiry_delay().is_some_and(|delay| delay.is_zero()),
+                    expiry: duty_step::is_due(database.row_expiry_delay().map(|delay| delay.as_nanos())),
                 }) {
                     match input.try_recv() {
                         Ok(Submission::Write(work)) if work.batchable() => {
@@ -2898,13 +2926,12 @@ async fn relieve_log(database: &mut WriterCore, slot: IdleSlot<'_>, step: Relief
 
 /// Runs one page of a bound's seeding, and begins a cut where the page appended and none is uploading.
 async fn seed_bound(database: &mut WriterCore, upload: &mut Option<CutTask>) {
-    match Box::pin(database.seed_bound_page()).await {
-        Ok(true) => if let Some(slot) = IdleSlot::of(upload) { start_cut(database, slot).await },
-        Ok(_) => {}
-        Err(error) => {
-            tracing::warn!(code = %error.code.name, "The seeding of a bound will retry");
-            database.defer_bound_seed();
-        }
+    let page = Box::pin(database.seed_bound_page()).await;
+    if let Err(error) = &page { tracing::warn!(code = %error.code.name, "The seeding of a bound will retry"); }
+    match duty_step::swept(page.ok()) {
+        Swept::Cut => if let Some(slot) = IdleSlot::of(upload) { start_cut(database, slot).await },
+        Swept::Rest => {}
+        Swept::Retry => database.defer_bound_seed(),
     }
 }
 
@@ -3100,6 +3127,18 @@ pub(super) enum DerivedClass {
     Materialize,
 }
 
+/// The deadline of an erase, or the least time where it cannot be read, so that its rewrite is due now.
+fn deadline_or_now(erase: rtdb_value::coord::Version, deadline: Result<Timestamp>) -> Timestamp {
+    deadline.unwrap_or_else(|error| {
+        tracing::error!(metric = "rtdb_erasure_deadline_unknown", erase = erase.0, code = %error.code.name,
+            "An erasure rewrite's deadline is unknown; it is admitted as due now");
+        Timestamp::MIN
+    })
+}
+
+/// Where the history that a cursor pin holds was enrolled first, which is `version` for a new one.
+fn enrolled_at(pin: &rtdb_fold_persisted::sections::HistoryPin, version: Version) -> Version { pin.original_at.unwrap_or(version) }
+
 impl DerivedClass {
     /// `rewrite` is what [`rtdb_maintenance::cap_rewrite`] answered for `record`.
     pub(super) fn of(
@@ -3107,16 +3146,11 @@ impl DerivedClass {
     ) -> Self {
         let publication = record.publication();
         let erase = publication.absorbs_erase.filter(|_| !record.is_derived());
-        let due = |erase: rtdb_value::coord::Version| deadline_of(erase).unwrap_or_else(|error| {
-            tracing::error!(metric = "rtdb_erasure_deadline_unknown", erase = erase.0, code = %error.code.name,
-                "An erasure rewrite's deadline is unknown; it is admitted as due now");
-            Timestamp::MIN
-        });
         match publication_turn::purpose_of(
             erase.is_some(), rewrite.map(|rewrite| matches!(rewrite, CapRewrite::First)),
             publication.horizon.is_some(), publication.tail.is_some(), publication.inputs.len(), publication.outputs.len(),
         ) {
-            Purpose::Erasure => Self::Erasure { deadline: erase.map_or(Timestamp::MIN, due) },
+            Purpose::Erasure => Self::Erasure { deadline: erase.map_or(Timestamp::MIN, |erase| deadline_or_now(erase, deadline_of(erase))) },
             Purpose::RestoreIndexes => Self::RestoreIndexes,
             Purpose::Compaction => Self::Compaction,
             Purpose::Horizon => Self::Horizon,
@@ -3645,8 +3679,8 @@ impl WriteView<'_> {
     /// A pipeline whose durable state is `state` captured at its own head, with nothing in flight.
     pub(super) fn pipeline_from(&self, state: &super::Committed) -> Result<SpeculativeHead> {
         let durable = TransactState::captured(state)?.with_legal_erasure_bound(self.database.options.legal_erasure_bound);
-        let depth = self.database.db_log.seat().and_then(|seat| seat.log.append_capacity())
-            .map_or(1, |capacity| capacity.pipeline_depth().get().clamp(1, 4));
+        let depth = duty_step::batches_in_flight(self.database.db_log.seat().and_then(|seat| seat.log.append_capacity())
+            .map(|capacity| capacity.pipeline_depth().get()));
         let erasures = Arc::clone(self.database.erasure_reader.require_reading()?.erasures());
         let mut pipeline = SpeculativeHead::new(
             durable, erasures, self.burst_capacity().saturating_mul(depth), self.database.store.keys().entropy().as_ref(),
@@ -3995,7 +4029,7 @@ impl Writes<'_> {
         write.carry(sections);
         write.admit_before = Some(before);
         self.commit_one(writer_epoch, write).await?;
-        Ok(pin.original_at.unwrap_or(version))
+        Ok(enrolled_at(&pin, version))
     }
 
     pub(super) async fn append_lineage_mask(

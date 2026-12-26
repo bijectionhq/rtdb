@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_catalog::Admission;
-use rtdb_fold_persisted::index::sql::SEARCH_KIND;
+use rtdb_fold_persisted::index::sql::{CapturedSections, SEARCH_KIND};
 use rtdb_format::derived::{IndexDeclaration, IndexSpec, KindId};
 use rtdb_plan::{AccessClaim, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ScalarId};
 use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, PartitionReadContext, SideIndexPlugin};
@@ -24,7 +24,10 @@ use crate::common::{
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod search_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod term_walk;
+use search_step::Narrowing;
 use term_walk::{Posting, posting_of, terms_met};
 
 /// Opaque payload carried on a search [`AccessClaim`] so [`SearchReader::read`] resolves every parameter
@@ -44,12 +47,13 @@ impl SearchClaimPayload {
     }
 
     pub fn decode(mut bytes: &[u8]) -> Result<Self> {
-        if read_array::<1>(&mut bytes)? != [2] {
+        let [format] = read_array::<1>(&mut bytes)?;
+        if !search_step::knows_payload(format) {
             return Err(invalid_claim());
         }
         let column = read_text(&mut bytes)?;
         let query = decode_fixed(&mut bytes, read_text)?;
-        if !bytes.is_empty() {
+        if !search_step::ends_here(bytes.len()) {
             return Err(invalid_claim());
         }
         Ok(Self { column, query })
@@ -61,6 +65,40 @@ fn fixed_text(expr: &Expr) -> Option<Fixed<String>> {
         Value::Utf8(text) => Some(text.clone()),
         _ => None,
     })
+}
+
+fn validate_columns(columns: &[String]) -> Result<()> {
+    let distinct = columns.iter().collect::<BTreeSet<_>>().len();
+    let refused = columns.iter().any(|col| col.is_empty() || rtdb_format::SystemColumn::is_reserved_name(col));
+    if search_step::columns_fit(columns.len(), distinct, refused) {
+        return Ok(());
+    }
+    Err(Anomaly::from_code(crate::errors::search::INVALID_COLUMNS, "A search index requires 1 to 16 distinct stored columns"))
+}
+
+/// What the options of an index say. Without one, it has the simple analyzer and keeps no history.
+fn spec_of(options: &BTreeMap<String, Value>) -> Result<SearchSpec> {
+    let mut spec = SearchSpec { analyzer: Analyzer::Simple, history: false };
+    for (key, value) in options {
+        match key.as_str() {
+            "analyzer" => {
+                let Value::Utf8(name) = value else {
+                    return Err(Anomaly::from_code(crate::errors::search::INVALID_OPTION, "Search analyzer option must be a string"));
+                };
+                spec.analyzer = Analyzer::require(name)?;
+            }
+            "history" => {
+                let Value::Bool(flag) = value else {
+                    return Err(Anomaly::from_code(crate::errors::search::INVALID_OPTION, "Search history option must be a boolean"));
+                };
+                spec.history = *flag;
+            }
+            unknown => {
+                return Err(Anomaly::from_code(crate::errors::search::UNKNOWN_OPTION, format!("Unknown search index option: {unknown}")));
+            }
+        }
+    }
+    Ok(spec)
 }
 
 pub struct SearchSpecCodec;
@@ -77,37 +115,11 @@ impl IndexSpec for SearchSpecCodec {
         options: &BTreeMap<String, Value>,
     ) -> Result<Vec<u8>> {
         IndexDeclaration::validate_name(name)?;
-        if !(1..=16).contains(&columns.len())
-            || columns.iter().collect::<BTreeSet<_>>().len() != columns.len()
-            || columns.iter().any(|col| col.is_empty() || rtdb_format::SystemColumn::is_reserved_name(col))
-        {
-            return Err(Anomaly::from_code(crate::errors::search::INVALID_COLUMNS, "A search index requires 1 to 16 distinct stored columns"));
-        }
+        validate_columns(columns)?;
         if !partition_columns.is_empty() {
             return Err(Anomaly::from_code(crate::errors::search::INVALID_PARTITION, "A search index does not support partition columns"));
         }
-        let mut analyzer = Analyzer::Simple;
-        let mut history = false;
-        for (key, value) in options {
-            match key.as_str() {
-                "analyzer" => {
-                    let Value::Utf8(name) = value else {
-                        return Err(Anomaly::from_code(crate::errors::search::INVALID_OPTION, "Search analyzer option must be a string"));
-                    };
-                    analyzer = Analyzer::require(name)?;
-                }
-                "history" => {
-                    let Value::Bool(flag) = value else {
-                        return Err(Anomaly::from_code(crate::errors::search::INVALID_OPTION, "Search history option must be a boolean"));
-                    };
-                    history = *flag;
-                }
-                unknown => {
-                    return Err(Anomaly::from_code(crate::errors::search::UNKNOWN_OPTION, format!("Unknown search index option: {unknown}")));
-                }
-            }
-        }
-        Ok(SearchSpec { analyzer, history }.encode())
+        Ok(spec_of(options)?.encode())
     }
 
     fn render(&self, spec: &[u8]) -> Result<BTreeMap<String, String>> {
@@ -128,32 +140,41 @@ impl ClaimProvider for SearchClaimProvider {
         let mut claims = Vec::new();
         for declaration in declarations(context, SEARCH_KIND) {
             let Ok(spec) = SearchSpec::decode(&declaration.spec) else { continue; };
-            if let Some([first, ..]) = context.order_by
-                && first.descending
-                && let Expr::Call { dispatch, args, .. } = &first.expr
-                && dispatch.scalar_id() == ScalarId::SearchScore
-                && let Some(Expr::Column { id, .. }) = args.first()
-                && let Some(col_name) = context.column_name(*id)
-                && declaration.columns.iter().any(|c| c == col_name)
-                && let Some(query) = args.get(1).and_then(fixed_text)
-                && rtdb_plan::call_analyzer(dispatch.scalar_id(), args).ok() == Some(spec.analyzer)
-                && matches!(args.len(), 2 | 3)
-            {
-                let payload = SearchClaimPayload {
-                    column: col_name.to_owned(),
-                    query,
-                };
-                claims.push(claim(declaration, ordered_shape(first), 10, payload.encode()));
-            }
-            if let Some((col_name, query)) = conjuncts(context.predicates).find_map(|expr| {
-                find_search_predicate(expr, &declaration.columns, spec.analyzer, context)
-            }) {
-                let payload = SearchClaimPayload { column: col_name.to_owned(), query };
-                claims.push(claim(declaration, ClaimShape::Narrow, 20, payload.encode()));
-            }
+            claims.extend(order_claim(context, declaration, spec.analyzer));
+            claims.extend(narrow_claim(context, declaration, spec.analyzer));
         }
         claims
     }
+}
+
+/// Whether the postings of an index over `columns`, which reads its text by `analyzer`, answer a call of `scalar` on `column`.
+fn answers_call(
+    dispatch: &rtdb_plan::ComputeDispatch, args: &[Expr], scalar: ScalarId, column: &str, columns: &[String], analyzer: Analyzer,
+) -> bool {
+    let analyzed = rtdb_plan::call_analyzer(dispatch.scalar_id(), args).ok() == Some(analyzer);
+    search_step::answers_call(dispatch.scalar_id() == scalar, columns.iter().any(|held| held == column), analyzed)
+}
+
+/// The claim of an index that bounds the first key of the order.
+fn order_claim(context: &ClaimContext<'_>, declaration: &IndexDeclaration, analyzer: Analyzer) -> Option<AccessClaim> {
+    let first = context.order_by?.first()?;
+    let Expr::Call { dispatch, args, .. } = &first.expr else { return None; };
+    let Expr::Column { id, .. } = args.first()? else { return None; };
+    let col = context.column_name(*id)?;
+    let answered = answers_call(dispatch, args, ScalarId::SearchScore, col, &declaration.columns, analyzer);
+    if !search_step::bounds_order(first.descending, answered, args.len()) {
+        return None;
+    }
+    let payload = SearchClaimPayload { column: col.to_owned(), query: args.get(1).and_then(fixed_text)? };
+    Some(claim(declaration, ordered_shape(first), 10, payload.encode()))
+}
+
+/// The claim of an index that narrows the rows by the first condition that its postings answer.
+fn narrow_claim(context: &ClaimContext<'_>, declaration: &IndexDeclaration, analyzer: Analyzer) -> Option<AccessClaim> {
+    let (col, query) = conjuncts(context.predicates)
+        .find_map(|expr| find_search_predicate(expr, &declaration.columns, analyzer, context))?;
+    let payload = SearchClaimPayload { column: col.to_owned(), query };
+    Some(claim(declaration, ClaimShape::Narrow, 20, payload.encode()))
 }
 
 fn find_search_predicate<'a>(
@@ -162,21 +183,13 @@ fn find_search_predicate<'a>(
     analyzer: Analyzer,
     context: &ClaimContext<'a>,
 ) -> Option<(&'a str, Fixed<String>)> {
-    match expr {
-        Expr::Call { dispatch, args, .. } if dispatch.scalar_id() == ScalarId::Match => {
-            let Expr::Column { id, .. } = args.first()? else { return None; };
-            let col = context.column_name(*id)?;
-            if !columns.iter().any(|c| c == col) {
-                return None;
-            }
-            if rtdb_plan::call_analyzer(dispatch.scalar_id(), args).ok() != Some(analyzer) {
-                return None;
-            }
-            let query = args.get(1).and_then(fixed_text)?;
-            Some((col, query))
-        }
-        _ => None,
+    let Expr::Call { dispatch, args, .. } = expr else { return None; };
+    let Expr::Column { id, .. } = args.first()? else { return None; };
+    let col = context.column_name(*id)?;
+    if !answers_call(dispatch, args, ScalarId::Match, col, columns, analyzer) {
+        return None;
     }
+    Some((col, args.get(1).and_then(fixed_text)?))
 }
 
 pub struct SearchReader;
@@ -241,6 +254,114 @@ impl VersionScore {
     }
 }
 
+/// The candidates of a narrowing query, by the postings where these say which versions can match.
+fn narrow_candidates(
+    held: &CapturedSections, partition: &PartitionReadContext<'_>, now: i64, admission: Admission, analyzer: Analyzer,
+    query: &Fixed<String>,
+) -> Result<IndexAnswer> {
+    let read = held.read();
+    let asked = narrow_query(query, partition.parameters)?;
+    let query = asked.text().and_then(|text| Query::analyzed(analyzer, text).ok());
+    let required = query.as_ref().and_then(Query::posting_requirements);
+    match (search_step::narrowing(asked == NarrowQuery::Null, required.is_some()), required) {
+        (Narrowing::Nothing, _) => Candidates::new(partition.memory)?.finish(),
+        (Narrowing::Postings, Some(required)) =>
+            posting_candidates(&read, held.places(), partition, now, admission, required),
+        (Narrowing::Postings | Narrowing::Documents, _) => document_candidates(&read, held.places(), partition, now),
+    }
+}
+
+/// The versions that hold each of the `required` terms as often as the query needs it.
+fn posting_candidates<'query>(
+    read: &IndexRead<'_>, places: &[Vec<u8>], partition: &PartitionReadContext<'_>, now: i64, mut admission: Admission,
+    required: impl ExactSizeIterator<Item = (&'query str, u32)>,
+) -> Result<IndexAnswer> {
+    let width = required.len();
+    let mut hits = BTreeMap::<VersionId, usize>::new();
+    for (offset, (term, minimum)) in required.enumerate() {
+        for entry in term_entries(read, places, term, partition.bounds, now) {
+            check_cancellation(partition)?;
+            if search_step::often_enough(term_counts(entry)?.0, minimum) {
+                meet_term(&mut hits, entry.version, offset, &mut admission)?;
+            }
+        }
+    }
+    let mut candidates = Candidates::new(partition.memory)?;
+    for (version, count) in hits {
+        check_cancellation(partition)?;
+        if search_step::met_all(count, width) {
+            candidates.insert(Iid(version.iid))?;
+        }
+    }
+    candidates.finish()
+}
+
+/// Counts the term at `offset` for a version, which is charged when it is first met.
+fn meet_term(hits: &mut BTreeMap<VersionId, usize>, version: VersionId, offset: usize, admission: &mut Admission) -> Result<()> {
+    let held = hits.get_mut(&version);
+    match (terms_met(held.as_deref().copied(), offset), held) {
+        (Some(met), Some(held)) => *held = met,
+        (Some(met), None) => {
+            admission.charge(search_step::version_charge(0, 0))?;
+            hits.insert(version, met);
+        }
+        (None, _) => {}
+    }
+    Ok(())
+}
+
+/// The documents in the order of their scores, or all of them where the postings do not give each its score.
+fn ordered_candidates(
+    held: &CapturedSections, partition: &PartitionReadContext<'_>, now: i64, mut admission: Admission, nulls_first: bool,
+) -> Result<IndexAnswer> {
+    let (read, places) = (held.read(), held.places());
+    let Some(rank) = partition.text_scorer.filter(|scorer| !scorer.query().has_patterns()) else {
+        return document_candidates(&read, places, partition, now);
+    };
+    let scores = version_scores(&read, places, partition, now, &mut admission, rank)?;
+    let mut candidates = OrderedCandidates::new(Direction::new(true, nulls_first), partition.memory)?;
+    for document in document_entries(&read, places, partition.bounds, now) {
+        check_cancellation(partition)?;
+        let score = scores.get(&document.version).map_or(0.0, |score| score.total);
+        if !score.is_finite() {
+            drop(candidates);
+            drop(scores);
+            drop(admission);
+            return document_candidates(&read, places, partition, now);
+        }
+        let key = document_bound(score, document.summary.length, nulls_first);
+        candidates.insert(Iid(document.version.iid), key, 0)?;
+    }
+    Ok(candidates.finish())
+}
+
+/// The score of each version that holds a term of the query, charged to `admission`.
+fn version_scores(
+    read: &IndexRead<'_>, places: &[Vec<u8>], partition: &PartitionReadContext<'_>, now: i64,
+    admission: &mut Admission, rank: &rtdb_text::score::Scorer,
+) -> Result<BTreeMap<VersionId, VersionScore>> {
+    let mut scores = BTreeMap::<VersionId, VersionScore>::new();
+    for (offset, term) in rank.query().terms().iter().enumerate() {
+        for entry in term_entries(read, places, term, partition.bounds, now) {
+            check_cancellation(partition)?;
+            let (frequency, length) = term_counts(entry)?;
+            match scores.entry(entry.version) {
+                std::collections::btree_map::Entry::Vacant(slot) => {
+                    admission.charge(search_step::version_charge(size_of::<VersionScore>() as u64, size_of::<f64>() as u64))?;
+                    slot.insert(VersionScore {
+                        last_term: offset, frequency, length,
+                        total: rank.term_score(offset, frequency, length),
+                    });
+                }
+                std::collections::btree_map::Entry::Occupied(mut slot) => {
+                    slot.get_mut().add(rank, offset, frequency, length)?;
+                }
+            }
+        }
+    }
+    Ok(scores)
+}
+
 #[async_trait]
 impl IndexReader for SearchReader {
     fn kind(&self) -> KindId { SEARCH_KIND }
@@ -257,94 +378,19 @@ impl IndexReader for SearchReader {
             .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_CLAIM, "The search claim names an undeclared column"))?;
         let range = prefix_range(ordered_place(b""));
         let held = capture(partition, declaration, ordinal, &range).await?;
-        let read = held.read();
-        let places = held.places();
         let now = partition.index_clock();
-        let mut admission = Admission::read(partition.memory)?;
+        let admission = Admission::read(partition.memory)?;
         match &claim.shape {
-            ClaimShape::Narrow => {
-                let text = match narrow_query(&payload.query, partition.parameters)? {
-                    NarrowQuery::Null => return Candidates::new(partition.memory)?.finish(),
-                    NarrowQuery::NonText => return document_candidates(&read, places, partition, now),
-                    NarrowQuery::Text(text) => text,
-                };
-                let query = Query::analyzed(spec.analyzer, text).ok();
-                let Some(required) = query.as_ref().and_then(Query::posting_requirements) else {
-                    return document_candidates(&read, places, partition, now);
-                };
-                let width = required.len();
-                let mut hits = BTreeMap::<VersionId, usize>::new();
-                for (offset, (term, minimum)) in required.enumerate() {
-                    for entry in term_entries(&read, places, term, partition.bounds, now) {
-                        check_cancellation(partition)?;
-                        if term_counts(entry)?.0 < minimum { continue; }
-                        let held = hits.get_mut(&entry.version);
-                        match (terms_met(held.as_deref().copied(), offset), held) {
-                            (Some(met), Some(held)) => *held = met,
-                            (Some(met), None) => {
-                                admission.charge(96)?;
-                                hits.insert(entry.version, met);
-                            }
-                            (None, _) => {}
-                        }
-                    }
-                }
-                let mut candidates = Candidates::new(partition.memory)?;
-                for (version, count) in hits {
-                    check_cancellation(partition)?;
-                    if count == width {
-                        candidates.insert(Iid(version.iid))?;
-                    }
-                }
-                candidates.finish()
-            }
-            ClaimShape::Ordered { descending: true, nulls_first, .. } => {
-                let Some(rank) = partition.text_scorer.filter(|scorer| !scorer.query().has_patterns()) else {
-                    return document_candidates(&read, places, partition, now);
-                };
-                let direction = Direction::new(true, *nulls_first);
-                let mut scores = BTreeMap::<VersionId, VersionScore>::new();
-                for (offset, term) in rank.query().terms().iter().enumerate() {
-                    for entry in term_entries(&read, places, term, partition.bounds, now) {
-                        check_cancellation(partition)?;
-                        let (frequency, length) = term_counts(entry)?;
-                        match scores.entry(entry.version) {
-                            std::collections::btree_map::Entry::Vacant(slot) => {
-                                admission.charge(96 + (size_of::<VersionScore>() - size_of::<f64>()) as u64)?;
-                                slot.insert(VersionScore {
-                                    last_term: offset, frequency, length,
-                                    total: rank.term_score(offset, frequency, length),
-                                });
-                            }
-                            std::collections::btree_map::Entry::Occupied(mut slot) => {
-                                slot.get_mut().add(rank, offset, frequency, length)?;
-                            }
-                        }
-                    }
-                }
-
-                let mut candidates = OrderedCandidates::new(direction, partition.memory)?;
-                for document in document_entries(&read, places, partition.bounds, now) {
-                    check_cancellation(partition)?;
-                    let score = scores.get(&document.version).map_or(0.0, |score| score.total);
-                    if !score.is_finite() {
-                        drop(candidates);
-                        drop(scores);
-                        drop(admission);
-                        return document_candidates(&read, places, partition, now);
-                    }
-                    let key = document_bound(score, document.summary.length, *nulls_first);
-                    candidates.insert(Iid(document.version.iid), key, 0)?;
-                }
-                Ok(candidates.finish())
-            }
+            ClaimShape::Narrow => narrow_candidates(&held, partition, now, admission, spec.analyzer, &payload.query),
+            ClaimShape::Ordered { descending: true, nulls_first, .. } =>
+                ordered_candidates(&held, partition, now, admission, *nulls_first),
             ClaimShape::Ordered { .. } => Err(Anomaly::from_code(crate::errors::INVALID_CLAIM, "Search bounds require descending scores")),
         }
     }
 }
 
 fn document_bound(score: f64, length: i64, nulls_first: bool) -> OwnedOrderKey {
-    if length == 0 && nulls_first {
+    if search_step::bounds_as_null(length, nulls_first) {
         OrderKey::Null
     } else {
         OrderKey::Float(TotalF64::new(score))
@@ -356,6 +402,12 @@ enum NarrowQuery<'a> {
     Text(&'a str),
     Null,
     NonText,
+}
+
+impl<'a> NarrowQuery<'a> {
+    fn text(&self) -> Option<&'a str> {
+        match self { Self::Text(text) => Some(*text), Self::Null | Self::NonText => None }
+    }
 }
 
 fn narrow_query<'a>(query: &'a Fixed<String>, parameters: &'a BoundParameters) -> Result<NarrowQuery<'a>> {

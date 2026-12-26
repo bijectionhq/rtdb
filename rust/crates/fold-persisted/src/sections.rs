@@ -9,6 +9,8 @@ pub(crate) mod fields;
 mod ordered_codec;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod plain;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sections_step;
 mod text_erase;
 mod text_writes;
 use rtdb_value::coord::HOME_OWNER;
@@ -23,6 +25,7 @@ pub use text_writes::{SqlTextWriteEdit, SqlTextWriteProjections, TextWriteEdit, 
 use std::collections::BTreeSet;
 
 use prost::Message;
+use sections_step::{CounterGap, EntryGap, GroupGap, PinGap, TableGap, Together};
 use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_value::{
     coord::Version,
@@ -93,10 +96,7 @@ impl TryFrom<proto::HistoryPin> for HistoryPin {
             name, time, expires, after, original_at, cursor_started_at_micros, pin_class, settling_request, settles_on,
             settling_fence, account, account_quota,
         } = crate::history::folded_fields::pin(pin);
-        let name = name.ok_or_else(|| invalid("A history pin requires its name"))?;
-        let time = time.ok_or_else(|| invalid("A history pin requires its time"))?;
-        let expires = expires.ok_or_else(|| invalid("A history pin requires its expiry"))?;
-        let class = pin_class.ok_or_else(|| invalid("A history pin names its register class"))?;
+        let (name, time, expires, class) = sections_step::pin_fields(name, time, expires, pin_class).map_err(pin_lacks)?;
         let class = rtdb_history::history_pin::PinClass::from_number(class)?;
         let settling = settling_of(settling_request, settles_on, settling_fence)?;
         let account = account_of(account, account_quota)?;
@@ -114,29 +114,38 @@ impl TryFrom<proto::HistoryPin> for HistoryPin {
     }
 }
 
+fn pin_lacks(gap: PinGap) -> Anomaly {
+    invalid(match gap {
+        PinGap::Name => "A history pin requires its name",
+        PinGap::Time => "A history pin requires its time",
+        PinGap::Expiry => "A history pin requires its expiry",
+        PinGap::Class => "A history pin names its register class",
+    })
+}
+
 /// A pin's settlement from its record: all three fields or none.
 pub(crate) fn settling_of(
     request: Option<Vec<u8>>, on: Option<i32>, fence: Option<i64>,
 ) -> Result<Option<rtdb_history::history_pin::PinSettling>> {
-    match (request, on, fence) {
-        (None, None, None) => Ok(None),
-        (Some(request), Some(on), Some(fence)) => Ok(Some(rtdb_history::history_pin::PinSettling {
+    match sections_step::three_together(request, on, fence) {
+        Together::Unsaid => Ok(None),
+        Together::Said((request, on, fence)) => Ok(Some(rtdb_history::history_pin::PinSettling {
             request: request.try_into().map_err(|_| invalid("A pin's settling request is a 32-byte digest"))?,
             on: rtdb_history::history_pin::SettlesOn::from_number(on)?,
             fence: Timestamp(fence),
         })),
-        _ => Err(invalid("A pin names its settling request, the receipt that frees it and its fence together")),
+        Together::Torn => Err(invalid("A pin names its settling request, the receipt that frees it and its fence together")),
     }
 }
 
 pub(crate) fn account_of(id: Option<Vec<u8>>, quota: Option<u32>) -> Result<Option<rtdb_history::history_pin::PinAccount>> {
-    match (id, quota) {
-        (None, None) => Ok(None),
-        (Some(id), Some(quota)) => Ok(Some(rtdb_history::history_pin::PinAccount {
+    match sections_step::two_together(id, quota) {
+        Together::Unsaid => Ok(None),
+        Together::Said((id, quota)) => Ok(Some(rtdb_history::history_pin::PinAccount {
             id: id.try_into().map_err(|_| invalid("A pin's account is a 32-byte id"))?,
             quota,
         })),
-        _ => Err(invalid("A pin names its account and the account's quota together")),
+        Together::Torn => Err(invalid("A pin names its account and the account's quota together")),
     }
 }
 
@@ -238,33 +247,52 @@ pub(crate) fn declaration_to_proto(declaration: &rtdb_format::census::CensusRegi
 /// [`rtdb_format::census::CensusRegister::with_counters`] refuses.
 pub(crate) fn declaration_from_proto(declaration: proto::CensusDeclaration) -> Result<rtdb_format::census::CensusRegister> {
     let version = declaration.version.ok_or_else(|| invalid("A census declaration requires its version"))?;
-    let groups = declaration.groups.into_iter().map(|group| {
-        let name = group.name.ok_or_else(|| invalid("A census group requires its name"))?;
-        let schema = group.schema.ok_or_else(|| invalid("A census group requires its schema"))?;
-        let table = group.table.ok_or_else(|| invalid("A census group requires its table"))?;
-        let selector = match group.selector.and_then(|selector| selector.kind) {
-            Some(proto::census_selector::Kind::Places(places)) => {
-                rtdb_value::place::Selector::Places(places.places.into_iter().collect())
-            }
-            Some(proto::census_selector::Kind::Family(family)) => rtdb_value::place::Selector::Family(family),
-            None => return Err(invalid("A census group requires its selector")),
-        };
-        Ok(rtdb_format::census::CensusGroup { name, table: rtdb_value::id::TableRef::new(schema, table), selector })
-    }).collect::<Result<Vec<_>>>()?;
-    let counters = declaration.counters.into_iter().map(|counter| {
-        let name = counter.name.ok_or_else(|| invalid("A census counter requires its name"))?;
-        let schema = counter.schema.ok_or_else(|| invalid("A census counter requires its schema"))?;
-        let table = counter.table.ok_or_else(|| invalid("A census counter requires its table"))?;
-        let key = counter.key.ok_or_else(|| invalid("A census counter requires its key"))?;
-        let field = counter.field.ok_or_else(|| invalid("A census counter requires its field"))?;
-        Ok(rtdb_format::census::CensusCounter {
-            name,
-            table: rtdb_value::id::TableRef::new(schema, table),
-            key,
-            field,
-        })
-    }).collect::<Result<Vec<_>>>()?;
+    let groups = declaration.groups.into_iter().map(group_from_proto).collect::<Result<Vec<_>>>()?;
+    let counters = declaration.counters.into_iter().map(counter_from_proto).collect::<Result<Vec<_>>>()?;
     rtdb_format::census::CensusRegister::with_counters(version, groups, counters)
+}
+
+fn group_from_proto(group: proto::CensusGroup) -> Result<rtdb_format::census::CensusGroup> {
+    let selector = group.selector.and_then(|selector| selector.kind).map(selector_from_proto);
+    let named = sections_step::table_fields(group.schema, group.table);
+    let (name, (schema, table), selector) =
+        sections_step::group_fields(group.name, named, selector).map_err(group_lacks)?;
+    Ok(rtdb_format::census::CensusGroup { name, table: rtdb_value::id::TableRef::new(schema, table), selector })
+}
+
+fn selector_from_proto(kind: proto::census_selector::Kind) -> rtdb_value::place::Selector {
+    match kind {
+        proto::census_selector::Kind::Places(places) => {
+            rtdb_value::place::Selector::Places(places.places.into_iter().collect())
+        }
+        proto::census_selector::Kind::Family(family) => rtdb_value::place::Selector::Family(family),
+    }
+}
+
+fn group_lacks(gap: GroupGap) -> Anomaly {
+    invalid(match gap {
+        GroupGap::Name => "A census group requires its name",
+        GroupGap::Table(TableGap::Schema) => "A census group requires its schema",
+        GroupGap::Table(TableGap::Table) => "A census group requires its table",
+        GroupGap::Selector => "A census group requires its selector",
+    })
+}
+
+fn counter_from_proto(counter: proto::CensusCounter) -> Result<rtdb_format::census::CensusCounter> {
+    let named = sections_step::table_fields(counter.schema, counter.table);
+    let (name, (schema, table), key, field) =
+        sections_step::counter_fields(counter.name, named, counter.key, counter.field).map_err(counter_lacks)?;
+    Ok(rtdb_format::census::CensusCounter { name, table: rtdb_value::id::TableRef::new(schema, table), key, field })
+}
+
+fn counter_lacks(gap: CounterGap) -> Anomaly {
+    invalid(match gap {
+        CounterGap::Name => "A census counter requires its name",
+        CounterGap::Table(TableGap::Schema) => "A census counter requires its schema",
+        CounterGap::Table(TableGap::Table) => "A census counter requires its table",
+        CounterGap::Key => "A census counter requires its key",
+        CounterGap::Field => "A census counter requires its field",
+    })
 }
 
 impl Schema for CensusRegisterEdit {
@@ -311,8 +339,8 @@ impl CensusSnapshot {
     }
 
     pub(crate) fn base_digest(&self) -> Result<[u8; 32]> {
-        match self.entries.as_slice() {
-            [PersistedCensus { shard: rtdb_value::coord::HOME_OWNER, digest }] => Ok(*digest),
+        match self.entries.first() {
+            Some(first) if sections_step::is_base(self.entries.len(), first.shard, HOME_OWNER) => Ok(first.digest),
             _ => Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "A Home transition requires exactly its census root")),
         }
     }
@@ -323,7 +351,7 @@ impl Schema for CensusSnapshot {
     const ID: SchemaId = CENSUS_SNAPSHOT_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        if self.entries.is_empty() {
+        if !sections_step::names_shards(self.entries.len()) {
             return Err(invalid("A census snapshot section requires at least one shard entry"));
         }
         Ok(proto::CensusSnapshot { entries: persisted_to_proto(&self.entries)? }.encode_to_vec())
@@ -338,7 +366,7 @@ impl TryFrom<proto::CensusSnapshot> for CensusSnapshot {
     type Error = Anomaly;
 
     fn try_from(snapshot: proto::CensusSnapshot) -> Result<Self> {
-        if snapshot.entries.is_empty() {
+        if !sections_step::names_shards(snapshot.entries.len()) {
             return Err(invalid("A census snapshot section requires at least one shard entry"));
         }
         Ok(Self { entries: persisted_from_proto(snapshot.entries)? })
@@ -360,14 +388,19 @@ pub(crate) fn persisted_to_proto(entries: &[PersistedCensus]) -> Result<Vec<prot
 pub(crate) fn persisted_from_proto(entries: Vec<proto::PersistedCensusEntry>) -> Result<Vec<PersistedCensus>> {
     let mut seen = BTreeSet::new();
     entries.into_iter().map(|entry| {
-        let shard = entry.shard.ok_or_else(|| invalid("A persisted census entry requires its shard id"))?;
-        if !seen.insert(shard) {
-            return Err(invalid("A census snapshot names a shard more than once"));
-        }
-        let digest = entry.digest.and_then(|bytes| bytes.try_into().ok())
-            .ok_or_else(|| invalid("A persisted census entry requires a 32-byte digest"))?;
+        let repeated = entry.shard.is_some_and(|shard| !seen.insert(shard));
+        let digest = entry.digest.as_deref().and_then(rtdb_value::record_field::fixed::<32>);
+        let (shard, digest) = sections_step::entry_fields(entry.shard, repeated, digest).map_err(entry_refused)?;
         Ok(PersistedCensus { shard, digest })
     }).collect()
+}
+
+fn entry_refused(gap: EntryGap) -> Anomaly {
+    invalid(match gap {
+        EntryGap::Shard => "A persisted census entry requires its shard id",
+        EntryGap::Repeated => "A census snapshot names a shard more than once",
+        EntryGap::Digest => "A persisted census entry requires a 32-byte digest",
+    })
 }
 
 pub(crate) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {

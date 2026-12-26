@@ -4,10 +4,13 @@ use rtdb_history::writer_evidence::VerifiedSeal;
 use crate::{DatabaseLog, head_annex::HeadAnnex, staged::Staged};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod append_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pending;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
 
+use append_step::{Cancelling, Reserving};
 use step::{Placed, Step};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -58,7 +61,7 @@ pub struct RowDeadlineAppend {
 
 impl RowDeadlineAppend {
     pub fn new(at: Lsn, commitment: Digest32, next: RowDeadlineRoots) -> Option<Self> {
-        (at != Lsn(0) && commitment != [0; 32]).then_some(Self { at, commitment, next })
+        append_step::names_group(at.0, append_step::is_stated(&commitment)).then_some(Self { at, commitment, next })
     }
 
     pub fn at(self) -> Lsn { self.at }
@@ -66,11 +69,11 @@ impl RowDeadlineAppend {
     /// Binds the resulting roots to the whole atomic keeper append.
     pub fn for_group(records: &[(Lsn, Record)], next: RowDeadlineRoots) -> Option<Self> {
         let &(last, _) = records.last()?;
-        let commitment = match records {
-            [(_, record)] => record.plain_commit,
-            _ => {
-                plain_root(records.first()?.0, records.iter().map(|(_, record)| record.plain_commit))?
-            }
+        let (first, record) = records.first()?;
+        let commitment = if append_step::commits_alone(records.len()) {
+            record.plain_commit
+        } else {
+            plain_root(*first, records.iter().map(|(_, record)| record.plain_commit))?
         };
         Self::new(last, commitment, next)
     }
@@ -237,13 +240,15 @@ impl DatabaseLog {
         match &observed.value {
             Head::End { .. } => return Err(Refusal::Ended { current: Box::new(observed) }.into()),
             Head::Cold(_) => return Err(Refusal::NotWriter.into()),
-            Head::Hot { genesis, .. } if append.at < genesis.base => return Err(Refusal::InvalidBasis.into()),
+            Head::Hot { genesis, .. } if !append_step::within_segment(append.at.0, genesis.base.0) => return Err(Refusal::InvalidBasis.into()),
             Head::Hot { .. } => {}
         }
         let mut open = self.open_annex(observed).await?;
-        if open.value().row_deadline_append == Some(append) { return Ok(open.into_parts().0); }
-        if open.value().row_deadline_append.is_some() { return Err(Refusal::Busy.into()); }
-        open.value_mut().row_deadline_append = Some(append);
+        match append_step::reserving(open.value().row_deadline_append.map(|held| held == append)) {
+            Reserving::Holds => return Ok(open.into_parts().0),
+            Reserving::Waits => return Err(Refusal::Busy.into()),
+            Reserving::Takes => open.value_mut().row_deadline_append = Some(append),
+        }
         self.update_annex(open).await
     }
 
@@ -261,17 +266,24 @@ impl DatabaseLog {
     ) -> WriteResult<Versioned<Head>> {
         let mut head = observed;
         for _ in 0..crate::database_scope::MAX_ANNEX_RETRY {
-            if !matches!(head.value, Head::Hot { .. }) { return Err(Refusal::InvalidBasis.into()); }
-            let mut open = self.open_annex(head).await?;
-            match open.value().row_deadline_append {
-                None => return Ok(open.into_parts().0),
-                Some(reserved) if reserved != append => return Err(Refusal::InvalidBasis.into()),
-                Some(_) => open.value_mut().row_deadline_append = None,
-            }
-            if let Some(cancelled) = self.resend_annex(sends, open).await? { return Ok(cancelled); }
+            if let Some(cancelled) = self.cancel_over_head(sends, head, append).await? { return Ok(cancelled); }
             head = self.observe_head().await?.head;
         }
         Err(Refusal::Busy.into())
+    }
+
+    /// The head without the reservation of `append`, or none where another write of the head came first.
+    async fn cancel_over_head(
+        &self, sends: &mut SealSends, head: Versioned<Head>, append: RowDeadlineAppend,
+    ) -> WriteResult<Option<Versioned<Head>>> {
+        if !matches!(head.value, Head::Hot { .. }) { return Err(Refusal::InvalidBasis.into()); }
+        let mut open = self.open_annex(head).await?;
+        match append_step::cancelling(open.value().row_deadline_append.map(|held| held == append)) {
+            Cancelling::Nothing => return Ok(Some(open.into_parts().0)),
+            Cancelling::Other => return Err(Refusal::InvalidBasis.into()),
+            Cancelling::Clears => open.value_mut().row_deadline_append = None,
+        }
+        self.resend_annex(sends, open).await
     }
 
     /// Selects the index roots from the exact append. A sealed head can resolve its frozen index without a new CAS.
@@ -339,17 +351,23 @@ impl DatabaseLog {
         }
         let mut open = self.open_annex(observed).await?;
         let Some(reserved) = open.value().row_deadline_append else { return Ok(open.into_parts().0) };
-        let mut backoff = crate::retry::Backoff::new();
-        let decided = loop {
-            match self.decided_row_deadline_roots(&open.over().value, open.value()).await {
-                Err(Refusal::NotFound) if acknowledged == Some(reserved) && backoff.pause(self.monotonic.as_ref()).await => {}
-                roots => break roots?,
-            }
-        };
+        let decided = self.settled_roots(&open.over().value, open.value(), acknowledged == Some(reserved)).await?;
         let annex = open.value_mut();
         annex.row_deadlines = decided;
         annex.row_deadline_append = None;
         self.update_annex(open).await
+    }
+
+    /// The decided roots, asked for again while the commit of an acknowledged append is still in flight.
+    async fn settled_roots(&self, head: &Head, annex: &HeadAnnex, acknowledged: bool) -> ReadResult<RowDeadlineRoots> {
+        let mut backoff = crate::retry::Backoff::new();
+        loop {
+            let decided = self.decided_row_deadline_roots(head, annex).await;
+            let uncommitted = matches!(decided, Err(Refusal::NotFound));
+            if !append_step::awaits_commit(uncommitted, acknowledged) || !backoff.pause(self.monotonic.as_ref()).await {
+                return decided;
+            }
+        }
     }
 
     async fn decided_row_deadline_roots(&self, head: &Head, annex: &HeadAnnex) -> ReadResult<RowDeadlineRoots> {

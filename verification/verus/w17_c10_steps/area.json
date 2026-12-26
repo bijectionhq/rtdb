@@ -1,0 +1,1038 @@
+{
+  "summary": "Pure decisions for paid containers, Arrow message buffers, change interests, typed pages, geometry spaces and key births.",
+  "caller_sources": [
+    "rust/crates/budget/src/paid.rs",
+    "rust/crates/columnar/src/ipc.rs",
+    "rust/crates/typed/src/interest.rs",
+    "rust/crates/typed/src/read.rs",
+    "rust/crates/geometry/src/space.rs",
+    "rust/crates/host/src/key_births.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::paid_step::is_full": "rust/crates/budget/src/paid/paid_step.rs",
+    "proof::paid_step::with_more": "rust/crates/budget/src/paid/paid_step.rs",
+    "proof::paid_step::exceeds": "rust/crates/budget/src/paid/paid_step.rs",
+    "proof::paid_step::missing": "rust/crates/budget/src/paid/paid_step.rs",
+    "proof::paid_step::wants": "rust/crates/budget/src/paid/paid_step.rs",
+    "proof::paid_step::retry_size": "rust/crates/budget/src/paid/paid_step.rs",
+    "proof::paid_step::kept_places": "rust/crates/budget/src/paid/paid_step.rs",
+    "proof::paid_step::beyond": "rust/crates/budget/src/paid/paid_step.rs",
+    "proof::paid_step::first_claim": "rust/crates/budget/src/paid/paid_step.rs",
+    "proof::paid_step::offer": "rust/crates/budget/src/paid/paid_step.rs",
+    "proof::ipc_step::request": "rust/crates/columnar/src/ipc/ipc_step.rs",
+    "proof::ipc_step::has_memory": "rust/crates/columnar/src/ipc/ipc_step.rs",
+    "proof::ipc_step::held_address": "rust/crates/columnar/src/ipc/ipc_step.rs",
+    "proof::ipc_step::begins_at": "rust/crates/columnar/src/ipc/ipc_step.rs",
+    "proof::ipc_step::owner_at": "rust/crates/columnar/src/ipc/ipc_step.rs",
+    "proof::ipc_step::is_too_deep": "rust/crates/columnar/src/ipc/ipc_step.rs",
+    "proof::ipc_step::below": "rust/crates/columnar/src/ipc/ipc_step.rs",
+    "proof::ipc_step::text_bound": "rust/crates/columnar/src/ipc/ipc_step.rs",
+    "proof::ipc_step::entry_bound": "rust/crates/columnar/src/ipc/ipc_step.rs",
+    "proof::ipc_step::together": "rust/crates/columnar/src/ipc/ipc_step.rs",
+    "proof::interest_step::opening_stands": "rust/crates/typed/src/interest/interest_step.rs",
+    "proof::interest_step::is_next": "rust/crates/typed/src/interest/interest_step.rs",
+    "proof::interest_step::tells_change": "rust/crates/typed/src/interest/interest_step.rs",
+    "proof::interest_step::narrows_series": "rust/crates/typed/src/interest/interest_step.rs",
+    "proof::interest_step::adds": "rust/crates/typed/src/interest/interest_step.rs",
+    "proof::interest_step::selects": "rust/crates/typed/src/interest/interest_step.rs",
+    "proof::interest_step::names_family": "rust/crates/typed/src/interest/interest_step.rs",
+    "proof::interest_step::delivers_rows": "rust/crates/typed/src/interest/interest_step.rs",
+    "proof::interest_step::captured_bytes": "rust/crates/typed/src/interest/interest_step.rs",
+    "proof::select_step::is_passed": "rust/crates/typed/src/read/select_step.rs",
+    "proof::select_step::with_next": "rust/crates/typed/src/read/select_step.rs",
+    "proof::select_step::together": "rust/crates/typed/src/read/select_step.rs",
+    "proof::select_step::goes_on": "rust/crates/typed/src/read/select_step.rs",
+    "proof::select_step::is_whole_key": "rust/crates/typed/src/read/select_step.rs",
+    "proof::select_step::ends_fit": "rust/crates/typed/src/read/select_step.rs",
+    "proof::select_step::pairs_left": "rust/crates/typed/src/read/select_step.rs",
+    "proof::select_step::sooner": "rust/crates/typed/src/read/select_step.rs",
+    "proof::select_step::shortfall": "rust/crates/typed/src/read/select_step.rs",
+    "proof::select_step::seek_ranges": "rust/crates/typed/src/read/select_step.rs",
+    "proof::select_step::uncounted": "rust/crates/typed/src/read/select_step.rs",
+    "proof::space_step::is_positive": "rust/crates/geometry/src/space/space_step.rs",
+    "proof::space_step::is_below_one": "rust/crates/geometry/src/space/space_step.rs",
+    "proof::space_step::is_geographic": "rust/crates/geometry/src/space/space_step.rs",
+    "proof::space_step::name_stands": "rust/crates/geometry/src/space/space_step.rs",
+    "proof::space_step::any_name_stands": "rust/crates/geometry/src/space/space_step.rs",
+    "proof::space_step::edges_fit": "rust/crates/geometry/src/space/space_step.rs",
+    "proof::space_step::ordinates_fit": "rust/crates/geometry/src/space/space_step.rs",
+    "proof::space_step::is_flat": "rust/crates/geometry/src/space/space_step.rs",
+    "proof::space_step::refusal": "rust/crates/geometry/src/space/space_step.rs",
+    "proof::space_step::retained": "rust/crates/geometry/src/space/space_step.rs",
+    "proof::births_step::same_bytes": "rust/crates/host/src/key_births/births_step.rs",
+    "proof::births_step::is_confirmed": "rust/crates/host/src/key_births/births_step.rs",
+    "proof::births_step::differs": "rust/crates/host/src/key_births/births_step.rs",
+    "proof::births_step::may_tell": "rust/crates/host/src/key_births/births_step.rs",
+    "proof::births_step::judged_horizon": "rust/crates/host/src/key_births/births_step.rs",
+    "proof::births_step::binds_here": "rust/crates/host/src/key_births/births_step.rs",
+    "proof::laws::two_refused_moves_change_no_claim": "verification/verus/w17_c10_steps/laws.rs",
+    "proof::laws::a_second_try_pays_for_what_is_needed": "verification/verus/w17_c10_steps/laws.rs",
+    "proof::laws::an_entry_covers_its_texts": "verification/verus/w17_c10_steps/laws.rs",
+    "proof::laws::charges_ignore_their_order": "verification/verus/w17_c10_steps/laws.rs",
+    "proof::laws::delivered_rows_never_lower_a_charge": "verification/verus/w17_c10_steps/laws.rs",
+    "proof::laws::silence_refuses_nothing_and_confirms_nothing": "verification/verus/w17_c10_steps/laws.rs",
+    "proof::laws::a_frame_measures_along_one_kind_of_edges": "verification/verus/w17_c10_steps/laws.rs",
+    "proof::laws::a_flat_position_is_measured_in_each_frame": "verification/verus/w17_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w17_c10_paid_is_full": {
+      "defect": "A set with more entries than paid places counts as just full.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/paid/paid_step.rs",
+          "find": "    held == paid\n",
+          "replace": "    held >= paid\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/paid/paid_step.rs",
+          "function": "is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_paid_with_more": {
+      "defect": "Forgets the entries that come.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/paid/paid_step.rs",
+          "find": "None } else { Some(held + more) }",
+          "replace": "None } else { Some(held) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/paid/paid_step.rs",
+          "function": "with_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_paid_exceeds": {
+      "defect": "Asks for room that is paid for already.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/paid/paid_step.rs",
+          "find": "    count > paid\n",
+          "replace": "    count >= paid\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/paid/paid_step.rs",
+          "function": "exceeds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_paid_missing": {
+      "defect": "Takes a vector of just the right length for a longer one.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/paid/paid_step.rs",
+          "find": "if held > count { None }",
+          "replace": "if held >= count { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/paid/paid_step.rs",
+          "function": "missing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_paid_wants": {
+      "defect": "Asks for a move where the entries just fit.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/paid/paid_step.rs",
+          "find": "} else if held + more <= paid {",
+          "replace": "} else if held + more < paid {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/paid/paid_step.rs",
+          "function": "wants",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_paid_retry_size": {
+      "defect": "Asks for the same number of places a second time.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/paid/paid_step.rs",
+          "find": "if refused && asked > needed {",
+          "replace": "if refused {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/paid/paid_step.rs",
+          "function": "retry_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_paid_kept_places": {
+      "defect": "Goes on paying for a buffer that never came.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/paid/paid_step.rs",
+          "find": "    if moved { asked } else { old }\n",
+          "replace": "    asked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/paid/paid_step.rs",
+          "function": "kept_places",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_paid_beyond": {
+      "defect": "Reserves the places of the entries twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/paid/paid_step.rs",
+          "find": "{ places - held }",
+          "replace": "{ places }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/paid/paid_step.rs",
+          "function": "beyond",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_paid_first_claim": {
+      "defect": "Claims less than its caller expects.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/paid/paid_step.rs",
+          "find": "if needed >= first { needed } else { first }",
+          "replace": "needed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/paid/paid_step.rs",
+          "function": "first_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_paid_offer": {
+      "defect": "Claims a place for an entry that is there.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/paid/paid_step.rs",
+          "find": "        Offer::Present\n",
+          "replace": "        Offer::Claims\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/paid/paid_step.rs",
+          "function": "offer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_ipc_request": {
+      "defect": "Allocates blocks for no bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/ipc_step.rs",
+          "find": "        Request::Empty\n",
+          "replace": "        Request::Blocks\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/ipc_step.rs",
+          "function": "request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_ipc_has_memory": {
+      "defect": "Takes a buffer of one byte for one without memory.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/ipc_step.rs",
+          "find": "    capacity != 0\n",
+          "replace": "    capacity > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/ipc_step.rs",
+          "function": "has_memory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_ipc_held_address": {
+      "defect": "Gives an allocation without memory an address.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/ipc_step.rs",
+          "find": "if capacity == 0 { None } else { Some(address) }",
+          "replace": "Some(address)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/ipc_step.rs",
+          "function": "held_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_ipc_begins_at": {
+      "defect": "Lets a body without memory own every buffer.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/ipc_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/ipc_step.rs",
+          "function": "begins_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_ipc_owner_at": {
+      "defect": "Passes over the owner that it found.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/ipc_step.rs",
+          "find": "{ return Some(at); }",
+          "replace": "{ return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/ipc_step.rs",
+          "function": "owner_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_ipc_is_too_deep": {
+      "defect": "Refuses the deepest type that is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/ipc_step.rs",
+          "find": "    depth > deepest\n",
+          "replace": "    depth >= deepest\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/ipc_step.rs",
+          "function": "is_too_deep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_ipc_below": {
+      "defect": "Never counts a level.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/ipc_step.rs",
+          "find": "if depth < usize::MAX { depth + 1 } else { depth }",
+          "replace": "depth"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/ipc_step.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_ipc_text_bound": {
+      "defect": "Bounds a text by its bytes alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/ipc_step.rs",
+          "find": "Some(length * 16)",
+          "replace": "Some(length)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/ipc_step.rs",
+          "function": "text_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_ipc_entry_bound": {
+      "defect": "Leaves out what each entry takes for itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/ipc_step.rs",
+          "find": "Some(512 + (key + value) * 16)",
+          "replace": "Some((key + value) * 16)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/ipc_step.rs",
+          "function": "entry_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_ipc_together": {
+      "defect": "Forgets the dictionaries of the next part.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/ipc_step.rs",
+          "find": "Some((one.0 + other.0, one.1 + other.1))",
+          "replace": "Some((one.0 + other.0, one.1))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/ipc_step.rs",
+          "function": "together",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_interest_opening_stands": {
+      "defect": "Opens a window that ends before it begins.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/interest/interest_step.rs",
+          "find": "at == after && after <= through && match same",
+          "replace": "at == after && match same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/interest/interest_step.rs",
+          "function": "opening_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_interest_is_next": {
+      "defect": "Takes a snapshot of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/interest/interest_step.rs",
+          "find": "    same_database && at == asked\n",
+          "replace": "    at == asked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/interest/interest_step.rs",
+          "function": "is_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_interest_tells_change": {
+      "defect": "Tells a change before the end of the window.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/interest/interest_step.rs",
+          "find": "    at_end && changed\n",
+          "replace": "    changed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/interest/interest_step.rs",
+          "function": "tells_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_interest_narrows_series": {
+      "defect": "Admits some columns of a series.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/interest/interest_step.rs",
+          "find": "    series && (filtered || matches!(delivers, Delivers::Named))\n",
+          "replace": "    series && filtered\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/interest/interest_step.rs",
+          "function": "narrows_series",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_interest_adds": {
+      "defect": "Drops the fields that a selection needs.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/interest/interest_step.rs",
+          "find": "Delivers::Envelope | Delivers::Named => Adds::Own,",
+          "replace": "Delivers::Envelope | Delivers::Named => Adds::Nothing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/interest/interest_step.rs",
+          "function": "adds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_interest_selects": {
+      "defect": "Selects a row of a place that is not selected.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/interest/interest_step.rs",
+          "find": "    placed && match taken {",
+          "replace": "    match taken {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/interest/interest_step.rs",
+          "function": "selects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_interest_names_family": {
+      "defect": "Takes a family whose length no key can give.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/interest/interest_step.rs",
+          "find": "    length <= 0xffff && whole\n",
+          "replace": "    whole\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/interest/interest_step.rs",
+          "function": "names_family",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_interest_delivers_rows": {
+      "defect": "Delivers rows for a range that is watched only for its first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/interest/interest_step.rs",
+          "find": "    positioned && !watches_empty\n",
+          "replace": "    positioned\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/interest/interest_step.rs",
+          "function": "delivers_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_interest_captured_bytes": {
+      "defect": "Never charges the selection of the rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/interest/interest_step.rs",
+          "find": "{ (evidence + rows) as usize }",
+          "replace": "{ evidence as usize }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/interest/interest_step.rs",
+          "function": "captured_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_select_is_passed": {
+      "defect": "Passes over each row of a page without a cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "function": "is_passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_select_with_next": {
+      "defect": "Never looks past the end of a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "find": "if limit < usize::MAX { limit + 1 } else { limit }",
+          "replace": "limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "function": "with_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_select_together": {
+      "defect": "Drops a charge that no count holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "find": "{ usize::MAX } else { one + other }",
+          "replace": "{ one } else { one + other }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "function": "together",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_select_goes_on": {
+      "defect": "Goes on from a page without a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "find": "    left && taken > 0\n",
+          "replace": "    left\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_select_is_whole_key": {
+      "defect": "Takes a part of a key for a whole one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "find": "    values == columns && fits\n",
+          "replace": "    fits\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "function": "is_whole_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_select_ends_fit": {
+      "defect": "Never looks at the upper end.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "find": "    low && high\n",
+          "replace": "    low\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "function": "ends_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_select_pairs_left": {
+      "defect": "Never spends the matches of a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "find": "Some(left - read)",
+          "replace": "Some(left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "function": "pairs_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_select_sooner": {
+      "defect": "Keeps the first instant, also where the other is earlier.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "find": "if one <= other { Some(one) } else { Some(other) }",
+          "replace": "Some(one)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "function": "sooner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_select_shortfall": {
+      "defect": "Charges again for what is paid.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "find": "Some(needed - paid)",
+          "replace": "Some(needed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "function": "shortfall",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_select_seek_ranges": {
+      "defect": "Counts a seek that no count holds as one range at each place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "find": "        None => usize::MAX,\n",
+          "replace": "        None => places,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "function": "seek_ranges",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_select_uncounted": {
+      "defect": "Reports each window as uncounted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "find": "{ windows - counted }",
+          "replace": "{ windows }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/select_step.rs",
+          "function": "uncounted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_space_is_positive": {
+      "defect": "Admits zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "find": "    bits != 0 && bits < 0x7ff0_0000_0000_0000\n",
+          "replace": "    bits < 0x7ff0_0000_0000_0000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "function": "is_positive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_space_is_below_one": {
+      "defect": "Admits an error as large as the distance.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "find": "    bits < 0x3ff0_0000_0000_0000\n",
+          "replace": "    bits <= 0x3ff0_0000_0000_0000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "function": "is_below_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_space_is_geographic": {
+      "defect": "Reads the positions of a sphere as Cartesian.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "find": "matches!(frame, Frame::Ellipsoid | Frame::Sphere)",
+          "replace": "matches!(frame, Frame::Ellipsoid)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "function": "is_geographic",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_space_name_stands": {
+      "defect": "Admits an empty name.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "find": "    length != 0 && length <= 4096 && !control\n",
+          "replace": "    length <= 4096 && !control\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "function": "name_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_space_any_name_stands": {
+      "defect": "Refuses a part that has no name.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "function": "any_name_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_space_edges_fit": {
+      "defect": "Measures a sphere along the edges of the ellipsoid.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "find": "matches!(edges, Edges::Circular)",
+          "replace": "matches!(edges, Edges::Elliptic)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "function": "edges_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_space_ordinates_fit": {
+      "defect": "Admits a height in a sphere frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "find": "Frame::Sphere => matches!(ordinates, Ordinates::Flat),",
+          "replace": "Frame::Sphere => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "function": "ordinates_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_space_is_flat": {
+      "defect": "Takes a Cartesian height for none.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "find": "    matches!(ordinates, Ordinates::Flat)\n",
+          "replace": "    matches!(ordinates, Ordinates::Flat | Ordinates::Other)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "function": "is_flat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_space_refusal": {
+      "defect": "Blames the ordinates for the name of their reference.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "find": "        Some(Refusal::VerticalName)\n",
+          "replace": "        Some(Refusal::Ordinates)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "function": "refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_space_retained": {
+      "defect": "Leaves out the name of the vertical reference.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "find": "{ own + frame + vertical }",
+          "replace": "{ own + frame }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/space/space_step.rs",
+          "function": "retained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_births_same_bytes": {
+      "defect": "Takes two keys of one length for the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/key_births/births_step.rs",
+          "find": "            return false;\n",
+          "replace": "            return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/key_births/births_step.rs",
+          "function": "same_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_births_is_confirmed": {
+      "defect": "Lets a binding that is gone confirm a receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/key_births/births_step.rs",
+          "find": "        Some(same) => same,\n        None => false,\n",
+          "replace": "        Some(same) => same,\n        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/key_births/births_step.rs",
+          "function": "is_confirmed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_births_differs": {
+      "defect": "Takes an unbound key for one that is bound elsewhere.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/key_births/births_step.rs",
+          "find": "        Some(same) => !same,\n        None => false,\n",
+          "replace": "        Some(same) => !same,\n        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/key_births/births_step.rs",
+          "function": "differs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_births_may_tell": {
+      "defect": "Tells the outcome of a key to a principal that is not admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/key_births/births_step.rs",
+          "find": "    admitted && same_birth\n",
+          "replace": "    same_birth\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/key_births/births_step.rs",
+          "function": "may_tell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_births_judged_horizon": {
+      "defect": "Judges the horizon of a key that is bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/key_births/births_step.rs",
+          "find": "if bound { None } else { horizon }",
+          "replace": "horizon"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/key_births/births_step.rs",
+          "function": "judged_horizon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c10_births_binds_here": {
+      "defect": "Holds a key of another birth to the anchor of this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/key_births/births_step.rs",
+          "find": "    same_database && same_feed\n",
+          "replace": "    same_database\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/key_births/births_step.rs",
+          "function": "binds_here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

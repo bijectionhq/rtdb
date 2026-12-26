@@ -1,0 +1,126 @@
+//! The rounds of the hash by which a table of keys finds its rows, and what a node of a key holds.
+//!
+//! `verification/verus/w17_c05_steps` mounts this file.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+#![allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// What a node of a key holds.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Holds {
+    /// An entry of a map with its key and value, or a field with its name and value.
+    Pair,
+    /// A name, or a value without members.
+    Nothing,
+    /// The members of a collection.
+    Members(usize),
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(crate) open spec fn members(holds: Holds) -> usize {
+    match holds {
+        Holds::Pair => 2,
+        Holds::Nothing => 0,
+        Holds::Members(count) => count,
+    }
+}
+
+/// A cell before it goes into the hash of its key.
+pub(crate) open spec fn scrambled(cell: u32) -> u32 { cell.wrapping_mul(0xcc9e_2d51u32).rotate_left(15) }
+
+pub(crate) open spec fn round(hash: u32) -> u32 {
+    hash.rotate_left(13).wrapping_mul(5u32).wrapping_add(0xe654_6b64u32)
+}
+
+/// One byte of FNV-1a.
+pub(crate) open spec fn fnv(state: u32, byte: u8) -> u32 { (state ^ (byte as u32)).wrapping_mul(0x0100_0193u32) }
+
+/// FNV-1a over the first `count` bytes.
+pub(crate) open spec fn fnv_of(state: u32, bytes: Seq<u8>, count: int) -> u32
+    decreases count,
+{
+    if count <= 0 { state } else { fnv(fnv_of(state, bytes, count - 1), bytes[count - 1]) }
+}
+}
+
+/// The scrambled bits of a cell.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == scrambled(cell)))]
+pub(crate) fn scramble(cell: u32) -> u32 {
+    cell.wrapping_mul(0xcc9e_2d51u32).rotate_left(15)
+}
+
+/// The last step of taking in a cell.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == round(hash)))]
+pub(crate) fn stir(hash: u32) -> u32 {
+    hash.rotate_left(13).wrapping_mul(5u32).wrapping_add(0xe654_6b64u32)
+}
+
+/// The hash of a key after one more cell.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == round(hash ^ scrambled(cell))))]
+pub(crate) fn with_cell(hash: u32, cell: u32) -> u32 {
+    stir(hash ^ scramble(cell))
+}
+
+/// The state of FNV-1a after one more byte.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fnv(state, byte)))]
+pub(crate) fn with_byte(state: u32, byte: u8) -> u32 {
+    (state ^ (byte as u32)).wrapping_mul(0x0100_0193u32)
+}
+
+/// The state of FNV-1a after more bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fnv_of(state, bytes@, bytes@.len() as int)))]
+pub(crate) fn with_bytes(state: u32, bytes: &[u8]) -> u32 {
+    let mut held = state;
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= bytes@.len(), held == fnv_of(state, bytes@, at as int),
+        decreases bytes@.len() - at,
+    ))]
+    while at < bytes.len() {
+        held = with_byte(held, bytes[at]);
+        at += 1;
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(fnv_of(state, bytes@, at as int) == fnv(fnv_of(state, bytes@, at - 1), bytes@[at - 1])); }
+    }
+    held
+}
+
+/// The hash of a truth value. An absent cell hashes to 0, so both differ from it and from each other.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if truth { 17u32 } else { 19u32 },
+))]
+pub(crate) fn truth_hash(truth: bool) -> u32 {
+    if truth { 17 } else { 19 }
+}
+
+/// The hash of a local time that its zone skips, which is another one than that of the instant it resolves to.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == placed ^ 0x5a1f_93d7u32,
+))]
+pub(crate) fn skipped_hash(placed: u32) -> u32 {
+    placed ^ 0x5a1f_93d7u32
+}
+
+/// How many members a node has.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == members(holds)))]
+pub(crate) fn member_count(holds: Holds) -> usize {
+    match holds {
+        Holds::Pair => 2,
+        Holds::Nothing => 0,
+        Holds::Members(count) => count,
+    }
+}
+
+/// Whether the member of a pair is its first one, the key of an entry or the name of a field.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> at == 0))]
+pub(crate) fn is_first(at: usize) -> bool {
+    at == 0
+}

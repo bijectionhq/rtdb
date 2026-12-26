@@ -23,6 +23,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::HeldUnits;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod input_step;
+pub(super) use input_step::INPUT_WINDOW_BYTES;
+
 /// One input as the merge reads it; `cap` is the fork cap of a fork ancestor's file, [`crate::CompactionInput::cap`].
 pub(super) struct InputSegment {
     pub(super) name: rtdb_value::object::ObjectName,
@@ -96,32 +100,57 @@ pub(crate) async fn open_metadata(
     publication: Option<(RunIndexRef, u64)>,
 ) -> Result<InputMetadata> {
     if cancellation.is_cancelled() { return Err(crate::closed()); }
-    let (file, inspected) = if let Ok(count) = usize::try_from(size)
-        && count > 0 && count <= retained_memory.limit_bytes()
+    if let Ok(count) = usize::try_from(size)
+        && input_step::is_retained(count, retained_memory.limit_bytes())
         && let Some(reservation) = try_reserve_input_read(store, key, count, retained_memory, memory)?
     {
         let bytes = read_input_bytes(store, key, 0, reservation, Some(sealed), cancellation).await?;
-        let mut cursor = Cursor::new(bytes.as_slice());
-        if publication.is_some() || MetadataFile::has_point_prefix(&mut cursor)? {
-            return open_run_metadata(Cursor::new(InputBytes(bytes)), memory, publication);
+        match open_retained_metadata(bytes, key, spill, memory, cancellation, publication)? {
+            RetainedMetadata::Opened(metadata) => Ok(metadata),
+            RetainedMetadata::Spilled(file, inspected) => open_spilled_metadata(file, inspected, key, memory, cancellation, None),
         }
-        let inspected = match if_memory_available(inspect_file_reserved(&mut cursor, |bytes| memory.reserve(bytes)))? {
-            Some(layout) => {
-                if let Some(reservation) = memory.try_reserve(layout.full_allocation_bound()?) {
-                    if cancellation.is_cancelled() { return Err(crate::closed()); }
-                    let buffer = Bytes::from_owner(InputBytes(bytes)).into();
-                    let file = ArrowFile::from_inspected_buffer(buffer, None, layout)?;
-                    return InputMetadata::new(read_nodes(file, key)?, None, reservation, memory);
-                }
-                Some(layout)
-            }
-            layout => layout,
-        };
-        if cancellation.is_cancelled() { return Err(crate::closed()); }
-        (spill_bytes(spill, bytes.as_slice())?, inspected)
     } else {
-        (download_spill(store, memory, key, Some(sealed), spill, size, cancellation).await?, None)
+        let file = download_spill(store, memory, key, Some(sealed), spill, size, cancellation).await?;
+        open_spilled_metadata(file, None, key, memory, cancellation, publication)
+    }
+}
+
+/// What became of a metadata object that was read whole.
+enum RetainedMetadata {
+    Opened(InputMetadata),
+    /// It did not fit in memory beside its bytes. It is no run metadata, and its layout is known where memory let it be read.
+    Spilled(SpilledFile, Option<rtdb_format::ipc::FileLayout>),
+}
+
+fn open_retained_metadata(
+    bytes: RetainedBytes, key: &ObjectKey, spill: &Arc<SpillRegion>, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
+    publication: Option<(RunIndexRef, u64)>,
+) -> Result<RetainedMetadata> {
+    let mut cursor = Cursor::new(bytes.as_slice());
+    if publication.is_some() || MetadataFile::has_point_prefix(&mut cursor)? {
+        return open_run_metadata(Cursor::new(InputBytes(bytes)), memory, publication).map(RetainedMetadata::Opened);
+    }
+    let inspected = match if_memory_available(inspect_file_reserved(&mut cursor, |bytes| memory.reserve(bytes)))? {
+        Some(layout) => {
+            if let Some(reservation) = memory.try_reserve(layout.full_allocation_bound()?) {
+                if cancellation.is_cancelled() { return Err(crate::closed()); }
+                let buffer = Bytes::from_owner(InputBytes(bytes)).into();
+                let file = ArrowFile::from_inspected_buffer(buffer, None, layout)?;
+                return InputMetadata::new(read_nodes(file, key)?, None, reservation, memory).map(RetainedMetadata::Opened);
+            }
+            Some(layout)
+        }
+        layout => layout,
     };
+    if cancellation.is_cancelled() { return Err(crate::closed()); }
+    Ok(RetainedMetadata::Spilled(spill_bytes(spill, bytes.as_slice())?, inspected))
+}
+
+/// Opens a metadata object from its spill. `inspected` is its layout where that is known already.
+fn open_spilled_metadata(
+    file: SpilledFile, inspected: Option<rtdb_format::ipc::FileLayout>, key: &ObjectKey, memory: &Arc<MemoryBudget>,
+    cancellation: &CancellationToken, publication: Option<(RunIndexRef, u64)>,
+) -> Result<InputMetadata> {
     if cancellation.is_cancelled() { return Err(crate::closed()); }
     let mut file = file.open().map_err(crate::invalid)?;
     if publication.is_some() || MetadataFile::has_point_prefix(&mut file)? {
@@ -183,9 +212,6 @@ pub(crate) enum PrimaryData {
 /// The first bytes of a file, by which [`detect_format`] tells an Arrow file.
 const ARROW_LEAD_BYTES: u64 = 6;
 
-/// The bytes a ranged input reads in one request, matching the disk cache's default extent.
-pub(super) const INPUT_WINDOW_BYTES: u64 = 1024 * 1024;
-
 /// An object read in aligned windows from a store that keeps its scan ranges, so that the store's cache is the input's spill.
 /// Holds a reusable read reservation, with separate funding for a window held by a decoded page.
 /// Windows are fetched synchronously on the segment compactor's offloaded worker, each by a task the runtime port runs beside it.
@@ -216,16 +242,22 @@ impl RangedInput {
     ) -> Result<Self> {
         let window = usize::try_from(size.min(INPUT_WINDOW_BYTES)).map_err(crate::invalid)?;
         let allocation = store.scan_range_allocation(key, window)?;
-        let reusable = memory.reserve(allocation.retained_bytes.max(window))?;
+        let reusable = memory.reserve(input_step::window_charge(allocation.retained_bytes, window))?;
         let scratch = (allocation.scratch_bytes > 0).then(|| memory.reserve(allocation.scratch_bytes)).transpose()?;
         Ok(Self { store: Arc::clone(store), key: key.clone(), size, position: 0, window: None, reusable,
             retention: Arc::clone(retention), scratch, cancellation: cancellation.clone(),
             runtime: Arc::clone(runtime) })
     }
 
+    fn into_reader(mut self, memory: &Arc<MemoryBudget>) -> Result<PrimaryReader> {
+        let layout = inspect_file_reserved(&mut self, |bytes| memory.reserve(bytes))?;
+        let opening = memory.reserve(layout.opening_allocation_bound()?)?;
+        Ok(PrimaryReader { reader: EventFile::Arrow(self.open(layout)?), _opening: opening, published: false })
+    }
+
     #[allow(unsafe_code)]
     fn open(self, layout: rtdb_format::ipc::FileLayout) -> Result<ArrowFile> {
-        if !layout.uncompressed || self.retention.limit_bytes() == 0 {
+        if !input_step::lends_windows(layout.uncompressed, self.retention.limit_bytes()) {
             return ArrowFile::from_inspected_reader(self, None, layout);
         }
         // SAFETY: the view and the reader use the same immutable window returned by the object's scan read.
@@ -235,11 +267,11 @@ impl RangedInput {
     fn window_at(&mut self, start: u64) -> Result<&mut InputWindow> {
         // Any other window is dropped before the read.
         let window = if let Some(window) = self.window.take().filter(|window| window.start == start) { window } else {
-            let count = (self.size - start).min(INPUT_WINDOW_BYTES) as usize;
-            let retained_bytes = if count as u64 == self.size.min(INPUT_WINDOW_BYTES) {
+            let count = input_step::window_bytes(self.size, start);
+            let retained_bytes = if input_step::is_first_length(count, self.size) {
                 self.reusable.bytes()
             } else {
-                self.store.scan_range_allocation(&self.key, count)?.retained_bytes.max(count)
+                input_step::window_charge(self.store.scan_range_allocation(&self.key, count)?.retained_bytes, count)
             };
             let reservation = ReadReservation::funded(count, Arc::clone(&self.reusable), self.scratch.clone());
             // Arrow's seek reader runs on an offloaded thread. Run its asynchronous storage read beside it.
@@ -260,10 +292,10 @@ impl RangedInput {
     }
 
     fn lend(&mut self, range: Range<u64>) -> Result<Option<Bytes>> {
-        let start = range.start / INPUT_WINDOW_BYTES * INPUT_WINDOW_BYTES;
-        if range.end > self.size || range.end - start > INPUT_WINDOW_BYTES { return Ok(None); }
+        let start = input_step::window_start(range.start);
+        if !input_step::is_in_window(start, range.end, self.size) { return Ok(None); }
         if self.cancellation.is_cancelled() { return Err(crate::closed()); }
-        let offset = (range.start - start) as usize..(range.end - start) as usize;
+        let offset = input_step::window_offset(start, range.start)..input_step::window_offset(start, range.end);
         let retention = Arc::clone(&self.retention);
         let window = self.window_at(start)?;
         let Some(bytes) = window.bytes.get(offset.clone()) else { return Ok(None); };
@@ -278,9 +310,9 @@ impl RangedInput {
 
 impl Read for RangedInput {
     fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
-        if out.is_empty() || self.position >= self.size { return Ok(0); }
-        let start = self.position / INPUT_WINDOW_BYTES * INPUT_WINDOW_BYTES;
-        let offset = (self.position - start) as usize;
+        if input_step::reads_nothing(out.is_empty(), self.position, self.size) { return Ok(0); }
+        let start = input_step::window_start(self.position);
+        let offset = input_step::window_offset(start, self.position);
         let window = self.window_at(start).map_err(std::io::Error::other)?;
         let mut rest = window.bytes.get(offset..).ok_or(std::io::ErrorKind::UnexpectedEof)?;
         let count = rest.read(out)?;
@@ -293,8 +325,8 @@ impl Seek for RangedInput {
     fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
         self.position = match position {
             SeekFrom::Start(offset) => Some(offset),
-            SeekFrom::End(offset) => self.size.checked_add_signed(offset),
-            SeekFrom::Current(offset) => self.position.checked_add_signed(offset),
+            SeekFrom::End(offset) => input_step::seek_from(self.size, offset),
+            SeekFrom::Current(offset) => input_step::seek_from(self.position, offset),
         }.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "Seek outside a ranged input"))?;
         Ok(self.position)
     }
@@ -317,8 +349,7 @@ async fn download_spill(
 }
 
 pub(crate) fn primary_data_budget(memory: &Arc<MemoryBudget>) -> Arc<MemoryBudget> {
-    const RETAINED_PRIMARY_BYTES: usize = 1024 * 1024;
-    memory.scope_with_limit(RETAINED_PRIMARY_BYTES.min(memory.limit_bytes() / 8))
+    memory.scope_with_limit(input_step::retained_primary(memory.limit_bytes()))
 }
 
 impl PrimaryData {
@@ -356,7 +387,7 @@ impl PrimaryData {
     ) -> Result<Option<Self>> {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         if let Ok(count) = usize::try_from(size)
-            && count > 0 && count <= retained.limit_bytes()
+            && input_step::is_retained(count, retained.limit_bytes())
         {
             if let Some(reservation) = try_reserve_input_read(store, key, count, retained, memory)? {
                 let bytes = read_input_bytes(store, key, 0, reservation, sealed, cancellation).await?;
@@ -374,45 +405,9 @@ impl PrimaryData {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         let (file, published) = match self {
             Self::Spilled { file, published } => (file, published),
-            Self::Ranged(mut ranged) => {
-                let layout = inspect_file_reserved(&mut ranged, |bytes| memory.reserve(bytes))?;
-                let opening = memory.reserve(layout.opening_allocation_bound()?)?;
-                let reader = EventFile::Arrow(ranged.open(layout)?);
-                return consume(PrimaryReader { reader, _opening: opening, published: false });
-            }
+            Self::Ranged(ranged) => return consume(ranged.into_reader(memory)?),
             Self::Retained { bytes, spill, published } => {
-                match detect_format(bytes.as_ref()) {
-                    Some(DataFormat::Parquet) => {
-                        let inspected = ParquetEventFile::inspect_reader_reserved(
-                            &mut Cursor::new(bytes.as_ref()),
-                            |bytes| memory.reserve(bytes),
-                        );
-                        if let Some((layout, _inspect)) = if_memory_available(inspected)? {
-                            let result = (|| {
-                                let opening = memory.reserve(layout.opening_allocation_bound()?)?;
-                                let reader = EventFile::Parquet(ParquetEventFile::from_bytes(bytes.clone())?);
-                                consume(PrimaryReader { reader, _opening: opening, published })
-                            })();
-                            if let Some(value) = if_memory_available(result)? { return Ok(value); }
-                        }
-                    }
-                    None => {
-                        return Err(rtdb_format::event_file::unknown_format());
-                    }
-                    Some(DataFormat::ArrowIpc) => {
-                        let inspected = inspect_file_reserved(&mut Cursor::new(bytes.as_ref()), |bytes| memory.reserve(bytes));
-                        if let Some(layout) = if_memory_available(inspected)?
-                            && layout.dictionary_encoded_bytes == 0
-                        {
-                            let result = (|| {
-                                let opening = memory.reserve(layout.opening_allocation_bound()?)?;
-                                let reader = EventFile::Arrow(ArrowFile::from_inspected_buffer(bytes.clone().into(), None, layout)?);
-                                consume(PrimaryReader { reader, _opening: opening, published })
-                            })();
-                            if let Some(value) = if_memory_available(result)? { return Ok(value); }
-                        }
-                    }
-                }
+                if let Some(value) = read_retained(&bytes, published, memory, &mut consume)? { return Ok(value); }
                 if cancellation.is_cancelled() { return Err(crate::closed()); }
                 (spill_bytes(&spill, &bytes)?, published)
             }
@@ -423,19 +418,55 @@ impl PrimaryData {
     }
 }
 
+/// Reads a retained file where its bytes lie, or answers nothing where that takes more memory than there is.
+fn read_retained<T>(
+    bytes: &Bytes, published: bool, memory: &Arc<MemoryBudget>, consume: &mut impl FnMut(PrimaryReader) -> Result<T>,
+) -> Result<Option<T>> {
+    match detect_format(bytes.as_ref()) {
+        Some(DataFormat::Parquet) => read_retained_parquet(bytes, published, memory, consume),
+        Some(DataFormat::ArrowIpc) => read_retained_arrow(bytes, published, memory, consume),
+        None => Err(rtdb_format::event_file::unknown_format()),
+    }
+}
+
+fn read_retained_parquet<T>(
+    bytes: &Bytes, published: bool, memory: &Arc<MemoryBudget>, consume: &mut impl FnMut(PrimaryReader) -> Result<T>,
+) -> Result<Option<T>> {
+    let inspected = ParquetEventFile::inspect_reader_reserved(&mut Cursor::new(bytes.as_ref()), |bytes| memory.reserve(bytes));
+    let Some((layout, _inspect)) = if_memory_available(inspected)? else { return Ok(None) };
+    if_memory_available((|| {
+        let opening = memory.reserve(layout.opening_allocation_bound()?)?;
+        let reader = EventFile::Parquet(ParquetEventFile::from_bytes(bytes.clone())?);
+        consume(PrimaryReader { reader, _opening: opening, published })
+    })())
+}
+
+fn read_retained_arrow<T>(
+    bytes: &Bytes, published: bool, memory: &Arc<MemoryBudget>, consume: &mut impl FnMut(PrimaryReader) -> Result<T>,
+) -> Result<Option<T>> {
+    let inspected = inspect_file_reserved(&mut Cursor::new(bytes.as_ref()), |bytes| memory.reserve(bytes));
+    let Some(layout) = if_memory_available(inspected)? else { return Ok(None) };
+    if !input_step::decodes_in_place(layout.dictionary_encoded_bytes) { return Ok(None); }
+    if_memory_available((|| {
+        let opening = memory.reserve(layout.opening_allocation_bound()?)?;
+        let reader = EventFile::Arrow(ArrowFile::from_inspected_buffer(bytes.clone().into(), None, layout)?);
+        consume(PrimaryReader { reader, _opening: opening, published })
+    })())
+}
+
 /// What `rows` events read in place from a page hold beside the page. They point into its buffers, which stay charged to the
 /// page's own reservation for as long as an event lives.
 pub(super) fn page_events_bound(rows: usize) -> Result<usize> {
-    rows.checked_mul(std::mem::size_of::<rtdb_format::event::PageEvent>() + 256).and_then(|bytes| bytes.checked_add(65_536))
+    rows.checked_mul(std::mem::size_of::<rtdb_format::event::PageEvent>() + 256).and_then(input_step::with_slack)
         .ok_or_else(|| crate::invalid("Page event allocation overflow"))
 }
 
 /// What the rows of `batch` hold when their values are copied out of it.
 pub(super) fn decoded_bound(batch: &arrow_array::RecordBatch) -> Result<usize> {
-    let mut bytes = batch.get_array_memory_size().checked_mul(2).and_then(|bytes| bytes.checked_add(65_536)).ok_or_else(|| crate::invalid("Decoded event allocation overflow"))?;
+    let mut bytes = input_step::copied_batch(batch.get_array_memory_size()).ok_or_else(|| crate::invalid("Decoded event allocation overflow"))?;
     let mut arrays: Vec<_> = batch.columns().iter().map(|array| array.to_data()).collect();
     while let Some(array) = arrays.pop() {
-        bytes = bytes.checked_add(array.len().checked_mul(256).ok_or_else(|| crate::invalid("Decoded event allocation overflow"))?).ok_or_else(|| crate::invalid("Decoded event allocation overflow"))?;
+        bytes = input_step::with_array(bytes, array.len()).ok_or_else(|| crate::invalid("Decoded event allocation overflow"))?;
         arrays.extend(array.child_data().iter().cloned());
     }
     Ok(bytes)

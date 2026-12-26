@@ -14,7 +14,10 @@ use super::root_evidence::{LossPath, floor_above, is_kept};
 use super::root_identity::{ends_at, newest_at, pins, stands_as};
 use super::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootNamed, RootRef, birth_object, object_at};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod retained_step;
 mod selection;
+use retained_step::{self as step, Inherited, Losses};
 use selection::Selection;
 
 /// Evidence that this exact catalog can be selected for a fork or a restore.
@@ -184,7 +187,7 @@ impl RegisteredRetainedRoot {
         let publish = root.root_publish;
         let head = Cut::new(self.database.into_bytes(), publish.frontier.0);
         let history = History::new(head, Version(publish.writer_history_floor), None);
-        let recorded_time = (publish.t_through != Timestamp::MIN).then_some(publish.t_through);
+        let recorded_time = step::recorded_time(publish.t_through.0, Timestamp::MIN.0).map(Timestamp);
         history.open_basis(BasisSelector::Head, &[], |_| Ok((recorded_time, image)))
     }
 }
@@ -237,38 +240,40 @@ impl RegisteredForkBirth {
     pub(crate) async fn path_at(&self, store: &UnitStore, version: Version) -> Result<lineage::BirthPath> {
         let fork = &self.fork;
         let path = lineage::birth_path(store, self.database, fork.parent, version.0).await?;
-        match fork.cut {
-            ForkCut::DeclaredLoss { lost, .. } => {
-                let admitted = LossPath {
-                    first: path.losses.first().map(Uuid::as_u128),
-                    last: path.losses.last().map(Uuid::as_u128),
-                    parent: fork.parent.as_u128(),
-                    ends_in_loss: path.terminal == lineage::Birth::DeclaredLoss,
-                    ends_as_stated: path.terminal == fork.manifest_birth(version),
-                    exact: fork.cut.exact().is_some(),
-                    filtered: fork.filtered.as_ref().map(|image| path.terminal.as_of() == Some(image.time.0)),
-                    catalog_owner: fork.catalog_owner().as_u128(),
-                }.admits(lost.as_u128());
-                if !admitted { return Err(unregistered()); }
-            }
-            ForkCut::Head | ForkCut::Exact { .. } => {
-                if !path.losses.is_empty() || path.terminal != fork.manifest_birth(version) {
-                    return Err(unregistered());
-                }
-            }
-        }
+        let stated = path.terminal == fork.manifest_birth(version);
+        let losses = match fork.cut {
+            ForkCut::DeclaredLoss { lost, .. } => Losses::Declared { admitted: self.loss_path(&path, stated).admits(lost.as_u128()) },
+            ForkCut::Head | ForkCut::Exact { .. } => Losses::Undeclared,
+        };
+        if !step::path_admitted(losses, path.losses.len(), stated) { return Err(unregistered()); }
         Ok(path)
+    }
+
+    /// What the path of a declared loss is judged by.
+    fn loss_path(&self, path: &lineage::BirthPath, stated: bool) -> LossPath {
+        let fork = &self.fork;
+        LossPath {
+            first: path.losses.first().map(Uuid::as_u128),
+            last: path.losses.last().map(Uuid::as_u128),
+            parent: fork.parent.as_u128(),
+            ends_in_loss: path.terminal == lineage::Birth::DeclaredLoss,
+            ends_as_stated: stated,
+            exact: fork.cut.exact().is_some(),
+            filtered: fork.filtered.as_ref().map(|image| step::reads_as_of(path.terminal.as_of(), image.time.0)),
+            catalog_owner: fork.catalog_owner().as_u128(),
+        }
     }
 
     /// The exact parent catalog held by this child's registered, unprojected birth.
     pub(crate) fn inherited_parent_root(&self) -> Result<Option<RegisteredRetainedRoot>> {
-        if self.fork.filtered.is_some() || self.fork.shared.is_some() {
-            return Ok(None);
+        let projected = step::is_projected(self.fork.filtered.is_some(), self.fork.shared.is_some());
+        let basis = if let RootBasis::Fork { parent, .. } = &self.image.basis { Some(parent) } else { None };
+        match step::inherited(projected, self.fork.parent.as_u128(), self.database.as_u128(), basis.is_some()) {
+            Inherited::Nothing => return Ok(None),
+            Inherited::Refused => return Err(unregistered()),
+            Inherited::Parent => {}
         }
-        if self.fork.parent == self.database {
-            return Err(unregistered());
-        }
-        let RootBasis::Fork { parent, .. } = &self.image.basis else { return Err(unregistered()); };
+        let parent = basis.ok_or_else(unregistered)?;
         Ok(Some(RegisteredRetainedRoot {
             database: self.fork.parent,
             through: Lsn(self.fork.at),

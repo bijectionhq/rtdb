@@ -71,6 +71,8 @@ pub(crate) mod grants {
 #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index in bounds and every sum in range.")]
 mod listed;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reservation_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod standing;
 
 pub use grants::{LiveReservation, ReservationRedemption};
@@ -78,13 +80,6 @@ pub use grants::{LiveReservation, ReservationRedemption};
 /// The most bytes of the book's snapshot: [`ReservationSnapshot`] reads no longer one, so [`ReservationRegister::folded`]
 /// takes no grant that would make one.
 const MAX_SNAPSHOT_BYTES: u64 = 16 << 20;
-/// No less than a receipt takes in a snapshot: four integers of up to eleven bytes, two digests of 34 and the entry's own
-/// tag and length.
-const RECEIPT_BYTES: u64 = 128;
-/// No less than a live turn takes in a snapshot next to its footprint.
-const TURN_BYTES: u64 = 96;
-/// No less than the sequence floor and the restore fence take in a snapshot.
-const BOOK_BYTES: u64 = 96;
 
 /// The reservation journal carried by the head, independently of placement.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -136,31 +131,36 @@ pub enum RedemptionState {
     Refused,
 }
 
+/// The edit that `event` makes of the book. A footprint that the book does not hold is refused.
+fn recorded(event: &ReservationEvent) -> Result<Edit<rtdb_typed::reservation::ConflictId, [u8; 32], Vec<u8>>> {
+    use rtdb_typed::reservation::{ConflictId, MAX_FOOTPRINT_BYTES};
+
+    Ok(match event {
+        ReservationEvent::Reserved { principal, lapse, footprint } => {
+            if !reservation_step::within_budget(footprint.len() as u64, MAX_FOOTPRINT_BYTES) {
+                return Err(invalid("A reservation has a footprint within its byte budget"));
+            }
+            Edit::Reserved { principal: *principal, lapse: *lapse, footprint: footprint.clone() }
+        }
+        ReservationEvent::Redeemed { principal, lapse, footprint, predecessor, attempt, lease_micros } => {
+            if !guards(footprint) {
+                return Err(invalid("A redemption requires an encoded footprint within its byte budget"));
+            }
+            Edit::Redeemed {
+                conflict: ConflictId { predecessor: *predecessor, attempt: *attempt }, principal: *principal,
+                lapse: *lapse, footprint: footprint.clone(), lease_micros: *lease_micros,
+            }
+        }
+        ReservationEvent::Ended | ReservationEvent::Lapsed => Edit::Ended,
+    })
+}
+
 impl ReservationRegister {
     /// This book after the `Reservation` event `record` (SHARD-v2 R40), as [`grants::fold`] says. A turn has a sequence above
     /// 0, a footprint within [`rtdb_typed::reservation::MAX_FOOTPRINT_BYTES`] and a lapse that is a time. A conflict decided
     /// below `closed` can no longer be redeemed. The writer asks this before it appends a grant, so no replay refuses one.
     pub(super) fn folded(&self, record: &ReservationRecord, closed: u64) -> Result<Self> {
-        use rtdb_typed::reservation::{ConflictId, MAX_FOOTPRINT_BYTES};
-
-        let edit = match &record.event {
-            ReservationEvent::Reserved { principal, lapse, footprint } => {
-                if footprint.len() as u64 > MAX_FOOTPRINT_BYTES {
-                    return Err(invalid("A reservation has a footprint within its byte budget"));
-                }
-                Edit::Reserved { principal: *principal, lapse: *lapse, footprint: footprint.clone() }
-            }
-            ReservationEvent::Redeemed { principal, lapse, footprint, predecessor, attempt, lease_micros } => {
-                if !guards(footprint) {
-                    return Err(invalid("A redemption requires an encoded footprint within its byte budget"));
-                }
-                Edit::Redeemed {
-                    conflict: ConflictId { predecessor: *predecessor, attempt: *attempt }, principal: *principal,
-                    lapse: *lapse, footprint: footprint.clone(), lease_micros: *lease_micros,
-                }
-            }
-            ReservationEvent::Ended | ReservationEvent::Lapsed => Edit::Ended,
-        };
+        let edit = recorded(&record.event)?;
         let mut next = self.clone();
         let mut through = next.through_sequence;
         if !grants::fold(&mut next, &mut through, self.fenced_through(), closed, record.sequence, edit, |a, b| a == b) {
@@ -168,21 +168,26 @@ impl ReservationRegister {
         }
         next.through_sequence = through;
         if next.snapshot_bytes() > MAX_SNAPSHOT_BYTES {
-            use rtdb_value::error::{ConflictKind, Kind, ReservationStock, ReservationStockExhaustion};
-
-            return Err(Anomaly::from_code(
-                Kind::Conflict(ConflictKind::ReservationStockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count })).code(),
-                format!("The reservation book is as large as a root can carry: {} receipts and {} live turns. This is not the policy's limit on turns. A receipt stays while its conflict can be redeemed, at or above position {closed}, so the book shrinks when the history floor rises",
-                    next.reservation_redemptions.len(), next.reservations.len()),
-            ));
+            return Err(next.stock_exhausted(closed));
         }
         Ok(next)
     }
 
+    /// The refusal of a grant that would make this book longer than a root can carry.
+    fn stock_exhausted(&self, closed: u64) -> Anomaly {
+        use rtdb_value::error::{ConflictKind, Kind, ReservationStock, ReservationStockExhaustion};
+
+        Anomaly::from_code(
+            Kind::Conflict(ConflictKind::ReservationStockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count })).code(),
+            format!("The reservation book is as large as a root can carry: {} receipts and {} live turns. This is not the policy's limit on turns. A receipt stays while its conflict can be redeemed, at or above position {closed}, so the book shrinks when the history floor rises",
+                self.reservation_redemptions.len(), self.reservations.len()),
+        )
+    }
+
     /// No less than the encoded length of [`Self::snapshot`].
     fn snapshot_bytes(&self) -> u64 {
-        let turns: u64 = self.reservations.values().map(|turn| TURN_BYTES + turn.footprint.len() as u64).sum();
-        BOOK_BYTES + turns + RECEIPT_BYTES * self.reservation_redemptions.len() as u64
+        let turns = self.reservations.values().fold(0, |turns, turn| reservation_step::with_turn(turns, turn.footprint.len() as u64));
+        reservation_step::book_size(turns, self.reservation_redemptions.len() as u64)
     }
 
     /// The highest turn that a restore ended.
@@ -378,10 +383,9 @@ impl Book<rtdb_typed::reservation::ConflictId, [u8; 32], Vec<u8>> for Reservatio
 
     fn record(&mut self, conflict: rtdb_typed::reservation::ConflictId, receipt: ReservationRedemption) {
         Arc::make_mut(&mut self.redeemed_turns).insert(receipt.sequence);
-        if let Some(replaced) = Arc::make_mut(&mut self.reservation_redemptions).insert(conflict, receipt)
-            && replaced.sequence != receipt.sequence
-        {
-            Arc::make_mut(&mut self.redeemed_turns).remove(&replaced.sequence);
+        let replaced = Arc::make_mut(&mut self.reservation_redemptions).insert(conflict, receipt);
+        if let Some(ended) = reservation_step::superseded(replaced.map(|replaced| replaced.sequence), receipt.sequence) {
+            Arc::make_mut(&mut self.redeemed_turns).remove(&ended);
         }
     }
 

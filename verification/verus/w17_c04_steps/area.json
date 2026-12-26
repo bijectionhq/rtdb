@@ -1,0 +1,1203 @@
+{
+  "summary": "Pure decisions for maintained top-k lists, restores, search indexes, receipt reclamation, catalog births and page tests.",
+  "caller_sources": [
+    "rust/crates/typed/src/maintained/top_k.rs",
+    "rust/crates/fold-persisted/src/history/restore.rs",
+    "rust/crates/sql-indexes/src/search.rs",
+    "rust/crates/cell-records/src/records/receipt_reclamation.rs",
+    "rust/crates/fold-persisted/src/catalog/roots.rs",
+    "rust/crates/query-scan/src/page_metadata.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::top_k_step::has_places": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::seeding": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::one_more": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::one_less": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::rescoring": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::stays_unseen": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::dropped_behind": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::same_answer": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::goes_on": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::total_bytes": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::entry_bytes": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::index_bytes": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::told_bytes": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+    "proof::restore_step::releases_all": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+    "proof::restore_step::staging_release": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+    "proof::restore_step::birth_cut": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+    "proof::restore_step::incarnation": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+    "proof::restore_step::undone_cap": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+    "proof::restore_step::feed_report": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+    "proof::search_step::knows_payload": "rust/crates/sql-indexes/src/search/search_step.rs",
+    "proof::search_step::ends_here": "rust/crates/sql-indexes/src/search/search_step.rs",
+    "proof::search_step::columns_fit": "rust/crates/sql-indexes/src/search/search_step.rs",
+    "proof::search_step::answers_call": "rust/crates/sql-indexes/src/search/search_step.rs",
+    "proof::search_step::bounds_order": "rust/crates/sql-indexes/src/search/search_step.rs",
+    "proof::search_step::narrowing": "rust/crates/sql-indexes/src/search/search_step.rs",
+    "proof::search_step::often_enough": "rust/crates/sql-indexes/src/search/search_step.rs",
+    "proof::search_step::met_all": "rust/crates/sql-indexes/src/search/search_step.rs",
+    "proof::search_step::version_charge": "rust/crates/sql-indexes/src/search/search_step.rs",
+    "proof::search_step::bounds_as_null": "rust/crates/sql-indexes/src/search/search_step.rs",
+    "proof::receipt_reclamation_step::bounded": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::has_room": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::spells_time": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::begins_cycle": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::still_asks": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::names_pool": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::cycle_after": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::is_stored": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::pause_after": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::holds_lease": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::visit": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::spelled": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::policy_widened": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::is_idle": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::roots_step::request": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+    "proof::roots_step::is_met": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+    "proof::roots_step::is_told": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+    "proof::roots_step::adds_cap": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+    "proof::roots_step::birth_depth": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+    "proof::roots_step::belongs": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+    "proof::roots_step::census_fits": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+    "proof::roots_step::owner_of": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+    "proof::roots_step::is_certified": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+    "proof::roots_step::records_path": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+    "proof::roots_step::writing": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+    "proof::page_metadata_step::leaves_rows": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+    "proof::page_metadata_step::tested_side": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+    "proof::page_metadata_step::counts_nulls": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+    "proof::page_metadata_step::crosses_zone": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+    "proof::page_metadata_step::needs_zone_room": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+    "proof::page_metadata_step::rounded_up": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+    "proof::page_metadata_step::labels_cover": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+    "proof::page_metadata_step::may_hold_label": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+    "proof::page_metadata_step::may_be_root": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+    "proof::page_metadata_step::holds_nothing": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+    "proof::page_metadata_step::widened": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+    "proof::laws::a_row_that_comes_and_goes_leaves_the_count": "verification/verus/w17_c04_steps/laws.rs",
+    "proof::laws::fewer_bytes_are_still_counted": "verification/verus/w17_c04_steps/laws.rs",
+    "proof::laws::the_charge_of_a_version_is_counted": "verification/verus/w17_c04_steps/laws.rs",
+    "proof::laws::more_state_is_not_charged_less": "verification/verus/w17_c04_steps/laws.rs",
+    "proof::laws::a_marker_gives_back_only_under_a_new_ledger": "verification/verus/w17_c04_steps/laws.rs",
+    "proof::laws::a_later_claim_waits_no_less": "verification/verus/w17_c04_steps/laws.rs",
+    "proof::laws::a_separator_is_no_digit": "verification/verus/w17_c04_steps/laws.rs",
+    "proof::laws::a_fork_has_no_certificate": "verification/verus/w17_c04_steps/laws.rs",
+    "proof::laws::bounds_hold_through_wider_ones": "verification/verus/w17_c04_steps/laws.rs",
+    "proof::laws::events_widen_a_page_in_any_order": "verification/verus/w17_c04_steps/laws.rs",
+    "proof::laws::no_comparison_tests_both_sides": "verification/verus/w17_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w17_c04_top_k_has_places": {
+      "defect": "Shows rows of a list that has no place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "find": "{ limit > 0 }",
+          "replace": "{ let _ = limit; true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "function": "has_places",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_top_k_seeding": {
+      "defect": "Certifies a list by a cutoff that nobody gave.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "find": "else if bounded { Seeding::Bounded } else { Seeding::Unbounded }",
+          "replace": "else if bounded { Seeding::Bounded } else { Seeding::Bounded }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "function": "seeding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_top_k_one_more": {
+      "defect": "Counts a row that does not count.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "find": "if !counts { Some(count) } else if count < u64::MAX { Some(count + 1) }",
+          "replace": "if !counts && count == 0 { Some(count) } else if count < u64::MAX { Some(count + 1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "function": "one_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_top_k_one_less": {
+      "defect": "Takes a row off an empty count without a word.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "find": "else if count > 0 { Some(count - 1) } else { None }",
+          "replace": "else if count > 0 { Some(count - 1) } else { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "function": "one_less",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_top_k_rescoring": {
+      "defect": "Rescores a window that does not hold every row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "find": "else if whole { Rescoring::Rescore } else { Rescoring::Drifted }",
+          "replace": "else if whole { Rescoring::Rescore } else { Rescoring::Rescore }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "function": "rescoring",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_top_k_stays_unseen": {
+      "defect": "Skips a change of a row that the window holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "find": "        Some(behind) => !resident && behind,",
+          "replace": "        Some(behind) => behind,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "function": "stays_unseen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_top_k_dropped_behind": {
+      "defect": "Forgets that an earlier change dropped a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "find": "    dropped || (resident && !before)",
+          "replace": "    let _ = dropped;\n    resident && !before"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "function": "dropped_behind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_top_k_same_answer": {
+      "defect": "Tells a reader nothing of a list that is cut off now.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "find": "    same_rows && truncated == truncates",
+          "replace": "    let _ = (truncated, truncates);\n    same_rows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "function": "same_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_top_k_goes_on": {
+      "defect": "Walks past the end of the other list.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "find": "Some(ahead) => ahead, None => false",
+          "replace": "Some(ahead) => ahead, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_top_k_total_bytes": {
+      "defect": "Drops what no longer fits in the count.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "find": "{ Some(total + more) } else { None }",
+          "replace": "{ Some(total + more) } else { Some(total) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "function": "total_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_top_k_entry_bytes": {
+      "defect": "Leaves out what the parts of an entry own.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "find": "row as u128 + owned as u128 + 64;",
+          "replace": "row as u128 + 64;\n    let _ = owned;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "function": "entry_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_top_k_index_bytes": {
+      "defect": "Leaves out the place of an entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "find": "id as u128 + place as u128 + 64;",
+          "replace": "id as u128 + 64;\n    let _ = place;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "function": "index_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_top_k_told_bytes": {
+      "defect": "Tells an uncounted list as an empty one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "find": "match total { Some(total) => total, None => u64::MAX }\n",
+          "replace": "match total { Some(total) => total, None => 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "function": "told_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_restore_releases_all": {
+      "defect": "Takes a release that a transaction decided for the one of a restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+          "find": "    edit.charged == 0 && !edit.decided && edit.released && !edit.same_ledger\n}\n\n/// What a restore",
+          "replace": "    edit.charged == 0 && edit.released && !edit.same_ledger\n}\n\n/// What a restore"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+          "function": "releases_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_restore_staging_release": {
+      "defect": "Leaves charged bytes that no marker releases.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+          "find": "None => if charged == 0 { StagingRelease::Keep } else { StagingRelease::Refuse }",
+          "replace": "None => if charged == 0 { StagingRelease::Keep } else { StagingRelease::Keep }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+          "function": "staging_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_restore_birth_cut": {
+      "defect": "Hides every inherited restore from a database without a parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+          "find": "    match forked_at { Some(at) => at, None => u64::MAX }\n",
+          "replace": "    match forked_at { Some(at) => at, None => 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+          "function": "birth_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_restore_incarnation": {
+      "defect": "Gives a database that was never restored the incarnation of a marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+          "find": "Some(marker) => marker, None => 0",
+          "replace": "Some(marker) => marker, None => 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+          "function": "incarnation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_restore_undone_cap": {
+      "defect": "Forgets the restores of the history that a database was born from.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+          "find": "Some(cap) => Some(cap), None => inherited",
+          "replace": "Some(cap) => Some(cap), None => { let _ = inherited; None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+          "function": "undone_cap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_restore_feed_report": {
+      "defect": "Tells a feed of the cap that it stands at before the restore that undid it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+          "find": "if undone { FeedReport::Undone } else if at_cap { FeedReport::AtCap }",
+          "replace": "if at_cap { FeedReport::AtCap } else if undone { FeedReport::Undone }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+          "function": "feed_report",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_search_knows_payload": {
+      "defect": "Reads a payload of an older format.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "find": "{ format == 2 }",
+          "replace": "{ format <= 2 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "function": "knows_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_search_ends_here": {
+      "defect": "Reads a payload with bytes behind its last field.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "find": "{ rest == 0 }",
+          "replace": "{ let _ = rest; true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "function": "ends_here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_search_columns_fit": {
+      "defect": "Lets an index name one column twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "find": "columns <= 16 && distinct == columns && !refused",
+          "replace": "columns <= 16 && distinct <= columns && !refused"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "function": "columns_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_search_answers_call": {
+      "defect": "Answers a call that reads its text in another way.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "find": "{ serves && indexed && analyzed }",
+          "replace": "{ let _ = analyzed; serves && indexed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "function": "answers_call",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_search_bounds_order": {
+      "defect": "Bounds an order of rising scores.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "find": "    descending && answered && 2 <= arguments",
+          "replace": "    let _ = descending;\n    answered && 2 <= arguments"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "function": "bounds_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_search_narrowing": {
+      "defect": "Asks the postings for a query that requires no term.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "find": "else if required { Narrowing::Postings } else { Narrowing::Documents }",
+          "replace": "else if required { Narrowing::Postings } else { Narrowing::Postings }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "function": "narrowing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_search_often_enough": {
+      "defect": "Refuses a text that holds a term just as often as needed.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "find": "{ frequency >= least }",
+          "replace": "{ frequency > least }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "function": "often_enough",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_search_met_all": {
+      "defect": "Takes a version that lacks some terms.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "find": "{ met == terms }",
+          "replace": "{ met <= terms }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "function": "met_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_search_version_charge": {
+      "defect": "Charges nothing for the place of a version.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "find": "{ own + 96 } else { u64::MAX }",
+          "replace": "{ own } else { u64::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "function": "version_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_search_bounds_as_null": {
+      "defect": "Puts a text without a term first where nulls come last.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "find": "{ length == 0 && nulls_first }",
+          "replace": "{ let _ = nulls_first; length == 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "function": "bounds_as_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_receipt_reclamation_bounded": {
+      "defect": "Takes more rows than a step may.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "find": "{ if asked < most { asked } else { most } }",
+          "replace": "{ let _ = most; asked }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "function": "bounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_receipt_reclamation_has_room": {
+      "defect": "Lists a page of which nothing may be deleted.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "find": "{ rows > 0 && deletes > 0 }",
+          "replace": "{ let _ = deletes; rows > 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "function": "has_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_receipt_reclamation_spells_time": {
+      "defect": "Reads a name of any length as a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "find": "    if name.len() != 20 { return false; }\n",
+          "replace": "    if name.len() > 20 { return false; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "function": "spells_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_receipt_reclamation_begins_cycle": {
+      "defect": "Ends a cycle inside its first source.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "find": "{ first_source && !inside }",
+          "replace": "{ let _ = inside; first_source }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "function": "begins_cycle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_receipt_reclamation_still_asks": {
+      "defect": "Goes on through the sources without end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "find": "    if selected < limit && visited < 3 {",
+          "replace": "    let _ = visited;\n    if selected < limit {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "function": "still_asks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_receipt_reclamation_names_pool": {
+      "defect": "Takes the control pool for one of tenants.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "find": "{ !empty && !nested && !control }",
+          "replace": "{ let _ = control; !empty && !nested }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "function": "names_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_receipt_reclamation_cycle_after": {
+      "defect": "Forgets a pool that an earlier batch of the cycle still owes.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "find": "more: !wrapped || owed }",
+          "replace": "more: !wrapped }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "function": "cycle_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_receipt_reclamation_is_stored": {
+      "defect": "Leaves out the write of a place that was never stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "find": "match stored { Some(same) => same, None => initial }",
+          "replace": "match stored { Some(same) => same, None => { let _ = initial; true } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "function": "is_stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_receipt_reclamation_pause_after": {
+      "defect": "Waits after the last attempt too.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "find": "{ return None; }\n    Some(match attempt",
+          "replace": "{ return Some(0); }\n    Some(match attempt"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "function": "pause_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_receipt_reclamation_holds_lease": {
+      "defect": "Deletes under a lease that another write took.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "find": "{ tag && write && tenure }",
+          "replace": "{ let _ = write; tag && tenure }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "function": "holds_lease",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_receipt_reclamation_visit": {
+      "defect": "Judges a receipt that was issued after the watermark.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "find": "if issued > watermark { Visit::Past } else if",
+          "replace": "if issued > watermark { Visit::Judge } else if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "function": "visit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_receipt_reclamation_spelled": {
+      "defect": "Spells a time before the epoch with its sign.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "find": "{ if stated > 0 { stated } else { 0 } }",
+          "replace": "{ stated }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "function": "spelled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_receipt_reclamation_policy_widened": {
+      "defect": "Takes a sweep without a policy for one under the needed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "find": "        None => required,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "function": "policy_widened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_receipt_reclamation_is_idle": {
+      "defect": "Leaves a pool alone whose policy was widened.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "find": "{ !widened && swept }",
+          "replace": "{ let _ = widened; swept }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "function": "is_idle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_roots_request": {
+      "defect": "Opens the head for a fork at a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "        (None, Some(time)) => Request::AsOf(time),\n        (None, None) => Request::Head,\n    }\n}",
+          "replace": "        (None, Some(_)) => Request::Head,\n        (None, None) => Request::Head,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "function": "request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_roots_is_met": {
+      "defect": "Refuses a fork that asks for nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "match asked { Some(holds) => holds, None => true }",
+          "replace": "match asked { Some(holds) => holds, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "function": "is_met",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_roots_is_told": {
+      "defect": "Condemns a root whose schema another node reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "    unavailable || busy || behind || unsupported\n",
+          "replace": "    let _ = behind;\n    unavailable || busy || unsupported\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "function": "is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_roots_adds_cap": {
+      "defect": "Counts again for a child with the caps of its parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "{ child > parent }",
+          "replace": "{ child >= parent }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "function": "adds_cap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_roots_birth_depth": {
+      "defect": "Gives a filtered image the depth of its parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "{ if filtered { 0 } else { depth } }",
+          "replace": "{ let _ = filtered; depth }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "function": "birth_depth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_roots_belongs": {
+      "defect": "Takes the fork of another parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "{ lineage && parent }",
+          "replace": "{ let _ = parent; lineage }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "function": "belongs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_roots_census_fits": {
+      "defect": "Takes a census of another register.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "    counted == position && time && register\n",
+          "replace": "    let _ = register;\n    counted == position && time\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "function": "census_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_roots_owner_of": {
+      "defect": "Takes the catalog of a database that was not lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "else if lost { Owner::Lost } else { Owner::Foreign }",
+          "replace": "else if lost { Owner::Lost } else { Owner::Lost }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "function": "owner_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_roots_is_certified": {
+      "defect": "Takes an import that is a fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "        && !image.forked && image.depth == 0\n        && image.cut",
+          "replace": "        && image.depth == 0\n        && image.cut"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "function": "is_certified",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_roots_records_path": {
+      "defect": "Takes a path of losses without a reference to its root.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "{ through_losses && referred }",
+          "replace": "{ let _ = referred; through_losses }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "function": "records_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_roots_writing": {
+      "defect": "Writes another root than the published one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "find": "        Some(false) => Writing::Other,",
+          "replace": "        Some(false) => Writing::Again,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
+          "function": "writing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_page_metadata_leaves_rows": {
+      "defect": "Skips a page over a comparison that failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "find": "match truth { Some(holds) => holds, None => true }",
+          "replace": "match truth { Some(holds) => holds, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "function": "leaves_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_page_metadata_tested_side": {
+      "defect": "Tests a column against another column.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "find": "    if left_column && !right_column && right_constant {",
+          "replace": "    if left_column && right_constant {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "function": "tested_side",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_page_metadata_counts_nulls": {
+      "defect": "Counts the nulls of a column that the reader fills in.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "find": "{ !reserved && !recency }",
+          "replace": "{ let _ = recency; !reserved }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "function": "counts_nulls",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_page_metadata_crosses_zone": {
+      "defect": "Compares a reading with an instant without the zone.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "find": "        Clock::Local => zoned,",
+          "replace": "        Clock::Local => !zoned,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "function": "crosses_zone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_page_metadata_needs_zone_room": {
+      "defect": "Leaves no room for the offset of a session.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "find": "{ dates && crosses && !utc }",
+          "replace": "{ dates && crosses && utc }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "function": "needs_zone_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_page_metadata_rounded_up": {
+      "defect": "Trusts a bound that an older writer rounded up.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "find": "{ legacy && dates && before_epoch }",
+          "replace": "{ legacy && dates && !before_epoch }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "function": "rounded_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_page_metadata_labels_cover": {
+      "defect": "Skips a page with rows that have no label.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "find": "{ of_place && labelled && !uncovered }",
+          "replace": "{ let _ = uncovered; of_place && labelled }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "function": "labels_cover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_page_metadata_may_hold_label": {
+      "defect": "Skips a page that may hold the label.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "find": "{ length > 0 && shared != 0 }",
+          "replace": "{ length > 0 && shared == 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "function": "may_hold_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_page_metadata_may_be_root": {
+      "defect": "Skips a page whose summary does not say what it is of.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "find": "match root { Some(root) => root, None => true }",
+          "replace": "match root { Some(root) => root, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "function": "may_be_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_page_metadata_holds_nothing": {
+      "defect": "Takes the count of a part of a value for the one of its column.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "find": "(Some(root), Some(count)) => root && count == 0",
+          "replace": "(Some(_), Some(count)) => count == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "function": "holds_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c04_page_metadata_widened": {
+      "defect": "Forgets the least time of the events before.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "find": "least_valid: if held.least_valid <= event.least_valid { held.least_valid } else { event.least_valid }",
+          "replace": "least_valid: event.least_valid"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+          "function": "widened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

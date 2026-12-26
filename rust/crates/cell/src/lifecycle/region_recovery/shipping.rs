@@ -45,6 +45,9 @@ use crate::passes::{Ticked, run_job};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ship_step;
+
 /// Reserves the next consistent-cut barrier of the Cell witness.
 #[async_trait]
 pub trait BarrierReservation: Send + Sync {
@@ -145,7 +148,7 @@ impl HeldImages {
         active: Arc<RecoveryActivation>, cell: String, coordinator: Pool, park_prefix: String, period: Duration,
         ports: HeldImagePorts,
     ) -> Result<Self> {
-        if cell.is_empty() || coordinator.as_str().is_empty() || period.is_zero() {
+        if !ship_step::holder_configured(cell.is_empty(), coordinator.as_str().is_empty(), period.is_zero()) {
             return Err(fault("Held recovery images need a Cell, its designated pool and a positive period"));
         }
         Ok(Self { active, cell, coordinator, park_prefix, period, ports })
@@ -224,7 +227,7 @@ pub struct ImageShipper {
 
 impl ImageShipper {
     pub fn new(active: Arc<RecoveryActivation>, cell: String, period: Duration, ports: ShipperPorts) -> Result<Self> {
-        if cell.is_empty() || period.is_zero() {
+        if !ship_step::shipper_configured(cell.is_empty(), period.is_zero()) {
             return Err(fault("The recovery image shipper needs a Cell and a positive period"));
         }
         Ok(Self { active, cell, period, ports, unlisted: Default::default() })
@@ -259,7 +262,7 @@ impl ImageShipper {
         let ShipperPorts { barriers, journal, publications, .. } = &self.ports;
         let barrier_id = barriers.reserve(&self.cell).await?;
         let barrier = journal.barrier(&self.cell, barrier_id).await?;
-        if barrier.cell != self.cell || barrier.barrier != barrier_id {
+        if !ship_step::is_reserved(barrier.cell == self.cell, barrier.barrier.get(), barrier_id.get()) {
             return Err(fault("The witness returned another Cell barrier"));
         }
         let barrier = &barrier;
@@ -295,7 +298,10 @@ impl ImageShipper {
         self.tell_kept(&kept).await;
         let unlisted = std::mem::take(&mut *self.unlisted.lock());
         for (database, _) in point.behind.iter().filter(|(_, kept)| kept.is_none()) {
-            let again = unlisted.contains(database) || before.is_some_and(|before| before.names(*database) && before.census_of(*database).is_none());
+            let again = ship_step::missed_again(
+                unlisted.contains(database), before.is_some_and(|before| before.names(*database)),
+                before.and_then(|before| before.census_of(*database)).is_some(),
+            );
             self.tell(*database, Image::Missing { again });
         }
     }
@@ -389,9 +395,9 @@ fn certified<T>(answers: Vec<Result<T>>) -> Result<Vec<T>> {
             Err(error) => { refused.get_or_insert(error); }
         }
     }
-    match refused {
-        Some(refused) if confirmed.is_empty() => Err(refused),
-        _ => Ok(confirmed),
+    match refused.filter(|_| ship_step::pass_failed(confirmed.len(), true)) {
+        Some(refused) => Err(refused),
+        None => Ok(confirmed),
     }
 }
 
@@ -403,15 +409,16 @@ fn unanswered() -> Anomaly {
 
 /// Only a member of the designated recovery node's pool asks a node to ship.
 fn admits_coordinator(cell: &str, coordinator: &Pool, peer: &Certified) -> bool {
-    peer.role == PoolRole::Member && peer.scope.cell.as_str() == cell && peer.scope.pool() == coordinator.as_str()
+    ship_step::may_ask(peer.role == PoolRole::Member, peer.scope.cell.as_str() == cell, peer.scope.pool() == coordinator.as_str())
 }
 
 /// The shipment's database cut, exactly as its witnessed barrier of this Cell froze it.
 fn held_cut(cell: &str, shipment: &HeldShipment, barrier: &CellBarrier) -> Result<BarrierDatabase> {
     let at = shipment.at();
-    if shipment.cell != cell || barrier.cell != cell || barrier.barrier != shipment.barrier
-        || !barrier.databases.contains(&at) || barrier.parked.contains_key(&at.database)
-    {
+    if !ship_step::is_frozen(
+        shipment.cell == cell, barrier.cell == cell, barrier.barrier.get(), shipment.barrier.get(),
+        barrier.databases.contains(&at), barrier.parked.contains_key(&at.database),
+    ) {
         return Err(fault("A held shipment names no database cut of its witnessed barrier"));
     }
     Ok(at)
@@ -463,13 +470,14 @@ async fn record_publications(publications: &dyn PublicationJournal, certificate:
 /// The capture must reach exactly the barrier's database, writer and cut.
 fn check_capture(at: &BarrierDatabase, image: &ImageCapture) -> Result<()> {
     let (through, through_time) = image.through();
-    if image.bucket.database != at.database
-        || image.base.database != at.database
-        || image.writer_epoch != at.writer_epoch
-        || through != at.position
-        || through_time != at.recorded_time
-        || image.suffix.iter().any(|extent| extent.database != at.database)
-    {
+    let reached = ship_step::reaches_cut(
+        (image.writer_epoch.get(), through, through_time.0), (at.writer_epoch.get(), at.position, at.recorded_time.0),
+    );
+    let whole = ship_step::is_of_database(
+        image.bucket.database == at.database, image.base.database == at.database,
+        image.suffix.iter().any(|extent| extent.database != at.database),
+    );
+    if !reached || !whole {
         return Err(fault("The captured recovery image disagrees with its barrier cut"));
     }
     Ok(())

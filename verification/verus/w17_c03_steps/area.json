@@ -1,0 +1,1150 @@
+{
+  "summary": "Pure decisions for operator properties, read times, reaction enrollments, recovery barriers, folded successor chains and the shared read cache.",
+  "caller_sources": [
+    "rust/crates/typed/src/algebra.rs",
+    "rust/crates/fold-persisted/src/read/capture.rs",
+    "rust/crates/row-deadlines/src/enrollments.rs",
+    "rust/crates/cell/src/lifecycle/region_recovery/barrier.rs",
+    "rust/crates/erasure/src/passes/erasure/fold.rs",
+    "rust/crates/session/src/shared_plans.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::algebra_step::clock_bound": "rust/crates/typed/src/algebra/algebra_step.rs",
+    "proof::algebra_step::pages_approximately": "rust/crates/typed/src/algebra/algebra_step.rs",
+    "proof::algebra_step::read_paging": "rust/crates/typed/src/algebra/algebra_step.rs",
+    "proof::algebra_step::joined_paging": "rust/crates/typed/src/algebra/algebra_step.rs",
+    "proof::algebra_step::window_paging": "rust/crates/typed/src/algebra/algebra_step.rs",
+    "proof::algebra_step::merges_counts": "rust/crates/typed/src/algebra/algebra_step.rs",
+    "proof::algebra_step::projected_rows": "rust/crates/typed/src/algebra/algebra_step.rs",
+    "proof::algebra_step::seek_stays_total": "rust/crates/typed/src/algebra/algebra_step.rs",
+    "proof::algebra_step::joined_name": "rust/crates/typed/src/algebra/algebra_step.rs",
+    "proof::algebra_step::joined_rows": "rust/crates/typed/src/algebra/algebra_step.rs",
+    "proof::algebra_step::grouped_rows": "rust/crates/typed/src/algebra/algebra_step.rs",
+    "proof::algebra_step::window_rows": "rust/crates/typed/src/algebra/algebra_step.rs",
+    "proof::algebra_step::splits_replies": "rust/crates/typed/src/algebra/algebra_step.rs",
+    "proof::algebra_step::wants_exact": "rust/crates/typed/src/algebra/algebra_step.rs",
+    "proof::algebra_step::ends_at_depth": "rust/crates/typed/src/algebra/algebra_step.rs",
+    "proof::capture_step::later": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+    "proof::capture_step::earlier": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+    "proof::capture_step::latest_seen": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+    "proof::capture_step::capped_cut": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+    "proof::capture_step::has_log": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+    "proof::capture_step::times_from": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+    "proof::capture_step::window_times": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+    "proof::enrollments_step::takes_row": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+    "proof::enrollments_step::counted": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+    "proof::enrollments_step::has_row": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+    "proof::enrollments_step::charged": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+    "proof::enrollments_step::released": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+    "proof::enrollments_step::is_first": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+    "proof::enrollments_step::is_misplaced": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+    "proof::enrollments_step::is_foreign": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+    "proof::enrollments_step::has_end": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+    "proof::enrollments_step::key_in": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+    "proof::barrier_step::placement_stands": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+    "proof::barrier_step::is_open": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+    "proof::barrier_step::takes_over": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+    "proof::barrier_step::reaches_floor": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+    "proof::barrier_step::is_importable": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+    "proof::barrier_step::is_owed_an_image": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+    "proof::barrier_step::still_stands": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+    "proof::fold_step::same_scope": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+    "proof::fold_step::position_of": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+    "proof::fold_step::nearest_at": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+    "proof::fold_step::first_half": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+    "proof::fold_step::reaches": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+    "proof::fold_step::longer": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+    "proof::fold_step::installs": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+    "proof::fold_step::has_readers": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+    "proof::fold_step::layer_of": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+    "proof::fold_step::believes_metadata": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+    "proof::fold_step::page_end": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+    "proof::shared_plans_step::lesser": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+    "proof::shared_plans_step::grown": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+    "proof::shared_plans_step::cache_limit": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+    "proof::shared_plans_step::shares": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+    "proof::shared_plans_step::entry_limit": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+    "proof::shared_plans_step::may_keep": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+    "proof::shared_plans_step::lacks_room": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+    "proof::shared_plans_step::is_full": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+    "proof::shared_plans_step::slot_for": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+    "proof::shared_plans_step::is_newest": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+    "proof::shared_plans_step::without_slot": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+    "proof::shared_plans_step::with_slot": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+    "proof::laws::a_row_without_a_name_is_not_unique": "verification/verus/w17_c03_steps/laws.rs",
+    "proof::laws::projections_compose": "verification/verus/w17_c03_steps/laws.rs",
+    "proof::laws::a_join_keeps_the_counts": "verification/verus/w17_c03_steps/laws.rs",
+    "proof::laws::a_joined_row_is_single_only_with_a_unique_right_key": "verification/verus/w17_c03_steps/laws.rs",
+    "proof::laws::a_capped_cut_never_passes_what_was_seen": "verification/verus/w17_c03_steps/laws.rs",
+    "proof::laws::one_key_holds_one_name": "verification/verus/w17_c03_steps/laws.rs",
+    "proof::laws::an_ended_bucket_never_opens_again": "verification/verus/w17_c03_steps/laws.rs",
+    "proof::laws::a_scope_absent_from_all_is_absent_from_a_part": "verification/verus/w17_c03_steps/laws.rs",
+    "proof::laws::a_scope_has_one_first_place": "verification/verus/w17_c03_steps/laws.rs",
+    "proof::laws::a_single_entry_stays_at_both_ends": "verification/verus/w17_c03_steps/laws.rs",
+    "proof::laws::the_next_entry_becomes_the_oldest": "verification/verus/w17_c03_steps/laws.rs",
+    "proof::laws::four_entries_fit": "verification/verus/w17_c03_steps/laws.rs"
+  },
+  "controls": {
+    "w17_c03_algebra_clock_bound": {
+      "defect": "Forgets that rows expire.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "find": "    moving || expires\n",
+          "replace": "    moving\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "function": "clock_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_algebra_pages_approximately": {
+      "defect": "Refuses every answer that may miss rows, also one without pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "find": "    paged && bounded\n",
+          "replace": "    bounded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "function": "pages_approximately",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_algebra_read_paging": {
+      "defect": "Pages through a ranking that may miss rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "find": "    if bounded {\n        Paging::Forbidden\n    } else if paged {\n        Paging::Seek\n    } else {\n        Paging::Unpaged",
+          "replace": "    if bounded {\n        Paging::Seek\n    } else if paged {\n        Paging::Seek\n    } else {\n        Paging::Unpaged"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "function": "read_paging",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_algebra_joined_paging": {
+      "defect": "Goes on with a join while an erasure is pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "find": "    if bounded || erasing {",
+          "replace": "    if bounded {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "function": "joined_paging",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_algebra_window_paging": {
+      "defect": "Recomputes pages of a window while an erasure is pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "find": "    } else if erasing {\n        Paging::Forbidden",
+          "replace": "    } else if erasing {\n        Paging::Recompute"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "function": "window_paging",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_algebra_merges_counts": {
+      "defect": "Lets a projection merge counted rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "find": "        Rows::Counted => drops_keys,",
+          "replace": "        Rows::Counted => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "function": "merges_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_algebra_projected_rows": {
+      "defect": "Calls rows unique that lost their identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "find": "if keeps_identity { Rows::Unique } else { Rows::Bag }",
+          "replace": "if keeps_identity { Rows::Unique } else { Rows::Unique }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "function": "projected_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_algebra_seek_stays_total": {
+      "defect": "Seeks over tied rows as if none were tied.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "find": "    held && total\n",
+          "replace": "    held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "function": "seek_stays_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_algebra_joined_name": {
+      "defect": "Names a folded pair by its parts.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "find": "streaming && left_stable && right_stable {",
+          "replace": "left_stable && right_stable {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "function": "joined_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_algebra_joined_rows": {
+      "defect": "Loses the copies of a counted input.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "find": "(_, Rows::Counted) => Rows::Counted,",
+          "replace": "(_, Rows::Counted) => Rows::Bag,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "function": "joined_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_algebra_grouped_rows": {
+      "defect": "Says that a group with a key has one row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "find": "if keys == 0 {",
+          "replace": "if keys <= 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "function": "grouped_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_algebra_window_rows": {
+      "defect": "Calls the rows of a rank over counted rows unique.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "find": "            Rows::Counted => Rows::Bag,\n            Rows::AtMostOne",
+          "replace": "            Rows::Counted => Rows::Unique,\n            Rows::AtMostOne"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "function": "window_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_algebra_splits_replies": {
+      "defect": "Splits a reply that no next page can go on with.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "find": "        Paging::Forbidden => false,",
+          "replace": "        Paging::Forbidden => !erasing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "function": "splits_replies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_algebra_wants_exact": {
+      "defect": "Approximates where the caller asks for every match.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "find": "    exact || full_recall\n",
+          "replace": "    exact\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "function": "wants_exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_algebra_ends_at_depth": {
+      "defect": "Calls a page of a ranking cut at its depth.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "find": "    exact && ranked && limited && !paged\n",
+          "replace": "    exact && ranked && limited\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "function": "ends_at_depth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_capture_later": {
+      "defect": "Takes the earlier of two times.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+          "find": "    if one < other { other } else { one }",
+          "replace": "    if one < other { one } else { other }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_capture_earlier": {
+      "defect": "Takes the later of two times.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+          "find": "    if other < one { other } else { one }",
+          "replace": "    if other < one { one } else { other }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_capture_latest_seen": {
+      "defect": "Forgets the cut where the head tells no time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+          "find": "        None => cut,",
+          "replace": "        None => i64::MIN,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+          "function": "latest_seen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_capture_capped_cut": {
+      "defect": "Takes a cap above the last transaction as the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+          "find": "        Some(cap) => earlier(cap, seen),",
+          "replace": "        Some(cap) => cap,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+          "function": "capped_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_capture_has_log": {
+      "defect": "Overlooks a log whose cut is at its beginning.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+          "find": "    cut > 0 || head > 0\n",
+          "replace": "    cut > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+          "function": "has_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_capture_times_from": {
+      "defect": "Reads own writes at the recorded time of the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+          "find": "        Some(time) => if own {\n            Times::Own(time)",
+          "replace": "        Some(time) => if own {\n            Times::Recorded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+          "function": "times_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_capture_window_times": {
+      "defect": "Opens a window over a prefix without a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+          "find": "if end == i64::MIN { Window::Genesis } else { Window::Refused }",
+          "replace": "Window::Genesis"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
+          "function": "window_times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_enrollments_takes_row": {
+      "defect": "Lets the registry hold one row more than its stock.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+          "find": "    own_key && held < stock\n",
+          "replace": "    own_key && held <= stock\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+          "function": "takes_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_enrollments_counted": {
+      "defect": "Counts one enrollment in an absent stock.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+          "find": "        None => 0,",
+          "replace": "        None => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_enrollments_has_row": {
+      "defect": "Keeps a row for an empty stock.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+          "find": "    count != 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+          "function": "has_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_enrollments_charged": {
+      "defect": "Admits an enrollment without a charge to the database.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+          "find": "    Some((owner + 1, database + 1))",
+          "replace": "    Some((owner + 1, database))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+          "function": "charged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_enrollments_released": {
+      "defect": "Gives an enrollment back to its owner alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+          "find": "    Some((owner - 1, database - 1))",
+          "replace": "    Some((owner - 1, database))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+          "function": "released",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_enrollments_is_first": {
+      "defect": "Takes a withdrawal that leaves one enrollment for the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+          "find": "    admits && database == 1\n",
+          "replace": "    database == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+          "function": "is_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_enrollments_is_misplaced": {
+      "defect": "Refuses an id that has no enrollment.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+          "find": "        Some(stored) => stored != id,\n        None => false,",
+          "replace": "        Some(stored) => stored != id,\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+          "function": "is_misplaced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_enrollments_is_foreign": {
+      "defect": "Takes an address that names no enrollment for its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+          "find": "        Some(named) => named != id,\n        None => true,",
+          "replace": "        Some(named) => named != id,\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+          "function": "is_foreign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_enrollments_has_end": {
+      "defect": "Ends a range that has no end before its first key.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+          "find": "    end.len() != 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+          "function": "has_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_enrollments_key_in": {
+      "defect": "Leaves the name out of a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+          "find": "    key.extend_from_slice(name);\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(key@ =~= space@ + name@); }\n",
+          "replace": "    let _ = name;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
+          "function": "key_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_barrier_placement_stands": {
+      "defect": "Accepts one region as its own partner.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+          "find": "    !no_source && !same_region && !no_root && !open_root\n",
+          "replace": "    !no_source && !no_root && !open_root\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+          "function": "placement_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_barrier_is_open": {
+      "defect": "Takes images into a bucket until after its keys end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+          "find": "    start <= now && now < expires\n}\n\n/// Whether a bucket takes the place",
+          "replace": "    start <= now && now <= expires\n}\n\n/// Whether a bucket takes the place"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+          "function": "is_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_barrier_takes_over": {
+      "defect": "Lets a bucket take over from itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+          "find": "epoch > held_epoch",
+          "replace": "epoch >= held_epoch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+          "function": "takes_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_barrier_reaches_floor": {
+      "defect": "Drops an image that ends exactly at the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+          "find": "    covered >= floor\n",
+          "replace": "    covered > floor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+          "function": "reaches_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_barrier_is_importable": {
+      "defect": "Offers an image while an erase is open in it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+          "find": "    !erasing && live\n",
+          "replace": "    live\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+          "function": "is_importable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_barrier_is_owed_an_image": {
+      "defect": "Passes over a database that can't be read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+          "find": "        None => true,",
+          "replace": "        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+          "function": "is_owed_an_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_barrier_still_stands": {
+      "defect": "Counts a database that was never born.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+          "find": "    !ended && !unborn\n",
+          "replace": "    !ended\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+          "function": "still_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_fold_same_scope": {
+      "defect": "Takes any two scopes for the same one.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "find": "            return false;\n        }\n        next += 1;",
+          "replace": "            return true;\n        }\n        next += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "function": "same_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_fold_position_of": {
+      "defect": "Finds a scope one place behind its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "find": "{ return Some(at); }",
+          "replace": "{ return Some(at + 1); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "function": "position_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_fold_nearest_at": {
+      "defect": "Overlooks a scope that occurs.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "find": "            Some(at) => return Some((rank, at)),",
+          "replace": "            Some(_) => return None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "function": "nearest_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_fold_first_half": {
+      "defect": "Takes the last byte of the digest for the last of its half.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "find": "digest[14], digest[15],\n    ];\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(half@ =~= digest@.subrange(0, 16)); }\n    half\n",
+          "replace": "digest[14], digest[31],\n    ];\n    half\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "function": "first_half",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_fold_reaches": {
+      "defect": "Counts a chain of exactly the limit as short of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "find": "    count >= limit\n",
+          "replace": "    count > limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_fold_longer": {
+      "defect": "Keeps the shorter of two chains.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "find": "    if one < other { other } else { one }",
+          "replace": "    if one < other { one } else { other }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "function": "longer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_fold_installs": {
+      "defect": "Installs links for readers that the erase does not cover.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "find": "    covered && occurs\n",
+          "replace": "    occurs\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "function": "installs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_fold_has_readers": {
+      "defect": "Forgets a member of the family without a link of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "find": "    occurs || member\n",
+          "replace": "    occurs\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "function": "has_readers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_fold_layer_of": {
+      "defect": "Keeps the pages of a data object that was replaced.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "find": "    if data {\n        Layer::Data",
+          "replace": "    if data {\n        Layer::Kept"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "function": "layer_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_fold_believes_metadata": {
+      "defect": "Reads the pages of an object that was replaced.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "find": "    covered && !replaced\n",
+          "replace": "    covered\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "function": "believes_metadata",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_fold_page_end": {
+      "defect": "Drops a link that the metadata does not know.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "find": "        (None, Some(_)) => PageEnd::Disagrees,",
+          "replace": "        (None, Some(_)) => PageEnd::First,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "function": "page_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_shared_plans_lesser": {
+      "defect": "Takes the larger of two limits.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "find": "    if other < one { other } else { one }",
+          "replace": "    if other < one { one } else { other }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "function": "lesser",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_shared_plans_grown": {
+      "defect": "Leaves out what keeping a part costs.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "find": "    Some(both + overhead)",
+          "replace": "    Some(both)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "function": "grown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_shared_plans_cache_limit": {
+      "defect": "Gives a small node the cache of a large one.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "find": "    lesser(memory / 64, 16 * 1024 * 1024)",
+          "replace": "    16 * 1024 * 1024"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "function": "cache_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_shared_plans_shares": {
+      "defect": "Gives the plans the whole cache.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "find": "    (limit - syntax, syntax)",
+          "replace": "    (limit, syntax)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "function": "shares",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_shared_plans_entry_limit": {
+      "defect": "Lets one entry take half of its part.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "find": "    lesser(most, limit / 4)",
+          "replace": "    lesser(most, limit / 2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "function": "entry_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_shared_plans_may_keep": {
+      "defect": "Keeps syntax that can't be shared.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "find": "        None => false,\n    }\n}\n\n/// Whether the budget",
+          "replace": "        None => true,\n    }\n}\n\n/// Whether the budget"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "function": "may_keep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_shared_plans_lacks_room": {
+      "defect": "Finds room where a byte is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "find": "    if used > limit { entry > 0 } else { limit - used < entry }",
+          "replace": "    if used > limit { false } else { limit - used < entry }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "function": "lacks_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_shared_plans_is_full": {
+      "defect": "Lets the cache hold one entry too many.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "find": "    held >= capacity\n",
+          "replace": "    held > capacity\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "function": "is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_shared_plans_slot_for": {
+      "defect": "Fills a new slot while one was given back.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "find": "        Some(slot) => slot,\n        None => filled,",
+          "replace": "        Some(_) => filled,\n        None => filled,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "function": "slot_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_shared_plans_is_newest": {
+      "defect": "Takes any entry for the newest.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "find": "        Some(tail) => tail == slot,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "function": "is_newest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_shared_plans_without_slot": {
+      "defect": "Leaves the entry that was taken out at the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "find": "    let first = match prev {\n        Some(_) => head,\n        None => next,",
+          "replace": "    let first = match prev {\n        Some(_) => head,\n        None => head,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "function": "without_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c03_shared_plans_with_slot": {
+      "defect": "Leaves the old tail in its place.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "find": "        Some(_) => (head, Some(slot)),",
+          "replace": "        Some(_) => (head, tail),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
+          "function": "with_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

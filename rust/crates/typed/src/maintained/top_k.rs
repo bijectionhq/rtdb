@@ -24,6 +24,10 @@ pub use super::ranked_plan::{
 };
 pub use crate::query::{Rank, SpatialRowScorer};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod top_k_step;
+use top_k_step::{Rescoring, Seeding};
+
 impl RefillReason {
     /// Stable diagnostic code for structured logs and query profiles.
     pub const fn code(self) -> &'static str {
@@ -113,18 +117,16 @@ impl ExactVectorCounter {
     }
 
     pub fn record_insert(&mut self, distance: F64) -> Result<(), RefillReason> {
-        self.examined = self.examined.checked_add(1).ok_or(RefillReason::Poisoned)?;
-        if crate::query::beyond_ceiling(distance, self.within) {
-            self.beyond = self.beyond.checked_add(1).ok_or(RefillReason::Poisoned)?;
-        }
+        self.examined = top_k_step::one_more(self.examined, true).ok_or(RefillReason::Poisoned)?;
+        let beyond = crate::query::beyond_ceiling(distance, self.within);
+        self.beyond = top_k_step::one_more(self.beyond, beyond).ok_or(RefillReason::Poisoned)?;
         Ok(())
     }
 
     pub fn record_delete(&mut self, distance: F64) -> Result<(), RefillReason> {
-        self.examined = self.examined.checked_sub(1).ok_or(RefillReason::Poisoned)?;
-        if crate::query::beyond_ceiling(distance, self.within) {
-            self.beyond = self.beyond.checked_sub(1).ok_or(RefillReason::Poisoned)?;
-        }
+        self.examined = top_k_step::one_less(self.examined, true).ok_or(RefillReason::Poisoned)?;
+        let beyond = crate::query::beyond_ceiling(distance, self.within);
+        self.beyond = top_k_step::one_less(self.beyond, beyond).ok_or(RefillReason::Poisoned)?;
         Ok(())
     }
 }
@@ -212,15 +214,11 @@ impl<S: Score, K: Again + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, R> {
     where
         F: Fn(&K, &S, &R) -> u64,
     {
-        if limit == 0 {
+        if !top_k_step::has_places(limit) {
             return Err(RefillReason::InvalidSeed);
         }
         let capacity = kept_window(limit, lookahead).ok_or(RefillReason::MemoryBound)?;
-        let cutoff = match (exhausted, unseen_cutoff) {
-            (true, _) => None,
-            (false, Some((score, key))) => Some(RankedKey::new(order, score.word(), key)),
-            (false, None) => return Err(RefillReason::InvalidSeed),
-        };
+        let cutoff = seed_cutoff(order, exhausted, unseen_cutoff)?;
         let mut top = Self { order, limit, lookahead, window: Window::new(order, capacity, max_bytes, cutoff) };
         for (key, score, row) in items {
             if top.window.knows(&key) {
@@ -296,7 +294,7 @@ impl<S: Score, K: Again + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, R> {
         let mut total = 0u64;
         for (Worst(rk), (row, _)) in self.window.entries.iter().rev().take(self.limit) {
             let one = checked_entry_bytes(&measure_bytes, &rk.key, &S::of(&rk.score), row)?;
-            total = total.checked_add(one).ok_or(RefillReason::MemoryBound)?;
+            total = top_k_step::total_bytes(total, one).ok_or(RefillReason::MemoryBound)?;
         }
         Ok(total)
     }
@@ -306,12 +304,31 @@ impl<S: Score, K: Again + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, R> {
     where
         F: Fn(&K, &S, &R) -> u64,
     {
-        self.snapshot_bytes_checked(measure_bytes).unwrap_or(u64::MAX)
+        top_k_step::told_bytes(self.snapshot_bytes_checked(measure_bytes).ok())
     }
 
     /// Immediately zero all retained entries and poison with a specific [`RefillReason`].
     pub fn invalidate_with(&mut self, reason: RefillReason) {
         self.window.end(reason);
+    }
+
+    /// Gives up every entry, and asks for a refill.
+    fn give_up(&mut self, reason: RefillReason) -> TopKStep<S, K, R> {
+        self.window.end(reason);
+        TopKStep::NeedsRefill(reason)
+    }
+
+    /// Ranks every entry anew by its score under `rescore`. The caller drops the window when memory refuses one.
+    fn rescore_all<Rescore, Measure>(&mut self, rescore: &Rescore, measure_bytes: &Measure) -> Result<(), RefillReason>
+    where
+        Rescore: Fn(&K, &R) -> S,
+        Measure: Fn(&K, &S, &R) -> u64,
+    {
+        for (Worst(old_rk), (row, _)) in self.window.take_all().into_iter().rev() {
+            let new_score = rescore(&old_rk.key, &row);
+            self.offer(RankedKey::new(self.order, new_score.word(), old_rk.key), row, measure_bytes)?;
+        }
+        Ok(())
     }
 
     /// Atomically rescore every resident entry when the window is complete (zero unseen entries),
@@ -330,36 +347,18 @@ impl<S: Score, K: Again + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, R> {
         Rescore: Fn(&K, &R) -> S,
         Measure: Fn(&K, &S, &R) -> u64,
     {
-        if self.is_poisoned() {
-            return TopKStep::NeedsRefill(RefillReason::Poisoned);
-        }
-        if !self.is_complete() {
-            self.window.end(RefillReason::CorpusStatsDrifted);
-            return TopKStep::NeedsRefill(RefillReason::CorpusStatsDrifted);
+        match top_k_step::rescoring(self.is_poisoned(), self.is_complete()) {
+            Rescoring::Over => return TopKStep::NeedsRefill(RefillReason::Poisoned),
+            Rescoring::Drifted => return self.give_up(RefillReason::CorpusStatsDrifted),
+            Rescoring::Rescore => {}
         }
 
         let prev_top = self.snapshot();
         let prev_truncated = self.truncated();
-
-        for (Worst(old_rk), (row, _)) in self.window.take_all().into_iter().rev() {
-            let new_score = rescore(&old_rk.key, &row);
-            if let Err(reason) = self.offer(RankedKey::new(self.order, new_score.word(), old_rk.key), row, &measure_bytes) {
-                self.window.end(reason);
-                return TopKStep::NeedsRefill(reason);
-            }
+        if let Err(reason) = self.rescore_all(&rescore, &measure_bytes) {
+            return self.give_up(reason);
         }
-
-        let mut consolidated: BTreeMap<K, Option<(S, R)>> = BTreeMap::new();
-        for change in changes {
-            match change {
-                TopKChange::Upsert { key, score, row } => {
-                    consolidated.insert(key, Some((score, row)));
-                }
-                TopKChange::Delete { key } => {
-                    consolidated.insert(key, None);
-                }
-            }
-        }
+        let consolidated = consolidate(changes);
         self.apply_consolidated(prev_top, prev_truncated, consolidated, measure_bytes)
     }
 
@@ -381,41 +380,54 @@ impl<S: Score, K: Again + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, R> {
             return TopKStep::NeedsRefill(RefillReason::Poisoned);
         }
 
-        // Consolidate per-key changes in batch order so an insert+delete or
-        // multi-update of one key in a single commit is applied once.
-        let mut consolidated: BTreeMap<K, Option<(S, R)>> = BTreeMap::new();
-        for change in changes {
-            match change {
-                TopKChange::Upsert { key, score, row } => {
-                    consolidated.insert(key, Some((score, row)));
-                }
-                TopKChange::Delete { key } => {
-                    consolidated.insert(key, None);
-                }
-            }
-        }
-        if consolidated.is_empty() {
-            return TopKStep::Quiet;
-        }
-
-        // A certified unseen suffix cannot displace a resident or change
-        // truncation while a strict lookahead survives. A resident moving
-        // into that suffix still needs its old posting removed.
-        if self.truncated()
-            && let Some(bound) = &self.window.cutoff
-            && consolidated.iter().all(|(key, next)| {
-                !self.window.knows(key) && next.as_ref().is_none_or(|(score, _)| {
-                    RankedKey::new(self.order, &score.word(), key)
-                        >= RankedKey::new(self.order, &bound.score, &bound.key)
-                })
-            })
-        {
+        let consolidated = consolidate(changes);
+        if consolidated.is_empty() || self.leaves_unseen(&consolidated) {
             return TopKStep::Quiet;
         }
 
         let prev_top = self.snapshot();
         let prev_truncated = self.truncated();
         self.apply_consolidated(prev_top, prev_truncated, consolidated, measure_bytes)
+    }
+
+    /// Whether every change stays behind the cutoff of a window that holds more than the list.
+    ///
+    /// A certified unseen suffix cannot displace a resident or change
+    /// truncation while a strict lookahead survives. A resident moving
+    /// into that suffix still needs its old posting removed.
+    fn leaves_unseen(&self, consolidated: &BTreeMap<K, Option<(S, R)>>) -> bool {
+        self.truncated()
+            && self.window.cutoff.as_ref().is_some_and(|bound| consolidated.iter().all(|(key, next)| {
+                let behind = next.as_ref().map(|(score, _)| {
+                    RankedKey::new(self.order, &score.word(), key)
+                        >= RankedKey::new(self.order, &bound.score, &bound.key)
+                });
+                top_k_step::stays_unseen(self.window.knows(key), behind)
+            }))
+    }
+
+    /// Removes every retracted or replaced resident key, so freed bytes are visible to the memory admission of the entries
+    /// that come after. Returns the upserts that stand before the cutoff, best rank first, so entries strictly worse than the
+    /// surviving window tighten `cutoff` directly without allocating or triggering spurious `MemoryBound` refusals.
+    /// Also returns whether a resident moved behind the cutoff.
+    #[allow(clippy::type_complexity, reason = "The entries are those that the window takes.")]
+    fn retract_changed(&mut self, consolidated: BTreeMap<K, Option<(S, R)>>) -> (Vec<(RankedKey<S::Word, K>, R)>, bool) {
+        let mut dropped_below_cutoff = false;
+        let mut upserts: Vec<(RankedKey<S::Word, K>, R)> = Vec::new();
+        for (key, next) in consolidated {
+            let was_resident = self.window.retract(&key);
+            let Some((score, row)) = next else {
+                continue;
+            };
+            let rk = RankedKey::new(self.order, score.word(), key);
+            let before = self.window.is_before_cutoff(&rk);
+            dropped_below_cutoff = top_k_step::dropped_behind(dropped_below_cutoff, was_resident, before);
+            if before {
+                upserts.push((rk, row));
+            }
+        }
+        upserts.sort_by(|a, b| a.0.cmp(&b.0));
+        (upserts, dropped_below_cutoff)
     }
 
     fn apply_consolidated<F>(
@@ -428,29 +440,7 @@ impl<S: Score, K: Again + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, R> {
     where
         F: Fn(&K, &S, &R) -> u64,
     {
-        let mut dropped_below_cutoff = false;
-        let mut upserts: Vec<(RankedKey<S::Word, K>, R)> = Vec::new();
-
-        // Phase 1: remove every retracted or replaced resident key first so freed bytes
-        // are visible to pre-insertion memory admission in Phase 2.
-        for (key, next) in consolidated {
-            let was_resident = self.window.retract(&key);
-            let Some((score, row)) = next else {
-                continue;
-            };
-            let rk = RankedKey::new(self.order, score.word(), key);
-            if !self.window.is_before_cutoff(&rk) {
-                dropped_below_cutoff |= was_resident;
-                continue;
-            }
-            upserts.push((rk, row));
-        }
-
-        // Phase 2: admit upserts in best-rank order so entries strictly worse than the
-        // surviving window tighten `cutoff` directly without allocating or triggering
-        // spurious `MemoryBound` refusals.
-        upserts.sort_by(|a, b| a.0.cmp(&b.0));
-
+        let (upserts, dropped_below_cutoff) = self.retract_changed(consolidated);
         for (rk, row) in upserts {
             if let Err(reason) = self.offer(rk, row, &measure_bytes) {
                 self.window.end(reason);
@@ -468,33 +458,65 @@ impl<S: Score, K: Again + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, R> {
             return TopKStep::NeedsRefill(reason);
         }
 
+        self.tell_change(&prev_top, prev_truncated)
+    }
+
+    /// What a reader of the list `prev_top` is told of the one that stands now.
+    fn tell_change(&self, prev_top: &[(K, S, R)], prev_truncated: bool) -> TopKStep<S, K, R> {
         let next_top = self.snapshot();
         let next_truncated = self.truncated();
-        if prev_top == next_top && prev_truncated == next_truncated {
+        if top_k_step::same_answer(prev_top == next_top.as_slice(), prev_truncated, next_truncated) {
             return TopKStep::Quiet;
         }
 
         let mut deltas = Vec::new();
         // Both snapshots have unique ranks. Merge twice to keep all
         // retractions before additions without allocating a second index.
-        for (source, other, weight) in [(&prev_top, &next_top, -1), (&next_top, &prev_top, 1)] {
-            let mut cursor = 0;
-            for (key, score, row) in source {
-                let word = score.word();
-                let rank = RankedKey::new(self.order, &word, key);
-                while let Some((other_key, other_score, _)) = other.get(cursor) {
-                    if RankedKey::new(self.order, &other_score.word(), other_key) >= rank { break; }
-                    cursor += 1;
-                }
-                if other.get(cursor).is_some_and(|(k, s, r)| k == key && s == score && r == row) {
-                    continue;
-                }
-                deltas.push(TopKDelta { key: key.clone(), score: *score, row: row.clone(), weight });
-            }
-        }
-
+        self.tell_missing(prev_top, &next_top, -1, &mut deltas);
+        self.tell_missing(&next_top, prev_top, 1, &mut deltas);
         TopKStep::Changed { deltas, top: next_top, truncated: next_truncated }
     }
+
+    /// Adds a delta of `weight` for each entry of `source` that `other` does not hold as it is. Both are in rank order.
+    fn tell_missing(&self, source: &[(K, S, R)], other: &[(K, S, R)], weight: i64, deltas: &mut Vec<TopKDelta<S, K, R>>) {
+        let mut cursor = 0;
+        for (key, score, row) in source {
+            let word = score.word();
+            let rank = RankedKey::new(self.order, &word, key);
+            let ahead = |(key, score, _): &(K, S, R)| RankedKey::new(self.order, &score.word(), key) < rank;
+            while top_k_step::goes_on(other.get(cursor).map(ahead)) {
+                cursor += 1;
+            }
+            if other.get(cursor).is_some_and(|(k, s, r)| k == key && s == score && r == row) {
+                continue;
+            }
+            deltas.push(TopKDelta { key: key.clone(), score: *score, row: row.clone(), weight });
+        }
+    }
+}
+
+/// The cutoff of a seed. One that leaves rows out without a bound certifies no list.
+fn seed_cutoff<S: Score, K>(
+    order: TopKOrder, exhausted: bool, unseen_cutoff: Option<(S, K)>,
+) -> Result<Option<RankedKey<S::Word, K>>, RefillReason> {
+    match (top_k_step::seeding(exhausted, unseen_cutoff.is_some()), unseen_cutoff) {
+        (Seeding::Whole, _) => Ok(None),
+        (Seeding::Bounded, Some((score, key))) => Ok(Some(RankedKey::new(order, score.word(), key))),
+        (Seeding::Bounded | Seeding::Unbounded, _) => Err(RefillReason::InvalidSeed),
+    }
+}
+
+/// The last change of each key, so that an insert and a delete or several
+/// updates of one key in a single commit are applied once.
+fn consolidate<S, K: Ord, R>(changes: impl IntoIterator<Item = TopKChange<S, K, R>>) -> BTreeMap<K, Option<(S, R)>> {
+    let mut consolidated = BTreeMap::new();
+    for change in changes {
+        match change {
+            TopKChange::Upsert { key, score, row } => consolidated.insert(key, Some((score, row))),
+            TopKChange::Delete { key } => consolidated.insert(key, None),
+        };
+    }
+    consolidated
 }
 
 /// The ordered entry charge covers one identity. The reverse index owns
@@ -506,11 +528,8 @@ pub(crate) fn ranked_index_bytes<'a, S, R: 'a>(
     let keys = entries.map(|(key, _, _)| key);
     let mut total = 0u64;
     for (id, place) in keys.chain(cutoff.map(|(_, key)| key)) {
-        total = total.checked_add(std::mem::size_of::<(RankedRowKey, S)>() as u64)
-            .and_then(|n| n.checked_add(id.len() as u64))
-            .and_then(|n| n.checked_add(place.len() as u64))
-            .and_then(|n| n.checked_add(64))
-            .ok_or(RefillReason::MemoryBound)?;
+        let entry = std::mem::size_of::<(RankedRowKey, S)>() as u64;
+        total = top_k_step::index_bytes(total, entry, id.len() as u64, place.len() as u64).ok_or(RefillReason::MemoryBound)?;
     }
     Ok(total)
 }
@@ -521,13 +540,9 @@ pub(crate) fn checked_entry_bytes<S, K, R>(
     score: &S,
     row: &R,
 ) -> Result<u64, RefillReason> {
-    let overhead = std::mem::size_of::<K>()
-        .checked_add(std::mem::size_of::<S>())
-        .and_then(|v| v.checked_add(std::mem::size_of::<R>()))
-        .and_then(|v| v.checked_add(64))
-        .and_then(|v| u64::try_from(v).ok())
-        .ok_or(RefillReason::MemoryBound)?;
-    overhead.checked_add(measure(key, score, row)).ok_or(RefillReason::MemoryBound)
+    let (key_bytes, score_bytes, row_bytes) =
+        (std::mem::size_of::<K>() as u64, std::mem::size_of::<S>() as u64, std::mem::size_of::<R>() as u64);
+    top_k_step::entry_bytes(key_bytes, score_bytes, row_bytes, measure(key, score, row)).ok_or(RefillReason::MemoryBound)
 }
 
 #[cfg(test)]

@@ -53,7 +53,7 @@ use {
 
 use crate::due::{Disposition, DueSet};
 use super::{AppendAuthority, WriterCore};
-use rtdb_tx::replay::{BoundaryError, Committed, CutTip, FrameChain, PendingCut, SegmentOpening, SegmentStart};
+use rtdb_tx::replay::{BoundaryError, Committed, CutTip, FrameChain, PendingCut, RootPublished, SegmentOpening, SegmentStart};
 use rtdb_fold_persisted::durable_roots::{RootRef, publication::{CertifiedRoot, Claim, FileRecords, InStore, PublishableNow, PublishedCheckpoint, Stored, claim_outlasts, put_root}};
 use rtdb_log::segment_log::next;
 
@@ -87,6 +87,8 @@ mod root_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod segment_sweep;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod turn_step;
 pub use cut_root::CutRoot;
 
 /// The window a root cut's `Collect` due item is rounded up to.
@@ -672,12 +674,7 @@ impl RetentionPlan {
             rtdb_row_deadlines::RowDeadlineIndex::new(objects, &self.memory, log.db.cell.as_str(), Db(log.database()))
                 .with_lineage(head.snapshot().lineage_keys()));
         let slots = log.retained_deadline_slots(&self.observed).await.map_err(rtdb_log::log_error)?;
-        let after = if let (Some(index), Some(slots)) = (&index, slots) && !head.meta.placed() {
-            let roots = RowDeadlineRoots { slots: Some(slots), fired: None };
-            index.reaction_history_after(roots, head.cut().basis.version(), head.meta.floor_version()).await?
-        } else {
-            None
-        };
+        let after = self.held_after(index.as_ref(), slots).await?;
         let projecting = self.clock.now();
         let lane = self.snapshot.lane(self.snapshot.held_lane(after, t_through, window).await?).await?;
         let floor = self.snapshot.project(t_through, window, None, lane).await?;
@@ -693,16 +690,7 @@ impl RetentionPlan {
         ));
         let publish = basis.publication(&self.pages.image, &self.pages.chain, reader, in_force.position)?;
 
-        let retained = Version(floor.position.max(in_force.position)).min(self.loss_start.unwrap_or(Version(0)));
-        let mut trim = None;
-        if let Some(index) = index && plan_step::needs_deadline_trim(true, retained.0, false) {
-            let annex = log.read_annex(&self.observed).await.map_err(rtdb_log::log_error)?;
-            if plan_step::needs_deadline_trim(true, retained.0, annex.has_pending_row_deadline_append()) {
-                let from = annex.row_deadlines;
-                let to = index.trim_reaction_cuts_below(from, retained).await?;
-                if from != to { trim = Some(DeadlineTrim { over: self.observed.version, to: to.slots }); }
-            }
-        }
+        let trim = self.trimmed(index.as_ref(), log, &floor, &in_force).await?;
         let last_masking = Lsn(flush_step::masked_through(last_masking(&self.log).await?.0, basis.through.0));
         let root = RootRef { history: basis.history.clone(), root_publish: publish, through: basis.through, last_masking, depth: basis.meta.fork_depth(), owed: basis.owed.clone() };
         let root = certify_root(seat, Some(self.tip), self.consumed, root).await?;
@@ -715,6 +703,31 @@ impl RetentionPlan {
             pages: self.pages, tip: self.tip, root,
             policy: PreparedPolicy { snapshot: self.snapshot, pin: self.pin, segment: *segment, slots, in_force, floor, trim },
         })
+    }
+
+    /// The version after which the reactions of this database still hold its history.
+    async fn held_after(
+        &self, index: Option<&rtdb_row_deadlines::RowDeadlineIndex<'_>>, slots: Option<logkeeper_contract::Digest32>,
+    ) -> Result<Option<Version>> {
+        let head = self.snapshot.head();
+        let searched = turn_step::reads_held_history(index.is_some(), slots.is_some(), head.meta.placed());
+        let Some(index) = index.filter(|_| searched) else { return Ok(None) };
+        let roots = RowDeadlineRoots { slots, fired: None };
+        index.reaction_history_after(roots, head.cut().basis.version(), head.meta.floor_version()).await
+    }
+
+    /// The change that takes the reaction checkpoints below the retained cut out of the directory, if there are any.
+    async fn trimmed(
+        &self, index: Option<&rtdb_row_deadlines::RowDeadlineIndex<'_>>, log: &rtdb_log::DatabaseLog, floor: &RestorableFloor,
+        in_force: &RestorableFloor,
+    ) -> Result<Option<DeadlineTrim>> {
+        let retained = Version(floor.position.max(in_force.position)).min(self.loss_start.unwrap_or(Version(0)));
+        let Some(index) = index.filter(|_| plan_step::needs_deadline_trim(true, retained.0, false)) else { return Ok(None) };
+        let annex = log.read_annex(&self.observed).await.map_err(rtdb_log::log_error)?;
+        if !plan_step::needs_deadline_trim(true, retained.0, annex.has_pending_row_deadline_append()) { return Ok(None); }
+        let from = annex.row_deadlines;
+        let to = index.trim_reaction_cuts_below(from, retained).await?;
+        Ok((from != to).then_some(DeadlineTrim { over: self.observed.version, to: to.slots }))
     }
 }
 
@@ -1090,6 +1103,20 @@ enum PublicationDependency {
     OrderedSections,
 }
 
+impl PublicationDependency {
+    fn of(record: &PublishRecord) -> Self {
+        let ordered = plan_step::needs_ordered_sections(
+            record.index_backfill().is_some(),
+            record.retirements().iter().any(|retired| matches!(retired, rtdb_catalog::Retirement::File(_))),
+            record.wire().outputs.iter().any(|file| file.index_objects().next().is_some()),
+        );
+        if ordered { Self::OrderedSections } else { Self::Catalog }
+    }
+}
+
+/// The newest erase of a derived publication's table, and the position of the erase that was owed.
+type EraseBasis = (Option<Version>, Option<u64>);
+
 /// The submitter of a maintenance pass can prepare its own checkpoint after receiving the verdict.
 #[derive(Clone, Copy)]
 pub(super) enum CheckpointOwner {
@@ -1105,7 +1132,7 @@ pub(super) struct PreparedPublication {
     dependency: PublicationDependency,
     horizon: Timestamp,
     decision: Result<Decision>,
-    erase_basis: Option<(Option<Version>, Option<u64>)>,
+    erase_basis: Option<EraseBasis>,
     pages: rtdb_fold_persisted::catalog::PublicationPages,
     rewrite: Option<rtdb_maintenance::CapRewrite>,
     keys: Vec<ObjectKey>,
@@ -1119,11 +1146,7 @@ impl PublicationBasis {
     pub(super) async fn prepare(
         self, request: PublicationRequest, buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
     ) -> Result<PreparedPublication> {
-        let catalog = self.head.catalog();
-        let erase_basis = request.record().is_derived().then(|| {
-            let erase = catalog.published_table(request.record()).ok().and_then(|table| catalog.last_erase(table));
-            (erase, self.owed)
-        });
+        let erase_basis = self.erase_basis(request.record());
         let request = match erase_basis {
             Some((Some(erase), owed)) => {
                 if let Some(position) = owed && !self.ledger.listed().await?.contains(&position) {
@@ -1138,18 +1161,10 @@ impl PublicationBasis {
         let event = CatalogEvent::Publish(record.clone());
         let resident = self.head.make_event_resident(&event).await?;
         rtdb_tx::typed::derive::TypedProjections.check_section_publication(&resident, buffers, &record).await?;
-        let dependency = if plan_step::needs_ordered_sections(
-            record.index_backfill().is_some(),
-            record.retirements().iter().any(|retired| matches!(retired, rtdb_catalog::Retirement::File(_))),
-            record.wire().outputs.iter().any(|file| file.index_objects().next().is_some()),
-        ) {
-            PublicationDependency::OrderedSections
-        } else {
-            PublicationDependency::Catalog
-        };
+        let dependency = PublicationDependency::of(&record);
         let predecessor = PublicationPredecessor {
             through: self.through, at: self.at,
-            meta: Arc::downgrade(&self.head.meta), catalog: Arc::downgrade(catalog),
+            meta: Arc::downgrade(&self.head.meta), catalog: Arc::downgrade(self.head.catalog()),
         };
         let decision = rtdb_fold_persisted::read::read(&resident, None, resident.cut()).and_then(|read| {
             let head = read.into_head();
@@ -1159,10 +1174,7 @@ impl PublicationBasis {
                 compaction_horizon: self.horizon,
             }.decide(self.at, &request)
         });
-        let rewrite = rtdb_maintenance::cap_rewrite(resident.catalog(), &resident.meta, &record).await.unwrap_or_else(|error| {
-            tracing::warn!(code = %error.code.name, "A derived publication's cap rewrite could not be classified; it waits as a compaction");
-            None
-        });
+        let rewrite = cap_rewrite_at(&resident, &record).await;
         let pages = resident.catalog().publication_pages(&record);
         let keys = published_keys(&record)?;
         let files = match InStore::find(self.store.as_ref(), &self.memory, &record).await {
@@ -1175,6 +1187,23 @@ impl PublicationBasis {
             erase_basis, pages, rewrite, keys, files, planned, upload_expires: 0,
         })
     }
+
+    /// The erases that a derived publication is prepared under.
+    fn erase_basis(&self, record: &PublishRecord) -> Option<EraseBasis> {
+        let catalog = self.head.catalog();
+        record.is_derived().then(|| {
+            let erase = catalog.published_table(record).ok().and_then(|table| catalog.last_erase(table));
+            (erase, self.owed)
+        })
+    }
+}
+
+/// The rewrite of the cap that `record` makes at `head`. One that can't be classified waits as a compaction.
+async fn cap_rewrite_at(head: &HeadState, record: &PublishRecord) -> Option<rtdb_maintenance::CapRewrite> {
+    rtdb_maintenance::cap_rewrite(head.catalog(), &head.meta, record).await.unwrap_or_else(|error| {
+        tracing::warn!(code = %error.code.name, "A derived publication's cap rewrite could not be classified; it waits as a compaction");
+        None
+    })
 }
 
 impl PreparedPublication {
@@ -1212,14 +1241,22 @@ impl PreparedPublication {
             return Err(moved());
         }
         let catalog = head.catalog();
+        self.require_same_erases(state, moved)?;
+        let current = catalog.publication_resident(self.record(), &self.pages).ok_or_else(moved)?;
+        Ok(head.clone().with_catalog(Arc::new(current)))
+    }
+
+    /// Refuses as `moved` when another erase of the table is the newest one, or another one is owed, than when the publication
+    /// was prepared.
+    fn require_same_erases(&self, state: &Committed, moved: impl Fn() -> Anomaly) -> Result<()> {
+        let catalog = state.transactions.head().catalog();
         if let Some((erase, owed)) = self.erase_basis
             && (owed != state.transactions.owed_notice().map(|owed| owed.at().0)
                 || erase != catalog.published_table(self.record()).ok().and_then(|table| catalog.last_erase(table)))
         {
             return Err(moved());
         }
-        let current = catalog.publication_resident(self.record(), &self.pages).ok_or_else(moved)?;
-        Ok(head.clone().with_catalog(Arc::new(current)))
+        Ok(())
     }
 }
 
@@ -1273,7 +1310,7 @@ impl FlushWriter<'_> {
         let MaterializedFork { scan, entry } = prepared;
         self.database.flush_read().require_settled_root(scan.epoch)?;
         let current = self.database.require_prefix()?.transactions.head();
-        if Arc::ptr_eq(&current.meta, &scan.head.meta) && Arc::ptr_eq(current.catalog(), scan.head.catalog()) {
+        if turn_step::is_scanned_head(Arc::ptr_eq(&current.meta, &scan.head.meta), Arc::ptr_eq(current.catalog(), scan.head.catalog())) {
             self.database.writes().append_sections(scan.epoch, entry).await?;
         }
         Ok(())
@@ -1582,26 +1619,36 @@ impl FlushWriter<'_> {
         first: Next<Ask<Stored<RootPublish>>, RootRun<Stored<RootPublish>>, std::result::Result<Option<u64>, Refusal<Anomaly>>>,
     ) -> Result<Option<Lsn>> {
         let Ok((end, _)) = drive(lent(first, self), |(ask, writer)| async move {
-            let told = match ask {
-                Ask::Prepare => writer.prepare_root(writer_epoch).await.map(|()| Told::Done),
-                Ask::Stage => match cut {
-                    Some(cut) => writer.stage_root(writer_epoch, cut).await
-                        .map(|staged| Told::Staged(staged.map(|(stored, retires)| named(stored, retires)))),
-                    None => Ok(Told::Staged(None)),
-                },
-                Ask::Judge { .. } => writer.root_erasure_current(planned).await.map(Told::Judged),
-                Ask::Append(stored) => writer.database.writes().append_root_record(writer_epoch, stored).await
-                    .map(|at| Told::Appended(at.map(|at| at.0))),
-                Ask::Follow { root } => Ok(Told::Followed { owes: writer.follow_root(writer_epoch, root).await }),
-                Ask::Cover { at, root } => writer.record_covered(writer_epoch, at, root).await.map(|()| Told::Done),
-                Ask::Register { .. } => writer.database.flush_read().register_roots(writer_epoch, None).await.map(|_| Told::Done),
-            };
+            let told = writer.answer_root(ask, writer_epoch, cut, planned).await;
             Ok::<_, Infallible>((told.unwrap_or_else(Told::Failed), writer))
         }).await;
         end.map(|at| at.map(Lsn)).map_err(|refusal| match refusal {
             Refusal::Failed(error) => error,
             Refusal::Stray => Anomaly::from_code(crate::errors::FLUSH, "A step of the root's publication answered another one"),
         })
+    }
+
+    async fn answer_root(
+        &mut self, ask: Ask<Stored<RootPublish>>, writer_epoch: AppendAuthority, cut: Option<&RootCut>,
+        planned: Option<&rtdb_fold_core::erasure::LedgerMark>,
+    ) -> Result<Told<Stored<RootPublish>, Anomaly>> {
+        let writer = self;
+        match ask {
+            Ask::Prepare => writer.prepare_root(writer_epoch).await.map(|()| Told::Done),
+            Ask::Stage => writer.stage_cut(writer_epoch, cut).await.map(Told::Staged),
+            Ask::Judge { .. } => writer.root_erasure_current(planned).await.map(Told::Judged),
+            Ask::Append(stored) => writer.database.writes().append_root_record(writer_epoch, stored).await
+                .map(|at| Told::Appended(at.map(|at| at.0))),
+            Ask::Follow { root } => Ok(Told::Followed { owes: writer.follow_root(writer_epoch, root).await }),
+            Ask::Cover { at, root } => writer.record_covered(writer_epoch, at, root).await.map(|()| Told::Done),
+            Ask::Register { .. } => writer.database.flush_read().register_roots(writer_epoch, None).await.map(|_| Told::Done),
+        }
+    }
+
+    /// Writes the object of a root of `cut`. Without a cut there is none to write.
+    async fn stage_cut(&mut self, writer_epoch: AppendAuthority, cut: Option<&RootCut>) -> Result<Option<(Stored<RootPublish>, Named)>> {
+        let Some(cut) = cut else { return Ok(None) };
+        Ok(self.stage_root(writer_epoch, cut).await?.map(|(stored, retires)| named(stored, retires)))
     }
 
     async fn prepare_root(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
@@ -1782,14 +1829,9 @@ impl FlushWriter<'_> {
         &mut self, writer_epoch: AppendAuthority, prepared: PreparedCut,
     ) -> Result<Option<CutWork>> {
         self.database.flush_read().require_settled_root(writer_epoch)?;
-        let state = self.database.require_prefix()?;
         let basis = &prepared.pages.basis;
         let retry = RootCut::Flush { through: basis.frontier(), meta: Arc::clone(&basis.meta) };
-        let stands = basis.pending_tip(state) == Some(prepared.tip);
-        let basis_matches = if stands { basis.matches(state)? } else { false };
-        let erasure_current = if stands && basis_matches { self.root_erasure_current(Some(&basis.erase)).await? } else { false };
-        let unmoved = plan_step::commit_cut_unmoved(stands, basis_matches, erasure_current);
-        match standing(stands, unmoved) {
+        match self.cut_standing(basis, prepared.tip).await? {
             Standing::Stale => return Ok(None),
             Standing::Overtaken => return Ok(Some(CutWork::Image(retry))),
             Standing::Current => {}
@@ -1808,6 +1850,19 @@ impl FlushWriter<'_> {
             return Ok(Some(CutWork::Image(retry)));
         }
         Ok(Some(CutWork::Segments(Box::new(self.segment_scan()?))))
+    }
+
+    /// How a root that was prepared on `basis` for the cut at `tip` stands against the applied prefix and the erase ledgers.
+    async fn cut_standing(&mut self, basis: &RootBasis, tip: CutTip) -> Result<Standing> {
+        let state = self.database.require_prefix()?;
+        let stands = basis.pending_tip(state) == Some(tip);
+        let basis_matches = if stands { basis.matches(state)? } else { false };
+        let erasure_current = if turn_step::reads_ledgers(stands, basis_matches) {
+            self.root_erasure_current(Some(&basis.erase)).await?
+        } else {
+            false
+        };
+        Ok(standing(stands, plan_step::commit_cut_unmoved(stands, basis_matches, erasure_current)))
     }
 
     pub(super) async fn stage_root(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<Option<(Stored<RootPublish>, bool)>> {
@@ -2084,7 +2139,7 @@ impl FlushWriter<'_> {
         let mut flushes = 0;
         while self.flush_as(writer_epoch, Trigger::Park).await?.is_some() {
             flushes += 1;
-            if flushes > drain_run::FLUSHES {
+            if turn_step::flushes_spent(flushes, drain_run::FLUSHES) {
                 let left = self.parked_head()?;
                 if let ParkCheck::Unflushed = park_check(left) { return Err(self.unflushed(left, true)); }
                 break;
@@ -2169,36 +2224,40 @@ impl FlushWriter<'_> {
         let settled = self.database.flush_read().settled_for_flush(writer_epoch)?;
         let (rows_wait, times_wait) = (!head.live().last_writes().is_empty(), !head.live().batch_times().is_empty());
         if !may_cut_catalog(settled, state.cut.is_some(), rows_wait, times_wait) { return Ok(false); }
-        match state.root_publishes.clone() {
-            Some((_, newest)) => {
-                // When a sealed predecessor segment ends past the newest root (e.g. its tail holds
-                // the prior RootPublish/CoverRoot records), publishing a covering catalog root at
-                // the predecessor's end allows `drop_covered_segments` to drop that segment and
-                // prune its obsolete base from `RootRegister`, unblocking reclamation on idle DBs.
-                let drop_limit = self.database.drop_limit()?;
-                let uncovered_tail = self.database.db_log.seat().is_some_and(|seat| {
-                    let stand = seat.stand();
-                    let end = stand.segment.genesis.predecessor_end();
-                    leaves_tail(!stand.tail.is_empty(), end.0, newest.root_publish.through.0, drop_limit.0, state.head.0)
-                });
-                let judged = idle_root(NewestRoot {
-                    complete: head.catalog().image_complete(newest.root_publish.frontier),
-                    withheld: self.database.withheld_root().is_some(),
-                    current: state.names_newest_root(),
+        let Some((_, newest)) = &state.root_publishes else {
+            return Ok(first_root_due(
+                state.forked.is_some(), self.database.withheld_root().is_some(), state.head.0, state.floor.0,
+            ));
+        };
+        self.root_falls_behind(state, newest)
+    }
+
+    /// Whether the catalog at the head needs another root than `newest`.
+    fn root_falls_behind(&self, state: &Committed, newest: &RootPublished) -> Result<bool> {
+        let head = state.transactions.head();
+        // When a sealed predecessor segment ends past the newest root (e.g. its tail holds
+        // the prior RootPublish/CoverRoot records), publishing a covering catalog root at
+        // the predecessor's end allows `drop_covered_segments` to drop that segment and
+        // prune its obsolete base from `RootRegister`, unblocking reclamation on idle DBs.
+        let drop_limit = self.database.drop_limit()?;
+        let uncovered_tail = self.database.db_log.seat().is_some_and(|seat| {
+            let stand = seat.stand();
+            let end = stand.segment.genesis.predecessor_end();
+            leaves_tail(!stand.tail.is_empty(), end.0, newest.root_publish.through.0, drop_limit.0, state.head.0)
+        });
+        let judged = idle_root(NewestRoot {
+            complete: head.catalog().image_complete(newest.root_publish.frontier),
+            withheld: self.database.withheld_root().is_some(),
+            current: state.names_newest_root(),
                     leaves_tail: uncovered_tail,
                     lapsed_turn: !self.database.leaves_lapses() && self.database.holds_lapsed_turn()?,
                     unusable: self.database.unnamed_root == Some(newest.at)
                         || self.database.damaged_root == Some(registered(&newest.root_publish)),
-                });
-                match judged {
-                    IdleRoot::Behind => return Ok(false),
-                    IdleRoot::Stands => return Ok(rtdb_effects::buggify!("writer.flush.force_catalog_due", 50_000)),
-                    IdleRoot::Replace => {}
-                }
-            }
-            None => return Ok(first_root_due(
-                state.forked.is_some(), self.database.withheld_root().is_some(), state.head.0, state.floor.0,
-            )),
+        });
+        match judged {
+            IdleRoot::Behind => return Ok(false),
+            IdleRoot::Stands => return Ok(rtdb_effects::buggify!("writer.flush.force_catalog_due", 50_000)),
+            IdleRoot::Replace => {}
         }
         Ok(true)
     }
@@ -2536,17 +2595,33 @@ impl DerivedPort<'_, '_> {
         if let Decision::Unaccounted { name, recorded, read } = decision {
             return Err(rtdb_maintenance::UnaccountedFile::refuse_record(resident.catalog(), request.record(), name, recorded, read));
         }
-        let root = match &cold {
-            None => PlanningRoot::Unbound,
-            Some(cold) => match self.writer.database.flush_read().job_root() {
-                None => PlanningRoot::Unknown,
-                Some(root) if root.planned() == cold.root => PlanningRoot::Same,
-                Some(_) => PlanningRoot::Moved,
-            },
-        };
+        let root = self.planning_root(cold.as_ref());
         self.judged = Some(JudgedJob { resident, cold, sectioned, keys, planned, upload_expires });
         self.files = DerivedFiles::Prepared(files);
         Ok(derived_run::Told::Judged { applied: decision == Decision::Applied, answer: decision, lacks_sketches, root })
+    }
+
+    /// The root that an offload was planned at, against the one that a job is planned at now.
+    fn planning_root(&self, cold: Option<&rtdb_catalog::ColdReplacement>) -> PlanningRoot {
+        let Some(cold) = cold else { return PlanningRoot::Unbound };
+        match self.writer.database.flush_read().job_root() {
+            None => PlanningRoot::Unknown,
+            Some(root) if root.planned() == cold.root => PlanningRoot::Same,
+            Some(_) => PlanningRoot::Moved,
+        }
+    }
+
+    /// Checks the archive of an offload against the head that its append starts from.
+    fn check_offload(&self) -> Result<()> {
+        let JudgedJob { resident, cold, .. } = self.judged()?;
+        let Some(cold) = cold else { return Ok(()) };
+        resident.check_cold_archive(cold)?;
+        // A raise ordered after the plan can reach the versions of these runs, and no rewrite takes them out of the archive.
+        if resident.meta.raised_floor().is_some_and(|raised| !cold.summary.holds_none_below(raised.time)) {
+            return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
+                "The history floor was raised past a run of this cold offload. Replan at a fresh root"));
+        }
+        Ok(())
     }
 
     /// Answers whether each object of the record is stored. The checks before that read the head and the record alone.
@@ -2557,15 +2632,8 @@ impl DerivedPort<'_, '_> {
         let DerivedFiles::Prepared(files) = std::mem::replace(&mut self.files, DerivedFiles::Unread) else {
             return Err(misplaced_derived_step());
         };
-        let JudgedJob { resident, cold, sectioned, upload_expires, .. } = self.judged()?;
-        if let Some(cold) = cold {
-            resident.check_cold_archive(cold)?;
-            // A raise ordered after the plan can reach the versions of these runs, and no rewrite takes them out of the archive.
-            if resident.meta.raised_floor().is_some_and(|raised| !cold.summary.holds_none_below(raised.time)) {
-                return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
-                    "The history floor was raised past a run of this cold offload. Replan at a fresh root"));
-            }
-        }
+        self.check_offload()?;
+        let JudgedJob { resident, sectioned, upload_expires, .. } = self.judged()?;
         // Unlike an offload, a cold manifest's successor reads nothing at its planning root that the ordered head does
         // not check again here: the exact predecessor summary and a restore after the root's frontier. Its sections
         // were derived under the planning ledger, which the last read of the ledgers checks. It stays valid across roots.
@@ -2767,7 +2835,9 @@ impl SweepPort<'_> {
         let (database, log) = (self.database, self.log);
         let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
         let seat = database.db_log.seat().ok_or_else(no_writer)?;
-        if seat.epoch != self.writer_epoch.epoch || seat.segment().id != self.stand.segment.id || !seat.matches_observed(&observed) {
+        if !plan_step::sweep_seat_valid(
+            seat.epoch == self.writer_epoch.epoch, seat.segment().id == self.stand.segment.id, seat.matches_observed(&observed),
+        ) {
             seat.stand().mark_fenced();
             return Err(no_writer());
         }
@@ -3354,16 +3424,7 @@ impl FlushRead<'_> {
         if !plan_step::chain_target_within_head(target.0, state.head.0) {
             return Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The root covers a position above the applied head"));
         }
-        let newest = state.root_publishes.as_ref().map(|(_, newest)| &newest.root_publish);
-        let start = chain_start(newest.map(|newest| newest.frontier.0), through.0, state.log_floor.0, state.forked.is_some());
-        let refused = |why| Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, why));
-        let chain = match (start, newest) {
-            (ChainStart::Published, Some(newest)) => rtdb_tx::replay::published_chain(newest),
-            (ChainStart::Seeded(base), _) => rtdb_tx::replay::seeded_chain(self.database.options.database, Lsn(base)),
-            (ChainStart::Published | ChainStart::Behind, _) => return refused("The root precedes the newest covered position"),
-            (ChainStart::Trimmed, _) => return refused("The log was trimmed with no published root"),
-            (ChainStart::NoFirst, _) => return refused("The log has no first position"),
-        };
+        let chain = self.anchored_chain(state, through)?;
         if chain.covering(target.0).is_some() {
             return Ok(ChainScan::Applied { chain, target, frames: Vec::new() });
         }
@@ -3374,6 +3435,20 @@ impl FlushRead<'_> {
             return Ok(ChainScan::Applied { chain, target, frames });
         }
         Ok(ChainScan::Log { log: self.database.db_log.clone(), chain, from, target })
+    }
+
+    /// The chain that the scan goes on from: the newest root's, or the seed where the log still begins.
+    fn anchored_chain(&self, state: &Committed, through: Version) -> Result<FrameChain> {
+        let newest = state.root_publishes.as_ref().map(|(_, newest)| &newest.root_publish);
+        let start = chain_start(newest.map(|newest| newest.frontier.0), through.0, state.log_floor.0, state.forked.is_some());
+        let refused = |why| Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, why));
+        Ok(match (start, newest) {
+            (ChainStart::Published, Some(newest)) => rtdb_tx::replay::published_chain(newest),
+            (ChainStart::Seeded(base), _) => rtdb_tx::replay::seeded_chain(self.database.options.database, Lsn(base)),
+            (ChainStart::Published | ChainStart::Behind, _) => return refused("The root precedes the newest covered position"),
+            (ChainStart::Trimmed, _) => return refused("The log was trimmed with no published root"),
+            (ChainStart::NoFirst, _) => return refused("The log has no first position"),
+        })
     }
 }
 

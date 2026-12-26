@@ -18,6 +18,10 @@ mod history_pin_order_step;
 #[path = "history_pin_slot_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod history_pin_slot_step;
+#[path = "history_pin_rule_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod history_pin_rule_step;
+use history_pin_rule_step::Window;
 use rtdb_value::budget::count_admits_one;
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Remedy, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, lapse::{WitnessedLower, WitnessedUpper}, timestamp::Timestamp};
 
@@ -709,8 +713,8 @@ impl CursorPinWindow {
     }
 
     pub fn from_expiry(expires: Timestamp) -> Self {
-        let notice_micros = history_pin_step::cursor_window_notice_micros(CURSOR_PIN_NOTICE.as_secs())
-            .unwrap_or(CURSOR_PIN_NOTICE.as_micros() as u64);
+        let counted = history_pin_step::cursor_window_notice_micros(CURSOR_PIN_NOTICE.as_secs());
+        let notice_micros = history_pin_rule_step::notice_of(counted, CURSOR_PIN_NOTICE.as_micros() as u64);
         Self { warn_at: expires.before_at_the_earliest(notice_micros), expires }
     }
 }
@@ -817,11 +821,17 @@ fn fits_window(time: i64, expires: i64, most: i64) -> bool {
 /// earliest one that `witnessed` admits.
 pub fn check_window(pin: HistoryPinState, witnessed: Option<WitnessedLower>) -> Result<()> {
     let most = history_pin_bound_step::bounded_window(MAX_HISTORY_WINDOW.as_micros());
-    if fits_window(pin.time.0, pin.expires.0, most) { return Ok(()); }
-    let early = pin_charge::window_early(pin.expires.0, pin.time.0);
-    let refusal = Anomaly::from_code(OUT_OF_WINDOW, "A pin expires after its time and within the maximum history window of it")
-        .with_context(LATEST_UNTIL, history_pin_step::window_latest_until(pin.time.0, most).into());
-    Err(if history_pin_step::window_refusal_adds_remedy(early) { refusal.with_remedy(later_end(pin.time, witnessed)) } else { refusal })
+    let early = history_pin_step::window_refusal_adds_remedy(pin_charge::window_early(pin.expires.0, pin.time.0));
+    match history_pin_rule_step::window_of(fits_window(pin.time.0, pin.expires.0, most), early) {
+        Window::Fits => Ok(()),
+        Window::EndsEarly => Err(window_refusal(pin.time, most).with_remedy(later_end(pin.time, witnessed))),
+        Window::TooLong => Err(window_refusal(pin.time, most)),
+    }
+}
+
+fn window_refusal(time: Timestamp, most: i64) -> Anomaly {
+    Anomaly::from_code(OUT_OF_WINDOW, "A pin expires after its time and within the maximum history window of it")
+        .with_context(LATEST_UNTIL, history_pin_step::window_latest_until(time.0, most).into())
 }
 
 /// The arming a renewal of a held pin folds to. A held pin keeps its first arming until its own request settles it, so
@@ -1271,7 +1281,7 @@ impl ClosedPins {
     }
 
     pub fn holds(&self, name: &str, lo: Option<WitnessedLower>) -> bool {
-        self.0.get(name).is_some_and(|until| closed_pin_holds(*until, lo))
+        history_pin_rule_step::is_closed(self.0.get(name).map(|until| closed_pin_holds(*until, lo)))
     }
 
     pub fn prune(&mut self, lo: Option<WitnessedLower>) {
@@ -1360,7 +1370,7 @@ fn closed_eviction_victim<'a>(closed: impl IntoIterator<Item = (&'a String, &'a 
                 history_pin_slot_step::tombstone_end(ub.map(|until| until.0)),
                 ka < kb,
             );
-            history_pin_slot_step::victim_order(ka == kb && ua == ub, first)
+            history_pin_slot_step::victim_order(history_pin_rule_step::is_one_tombstone(ka == kb, ua == ub), first)
         })
         .map(|(key, _)| key.as_str())
 }

@@ -12,6 +12,8 @@ mod nodes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tiles;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod tree_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod walks;
 use nearest::{Measures, nearest};
 use nodes::{Node, Nodes, packed};
@@ -28,7 +30,7 @@ struct Charged<'a>(&'a mut GeometryWork);
 
 impl Spends<GeometryRefusal> for Charged<'_> {
     fn sort(&mut self, length: usize) -> Result<(), GeometryRefusal> {
-        self.0.charge(length * (length.max(2).ilog2() as usize + 1))
+        self.0.charge(tree_step::sort_steps(length, length.max(2).ilog2()))
     }
 }
 
@@ -92,24 +94,13 @@ where
 
 impl PackedBoxes {
     pub fn new(boxes: &[[f64; 4]], work: &mut GeometryWork) -> Result<Self, GeometryRefusal> {
-        let mut level_count = boxes.len();
-        let mut node_count = level_count;
-        while level_count > 1 {
-            level_count = level_count.div_ceil(16);
-            node_count = node_count.saturating_add(level_count);
-        }
+        let node_count = tree_step::all_nodes(boxes.len());
         // Reserve every node once, its child references, and conservative
         // scratch for both level vectors and stable sorting. This accounts
         // for the actual packed layout rather than an oversized per-leaf cap.
-        let node_bytes = node_count.saturating_mul(std::mem::size_of::<Node>());
-        let child_bytes = node_count.saturating_mul(std::mem::size_of::<usize>());
-        let scratch_bytes = boxes.len().saturating_mul(4 * std::mem::size_of::<usize>());
-        work.allocate(
-            node_bytes
-                .saturating_add(child_bytes)
-                .saturating_add(scratch_bytes)
-                .saturating_add(256),
-        )?;
+        work.allocate(tree_step::tree_bytes(
+            node_count, boxes.len(), std::mem::size_of::<Node>(), std::mem::size_of::<usize>(), std::mem::size_of::<[usize; 4]>(),
+        ))?;
         work.charge(boxes.len())?;
         let (nodes, root) = packed(boxes, node_count, &mut ByMiddles(Charged(work)))?;
         Ok(Self { nodes, root })
@@ -130,7 +121,7 @@ impl PackedBoxes {
     where
         F: FnMut(usize, usize, f64, &mut GeometryWork) -> Result<f64, GeometryRefusal>,
     {
-        let (Some(left), Some(right)) = (self.root, other.root) else {
+        let Some((left, right)) = tree_step::both_roots(self.root, other.root) else {
             return Ok(best);
         };
         work.scoped(|work| {
@@ -141,8 +132,8 @@ impl PackedBoxes {
 
     /// The span of time of every packed node, given that of every item. They need no second tree.
     pub fn hulls(&self, times: &[[i64; 2]], work: &mut GeometryWork) -> Result<Vec<[i64; 2]>, GeometryRefusal> {
-        work.allocate(self.nodes.len().saturating_mul(std::mem::size_of::<[i64; 2]>()))?;
-        work.charge(self.nodes.len().saturating_mul(2))?;
+        work.allocate(tree_step::times(self.nodes.len(), std::mem::size_of::<[i64; 2]>()))?;
+        work.charge(tree_step::times(self.nodes.len(), 2))?;
         self.nodes.hulls(times).ok_or_else(|| crate::invalid("Packed metadata differs from its leaves"))
     }
 
@@ -203,7 +194,7 @@ impl PackedEdges {
         frame: &crate::CoordinateFrame,
         work: &mut GeometryWork,
     ) -> Result<Self, GeometryRefusal> {
-        work.allocate(edges.len().saturating_mul(64))?;
+        work.allocate(tree_step::times(edges.len(), 64))?;
         let boxes: Vec<_> = edges
             .iter()
             .map(|(p, q)| crate::arcs::edge_bounds(frame, *p, *q))
@@ -233,12 +224,12 @@ impl PackedEdges {
             self.tree.search(
                 &query,
                 &mut |_| {
-                    count += 1;
+                    count = tree_step::plus(count, 1);
                     false
                 },
                 work,
             )?;
-            work.allocate(count * 8)?;
+            work.allocate(tree_step::times(count, 8))?;
             found.reserve(count);
             self.tree.search(
                 &query,
@@ -251,7 +242,7 @@ impl PackedEdges {
         }
         found.sort_unstable();
         found.dedup();
-        work.allocate(found.len() * 32)?;
+        work.allocate(tree_step::times(found.len(), 32))?;
         Ok(found.into_iter().map(|i| self.edges[i]).collect())
     }
 }

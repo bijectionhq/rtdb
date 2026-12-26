@@ -1,0 +1,658 @@
+{
+  "summary": "Pure decisions for flush turns, packed trees, index sections, recovery shipments, followed reads and minted keys.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/geometry/src/spatial_tree.rs",
+    "rust/crates/maintenance/src/key_tables.rs",
+    "rust/crates/cell/src/lifecycle/region_recovery/shipping.rs",
+    "rust/crates/database/src/read.rs",
+    "rust/crates/session/src/txn.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::turn_step::reads_held_history": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
+    "proof::turn_step::reads_ledgers": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
+    "proof::turn_step::flushes_spent": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
+    "proof::turn_step::is_scanned_head": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
+    "proof::tree_step::plus": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+    "proof::tree_step::times": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+    "proof::tree_step::level_above": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+    "proof::tree_step::all_nodes": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+    "proof::tree_step::tree_bytes": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+    "proof::tree_step::sort_steps": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+    "proof::tree_step::both_roots": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+    "proof::section_step::drops_empty": "rust/crates/maintenance/src/key_tables/section_step.rs",
+    "proof::section_step::carries_on": "rust/crates/maintenance/src/key_tables/section_step.rs",
+    "proof::section_step::recorded_units": "rust/crates/maintenance/src/key_tables/section_step.rs",
+    "proof::section_step::held_limit": "rust/crates/maintenance/src/key_tables/section_step.rs",
+    "proof::section_step::owes_run": "rust/crates/maintenance/src/key_tables/section_step.rs",
+    "proof::section_step::is_run_of": "rust/crates/maintenance/src/key_tables/section_step.rs",
+    "proof::section_step::is_original": "rust/crates/maintenance/src/key_tables/section_step.rs",
+    "proof::section_step::precedes": "rust/crates/maintenance/src/key_tables/section_step.rs",
+    "proof::section_step::earlier": "rust/crates/maintenance/src/key_tables/section_step.rs",
+    "proof::section_step::later": "rust/crates/maintenance/src/key_tables/section_step.rs",
+    "proof::ship_step::holder_configured": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+    "proof::ship_step::shipper_configured": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+    "proof::ship_step::is_reserved": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+    "proof::ship_step::may_ask": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+    "proof::ship_step::is_frozen": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+    "proof::ship_step::reaches_cut": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+    "proof::ship_step::is_of_database": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+    "proof::ship_step::missed_again": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+    "proof::ship_step::pass_failed": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+    "proof::read_step::follows_no_further": "rust/crates/database/src/read/read_step.rs",
+    "proof::client_step::ending": "rust/crates/session/src/txn/client_step.rs",
+    "proof::client_step::tells_wait": "rust/crates/session/src/txn/client_step.rs",
+    "proof::client_step::minted_window": "rust/crates/session/src/txn/client_step.rs",
+    "proof::client_step::minted_horizon": "rust/crates/session/src/txn/client_step.rs",
+    "proof::laws::events_have_one_order": "verification/verus/w17_c02_steps/laws.rs",
+    "proof::laws::a_split_scan_finds_the_same_first_output": "verification/verus/w17_c02_steps/laws.rs",
+    "proof::laws::a_split_scan_finds_the_same_last_output": "verification/verus/w17_c02_steps/laws.rs",
+    "proof::laws::a_tree_has_at_most_two_nodes_for_each_leaf": "verification/verus/w17_c02_steps/laws.rs",
+    "proof::laws::a_tree_too_large_is_never_charged_less": "verification/verus/w17_c02_steps/laws.rs",
+    "proof::laws::a_timeout_of_zero_is_no_timeout": "verification/verus/w17_c02_steps/laws.rs"
+  },
+  "controls": {
+    "w17_c02_flush_turn_reads_held_history": {
+      "defect": "Looks for the held history of a placed database.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
+          "find": "    index && slots && !placed\n",
+          "replace": "    index && slots\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
+          "function": "reads_held_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_flush_turn_reads_ledgers": {
+      "defect": "Reads the erase ledgers for a cut whose basis has moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
+          "find": "    stands && basis_matches\n",
+          "replace": "    stands\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
+          "function": "reads_ledgers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_flush_turn_flushes_spent": {
+      "defect": "Refuses the last flush that a head may take.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
+          "find": "    limit < flushes\n",
+          "replace": "    limit <= flushes\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
+          "function": "flushes_spent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_flush_turn_is_scanned_head": {
+      "defect": "Settles a fork over another catalog than the scanned one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
+          "find": "    same_meta && same_catalog\n",
+          "replace": "    same_meta\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
+          "function": "is_scanned_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_tree_plus": {
+      "defect": "Charges a sum that is too large as its second part.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "find": "{ usize::MAX } else { one + other }",
+          "replace": "{ other } else { one + other }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "function": "plus",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_tree_times": {
+      "defect": "Charges nothing for a product that is too large.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "find": "        None => usize::MAX,\n",
+          "replace": "        None => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "function": "times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_tree_level_above": {
+      "defect": "Leaves one node of a level without a parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "find": "if count % 16 == 0 { full }",
+          "replace": "if count % 16 <= 1 { full }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "function": "level_above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_tree_all_nodes": {
+      "defect": "Counts the leaves of a tree alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "find": "    }\n    total\n",
+          "replace": "    }\n    leaves\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "function": "all_nodes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_tree_tree_bytes": {
+      "defect": "Leaves out the fixed part of the memory of a tree.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "find": "    plus(with_scratch, 256)\n",
+          "replace": "    with_scratch\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "function": "tree_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_tree_sort_steps": {
+      "defect": "Charges one pass of the sort too few.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "find": "    times(length, plus(log as usize, 1))\n",
+          "replace": "    times(length, log as usize)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "function": "sort_steps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_tree_both_roots": {
+      "defect": "Gives each tree the root of the other one.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "find": "=> Some((left, right)),\n",
+          "replace": "=> Some((right, left)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tree_step.rs",
+          "function": "both_roots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_section_drops_empty": {
+      "defect": "Publishes the empty file of a dropped table.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "find": "    horizon || retry_floor || dropped\n",
+          "replace": "    horizon || retry_floor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "function": "drops_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_section_carries_on": {
+      "defect": "Loses the sections of a horizon rewrite that cannot derive them.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "find": "    !horizon || !projects\n",
+          "replace": "    !horizon\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "function": "carries_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_section_recorded_units": {
+      "defect": "Records no count for a file with one unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "find": "if units == 0 { None }",
+          "replace": "if units <= 1 { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "function": "recorded_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_section_held_limit": {
+      "defect": "Holds the full amount under a budget too small for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "find": "if share < most { share }",
+          "replace": "if share < most { most }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "function": "held_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_section_owes_run": {
+      "defect": "Gives no run to a key without an entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "find": "    holds || !stored\n",
+          "replace": "    holds\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "function": "owes_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_section_is_run_of": {
+      "defect": "Takes a run of another generation for one of the key.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "find": "=> same_identity && generation == sought,\n",
+          "replace": "=> same_identity,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "function": "is_run_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_section_is_original": {
+      "defect": "Takes an entry of another version at the same time for an original one.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "find": " && written.1 == version.1\n",
+          "replace": "\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "function": "is_original",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_section_precedes": {
+      "defect": "Puts an event before itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "find": "        one.2 < other.2\n",
+          "replace": "        one.2 <= other.2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_section_earlier": {
+      "defect": "Prefers the later of two outputs with the same event.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "find": "if precedes(next.0, best.0) { next }",
+          "replace": "if !precedes(best.0, next.0) { next }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_section_later": {
+      "defect": "Prefers the earlier of two outputs with the same newest event.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "find": "if !precedes(next.0, best.0) { next }",
+          "replace": "if precedes(best.0, next.0) { next }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_ship_holder_configured": {
+      "defect": "Starts a holder without its designated pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+          "find": "    !no_cell && !no_coordinator && !no_period\n",
+          "replace": "    !no_cell && !no_period\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+          "function": "holder_configured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_ship_shipper_configured": {
+      "defect": "Starts a shipper without a period.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+          "find": "    !no_cell && !no_period\n",
+          "replace": "    !no_cell\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+          "function": "shipper_configured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_ship_is_reserved": {
+      "defect": "Takes another barrier for the reserved one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+          "find": "    same_cell && answered == reserved\n",
+          "replace": "    same_cell\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+          "function": "is_reserved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_ship_may_ask": {
+      "defect": "Lets each pool of the Cell ask for a shipment.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+          "find": "    member && same_cell && same_pool\n",
+          "replace": "    member && same_cell\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+          "function": "may_ask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_ship_is_frozen": {
+      "defect": "Ships a parked database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+          "find": " && listed && !parked\n",
+          "replace": " && listed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+          "function": "is_frozen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_ship_reaches_cut": {
+      "defect": "Takes an image that ends at another recorded time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+          "find": " && image.2 == cut.2\n",
+          "replace": "\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+          "function": "reaches_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_ship_is_of_database": {
+      "defect": "Takes a suffix of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+          "find": "    bucket && base && !foreign_suffix\n",
+          "replace": "    bucket && base\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+          "function": "is_of_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_ship_missed_again": {
+      "defect": "Reports a database as missed again that had an image.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+          "find": "    remembered || (named && !had_image)\n",
+          "replace": "    remembered || named\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+          "function": "missed_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_ship_pass_failed": {
+      "defect": "Fails a pass that confirmed some of its databases.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+          "find": "    refused && confirmed == 0\n",
+          "replace": "    refused\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+          "function": "pass_failed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_read_follows_no_further": {
+      "defect": "Keeps a replica that latched a fault.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read/read_step.rs",
+          "find": "    ended || faulted\n",
+          "replace": "    ended\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read/read_step.rs",
+          "function": "follows_no_further",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_client_ending": {
+      "defect": "Reports a write in doubt as not applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "(true, true) => Ending::LapsedInDoubt,",
+          "replace": "(true, true) => Ending::Lapsed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "function": "ending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_client_tells_wait": {
+      "defect": "Asks a caller that cancelled to wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "        Ending::Cancelled => false,\n",
+          "replace": "        Ending::Cancelled => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "function": "tells_wait",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_client_minted_window": {
+      "defect": "Mints a key that ends at once for a timeout of zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "pub(super) fn minted_window(statement: Option<u128>, usual: u128, most: u128) -> u128 {\n    let asked = match statement {\n        Some(timeout) => if timeout == 0 { usual } else { timeout },\n",
+          "replace": "pub(super) fn minted_window(statement: Option<u128>, usual: u128, most: u128) -> u128 {\n    let asked = match statement {\n        Some(timeout) => timeout,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "function": "minted_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c02_client_minted_horizon": {
+      "defect": "Mints a key with a horizon before the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "    if end < 0 { 0 } else { end }\n",
+          "replace": "    end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "function": "minted_horizon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

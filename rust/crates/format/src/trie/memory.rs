@@ -11,12 +11,16 @@ use super::node::{self, stored};
 use super::walk_step::{next_leaf, nodes_of, Listed};
 use crate::trie_place::list_room;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod memory_step;
+use memory_step::Insertion;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TrieConfig { log_limit: usize, page_limit: usize }
 
 impl TrieConfig {
     pub fn new(log_limit: usize, page_limit: usize) -> Result<Self> {
-        if log_limit == 0 || page_limit == 0 {
+        if !memory_step::limits_stand(log_limit, page_limit) {
             return Err(Anomaly::from_code(crate::errors::TRIE_LIMITS, "Trie log and page limits must be positive"));
         }
         Ok(Self { log_limit, page_limit })
@@ -36,13 +40,13 @@ pub type TrieNode = node::TrieNode<Sorted>;
 impl Leaf {
     /// The buckets from the root down to this leaf.
     pub fn path(&self) -> &[u8] { &self.path }
-    pub fn len(&self) -> usize { self.data.len() + self.log.len() }
-    pub fn is_empty(&self) -> bool { self.len() == 0 }
+    pub fn len(&self) -> usize { memory_step::rows_held(self.data.len(), self.log.len()) }
+    pub fn is_empty(&self) -> bool { memory_step::holds_none(self.data.len(), self.log.len()) }
     pub fn data(&self) -> &[u32] { &self.data }
     pub fn pending(&self) -> &[u32] { &self.log }
 
     pub fn sorted_rows<R: IidReader + ?Sized>(&self, reader: &R) -> Result<Arc<Vec<u32>>> {
-        if self.log.is_empty() { return Ok(Arc::clone(&self.data)); }
+        if memory_step::is_settled(self.log.len()) { return Ok(Arc::clone(&self.data)); }
         if let Some(sorted) = self.sorted.get() { return Ok(Arc::clone(sorted)); }
         let merged = Arc::new(self.merge_rows(reader)?);
         let _ = self.sorted.set(Arc::clone(&merged));
@@ -64,7 +68,7 @@ impl Leaf {
         let overflow = || Anomaly::from_code(crate::errors::TRIE_SORT_ALLOCATION, "Trie sorting allocation exceeds addressable memory");
         let bytes = list_room(self.len(), std::mem::size_of::<u32>()).ok_or_else(overflow)?;
         let retained = memory.reserve(bytes)?;
-        if self.log.is_empty() { return Ok((self.data.to_vec(), retained)); }
+        if memory_step::is_settled(self.log.len()) { return Ok((self.data.to_vec(), retained)); }
         let scratch = list_room(self.log.len(), std::mem::size_of::<KeyedRow>() + std::mem::size_of::<u32>()).ok_or_else(overflow)?;
         let _scratch = memory.reserve(scratch)?;
         Ok((self.merge_rows(reader)?, retained))
@@ -141,12 +145,13 @@ impl MemoryHashTrie {
     /// An exclusive end outside `u32` returns `rtdb/trie-row-overflow` before any IID lookup.
     /// Reader errors propagate.
     pub fn add_range<R: IidReader + ?Sized>(&self, reader: &R, start: u32, count: u32) -> Result<Self> {
-        let end = start.checked_add(count).ok_or_else(|| Anomaly::from_code(crate::errors::TRIE_ROW_OVERFLOW, "Trie row range exceeds u32"))?;
+        let end = memory_step::range_end(start, count).ok_or_else(|| Anomaly::from_code(crate::errors::TRIE_ROW_OVERFLOW, "Trie row range exceeds u32"))?;
         self.add_rows(reader, start..end)
     }
 
     fn add_rows<R: IidReader + ?Sized>(&self, reader: &R, mut rows: impl ExactSizeIterator<Item = u32>) -> Result<Self> {
-        if rows.len() == 0 { return Ok(self.clone()); }
+        let insertion = memory_step::insertion(rows.len());
+        if matches!(insertion, Insertion::Nothing) { return Ok(self.clone()); }
         let insert = Insert {
             read_iid: |row: u32| reader.iid(row).map(|iid| iid.0),
             depth_error: || Anomaly::from_code(crate::errors::TRIE_DEPTH, "IID bucketing exceeds 128 bits"),
@@ -155,7 +160,7 @@ impl MemoryHashTrie {
             log_limit: self.config.log_limit,
             page_limit: self.config.page_limit,
         };
-        if rows.len() == 1 && let Some(row) = rows.next() {
+        if matches!(insertion, Insertion::One) && let Some(row) = rows.next() {
             let iid = reader.iid(row)?;
             return Ok(Self { root: node::insert_row(&self.root, row, &iid.0, insert)?, config: self.config });
         }

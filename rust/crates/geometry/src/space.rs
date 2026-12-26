@@ -13,6 +13,10 @@ use serde::{
     Serialize,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod space_step;
+use space_step::{Edges, Frame, Ordinates, Refusal};
+
 /// A finite positive numerical parameter. The constructor and wire decoder
 /// enforce the invariant, so equality and hashing never encounter NaN or -0.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -21,7 +25,7 @@ pub struct Positive(f64);
 
 impl Positive {
     pub fn new(value: f64) -> Result<Self, String> {
-        if value.is_finite() && value > 0.0 {
+        if space_step::is_positive(value.to_bits()) {
             Ok(Self(value))
         } else {
             Err("A numerical parameter is finite and positive".into())
@@ -90,7 +94,7 @@ impl CoordinateFrame {
     /// sphere reading): the frames whose edges are arcs of one auxiliary
     /// sphere and whose topology is decided there.
     pub fn is_geographic(&self) -> bool {
-        matches!(self, Self::Wgs84 | Self::Wgs84Sphere { .. })
+        space_step::is_geographic(self.kind())
     }
 
     /// The radius, in metres, of a sphere frame.
@@ -102,16 +106,43 @@ impl CoordinateFrame {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        match self {
-            Self::Wgs84 | Self::Wgs84Sphere { .. } => Ok(()),
-            Self::Cartesian { name, .. } => {
-                if name.is_empty() || name.len() > 4096 || name.chars().any(char::is_control) {
-                    return Err("A Cartesian frame has a bounded nonempty name".into());
-                }
-                Ok(())
-            },
+        if space_step::any_name_stands(self.name().map(|name| told(name))) {
+            Ok(())
+        } else {
+            Err(refused(Refusal::FrameName))
         }
     }
+
+    fn kind(&self) -> Frame {
+        match self {
+            Self::Wgs84 => Frame::Ellipsoid,
+            Self::Wgs84Sphere { .. } => Frame::Sphere,
+            Self::Cartesian { .. } => Frame::Cartesian,
+        }
+    }
+
+    fn name(&self) -> Option<&String> {
+        match self {
+            Self::Cartesian { name, .. } => Some(name),
+            Self::Wgs84 | Self::Wgs84Sphere { .. } => None,
+        }
+    }
+}
+
+/// The length of a name, and whether it holds a control character.
+fn told(name: &str) -> (usize, bool) {
+    (name.len(), name.chars().any(char::is_control))
+}
+
+fn refused(refusal: Refusal) -> String {
+    match refusal {
+        Refusal::RelativeError => "Relative distance error is less than one",
+        Refusal::FrameName => "A Cartesian frame has a bounded nonempty name",
+        Refusal::Edges => "Segment model must match the coordinate frame; convert explicitly",
+        Refusal::VerticalName => "A vertical reference has a bounded nonempty name",
+        Refusal::Ordinates => "Ordinate references must match their coordinate frame",
+    }
+    .into()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -142,6 +173,23 @@ pub enum Dimensions {
     },
 }
 
+impl Dimensions {
+    fn kind(&self) -> Ordinates {
+        match self {
+            Self::Xy => Ordinates::Flat,
+            Self::Xyz { vertical: VerticalReference::Wgs84Ellipsoid, .. } => Ordinates::Ellipsoidal,
+            Self::Xyz { vertical: VerticalReference::CartesianAxis | VerticalReference::Named { .. }, .. } => Ordinates::Other,
+        }
+    }
+
+    fn name(&self) -> Option<&String> {
+        match self {
+            Self::Xyz { vertical: VerticalReference::Named { name }, .. } => Some(name),
+            Self::Xy | Self::Xyz { .. } => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
@@ -168,6 +216,16 @@ pub enum SegmentModel {
     /// centre and minor arcs: both models name the same longitude/latitude
     /// curve, so they differ in metric only.
     GreatCircle,
+}
+
+impl SegmentModel {
+    fn kind(self) -> Edges {
+        match self {
+            Self::CoordinateLinear => Edges::Straight,
+            Self::GreatElliptic => Edges::Elliptic,
+            Self::GreatCircle => Edges::Circular,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -243,42 +301,18 @@ impl GeometrySpace {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        if self.numerics.distance_relative.get() >= 1.0 {
-            return Err("Relative distance error is less than one".into());
-        }
-        self.frame.validate()?;
-        match (&self.frame, self.segments) {
-            (CoordinateFrame::Wgs84, SegmentModel::GreatElliptic)
-            | (CoordinateFrame::Wgs84Sphere { .. }, SegmentModel::GreatCircle)
-            | (CoordinateFrame::Cartesian { .. }, SegmentModel::CoordinateLinear) => {},
-            _ => {
-                return Err(
-                    "Segment model must match the coordinate frame; convert explicitly".into(),
-                );
-            },
-        }
-        if let Dimensions::Xyz {
-            vertical: VerticalReference::Named { name },
-            ..
-        } = &self.dimensions
-            && (name.is_empty() || name.len() > 4096 || name.chars().any(char::is_control))
-        {
-            return Err("A vertical reference has a bounded nonempty name".into());
-        }
         // The frame fixes the metric: WGS84 measures on its ellipsoid and a
         // Cartesian frame in its declared unit.
-        match (&self.frame, &self.dimensions) {
-            (CoordinateFrame::Wgs84, Dimensions::Xy)
-            | (
-                CoordinateFrame::Wgs84,
-                Dimensions::Xyz {
-                    vertical: VerticalReference::Wgs84Ellipsoid,
-                    ..
-                },
-            )
-            | (CoordinateFrame::Wgs84Sphere { .. }, Dimensions::Xy)
-            | (CoordinateFrame::Cartesian { .. }, _) => Ok(()),
-            _ => Err("Ordinate references must match their coordinate frame".into()),
+        match space_step::refusal(
+            space_step::is_below_one(self.numerics.distance_relative.get().to_bits()),
+            space_step::any_name_stands(self.frame.name().map(|name| told(name))),
+            self.frame.kind(),
+            self.segments.kind(),
+            space_step::any_name_stands(self.dimensions.name().map(|name| told(name))),
+            self.dimensions.kind(),
+        ) {
+            Some(refusal) => Err(refused(refusal)),
+            None => Ok(()),
         }
     }
 
@@ -292,21 +326,14 @@ impl GeometrySpace {
     }
 
     pub fn retained_bytes(&self) -> usize {
-        std::mem::size_of::<Self>()
-            + match &self.frame {
-                CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. } => 0,
-                CoordinateFrame::Cartesian { name, .. } => name.capacity(),
-            }
-            + match &self.dimensions {
-                Dimensions::Xyz {
-                    vertical: VerticalReference::Named { name },
-                    ..
-                } => name.capacity(),
-                Dimensions::Xy | Dimensions::Xyz { .. } => 0,
-            }
+        space_step::retained(
+            std::mem::size_of::<Self>(),
+            self.frame.name().map_or(0, String::capacity),
+            self.dimensions.name().map_or(0, String::capacity),
+        )
     }
 
     pub fn is_ground(&self) -> bool {
-        self.dimensions == Dimensions::Xy
+        space_step::is_flat(self.dimensions.kind())
     }
 }

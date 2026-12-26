@@ -36,11 +36,15 @@ mod budget;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod characteristics;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod client_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submission_key;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod unasked_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod undecided;
+
+use client_step::Ending;
 
 pub use access_step::Lone;
 pub use characteristics::TxnCharacteristics;
@@ -174,10 +178,12 @@ impl SubmissionKey {
         match client {
             Some(key) => Self::Client(key),
             None => {
-                let window = statement_timeout.filter(|timeout| !timeout.is_zero()).unwrap_or(MINTED_KEY_WINDOW)
-                    .min(rtdb_tx::ledger::DEFAULT_MAX_RETRY_WINDOW);
-                let end = budget::start(now, Timestamp::MAX, window.as_nanos()).end();
-                let not_after = end.max(Timestamp(0));
+                let window = client_step::minted_window(
+                    statement_timeout.map(|timeout| timeout.as_nanos()), MINTED_KEY_WINDOW.as_nanos(),
+                    rtdb_tx::ledger::DEFAULT_MAX_RETRY_WINDOW.as_nanos(),
+                );
+                let end = budget::start(now, Timestamp::MAX, window).end();
+                let not_after = Timestamp(client_step::minted_horizon(end.0));
                 #[allow(clippy::expect_used, reason = "A nonce is refused only when it is all zero, and a version 4 UUID always has its version bits set.")]
                 let identity = BoundedIdentity::minted(not_after, rtdb_effects::entropy::random_uuid_bytes())
                     .expect("UUIDv4 nonce is non-zero");
@@ -311,42 +317,25 @@ impl SubmittingMachine {
         RetryAction::Wait(wait)
     }
 
-    fn finish_cancelled(&self) -> Anomaly {
-        match self.standing {
-            Standing::Clean => Anomaly::from_code(
-                COMMIT_CANCELLED,
-                "Statement cancelled before the write was sent; not applied",
-            ),
-            Standing::InDoubt => self.completion_unknown(
-                "Statement cancelled while the write outcome was unknown; completion unknown",
-            ),
-        }
-    }
+    fn finish_cancelled(&self) -> Anomaly { self.finish(false) }
 
-    fn finish_budget_lapsed(&self) -> Anomaly {
-        match self.standing {
-            Standing::Clean => {
-                let mut error = Anomaly::from_code(
-                    COMMIT_DEADLINE_EXCEEDED,
-                    "Statement budget exhausted before the write was decided; not applied",
-                );
-                if let Some(retry_after) = &self.last_retry_after {
-                    error = error.with_retry_after(*retry_after);
-                }
-                error
-            }
-            Standing::InDoubt => self.completion_unknown(
-                "Statement budget exhausted while the write outcome was unknown; completion unknown",
-            ),
-        }
-    }
+    fn finish_budget_lapsed(&self) -> Anomaly { self.finish(true) }
 
-    fn completion_unknown(&self, message: &str) -> Anomaly {
-        let mut error = Anomaly::from_code(COMMIT_COMPLETION_UNKNOWN, message);
-        if let Some(retry_after) = &self.last_retry_after {
-            error = error.with_retry_after(*retry_after);
+    fn finish(&self, lapsed: bool) -> Anomaly {
+        let end = client_step::ending(matches!(self.standing, Standing::InDoubt), lapsed);
+        let (code, message) = match end {
+            Ending::Cancelled => (COMMIT_CANCELLED, "Statement cancelled before the write was sent; not applied"),
+            Ending::Lapsed => (COMMIT_DEADLINE_EXCEEDED, "Statement budget exhausted before the write was decided; not applied"),
+            Ending::CancelledInDoubt =>
+                (COMMIT_COMPLETION_UNKNOWN, "Statement cancelled while the write outcome was unknown; completion unknown"),
+            Ending::LapsedInDoubt =>
+                (COMMIT_COMPLETION_UNKNOWN, "Statement budget exhausted while the write outcome was unknown; completion unknown"),
+        };
+        let error = Anomaly::from_code(code, message);
+        match self.last_retry_after.filter(|_| client_step::tells_wait(end)) {
+            Some(wait) => error.with_retry_after(wait),
+            None => error,
         }
-        error
     }
 }
 

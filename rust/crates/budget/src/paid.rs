@@ -19,6 +19,10 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::memory::{MemoryBudget, MemoryReservation, room::{Kind, Room, grown}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod paid_step;
+use paid_step::{self as step, Offer, Wants};
+
 /// The fewest entries that a vector pays for once it has one.
 const FEWEST: usize = 4;
 
@@ -44,15 +48,15 @@ impl<T> PaidVec<T> {
     }
 
     pub fn push(&mut self, entry: T) -> Result<()> {
-        if self.entries.len() == self.room.entries() { self.grow(1)?; }
+        if step::is_full(self.entries.len(), self.room.entries()) { self.grow(1)?; }
         self.entries.push(entry);
         Ok(())
     }
 
     /// Fills up to `count` entries with `entry`. A longer vector stays as it is.
     pub fn fill_to(&mut self, count: usize, entry: T) -> Result<()> where T: Clone {
-        let Some(more) = count.checked_sub(self.entries.len()) else { return Ok(()) };
-        if count > self.room.entries() { self.grow(more)?; }
+        let Some(more) = step::missing(count, self.entries.len()) else { return Ok(()) };
+        if step::exceeds(count, self.room.entries()) { self.grow(more)?; }
         self.entries.resize(count, entry);
         Ok(())
     }
@@ -67,18 +71,22 @@ impl<T> PaidVec<T> {
     /// Pays for `more` entries before they come. Where the budget has no room for a buffer that doubles, it pays for what
     /// they need.
     pub fn room_for(&mut self, more: usize) -> Result<()> {
-        let needed = self.entries.len().checked_add(more).ok_or_else(too_large)?;
-        if needed <= self.capacity() { return Ok(()); }
+        let needed = match step::wants(self.entries.len(), more, self.capacity()) {
+            Wants::Nothing => return Ok(()),
+            Wants::TooMany => return Err(too_large()),
+            Wants::Room(needed) => needed,
+        };
         let doubled = grown(self.capacity(), needed, FEWEST);
-        match self.move_to(doubled) {
-            Err(_) if doubled > needed => self.move_to(needed),
-            moved => moved,
+        let moved = self.move_to(doubled);
+        match step::retry_size(moved.is_err(), doubled, needed) {
+            Some(needed) => self.move_to(needed),
+            None => moved,
         }
     }
 
     /// Pays for `capacity` entries in all, for a caller that knows how many can come.
     pub fn hold(&mut self, capacity: usize) -> Result<()> {
-        if capacity <= self.capacity() { Ok(()) } else { self.move_to(capacity) }
+        if step::exceeds(capacity, self.capacity()) { self.move_to(capacity) } else { Ok(()) }
     }
 
     /// The entries that are paid for.
@@ -96,7 +104,7 @@ impl<T> PaidVec<T> {
 
     #[cold]
     fn grow(&mut self, more: usize) -> Result<()> {
-        let needed = self.entries.len().checked_add(more).ok_or_else(too_large)?;
+        let needed = step::with_more(self.entries.len(), more).ok_or_else(too_large)?;
         self.move_to(grown(self.room.entries(), needed, FEWEST))
     }
 
@@ -105,8 +113,8 @@ impl<T> PaidVec<T> {
         let old = self.room.entries();
         // The old buffer has as many bytes as were claimed for it.
         self.reservation.make_room(&mut self.room, capacity, self.reservation.bytes(), Self::KIND)?;
-        let moved = self.entries.try_reserve_exact(capacity - self.entries.len());
-        self.reservation.trim_room(&mut self.room, if moved.is_ok() { capacity } else { old }, Self::KIND);
+        let moved = self.entries.try_reserve_exact(step::beyond(capacity, self.entries.len()));
+        self.reservation.trim_room(&mut self.room, step::kept_places(moved.is_ok(), capacity, old), Self::KIND);
         moved.map_err(|_| too_large())
     }
 }
@@ -170,10 +178,14 @@ impl<T: Eq + Hash> PaidHashSet<T> {
     /// Whether `entry` is new.
     pub fn insert(&mut self, entry: T) -> Result<bool> {
         let held = self.entries.len();
-        if held == self.room.entries() {
-            if self.entries.contains(&entry) { return Ok(false); }
-            let needed = held.checked_add(1).ok_or_else(too_large)?;
-            self.reservation.make_room(&mut self.room, needed.max(self.first), 0, Self::KIND)?;
+        let full = step::is_full(held, self.room.entries());
+        match step::offer(full, full && self.entries.contains(&entry)) {
+            Offer::Present => return Ok(false),
+            Offer::Paid => {}
+            Offer::Claims => {
+                let needed = step::with_more(held, 1).ok_or_else(too_large)?;
+                self.reservation.make_room(&mut self.room, step::first_claim(needed, self.first), 0, Self::KIND)?;
+            }
         }
         Ok(self.entries.insert(entry))
     }
@@ -200,10 +212,14 @@ impl<T: Ord> PaidTreeSet<T> {
     /// Whether `entry` is new.
     pub fn insert(&mut self, entry: T) -> Result<bool> {
         let held = self.entries.len();
-        if held == self.room.entries() {
-            if self.entries.contains(&entry) { return Ok(false); }
-            let needed = held.checked_add(1).ok_or_else(too_large)?;
-            self.reservation.make_room(&mut self.room, grown(held, needed, self.first), 0, Self::KIND)?;
+        let full = step::is_full(held, self.room.entries());
+        match step::offer(full, full && self.entries.contains(&entry)) {
+            Offer::Present => return Ok(false),
+            Offer::Paid => {}
+            Offer::Claims => {
+                let needed = step::with_more(held, 1).ok_or_else(too_large)?;
+                self.reservation.make_room(&mut self.room, grown(held, needed, self.first), 0, Self::KIND)?;
+            }
         }
         Ok(self.entries.insert(entry))
     }

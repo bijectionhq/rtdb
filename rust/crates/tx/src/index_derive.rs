@@ -23,18 +23,15 @@ use crate::text_place_step::{Asked, Edit, Held, PlaceStep, Rows, Written, fits, 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod due_room;
 pub(crate) use due_room::DueRoom;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod derive_step;
+pub(crate) use derive_step::{ROW_BYTES, TERM_BYTES};
 
 const HOME: &[u8] = b"";
 type PlaceSourceDeltas = BTreeMap<Vec<u8>, SourceDeltas>;
 
 /// The counts of rows that no record has counted yet, by index and place.
 pub(crate) type UncountedRows = BTreeMap<SectionKey, PlaceSourceDeltas>;
-
-/// The least that one term of one row takes in a record: its digest.
-pub(crate) const TERM_BYTES: usize = 32;
-
-/// The least that the identity of one row takes in a record.
-pub(crate) const ROW_BYTES: usize = 16;
 
 /// The bytes of a record that an author gives to waiting rows: those that a passed valid-time boundary left to count.
 const DUE_BYTES: usize = 1024 * 1024;
@@ -72,11 +69,8 @@ pub(crate) fn needs_epoch_rows(
                 held: sql_held(held),
                 due: is_due(held, time),
                 forgets: begun.contains(&target.key) || name_left_behind(meta, &target.key, &target.projection),
-                // A record of another build carries the index under that build's name, and nothing is counted for this build's.
-                told: text_erase.is_some_and(|evidence| evidence.covers(&target.key, place))
-                    || text_writes.is_some_and(|updates| recorded_name(&target.key, &target.projection, updates.sql_projections())
-                        .is_some_and(|name| name != target.key || updates.covers_sql(&name, place))),
-                retiring: text_erase.is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, place)),
+                told: told_in_record(&target, place, text_erase, text_writes),
+                retiring: is_retiring(table, place, text_erase),
             }) {
                 Rows::Written => {}
                 Rows::Due => rows.extend(held.into_iter().flat_map(|held| due_rows(held, time))),
@@ -85,6 +79,22 @@ pub(crate) fn needs_epoch_rows(
         }
     }
     Ok(EpochRows::Due(rows))
+}
+
+/// Whether the erase that the record carries corrects the place under some index of the table.
+fn is_retiring(table: &TableRef, place: &[u8], text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>) -> bool {
+    text_erase.is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, place))
+}
+
+/// Whether the record carries what it does to the counts of `place` under `target`. A record of another build carries the index
+/// under that build's name, and nothing is counted for this build's.
+fn told_in_record(
+    target: &IndexTarget<'_>, place: &[u8], text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
+    text_writes: Option<&TextWriteUpdates>,
+) -> bool {
+    text_erase.is_some_and(|evidence| evidence.covers(&target.key, place))
+        || text_writes.is_some_and(|updates| recorded_name(&target.key, &target.projection, updates.sql_projections())
+            .is_some_and(|name| derive_step::is_told(name == target.key, updates.covers_sql(&name, place))))
 }
 
 /// Whether the counts `held` of a place are made again from every row of the table at `time`.
@@ -326,24 +336,34 @@ fn due_rows_with_room(
         let read: Vec<_> = page.iter().map(|&iid| read(iid)).collect();
         for (iid, history) in page.into_iter().zip(read.into_iter().collect::<Result<Vec<_>>>()?) {
             let Some(history) = history else { continue };
-            let mut counted = count(&history)?;
-            let mut bytes = 0_usize;
-            for (place, previous) in held {
-                let changes = previous.replace_written_sources(&BTreeSet::from([iid]), counted.remove(*place).unwrap_or_default())?;
-                bytes = changes.values().map(count_bytes).fold(bytes, usize::saturating_add);
-            }
-            if !room.take(bytes) { return Ok((taken, histories)); }
+            if !room.take(replaced_bytes(iid, held, count(&history)?)?) { return Ok((taken, histories)); }
             taken.insert(iid);
             if !history.is_empty() { histories.push(history); }
         }
-        wanted = wanted.saturating_mul(2);
+        wanted = derive_step::next_round(wanted);
     }
     Ok((taken, histories))
 }
 
+/// What the new counts `counted` of one row take in a record, over each place whose `held` counts they replace.
+fn replaced_bytes(iid: Iid, held: &BTreeMap<&[u8], &PlaceEpochs>, mut counted: PlaceSourceDeltas) -> Result<usize> {
+    let mut bytes = 0_usize;
+    for (place, previous) in held {
+        let changes = previous.replace_written_sources(&BTreeSet::from([iid]), counted.remove(*place).unwrap_or_default())?;
+        bytes = changes.values().map(count_bytes).fold(bytes, derive_step::add_bytes);
+    }
+    Ok(bytes)
+}
+
 /// The least that the counts of one row version take in a record.
 fn count_bytes((_, delta): &(TextLabel, PartitionDelta)) -> usize {
-    ROW_BYTES.saturating_add(delta.corpus.frequencies.len().saturating_mul(TERM_BYTES))
+    derive_step::row_bytes(delta.corpus.frequencies.len())
+}
+
+/// The SQL text indexes of a table that are maintained at `time`.
+fn sql_text_targets(table: &TableRef, definition: &BranchTable, time: i64) -> Result<Vec<IndexTarget<'static>>> {
+    Ok(sql::maintained_targets(table, definition, time)?.into_iter()
+        .filter(|target| matches!(target.projection.kind, Kind::SqlText { .. })).collect())
 }
 
 /// The row of `write` that begins at a later valid time and whose counts under one text index are the largest then, with their
@@ -355,26 +375,34 @@ pub(crate) fn largest_later_counts(
     let mut largest: Option<(SectionKey, usize)> = None;
     for (table, written) in write.tables() {
         let (Some(definition), Some(batch)) = (meta.table(table).filter(|definition| !definition.dropped), written.batch()) else { continue };
-        let targets: Vec<_> = sql::maintained_targets(table, definition, time)?.into_iter()
-            .filter(|target| matches!(target.projection.kind, Kind::SqlText { .. })).collect();
+        let targets = sql_text_targets(table, definition, time)?;
         if targets.is_empty() { continue; }
         let class = if written.placement().is_home() { snapshot.placement(table) } else { written.placement() };
         let visibility = meta.visibility(table).cloned();
         for row in 0..batch.len() {
-            let begins = batch.view().header(row)?.valid_time.lower().0;
-            if begins <= time { continue; }
+            if !derive_step::begins_later(batch.view().header(row)?.valid_time.lower().0, time) { continue; }
             let event = batch.view().read_event(row)?;
-            if !matches!(event.operation, StoredOperation::Put(_)) { continue; }
-            let labels = statistics_label(&event, visibility.as_ref(), snapshot).into_iter().collect();
-            for target in &targets {
-                let entries = sql::current_text_entries(target, class, std::slice::from_ref(&event), at, begins)?;
-                let bytes = sql_source_deltas(at, begins, &entries, &labels, snapshot, &target.key)?.values()
-                    .flat_map(BTreeMap::values).map(count_bytes).fold(0, usize::saturating_add);
-                if largest.as_ref().is_none_or(|(_, most)| bytes > *most) { largest = Some((target.key.clone(), bytes)); }
-            }
+            keep_largest(&mut largest, &event, &targets, class, visibility.as_ref(), snapshot, at)?;
         }
     }
     Ok(largest)
+}
+
+/// Puts the counts of `event`, as they are when it begins, in the place of `largest` where they are larger.
+fn keep_largest(
+    largest: &mut Option<(SectionKey, usize)>, event: &StoredEvent, targets: &[IndexTarget<'_>], class: &PlacementClass,
+    visibility: Option<&Visibility>, snapshot: &Snapshot, at: u64,
+) -> Result<()> {
+    if !matches!(event.operation, StoredOperation::Put(_)) { return Ok(()); }
+    let begins = event.valid_time.lower().0;
+    let labels = statistics_label(event, visibility, snapshot).into_iter().collect();
+    for target in targets {
+        let entries = sql::current_text_entries(target, class, std::slice::from_ref(event), at, begins)?;
+        let bytes = sql_source_deltas(at, begins, &entries, &labels, snapshot, &target.key)?.values()
+            .flat_map(BTreeMap::values).map(count_bytes).fold(0, derive_step::add_bytes);
+        if derive_step::is_larger(largest.as_ref().map(|(_, most)| *most), bytes) { *largest = Some((target.key.clone(), bytes)); }
+    }
+    Ok(())
 }
 
 /// Gives the changes of a place to the erase of the same decision that corrects it.
@@ -435,26 +463,35 @@ pub(crate) fn uncounted_rows(
     room: &mut RecordRoom,
 ) -> Result<UncountedRows> {
     let mut uncounted = UncountedRows::new();
-    let Some(definition) = meta.table(table).filter(|definition| !definition.dropped && snapshot.contains_table(table)) else {
+    let Some(definition) = meta.table(table).filter(|definition| derive_step::has_rows(definition.dropped, snapshot.contains_table(table))) else {
         return Ok(uncounted);
     };
-    let targets: Vec<_> = sql::maintained_targets(table, definition, time)?.into_iter()
-        .filter(|target| matches!(target.projection.kind, Kind::SqlText { .. })).collect();
+    let targets = sql_text_targets(table, definition, time)?;
     let class = snapshot.placement(table);
     let visibility = meta.visibility(table).cloned();
     let column = visibility.as_ref().map(|label| label.column.as_str());
     for history in histories.catalog_rows(table)? {
-        let labels = history.iter().filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)).collect();
-        let times: BTreeSet<_> = history.iter().map(|event| event.valid_time.lower().0).filter(|from| *from > time).chain([time]).collect();
+        let labels = history_labels(history, visibility.as_ref(), snapshot);
+        let times = counted_times(history, time);
         for (target, &time) in targets.iter().flat_map(|target| times.iter().map(move |time| (target, time))) {
             let entries = sql::current_text_entries(target, class, history, at, time)?;
             for (place, sources) in sql_source_deltas(at, time, &entries, &labels, snapshot, &target.key)? {
-                if !begun.contains(&target.key) && counts_held(meta, &target.key, &place, column) { continue; }
+                if derive_step::is_counted(begun.contains(&target.key), counts_held(meta, &target.key, &place, column)) { continue; }
                 add_uncounted(&mut uncounted, &target.key, place, sources, room)?;
             }
         }
     }
     Ok(uncounted)
+}
+
+/// The label of each version of a row.
+fn history_labels(history: &[StoredEvent], visibility: Option<&Visibility>, snapshot: &Snapshot) -> BTreeMap<VersionId, TextLabel> {
+    history.iter().filter_map(|event| statistics_label(event, visibility, snapshot)).collect()
+}
+
+/// The times that a row is counted at: `time`, and each later one that a version of it begins at.
+fn counted_times(history: &[StoredEvent], time: i64) -> BTreeSet<i64> {
+    history.iter().map(|event| event.valid_time.lower().0).filter(|from| derive_step::begins_later(*from, time)).chain([time]).collect()
 }
 
 /// Whether `meta` holds counts of `place`, so that no later write counts all its rows.
@@ -469,8 +506,8 @@ pub(crate) fn add_uncounted(
     let held = uncounted.entry(key.clone()).or_default().entry(place).or_default();
     for (version, counted) in sources {
         let terms = counted.1.corpus.frequencies.len();
-        if held.get(&version).is_some_and(|(_, held)| held.corpus.frequencies.len() >= terms) { continue; }
-        room.take(terms.saturating_mul(TERM_BYTES))?;
+        if derive_step::keeps_held(held.get(&version).map(|(_, held)| held.corpus.frequencies.len()), terms) { continue; }
+        room.take(derive_step::term_bytes(terms))?;
         held.insert(version, counted);
     }
     Ok(())
@@ -483,7 +520,7 @@ fn rebuild_partitions<'a>(
     let mut rebuilt = PlaceSourceDeltas::new();
     for history in rows {
         let entries = sql::current_text_entries(target, class, history, at, time)?;
-        let labels = history.iter().filter_map(|event| statistics_label(event, visibility, snapshot)).collect();
+        let labels = history_labels(history, visibility, snapshot);
         for (place, partitions) in sql_source_deltas(at, time, &entries, &labels, snapshot, &target.key)? {
             if !due_places.contains(place.as_slice()) { continue; }
             rebuilt.entry(place).or_default().extend(partitions);
@@ -578,7 +615,7 @@ fn sql_partitions<'a>(
         let sign = match entry.sign { Sign::Plus => 1, Sign::Minus => -1 };
         let label = labels.get(&entry.version).ok_or_else(corrupt)?;
         let labels = partitions.entry(place).or_default();
-        for boundary in [slice.from, slice.to].into_iter().filter(|at| time < *at && *at < i64::MAX) {
+        for boundary in [slice.from, slice.to].into_iter().filter_map(|at| derive_step::boundary_ahead(time, at)) {
             *labels.entry(*label).or_default().expiries.entry(boundary).or_default() += sign;
         }
     }

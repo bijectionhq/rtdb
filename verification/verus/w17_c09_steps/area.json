@@ -1,0 +1,862 @@
+{
+  "summary": "Pure decisions for Arrow IPC columns, erase records, instant edits, reaction interests, cube-face cells and key-domain names.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/typed/wire_ipc.rs",
+    "rust/crates/database/src/adapter.rs",
+    "rust/crates/typed/src/instant.rs",
+    "rust/crates/typed/src/submit/reaction/decision.rs",
+    "rust/crates/geometry/src/cells.rs",
+    "rust/crates/keys/src/bucket.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::wire_ipc_step::column_form": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+    "proof::wire_ipc_step::bounded_sum": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+    "proof::wire_ipc_step::bounded_product": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+    "proof::wire_ipc_step::rest_of": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+    "proof::wire_ipc_step::value_charge": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+    "proof::wire_ipc_step::offset_bytes": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+    "proof::wire_ipc_step::fixed_items": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+    "proof::wire_ipc_step::overlay_too_large": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+    "proof::wire_ipc_step::repeats_group": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+    "proof::wire_ipc_step::lacks_any": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+    "proof::wire_ipc_step::rank_admitted": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+    "proof::wire_ipc_step::hit_admitted": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+    "proof::wire_ipc_step::origin_word": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+    "proof::wire_ipc_step::committed_at": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+    "proof::wire_ipc_step::origin_agrees": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+    "proof::wire_ipc_step::valid_start": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+    "proof::adapter_step::answers_ordinal": "rust/crates/database/src/adapter/adapter_step.rs",
+    "proof::adapter_step::is_recorded": "rust/crates/database/src/adapter/adapter_step.rs",
+    "proof::adapter_step::teller": "rust/crates/database/src/adapter/adapter_step.rs",
+    "proof::instant_step::reaches": "rust/crates/typed/src/instant/instant_step.rs",
+    "proof::instant_step::next_instant": "rust/crates/typed/src/instant/instant_step.rs",
+    "proof::instant_step::expiry_at": "rust/crates/typed/src/instant/instant_step.rs",
+    "proof::instant_step::committed_expiry": "rust/crates/typed/src/instant/instant_step.rs",
+    "proof::instant_step::key_fits": "rust/crates/typed/src/instant/instant_step.rs",
+    "proof::instant_step::key_is_lost": "rust/crates/typed/src/instant/instant_step.rs",
+    "proof::instant_step::span_stands": "rust/crates/typed/src/instant/instant_step.rs",
+    "proof::instant_step::put_stands": "rust/crates/typed/src/instant/instant_step.rs",
+    "proof::instant_step::unit_stands": "rust/crates/typed/src/instant/instant_step.rs",
+    "proof::instant_step::kept_extent": "rust/crates/typed/src/instant/instant_step.rs",
+    "proof::decision_step::told_at_its_end": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+    "proof::decision_step::selects": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+    "proof::decision_step::sees_change": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+    "proof::decision_step::is_awaited": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+    "proof::decision_step::sweep_start": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+    "proof::cells_step::next_corner": "rust/crates/geometry/src/cells/cells_step.rs",
+    "proof::cells_step::face_axis": "rust/crates/geometry/src/cells/cells_step.rs",
+    "proof::cells_step::face_sides": "rust/crates/geometry/src/cells/cells_step.rs",
+    "proof::cells_step::part_along": "rust/crates/geometry/src/cells/cells_step.rs",
+    "proof::cells_step::corner_sides": "rust/crates/geometry/src/cells/cells_step.rs",
+    "proof::cells_step::holds_every_face": "rust/crates/geometry/src/cells/cells_step.rs",
+    "proof::cells_step::cover_bytes": "rust/crates/geometry/src/cells/cells_step.rs",
+    "proof::cells_step::arcs_meet": "rust/crates/geometry/src/cells/cells_step.rs",
+    "proof::bucket_step::is_plain": "rust/crates/keys/src/bucket/bucket_step.rs",
+    "proof::bucket_step::name_fits": "rust/crates/keys/src/bucket/bucket_step.rs",
+    "proof::bucket_step::names_domain": "rust/crates/keys/src/bucket/bucket_step.rs",
+    "proof::bucket_step::is_in_step": "rust/crates/keys/src/bucket/bucket_step.rs",
+    "proof::laws::the_order_of_columns_changes_no_charge": "verification/verus/w17_c09_steps/laws.rs",
+    "proof::laws::another_column_never_lowers_a_charge": "verification/verus/w17_c09_steps/laws.rs",
+    "proof::laws::a_wider_window_keeps_every_rank": "verification/verus/w17_c09_steps/laws.rs",
+    "proof::laws::an_instant_is_a_span_of_one": "verification/verus/w17_c09_steps/laws.rs",
+    "proof::laws::a_cut_span_loses_no_instant": "verification/verus/w17_c09_steps/laws.rs",
+    "proof::laws::a_filter_alone_keeps_a_place_out": "verification/verus/w17_c09_steps/laws.rs",
+    "proof::laws::a_face_uses_each_axis_once": "verification/verus/w17_c09_steps/laws.rs",
+    "proof::laws::a_coordinate_reads_back_with_its_sign": "verification/verus/w17_c09_steps/laws.rs",
+    "proof::laws::opposite_faces_exchange_their_sides": "verification/verus/w17_c09_steps/laws.rs",
+    "proof::laws::a_side_changes_one_coordinate": "verification/verus/w17_c09_steps/laws.rs",
+    "proof::laws::a_domain_name_is_one_part_of_a_path": "verification/verus/w17_c09_steps/laws.rs",
+    "proof::laws::a_shorter_name_stands_too": "verification/verus/w17_c09_steps/laws.rs"
+  },
+  "controls": {
+    "w17_c09_wire_ipc_column_form": {
+      "defect": "Takes a tagged column of another type for encoded messages.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "find": "    } else if binary {",
+          "replace": "    } else if !binary {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "function": "column_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_wire_ipc_bounded_sum": {
+      "defect": "Forgets a column whose charge passes the end of the count.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "find": "{ total + more } else { usize::MAX }",
+          "replace": "{ total + more } else { total }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "function": "bounded_sum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_wire_ipc_bounded_product": {
+      "defect": "Counts one item for each list of a fixed length.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "find": "        Some(product) => product,",
+          "replace": "        Some(_) => count,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "function": "bounded_product",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_wire_ipc_rest_of": {
+      "defect": "Gives the whole limit back once it is passed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "find": "\n    if gone <= whole { whole - gone } else { 0 }\n",
+          "replace": "\n    if gone <= whole { whole - gone } else { whole }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "function": "rest_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_wire_ipc_value_charge": {
+      "defect": "Charges nothing for a value without a name.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "find": "bounded_sum(name, 1)",
+          "replace": "bounded_sum(name, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "function": "value_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_wire_ipc_offset_bytes": {
+      "defect": "Takes the longest run of bytes for an empty one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "find": "        i32::MAX as usize\n",
+          "replace": "        0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "function": "offset_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_wire_ipc_fixed_items": {
+      "defect": "Finds an item in a list whose length lies below zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "find": "{ 0 } else { length as usize }",
+          "replace": "{ 1 } else { length as usize }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "function": "fixed_items",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_wire_ipc_overlay_too_large": {
+      "defect": "Bounds the edits of an overlay and not its bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "find": " || rest_of(held, most_bytes) > most_bytes\n",
+          "replace": "\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "function": "overlay_too_large",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_wire_ipc_repeats_group": {
+      "defect": "Refuses every batch with a second group.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "find": "    valueless && rows > 1\n",
+          "replace": "    rows > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "function": "repeats_group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_wire_ipc_lacks_any": {
+      "defect": "Admits a row whose required column is null.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "find": "            return true;\n",
+          "replace": "            return false;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "function": "lacks_any",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_wire_ipc_rank_admitted": {
+      "defect": "Admits the rank zero, which no component gives.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "find": "        Some(rank) => 1 <= rank && rank <= window && same_table,",
+          "replace": "        Some(rank) => rank <= window && same_table,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "function": "rank_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_wire_ipc_hit_admitted": {
+      "defect": "Admits a score below zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "find": "    slots == components && found && admitted && finite && !negative\n",
+          "replace": "    slots == components && found && admitted && finite\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "function": "hit_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_wire_ipc_origin_word": {
+      "defect": "Writes a staged row as one of the first commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "function": "origin_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_wire_ipc_committed_at": {
+      "defect": "Reads a staged row as a committed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "find": "-> Option<u64> {\n    if position == 0 { None }",
+          "replace": "-> Option<u64> {\n    if position == 0 { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "function": "committed_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_wire_ipc_origin_agrees": {
+      "defect": "Refuses the database of an inherited row.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "find": "    position != 0 || !names_database\n",
+          "replace": "    !names_database\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "function": "origin_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_wire_ipc_valid_start": {
+      "defect": "Starts a row that was always valid at the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "find": "        None => i64::MIN,\n",
+          "replace": "        None => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+          "function": "valid_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_adapter_answers_ordinal": {
+      "defect": "Answers nobody who asks for the whole erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/adapter/adapter_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/adapter/adapter_step.rs",
+          "function": "answers_ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_adapter_is_recorded": {
+      "defect": "Finds an operation in an erase that has no entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/adapter/adapter_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/adapter/adapter_step.rs",
+          "function": "is_recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_adapter_teller": {
+      "defect": "Asks an ancestor about the position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/adapter/adapter_step.rs",
+          "find": "    } else if unknown && position != 0 {",
+          "replace": "    } else if unknown {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/adapter/adapter_step.rs",
+          "function": "teller",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_instant_reaches": {
+      "defect": "Lets an edit reach every instant behind its first.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/instant/instant_step.rs",
+          "find": "=> first <= at && at <= last,",
+          "replace": "=> first <= at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/instant/instant_step.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_instant_next_instant": {
+      "defect": "Ends a sample at its own instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/instant/instant_step.rs",
+          "find": "{ Some(at + 1) } else { None }",
+          "replace": "{ Some(at) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/instant/instant_step.rs",
+          "function": "next_instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_instant_expiry_at": {
+      "defect": "Lets a sample expire when it commits.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/instant/instant_step.rs",
+          "find": "i64::MAX - after { Some(time + after) }",
+          "replace": "i64::MAX - after { Some(time) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/instant/instant_step.rs",
+          "function": "expiry_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_instant_committed_expiry": {
+      "defect": "Drops the expiry that a sample states itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/instant/instant_step.rs",
+          "find": "        None => Some(by),\n",
+          "replace": "        None => Some(None),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/instant/instant_step.rs",
+          "function": "committed_expiry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_instant_key_fits": {
+      "defect": "Admits an empty key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/instant/instant_step.rs",
+          "find": "    length > 0 && length <= most\n",
+          "replace": "    length <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/instant/instant_step.rs",
+          "function": "key_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_instant_key_is_lost": {
+      "defect": "Takes the empty key of a client for an erased one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/instant/instant_step.rs",
+          "find": "    nameless || (reached && empty)\n",
+          "replace": "    nameless || empty\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/instant/instant_step.rs",
+          "function": "key_is_lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_instant_span_stands": {
+      "defect": "Admits a span that holds no instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/instant/instant_step.rs",
+          "find": "        Some(end) => from < end,\n",
+          "replace": "        Some(end) => from <= end,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/instant/instant_step.rs",
+          "function": "span_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_instant_put_stands": {
+      "defect": "Admits a put that states its expiry twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/instant/instant_step.rs",
+          "find": "    same_label && (after.is_none() || by.is_none())\n",
+          "replace": "    same_label\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/instant/instant_step.rs",
+          "function": "put_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_instant_unit_stands": {
+      "defect": "Lets a client name the source of a hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/instant/instant_step.rs",
+          "find": "    fits && !hold && !preparation && !source\n",
+          "replace": "    fits && !hold && !preparation\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/instant/instant_step.rs",
+          "function": "unit_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_instant_kept_extent": {
+      "defect": "Drops the last sample that an edit still ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/instant/instant_step.rs",
+          "find": "Kept::Span(first, next_instant(last))",
+          "replace": "Kept::Span(first, Some(last))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/instant/instant_step.rs",
+          "function": "kept_extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_decision_told_at_its_end": {
+      "defect": "Tells a loss at a version behind its last.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+          "find": "    through == decided\n",
+          "replace": "    through <= decided\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+          "function": "told_at_its_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_decision_selects": {
+      "defect": "Lets an enrollment without a filter select no place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+          "function": "selects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_decision_sees_change": {
+      "defect": "Wakes an interest for a change before its enrollment.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+          "find": "    !enrolled_later && selects(admits)\n",
+          "replace": "    selects(admits)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+          "function": "sees_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_decision_is_awaited": {
+      "defect": "Settles a loss for which there is no wake.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+          "function": "is_awaited",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_decision_sweep_start": {
+      "defect": "Puts an interest without a range behind the first hash.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+          "function": "sweep_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_cells_next_corner": {
+      "defect": "Joins the last corner to the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "find": "{ corner + 1 } else { 0 }\n",
+          "replace": "{ corner + 1 } else { 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "function": "next_corner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_cells_face_axis": {
+      "defect": "Lets the fifth face look along its axis.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "find": "        4 => (1, true),\n",
+          "replace": "        4 => (1, false),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "function": "face_axis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_cells_face_sides": {
+      "defect": "Mirrors the fifth face in v.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "find": "        4 => ((2, false), (0, true)),",
+          "replace": "        4 => ((2, false), (0, false)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "function": "face_sides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_cells_part_along": {
+      "defect": "Forgets that u changes its sign on a face that looks back.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "find": "(Part::U, u.1 != back)",
+          "replace": "(Part::U, u.1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "function": "part_along",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_cells_corner_sides": {
+      "defect": "Puts two corners of a cell in one place.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "find": "        2 => (true, true),\n",
+          "replace": "        2 => (true, false),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "function": "corner_sides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_cells_holds_every_face": {
+      "defect": "Begins a cover that has no room for the sixth face.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "find": "    cells >= 6\n",
+          "replace": "    cells >= 5\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "function": "holds_every_face",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_cells_cover_bytes": {
+      "defect": "Leaves the first split of a cover without funds.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "find": "{ cells * 24 + 112 }",
+          "replace": "{ cells * 24 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "function": "cover_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_cells_arcs_meet": {
+      "defect": "Passes over an arc that touches the edge of a cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "find": "    sign >= 0\n",
+          "replace": "    sign > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/cells_step.rs",
+          "function": "arcs_meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_bucket_is_plain": {
+      "defect": "Refuses a hyphen in the name of a domain.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "find": " && byte <= 57) || byte == 45\n",
+          "replace": " && byte <= 57)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "function": "is_plain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_bucket_name_fits": {
+      "defect": "Admits an empty name.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "find": "    length != 0 && length <= 63\n",
+          "replace": "    length <= 63\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "function": "name_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_bucket_names_domain": {
+      "defect": "Admits a name that holds a separator.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "find": "            return false;\n        }\n        at += 1;",
+          "replace": "            return true;\n        }\n        at += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "function": "names_domain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c09_bucket_is_in_step": {
+      "defect": "Says that a drifted replica is in step.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "find": "    ceiling && !drifted\n",
+          "replace": "    ceiling\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "function": "is_in_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

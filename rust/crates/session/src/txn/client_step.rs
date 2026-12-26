@@ -1,0 +1,86 @@
+//! How long the key of a write without a client key is good for, and how a commit ends that nobody decided.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// How a commit ends undecided.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Ending {
+    /// Cancelled, and nothing was sent that can still apply.
+    Cancelled,
+    /// The budget ran out, and nothing was sent that can still apply.
+    Lapsed,
+    /// Cancelled while an earlier send can still apply.
+    CancelledInDoubt,
+    /// The budget ran out while an earlier send can still apply.
+    LapsedInDoubt,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Whether the write may have been applied.
+pub(super) open spec fn unknown(end: Ending) -> bool {
+    end is CancelledInDoubt || end is LapsedInDoubt
+}
+
+pub open spec fn window(statement: Option<u128>, usual: u128, most: u128) -> u128 {
+    let asked = match statement {
+        Some(timeout) => if timeout == 0 { usual } else { timeout },
+        None => usual,
+    };
+    if asked < most { asked } else { most }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        unknown(out) <==> in_doubt,
+        (out is Lapsed || out is LapsedInDoubt) <==> lapsed,
+))]
+pub(super) fn ending(in_doubt: bool, lapsed: bool) -> Ending {
+    match (in_doubt, lapsed) {
+        (false, false) => Ending::Cancelled,
+        (false, true) => Ending::Lapsed,
+        (true, false) => Ending::CancelledInDoubt,
+        (true, true) => Ending::LapsedInDoubt,
+    }
+}
+
+/// Whether the last wait that a reply asked for is told. A caller that cancelled before a send asks for no other try.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> end is Cancelled,
+))]
+pub(super) fn tells_wait(end: Ending) -> bool {
+    match end {
+        Ending::Cancelled => false,
+        Ending::Lapsed | Ending::CancelledInDoubt | Ending::LapsedInDoubt => true,
+    }
+}
+
+/// How long a minted key is good for, in nanoseconds: the timeout of the statement, or `usual` without one. A timeout of zero
+/// is none. No key outlives `most`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == window(statement, usual, most), out <= most,
+))]
+pub(super) fn minted_window(statement: Option<u128>, usual: u128, most: u128) -> u128 {
+    let asked = match statement {
+        Some(timeout) => if timeout == 0 { usual } else { timeout },
+        None => usual,
+    };
+    if asked < most { asked } else { most }
+}
+
+/// The horizon of a minted key. No key has one before the epoch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out >= 0, out >= end, out == end || out == 0,
+))]
+pub(super) fn minted_horizon(end: i64) -> i64 {
+    if end < 0 { 0 } else { end }
+}

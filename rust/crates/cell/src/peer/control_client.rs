@@ -21,6 +21,12 @@ use rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes, retry_identit
 use crate::lifecycle::{desk::OrderRefused, dispatch_unavailable, key_holder::KeyCaller, placed_caller::CallerProof, placement::{BirthPlacement, InstallationCreate, PlacedAttach, PlacedCreate}};
 use crate::peer::{self, Answer, CANDIDATES, Dialer, heard_step::{Doubt, Heard, Reply}};
 
+#[path = "control_client_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod control_client_step;
+
+use control_client_step::RotationAsk;
+
 /// Why Control did not serve a request.
 #[derive(Debug)]
 pub enum Unserved {
@@ -74,13 +80,15 @@ impl ControlLifecycleClient {
     pub async fn rotate_grant_root(
         &self, rotation: rtdb_trust::rotation::Rotation,
     ) -> Result<u64> {
-        if rotation.statement(&self.dialer.identity().scope().cell).is_none() {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::FRAME_SIZE, "Invalid grant root rotation statement"));
-        }
-        if !rotation.has_bounded_signatures() {
-            return Err(Anomaly::from_code(
+        let stated = rotation.statement(&self.dialer.identity().scope().cell).is_some();
+        match control_client_step::rotation_ask(stated, rotation.has_bounded_signatures()) {
+            RotationAsk::Unstated => {
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::FRAME_SIZE, "Invalid grant root rotation statement"));
+            }
+            RotationAsk::Oversigned => return Err(Anomaly::from_code(
                 rtdb_trust::errors::ROOT_ROTATION_SIGNATURES, "Invalid grant root rotation signature count or size",
-            ));
+            )),
+            RotationAsk::Sends => {}
         }
         let key = rotation.root_id.as_str().to_owned();
         match self.ask(&key, peer::Request::RotateGrantRoot(rotation)).await? {
@@ -113,11 +121,14 @@ impl ControlLifecycleClient {
         let scope = self.dialer.identity().scope();
         let pool = rtdb_cell_records::pool_name::data_pool(scope.pool())?;
         let cell = scope.cell;
-        match self.records.stated_pool_clock(&Cell::new(cell.to_string()), &pool).await {
-            Ok(Some(stated)) if stated.covers(bounds) => return Ok(()),
-            Ok(_) => {}
-            Err(error) => tracing::warn!(code = %error.code.name, "The registered clock bounds of this pool cannot be read; Control is asked"),
-        }
+        let stated = match self.records.stated_pool_clock(&Cell::new(cell.to_string()), &pool).await {
+            Ok(stated) => stated,
+            Err(error) => {
+                tracing::warn!(code = %error.code.name, "The registered clock bounds of this pool cannot be read; Control is asked");
+                None
+            }
+        };
+        if control_client_step::is_registered(stated.map(|stated| stated.covers(bounds))) { return Ok(()); }
         match self.ask_ranked(ControlRank::Reclamation(cell.as_str()), peer::Request::RegisterReceiptPolicy(bounds)).await? {
             Answer::Done => Ok(()),
             other => Err(unexpected_control_answer(&other)),
@@ -131,12 +142,8 @@ impl ControlLifecycleClient {
     pub async fn reclaim_expired_receipt_births(
         &self, witness: ForkTimeWitness, limit: u32,
     ) -> Result<u64> {
-        let already_reported = self.reported_floor.lock().is_some_and(|(prev_lo, prev_policy)| {
-            witness.lo_micros() <= prev_lo && prev_policy.covers(witness.policy_floor())
-        });
-        if already_reported {
-            return Ok(0);
-        }
+        let told = self.reported_floor.lock().map(|(lo, policy)| (lo, policy.covers(witness.policy_floor())));
+        if control_client_step::is_reported(told, witness.lo_micros()) { return Ok(0); }
         let cell = self.dialer.identity().scope().cell;
         match self
             .ask_ranked(
@@ -146,14 +153,8 @@ impl ControlLifecycleClient {
             .await?
         {
             Answer::ReceiptBirthsReclaimed { deleted, swept_through_micros } => {
-                if let Some(swept) = swept_through_micros {
-                    let mut known = self.births_swept.lock();
-                    // A bound that does not rise is no news: the sweep of a Control that answers can still stand.
-                    if known.through.is_none_or(|through| through < swept) {
-                        *known = BirthsSwept { through: Some(swept), heard: HeldSince::now(self.dialer.monotonic().as_ref()) };
-                    }
-                }
-                if limit == 0 || deleted < u64::from(limit) {
+                self.hear_swept(swept_through_micros);
+                if control_client_step::is_drained(limit, deleted) {
                     // Cache one actual answer. Combining a newer narrow lower with
                     // an older wide policy could suppress a later covering report.
                     *self.reported_floor.lock() = Some((witness.lo_micros(), witness.policy_floor()));
@@ -161,6 +162,16 @@ impl ControlLifecycleClient {
                 Ok(deleted)
             }
             other => Err(unexpected_control_answer(&other)),
+        }
+    }
+
+    fn hear_swept(&self, swept_through_micros: Option<i64>) {
+        if let Some(swept) = swept_through_micros {
+            let mut known = self.births_swept.lock();
+            // A bound that does not rise is no news: the sweep of a Control that answers can still stand.
+            if known.through.is_none_or(|through| through < swept) {
+                *known = BirthsSwept { through: Some(swept), heard: HeldSince::now(self.dialer.monotonic().as_ref()) };
+            }
         }
     }
 
@@ -191,32 +202,17 @@ impl ControlLifecycleClient {
         let ordered = budget.run(Membership::resolve_control(
             &self.records, self.wall.as_ref(), ControlQuery::Ranked(rank),
         )).await.ok_or_else(|| Unserved::Unanswered(dispatch_unavailable()))?.map_err(Unserved::Unanswered)?;
-        let told = |error: Anomaly, doubted: bool| if doubted { error.with_prior_use_unknown() } else { error };
         let mut doubt = Doubt(false);
         for member in ordered.iter().take(CANDIDATES) {
-            if budget.expired() { return Err(Unserved::Unanswered(told(dispatch_unavailable(), doubt.0))); }
+            if budget.expired() { return Err(unanswered(dispatch_unavailable(), doubt, false)); }
             let answer = budget.run(self.dialer.request_control_member(&self.records, member, &request)).await
-                .ok_or_else(|| Unserved::Unanswered(told(dispatch_unavailable(), true)))?;
-            let reply = match &answer {
-                Ok(Answer::Refused(_)) => Reply::Refused,
-                Ok(Answer::RefusedUnrecorded(_)) => Reply::RefusedUnrecorded,
-                Ok(_) => Reply::Answered,
-                Err(_) => Reply::Silent,
-            };
-            let (left, heard) = doubt.hears(reply);
+                .ok_or_else(|| unanswered(dispatch_unavailable(), doubt, true))?;
+            let (left, heard) = doubt.hears(reply_of(&answer));
             doubt = left;
-            match (heard, answer) {
-                (Heard::Refused { doubted }, Ok(Answer::Refused(error) | Answer::RefusedUnrecorded(error))) => {
-                    return Err(Unserved::Refused(told(error, doubted)));
-                }
-                (_, Ok(answer)) => return Ok(answer),
-                (_, Err(error)) => {
-                    tracing::debug!(code = %error.code, node = member.node().as_str(), "A control replica did not answer a lifecycle request");
-                }
-            }
+            if let Some(served) = served(heard, answer, member.node().as_str()) { return served; }
         }
         let none = Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "No live control replica answered the lifecycle request");
-        Err(Unserved::Unanswered(told(none, doubt.0)))
+        Err(unanswered(none, doubt, false))
     }
 }
 
@@ -238,6 +234,38 @@ impl BirthPlacement for ControlLifecycleClient {
 
     async fn attach(&self, request: PlacedAttach) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         self.place(request.child, peer::Request::AttachPlaced(request)).await
+    }
+}
+
+fn told(error: Anomaly, doubted: bool) -> Anomaly {
+    if doubted { error.with_prior_use_unknown() } else { error }
+}
+
+/// No answer came. `in_flight` says that a process was just asked.
+fn unanswered(error: Anomaly, doubt: Doubt, in_flight: bool) -> Unserved {
+    Unserved::Unanswered(told(error, control_client_step::may_have_acted(doubt.0, in_flight)))
+}
+
+fn reply_of(answer: &Result<Answer>) -> Reply {
+    match answer {
+        Ok(Answer::Refused(_)) => Reply::Refused,
+        Ok(Answer::RefusedUnrecorded(_)) => Reply::RefusedUnrecorded,
+        Ok(_) => Reply::Answered,
+        Err(_) => Reply::Silent,
+    }
+}
+
+/// What the caller gets of an answer that was heard so, or none where another process is asked.
+fn served(heard: Heard, answer: Result<Answer>, node: &str) -> Option<std::result::Result<Answer, Unserved>> {
+    match (heard, answer) {
+        (Heard::Refused { doubted }, Ok(Answer::Refused(error) | Answer::RefusedUnrecorded(error))) => {
+            Some(Err(Unserved::Refused(told(error, doubted))))
+        }
+        (_, Ok(answer)) => Some(Ok(answer)),
+        (_, Err(error)) => {
+            tracing::debug!(code = %error.code, node, "A control replica did not answer a lifecycle request");
+            None
+        }
     }
 }
 

@@ -40,6 +40,9 @@ mod curve;
 mod faces;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod id;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cells_step;
+use cells_step::{Part, arcs_meet, corner_sides, cover_bytes, face_axis, face_sides, holds_every_face, next_corner, part_along};
 use cover::{CoverOps, refine};
 pub use cover::CellRelation;
 use curve::in_square;
@@ -62,29 +65,24 @@ const CELL_SPARE_DEGREES: f64 = 1e-9;
 /// the cell for distance bounds: the padding is narrower than this.
 const NEAR: f64 = 1e-9;
 
+fn signed(x: f64, turned: bool) -> f64 {
+    if turned { -x } else { x }
+}
+
 /// A direction's (u, v) on a face; S2's `ValidFaceXYZtoUV`.
 pub(crate) fn face_uv(face: u8, p: Vector) -> (f64, f64) {
-    match face {
-        0 => (p[1] / p[0], p[2] / p[0]),
-        1 => (-p[0] / p[1], p[2] / p[1]),
-        2 => (-p[0] / p[2], -p[1] / p[2]),
-        3 => (p[2] / p[0], p[1] / p[0]),
-        4 => (p[2] / p[1], -p[0] / p[1]),
-        _ => (-p[1] / p[2], -p[0] / p[2]),
-    }
+    let (depth, _) = face_axis(face);
+    let (u, v) = face_sides(face);
+    (signed(p[u.0], u.1) / p[depth], signed(p[v.0], v.1) / p[depth])
 }
 
 /// The direction of (u, v) on a face; S2's `FaceUVtoXYZ`. Each face's (u, v)
 /// frame turns counterclockwise about its outward normal.
 pub(crate) fn face_xyz(face: u8, u: f64, v: f64) -> Vector {
-    match face {
-        0 => [1.0, u, v],
-        1 => [-u, 1.0, v],
-        2 => [-u, -v, 1.0],
-        3 => [-1.0, -v, -u],
-        4 => [v, -1.0, -u],
-        _ => [v, u, -1.0],
-    }
+    [0, 1, 2].map(|axis| {
+        let (part, turned) = part_along(face, axis);
+        signed(match part { Part::Depth => 1.0, Part::U => u, Part::V => v }, turned)
+    })
 }
 
 /// S2's quadratic projection: cells near face corners are at most about
@@ -133,12 +131,10 @@ fn corners(id: CellId) -> [Vector; 4] {
     let low = |k: u32| st_to_uv(f64::from(k) * size - PAD);
     let high = |k: u32| st_to_uv(f64::from(k + 1) * size + PAD);
     let (u0, u1, v0, v1) = (low(i), high(i), low(j), high(j));
-    [
-        face_xyz(face, u0, v0),
-        face_xyz(face, u1, v0),
-        face_xyz(face, u1, v1),
-        face_xyz(face, u0, v1),
-    ]
+    [0, 1, 2, 3].map(|corner| {
+        let (far_u, far_v) = corner_sides(corner);
+        face_xyz(face, if far_u { u1 } else { u0 }, if far_v { v1 } else { v0 })
+    })
 }
 
 /// A lower bound on the auxiliary-sphere angle from a direction to any
@@ -150,7 +146,7 @@ fn angle_to(id: CellId, corners: &[Vector; 4], p: Vector) -> f64 {
         return 0.0;
     }
     let angle = (0..4)
-        .map(|k| arcs::nearest_on_arc(p, corners[k], corners[(k + 1) % 4]).0)
+        .map(|k| arcs::nearest_on_arc(p, corners[k], corners[next_corner(k)]).0)
         .fold(f64::INFINITY, f64::min);
     if angle < NEAR {
         0.0
@@ -163,15 +159,8 @@ fn angle_to(id: CellId, corners: &[Vector; 4], p: Vector) -> f64 {
 /// hemisphere around that face's axis. Lines of constant s or t there are
 /// great circles, so a cell is a range of each.
 fn face_st(face: u8, p: Vector) -> Option<(f64, f64)> {
-    let axis = match face {
-        0 => p[0],
-        1 => p[1],
-        2 => p[2],
-        3 => -p[0],
-        4 => -p[1],
-        _ => -p[2],
-    };
-    (axis > 0.0).then(|| {
+    let (axis, back) = face_axis(face);
+    (signed(p[axis], back) > 0.0).then(|| {
         let (u, v) = face_uv(face, p);
         (uv_to_st(u), uv_to_st(v))
     })
@@ -199,7 +188,7 @@ impl Cell {
         let corners = corners(id);
         // The rule for the edges of shapes: a side's box counts the rounding
         // of its arc, which for a short side is more than a fixed margin.
-        let sides = [0, 1, 2, 3].map(|k| arcs::arc_box(true, corners[k], corners[(k + 1) % 4]));
+        let sides = [0, 1, 2, 3].map(|k| arcs::arc_box(true, corners[k], corners[next_corner(k)]));
         let (west, east) = arcs::covering(sides.iter().map(|b| (b[0], b[2])));
         let mut cell = Self {
             id,
@@ -270,8 +259,8 @@ impl Cell {
             return Ok(false);
         }
         for k in 0..4 {
-            let (c, d) = (self.corners[k], self.corners[(k + 1) % 4]);
-            if arcs::crossing_sign(a, b, c, d, work)? >= 0 {
+            let (c, d) = (self.corners[k], self.corners[next_corner(k)]);
+            if arcs_meet(arcs::crossing_sign(a, b, c, d, work)?) {
                 return Ok(true);
             }
         }
@@ -286,7 +275,7 @@ impl Cell {
     /// How much `angle_to` can exceed the true angle: its edges are short arcs.
     pub(crate) fn edge_rounding(&self) -> f64 {
         (0..4)
-            .map(|k| arcs::nearest_rounding(arcs::angle(self.corners[k], self.corners[(k + 1) % 4])))
+            .map(|k| arcs::nearest_rounding(arcs::angle(self.corners[k], self.corners[next_corner(k)])))
             .fold(0.0, f64::max)
     }
 
@@ -304,6 +293,9 @@ impl Cell {
     }
 }
 
+/// `cover_bytes` counts eight bytes for an id.
+const _: () = assert!(std::mem::size_of::<CellId>() == 8);
+
 /// What a cover refines against.
 pub trait CellTarget {
     fn relate(&self, cell: &Cell, work: &mut GeometryWork) -> Result<CellRelation, GeometryRefusal>;
@@ -319,14 +311,13 @@ pub fn cover<'a>(
     max_cells: usize,
     work: &'a mut GeometryWork,
 ) -> Result<Vec<CellId>, GeometryRefusal> {
-    if max_cells < 6 {
+    if !holds_every_face(max_cells) {
         return Err(crate::invalid(
             "A global cell cover needs room for six faces",
         ));
     }
     // Three ids for each cell that may be kept, and the children of one split. Which covers are refused rests on this number.
-    let bytes = max_cells.saturating_mul(3 * std::mem::size_of::<CellId>()).saturating_add((6 + 2 * 4) * std::mem::size_of::<CellId>());
-    work.allocate(bytes)?;
+    work.allocate(cover_bytes(max_cells))?;
     let mut kept = refine(
         work,
         max_cells,

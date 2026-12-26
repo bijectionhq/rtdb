@@ -40,6 +40,9 @@ pub(super) use lookup::Asked;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod restore_cut;
 use restore_cut::{Folded, RestoreCut};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod restore_step;
+use restore_step::{FeedReport, StagingEdit, StagingRelease};
 
 /// A restore folded at `at`, the position of its `Restored` record, back to the batch at `position` at system time
 /// `cap`: every batch in `(position, at)` reads as never written, and every file the catalog admitted before `at`
@@ -138,15 +141,17 @@ impl DbHead {
     pub fn with_restore_staging(
         mut self, predecessor: &super::StagingRoot, edit: Option<super::StagingRootEdit>,
     ) -> Result<Self> {
-        match (predecessor.charged_bytes(), edit) {
-            (0, None) => {}
-            (charged, Some(edit)) if charged > 0 && edit.next.charged_bytes() == 0
-                && edit.decision_time().is_none() && edit.next.release_ledger().is_some()
-                && edit.next.release_ledger() != predecessor.release_ledger() =>
-            {
-                self.index_mut().staging = edit.apply(predecessor)?;
-            }
-            _ => return Err(super::invalid("The restore marker does not bind its staging release")),
+        let stated = edit.as_ref().map(|edit| StagingEdit {
+            charged: edit.next.charged_bytes(),
+            decided: edit.decision_time().is_some(),
+            released: edit.next.release_ledger().is_some(),
+            same_ledger: edit.next.release_ledger() == predecessor.release_ledger(),
+        });
+        match (restore_step::staging_release(predecessor.charged_bytes(), stated), edit) {
+            (StagingRelease::Keep, _) => {}
+            (StagingRelease::Apply, Some(edit)) => self.index_mut().staging = edit.apply(predecessor)?,
+            (StagingRelease::Apply | StagingRelease::Refuse, _) =>
+                return Err(super::invalid("The restore marker does not bind its staging release")),
         }
         Ok(self)
     }
@@ -337,7 +342,7 @@ impl Lineage {
     /// The restore before the birth of this database that undid `position`, where the birth cut reaches its cap
     /// ([`lookup::before_birth`]). A position whose restore went back to a cap above the birth cut never was one of this database.
     pub(crate) fn undone_before_birth(&self, position: u64) -> Option<UndoneSpan> {
-        let birth = self.ancestors.first().map_or(u64::MAX, |parent| parent.forked_at);
+        let birth = restore_step::birth_cut(self.ancestors.first().map(|parent| parent.forked_at));
         lookup::before_birth(&self.inherited_undone, position, birth)
     }
 
@@ -358,7 +363,7 @@ impl Lineage {
     }
 
     /// The incarnation that every later version belongs to: the marker of the newest restore, or 0 at birth.
-    pub fn newest_incarnation(&self) -> u64 { self.last_restore_marker().unwrap_or(0) }
+    pub fn newest_incarnation(&self) -> u64 { restore_step::incarnation(self.last_restore_marker()) }
 
     /// The name the fork that keeps a kept restore's undone head is bound to.
     #[cfg(test)]
@@ -379,9 +384,12 @@ impl Lineage {
     /// of the interval removed a row its reader may hold (`PastRestore`). One above it rebuilds from the cap.
     /// Kept and evicted restores are judged alike.
     pub fn feed_restore(&self, after: u64) -> Option<RestoreMark> {
-        match self.undone_restore(after) {
-            Some(mark) => Some(mark),
-            None => self.newest(Asked::RestoredTo(after)).map(RestoreLink::mark),
+        let undone = self.undone_restore(after);
+        let at_cap = self.newest(Asked::RestoredTo(after)).map(RestoreLink::mark);
+        match restore_step::feed_report(undone.is_some(), at_cap.is_some()) {
+            FeedReport::Undone => undone,
+            FeedReport::AtCap => at_cap,
+            FeedReport::Nothing => None,
         }
     }
 
@@ -438,8 +446,10 @@ impl DbHead {
     /// The cap of the restore that undid `position`, if [`Self::check_not_undone`] refuses it.
     pub(crate) fn undone_cap(&self, position: u64) -> Option<u64> {
         let lineage = &self.index.lineage;
-        lineage.undone_restore(position).map(|mark| mark.position)
-            .or_else(|| lineage.undone_before_birth(position).map(|span| span.cap))
+        restore_step::undone_cap(
+            lineage.undone_restore(position).map(|mark| mark.position),
+            lineage.undone_before_birth(position).map(|span| span.cap),
+        )
     }
 
     /// The refusal of the newest restore that undid `position`, in this database or in the history it was born from. It also

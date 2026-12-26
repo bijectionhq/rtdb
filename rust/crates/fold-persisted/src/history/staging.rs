@@ -18,6 +18,9 @@ mod fold_set;
 mod objects;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pages;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod staging_step;
+use staging_step::{self as step, Cause, Ending, Restored, Shape};
 pub use custody::{unit_custody_address, unit_custody_key, staging_range};
 pub use fold_set::StagedFoldSet;
 pub use objects::StagingPageReader;
@@ -96,20 +99,25 @@ impl StagedUnchangedPrefix {
     }
 
     fn from_wire(wire: part_proto::publication_part_ref::UnchangedPrefix) -> Result<Self> {
-        if wire.guards.is_empty() && wire.absent_guards.is_empty()
-            || !rtdb_value::rows::climbs(&wire.guards, |left, right| left < right)
-            || !rtdb_value::rows::climbs(&wire.absent_guards, |left, right| left < right)
-            || wire.absent_guards.iter().any(|guard| wire.guards.binary_search(guard).is_ok())
-        {
-            return Err(invalid());
-        }
+        if !guards_stand(&wire.guards, &wire.absent_guards) { return Err(invalid()); }
         Ok(Self {
             through: wire.through.ok_or_else(invalid)?,
-            mask: wire.mask.and_then(|mask| mask.try_into().ok()).ok_or_else(invalid)?,
+            mask: sized(wire.mask)?,
             guards: wire.guards.into_iter().collect(),
             absent_guards: wire.absent_guards.into_iter().collect(),
         })
     }
+}
+
+fn guards_stand(present: &[u32], absent: &[u32]) -> bool {
+    let climbs = |guards: &[u32]| rtdb_value::rows::climbs(guards, |left, right| left < right);
+    let shared = absent.iter().any(|guard| present.binary_search(guard).is_ok());
+    step::guards_stand(present.len(), absent.len(), climbs(present), climbs(absent), shared)
+}
+
+/// A commitment or a salt, whose field has exactly 32 bytes.
+fn sized(field: Option<Vec<u8>>) -> Result<[u8; 32]> {
+    field.and_then(|bytes| bytes.try_into().ok()).ok_or_else(invalid)
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -152,8 +160,8 @@ impl StagingPartRef {
         };
         let part = Self {
             body,
-            digest: wire.digest.and_then(|digest| digest.try_into().ok()).ok_or_else(invalid)?,
-            salt: wire.salt.and_then(|salt| salt.try_into().ok()).ok_or_else(invalid)?,
+            digest: sized(wire.digest)?,
+            salt: sized(wire.salt)?,
             body_bytes,
             unchanged_prefix: wire.unchanged_prefix.map(StagedUnchangedPrefix::from_wire).transpose()?,
             decision_fold_set: wire.decision_fold_set.map(StagedFoldSet::from_wire).transpose()?,
@@ -179,10 +187,10 @@ pub struct StagingRoot {
 
 impl StagingRoot {
     pub(crate) fn restore_snapshot(snapshots: &rtdb_history::Entry) -> Result<Self> {
-        match snapshots.decode_section::<Self>()? {
-            Some(root) if root == Self::EMPTY => Err(super::invalid("The staging root snapshot records an empty directory")),
-            Some(root) => Ok(root),
-            None => Ok(Self::EMPTY),
+        let root = snapshots.decode_section::<Self>()?;
+        match step::restored(root.as_ref().map(|root| *root == Self::EMPTY)) {
+            Restored::Refused => Err(super::invalid("The staging root snapshot records an empty directory")),
+            Restored::Held | Restored::Absent => Ok(root.unwrap_or(Self::EMPTY)),
         }
     }
 
@@ -191,11 +199,9 @@ impl StagingRoot {
     pub fn new(
         directory: Option<RootRef>, charged_bytes: u64, release_ledger: Option<RootRef>, unit_custody: Option<RootRef>,
     ) -> Result<Self> {
-        let open = match (directory, NonZeroU64::new(charged_bytes)) {
-            (None, None) if unit_custody.is_none() => None,
-            (Some(directory), Some(charged_bytes)) => Some(OpenStaging { directory, charged_bytes, unit_custody }),
-            _ => return Err(invalid()),
-        };
+        if step::shape(directory.is_some(), charged_bytes, unit_custody.is_some()) == Shape::Refused { return Err(invalid()); }
+        let open = directory.zip(NonZeroU64::new(charged_bytes))
+            .map(|(directory, charged_bytes)| OpenStaging { directory, charged_bytes, unit_custody });
         Ok(Self { open, release_ledger })
     }
 
@@ -206,7 +212,7 @@ impl StagingRoot {
     pub fn unit_custody(&self) -> Option<&RootRef> { self.open.as_ref().and_then(|open| open.unit_custody.as_ref()) }
 
     pub fn charged_bytes(&self) -> u64 {
-        self.open.as_ref().map_or(0, |open| open.charged_bytes.get())
+        step::charged(self.open.as_ref().map(|open| open.charged_bytes.get()))
     }
 
     pub fn with_releases(self, release_ledger: Option<RootRef>) -> Self { Self { release_ledger, ..self } }
@@ -256,38 +262,62 @@ pub struct StagingRelease {
     pub disposition: StagingDisposition,
 }
 
+impl StagingDisposition {
+    fn ending(self) -> Ending {
+        match self {
+            Self::Abandoned => Ending::Abandoned,
+            Self::Erased => Ending::Erased,
+            Self::Restored { cap } => Ending::Restored(cap),
+            Self::Lapsed => Ending::Lapsed,
+        }
+    }
+
+    fn of(ending: Ending) -> Self {
+        match ending {
+            Ending::Abandoned => Self::Abandoned,
+            Ending::Erased => Self::Erased,
+            Ending::Restored(cap) => Self::Restored { cap },
+            Ending::Lapsed => Self::Lapsed,
+        }
+    }
+}
+
+fn disposition_of(cause: Cause) -> proto::staging_release::Disposition {
+    use proto::staging_release::Disposition;
+    match cause {
+        Cause::Abandoned => Disposition::Abandoned,
+        Cause::Erased => Disposition::Erased,
+        Cause::Restored => Disposition::Restored,
+        Cause::Lapsed => Disposition::Lapsed,
+    }
+}
+
+/// The cause that a receipt names, or `None` where it names none.
+fn cause_of(disposition: i32) -> Option<Cause> {
+    [Cause::Abandoned, Cause::Erased, Cause::Restored, Cause::Lapsed].into_iter()
+        .find(|cause| i32::from(disposition_of(*cause)) == disposition)
+}
+
 impl StagingRelease {
     pub fn encode(self) -> Vec<u8> {
-        use proto::staging_release::Disposition;
-        let (disposition, restore_cap) = match self.disposition {
-            StagingDisposition::Abandoned => (Disposition::Abandoned, None),
-            StagingDisposition::Erased => (Disposition::Erased, None),
-            StagingDisposition::Restored { cap } => (Disposition::Restored, Some(cap)),
-            StagingDisposition::Lapsed => (Disposition::Lapsed, None),
-        };
+        let (cause, restore_cap) = step::recorded(self.disposition.ending());
         proto::StagingRelease {
             manifest: Some(self.manifest.to_vec()),
             released_bytes: Some(self.released_bytes.get()),
             position: Some(self.position),
             decided_at_micros: Some(self.decided_at.0),
-            disposition: disposition.into(),
+            disposition: disposition_of(cause).into(),
             restore_cap,
         }.encode_to_vec()
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        use proto::staging_release::Disposition;
         let receipt = proto::StagingRelease::decode(bytes).map_err(|_| invalid())?;
-        let position = receipt.position.filter(|at| *at > 0).ok_or_else(invalid)?;
-        let disposition = match (Disposition::try_from(receipt.disposition), receipt.restore_cap) {
-            (Ok(Disposition::Abandoned), None) => StagingDisposition::Abandoned,
-            (Ok(Disposition::Erased), None) => StagingDisposition::Erased,
-            (Ok(Disposition::Lapsed), None) => StagingDisposition::Lapsed,
-            (Ok(Disposition::Restored), Some(cap)) if cap < position => StagingDisposition::Restored { cap },
-            _ => return Err(invalid()),
-        };
+        let position = step::placed(receipt.position).ok_or_else(invalid)?;
+        let cause = cause_of(receipt.disposition).ok_or_else(invalid)?;
+        let disposition = step::ending(cause, receipt.restore_cap, position).map(StagingDisposition::of).ok_or_else(invalid)?;
         let receipt = Self {
-            manifest: receipt.manifest.and_then(|digest| digest.try_into().ok()).ok_or_else(invalid)?,
+            manifest: sized(receipt.manifest)?,
             released_bytes: receipt.released_bytes.and_then(NonZeroU64::new).ok_or_else(invalid)?,
             position,
             decided_at: Timestamp(receipt.decided_at_micros.ok_or_else(invalid)?),
@@ -329,9 +359,7 @@ impl StagingRootEdit {
     }
 
     pub fn at_stage_decision(mut self, at: Timestamp, lease_cutoff: Option<Timestamp>) -> Result<Self> {
-        if lease_cutoff.is_some_and(|cutoff| at >= cutoff) {
-            return Err(invalid());
-        }
+        if !step::before_cutoff(at.0, lease_cutoff.map(|cutoff| cutoff.0)) { return Err(invalid()); }
         self.time = Some(StageDecisionTime { at, lease_cutoff });
         Ok(self)
     }
@@ -341,8 +369,10 @@ impl StagingRootEdit {
     /// Whether the edit only takes releases out of the ledger: it decides nothing, and every staged part, its charge and
     /// its custody stay as they are. Recording a release ends a staged part, so an edit that adds one is not of this form.
     pub fn only_expires_releases(&self) -> bool {
-        self.time.is_none() && self.next.open == self.predecessor.open
-            && self.predecessor.release_ledger.is_some() && self.next.release_ledger != self.predecessor.release_ledger
+        step::only_expires(
+            self.time.is_some(), self.next.open == self.predecessor.open,
+            self.predecessor.release_ledger.is_some(), self.next.release_ledger == self.predecessor.release_ledger,
+        )
     }
 
     pub fn apply(self, held: &StagingRoot) -> Result<StagingRoot> {

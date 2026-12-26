@@ -59,6 +59,8 @@ mod media_step;
 mod memory;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored_key;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bucket_step;
 
 pub use file::{FileBucket, FileDomainKey};
 pub use memory::{MemoryBucket, MemoryDomainKey};
@@ -76,12 +78,7 @@ impl StorageDomain {
     /// encryption contexts and IAM conditions.
     pub fn new(name: impl Into<String>) -> Result<Self> {
         let name = name.into();
-        let valid = !name.is_empty()
-            && name.len() <= 63
-            && name
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-');
-        if valid {
+        if bucket_step::names_domain(name.as_bytes()) {
             Ok(Self(name))
         } else {
             Err(Anomaly::from_code(
@@ -508,13 +505,12 @@ impl KeyService for BucketKeyService {
     }
 
     fn qualification(&self) -> Qualification {
-        if *self.drifted.lock() {
-            Qualification::DRIFTED
-        } else {
+        if bucket_step::is_in_step(*self.drifted.lock(), self.ceiling.replica_in_step) {
             self.ceiling
+        } else {
+            Qualification::DRIFTED
         }
     }
-
 
     async fn create(&self, generation: ServiceGeneration) -> Result<()> {
         let port = MakePort { service: self, generation, name: self.object(generation), kept: Vec::new() };

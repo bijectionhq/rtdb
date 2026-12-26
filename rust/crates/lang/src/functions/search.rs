@@ -14,8 +14,32 @@ use crate::context::EvalContext;
 use crate::kernel::Kernel;
 use crate::volatility::Volatility;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod search_step;
+use search_step::{Answer, Held, Rank, Shape};
+
 fn is_null(v: &Value) -> bool {
     matches!(v, Value::Null | Value::Undefined)
+}
+
+/// What an argument holds, and its text where it holds one.
+fn held(value: &Value) -> (Held, &str) {
+    match value {
+        Value::Null | Value::Undefined => (Held::Null, ""),
+        Value::Utf8(text) => (Held::Text, text.as_str()),
+        _ => (Held::Other, ""),
+    }
+}
+
+/// The operands of a call, and the analyzer that it names after them or the simple one.
+fn operands<'a, const N: usize>(args: &'a [Value], arity: &str) -> Result<(&'a [Value; N], Analyzer)> {
+    let misshapen = || search_err(arity);
+    let named = match search_step::shape(args.len(), N) {
+        Shape::Bare => None,
+        Shape::Analyzed => args.last(),
+        Shape::Misshapen => return Err(misshapen()),
+    };
+    Ok((args.first_chunk().ok_or_else(misshapen)?, parse_analyzer(named)?))
 }
 
 fn search_err(msg: &str) -> Anomaly {
@@ -74,45 +98,42 @@ fn eval_cosine_distance(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value>
     let (Some(va), Some(vb)) = (a.list_view(), b.list_view()) else {
         return Err(Anomaly::from_code(crate::errors::TYPE, "Cosine distance requires numeric lists"));
     };
-    if va.len() != vb.len() || va.is_empty() {
+    if !search_step::comparable(va.len(), vb.len()) {
         return Err(Anomaly::from_code(crate::errors::DIMENSIONS, format!("Cosine distance requires equal non-empty dimensions: {} vs {}", va.len(), vb.len())));
     }
     let distance = cosine_distance_with(va.len(), |i| vector_component(va, i), |i| vector_component(vb, i))?;
     Ok(Value::F64(distance))
 }
 
-fn eval_cosine_distance_f32(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let [vector, probe] = args else {
-        return Err(search_err("COSINE_DISTANCE_F32 expects 2 arguments"));
-    };
-    if is_null(probe) {
-        return Ok(Value::Null);
-    }
-    let Some(probe) = probe.list_view() else {
-        return Err(Anomaly::from_code(crate::errors::TYPE, "Cosine distance requires numeric lists"));
-    };
-    if !(1..=4096).contains(&probe.len()) {
-        return Err(Anomaly::from_code(crate::errors::DIMENSIONS, "The f32 cosine probe requires between 1 and 4096 components"));
-    }
-    let f32_component = |view: rtdb_value::list_value::ListView<'_>, i: usize| match view.typed_float(i) {
+/// Component `index` of an operand of `cosine_distance_f32`.
+fn f32_component(view: rtdb_value::list_value::ListView<'_>, index: usize) -> Result<f64> {
+    match view.typed_float(index) {
         Some(rtdb_value::list_value::FloatComponent::F32(v)) if v.is_finite() => Ok(f64::from(v)),
         _ => Err(Anomaly::from_code(crate::errors::COMPONENT, "F32 cosine requires finite float32 components")),
-    };
-    let mut probe_sq = 0.0f64;
+    }
+}
+
+/// The square of the length of the probe, which must have a direction.
+fn probe_square(probe: rtdb_value::list_value::ListView<'_>) -> Result<f64> {
+    if !search_step::probe_admitted(probe.len()) {
+        return Err(Anomaly::from_code(crate::errors::DIMENSIONS, "The f32 cosine probe requires between 1 and 4096 components"));
+    }
+    let mut square = 0.0f64;
     for i in 0..probe.len() {
         let v = f32_component(probe, i)?;
-        probe_sq += v * v;
+        square += v * v;
     }
-    if probe_sq == 0.0 {
+    if square == 0.0 {
         return Err(Anomaly::from_code(crate::errors::ZERO_NORM, "The f32 cosine probe must be nonzero"));
     }
-    if is_null(vector) {
-        return Ok(Value::Null);
-    }
-    let Some(vector) = vector.list_view() else {
-        return Err(Anomaly::from_code(crate::errors::TYPE, "Cosine distance requires numeric lists"));
-    };
-    if vector.len() != probe.len() {
+    Ok(square)
+}
+
+/// The distance of a stored vector from the probe, null for the zero vector.
+fn cosine_from_probe(
+    vector: rtdb_value::list_value::ListView<'_>, probe: rtdb_value::list_value::ListView<'_>, probe_sq: f64,
+) -> Result<Value> {
+    if !search_step::comparable(vector.len(), probe.len()) {
         return Err(Anomaly::from_code(crate::errors::DIMENSIONS, "F32 cosine requires vectors of equal dimension"));
     }
     let (mut dot, mut vec_sq) = (0.0f64, 0.0f64);
@@ -128,6 +149,22 @@ fn eval_cosine_distance_f32(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Va
     })
 }
 
+fn eval_cosine_distance_f32(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [vector, probe] = args else {
+        return Err(search_err("COSINE_DISTANCE_F32 expects 2 arguments"));
+    };
+    if is_null(probe) {
+        return Ok(Value::Null);
+    }
+    let no_list = || Anomaly::from_code(crate::errors::TYPE, "Cosine distance requires numeric lists");
+    let probe = probe.list_view().ok_or_else(no_list)?;
+    let probe_sq = probe_square(probe)?;
+    if is_null(vector) {
+        return Ok(Value::Null);
+    }
+    cosine_from_probe(vector.list_view().ok_or_else(no_list)?, probe, probe_sq)
+}
+
 fn parse_analyzer(value: Option<&Value>) -> Result<Analyzer> {
     match value {
         None => Ok(Analyzer::Simple),
@@ -137,102 +174,65 @@ fn parse_analyzer(value: Option<&Value>) -> Result<Analyzer> {
 }
 
 fn eval_match(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let (doc, query_arg, analyzer_arg) = match args {
-        [doc, query] => (doc, query, None),
-        [doc, query, analyzer] => (doc, query, Some(analyzer)),
-        _ => return Err(search_err("MATCH expects 2 or 3 arguments")),
-    };
-    let analyzer = parse_analyzer(analyzer_arg)?;
-    if is_null(doc) || is_null(query_arg) {
-        return Ok(Value::Null);
+    let ([doc, query], analyzer) = operands::<2>(args, "MATCH expects 2 or 3 arguments")?;
+    let ((doc, doc_text), (query, query_text)) = (held(doc), held(query));
+    match search_step::match_answer(doc, query) {
+        Answer::Evaluated => Ok(Value::Bool(Query::analyzed(analyzer, query_text)?.matches_text(doc_text))),
+        Answer::Null => Ok(Value::Null),
+        Answer::Refused => Err(search_err("MATCH query must be a string")),
     }
-    let Value::Utf8(query_text) = query_arg else {
-        return Err(search_err("MATCH query must be a string"));
-    };
-    let Value::Utf8(doc_text) = doc else {
-        return Ok(Value::Null);
-    };
-    let parsed = Query::analyzed(analyzer, query_text)?;
-    Ok(Value::Bool(parsed.matches_text(doc_text)))
+}
+
+/// The tokens of the document of a call, or `None` for one that is no text.
+fn document_tokens(args: &[Value], arity: &str) -> Result<Option<usize>> {
+    let ([doc], analyzer) = operands::<1>(args, arity)?;
+    let (doc, text) = held(doc);
+    Ok(match search_step::document_answer(doc) {
+        Answer::Evaluated => Some(analyzer.count_tokens(text).len()),
+        Answer::Null | Answer::Refused => None,
+    })
 }
 
 fn eval_search_length(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let (doc, analyzer_arg) = match args {
-        [doc] => (doc, None),
-        [doc, analyzer] => (doc, Some(analyzer)),
-        _ => return Err(search_err("SEARCH_LENGTH expects 1 or 2 arguments")),
-    };
-    let analyzer = parse_analyzer(analyzer_arg)?;
-    if is_null(doc) {
-        return Ok(Value::Null);
-    }
-    let Value::Utf8(text) = doc else {
-        return Ok(Value::Null);
-    };
-    let count = analyzer.count_tokens(text).len();
-    Ok(Value::I64(i64::from(stored_length(count))))
+    let count = document_tokens(args, "SEARCH_LENGTH expects 1 or 2 arguments")?;
+    Ok(count.map_or(Value::Null, |count| Value::I64(i64::from(stored_length(count)))))
 }
 
 fn eval_search_token_count(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let (doc, analyzer_arg) = match args {
-        [doc] => (doc, None),
-        [doc, analyzer] => (doc, Some(analyzer)),
-        _ => return Err(search_err("SEARCH_TOKEN_COUNT expects 1 or 2 arguments")),
-    };
-    let analyzer = parse_analyzer(analyzer_arg)?;
-    if is_null(doc) {
-        return Ok(Value::Null);
-    }
-    let Value::Utf8(text) = doc else {
-        return Ok(Value::Null);
-    };
-    Ok(Value::I64(analyzer.count_tokens(text).len() as i64))
+    let count = document_tokens(args, "SEARCH_TOKEN_COUNT expects 1 or 2 arguments")?;
+    Ok(count.map_or(Value::Null, |count| Value::I64(count as i64)))
 }
 
 fn eval_search_terms(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let (query_arg, analyzer_arg) = match args {
-        [query] => (query, None),
-        [query, analyzer] => (query, Some(analyzer)),
-        _ => return Err(search_err("SEARCH_TERMS expects 1 or 2 arguments")),
-    };
-    let analyzer = parse_analyzer(analyzer_arg)?;
-    if is_null(query_arg) {
-        return Ok(Value::Null);
+    let ([query], analyzer) = operands::<1>(args, "SEARCH_TERMS expects 1 or 2 arguments")?;
+    let (query, text) = held(query);
+    match search_step::query_answer(query) {
+        Answer::Evaluated => {
+            let parsed = Query::analyzed(analyzer, text)?;
+            Ok(Value::list(parsed.terms().iter().map(|term| Value::Utf8(term.clone())).collect()))
+        }
+        Answer::Null => Ok(Value::Null),
+        Answer::Refused => Err(search_err("SEARCH_TERMS requires text input")),
     }
-    let Value::Utf8(text) = query_arg else {
-        return Err(search_err("SEARCH_TERMS requires text input"));
-    };
-    let parsed = Query::analyzed(analyzer, text)?;
-    Ok(Value::list(
-        parsed
-            .terms()
-            .iter()
-            .map(|term| Value::Utf8(term.clone()))
-            .collect(),
-    ))
 }
 
 fn eval_search_term_matches(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let (doc, query_arg, analyzer_arg) = match args {
-        [doc, query] => (doc, query, None),
-        [doc, query, analyzer] => (doc, query, Some(analyzer)),
-        _ => return Err(search_err("SEARCH_TERM_MATCHES expects 2 or 3 arguments")),
-    };
-    let analyzer = parse_analyzer(analyzer_arg)?;
-    if is_null(doc) || is_null(query_arg) {
-        return Ok(Value::Null);
+    let ([doc, query], analyzer) = operands::<2>(args, "SEARCH_TERM_MATCHES expects 2 or 3 arguments")?;
+    let ((doc, doc_text), (query, query_text)) = (held(doc), held(query));
+    match search_step::match_answer(doc, query) {
+        Answer::Evaluated => {
+            let counts = Query::analyzed(analyzer, query_text)?.term_frequencies(doc_text);
+            Ok(Value::list(counts.into_iter().map(|count| Value::Bool(search_step::occurs(count))).collect()))
+        }
+        Answer::Null => Ok(Value::Null),
+        Answer::Refused => Err(search_err("SEARCH_TERM_MATCHES query must be a string")),
     }
-    let Value::Utf8(query_text) = query_arg else {
-        return Err(search_err("SEARCH_TERM_MATCHES query must be a string"));
-    };
-    let Value::Utf8(doc_text) = doc else {
-        return Ok(Value::Null);
-    };
-    let parsed = Query::analyzed(analyzer, query_text)?;
-    let freqs = parsed.term_frequencies(doc_text);
-    Ok(Value::list(
-        freqs.into_iter().map(|count| Value::Bool(count > 0)).collect(),
-    ))
+}
+
+/// Adds a text with its length before it, so that no two corpora have one encoding.
+fn digest_text(digest: &mut Sha256, text: &str) {
+    digest.update((text.len() as u64).to_be_bytes());
+    digest.update(text.as_bytes());
 }
 
 fn eval_search_corpus_fingerprint(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
@@ -244,18 +244,14 @@ fn eval_search_corpus_fingerprint(args: &[Value], ctx: &EvalContext<'_>) -> Resu
     let (Some(ids), Some(bodies)) = (ids.list_view(), bodies.list_view()) else {
         return Err(invalid());
     };
-    if ids.len() != bodies.len() {
+    if !search_step::paired(ids.len(), bodies.len()) {
         return Err(invalid());
     }
     let mut digest = Sha256::new_with_prefix(b"rtdb.search.corpus.v1\0");
     for row in 0..ids.len() {
         ctx.check_cancelled()?;
-        let id = ids.utf8(row).ok_or_else(invalid)?;
-        let body = bodies.utf8(row).ok_or_else(invalid)?;
-        for text in [id, body] {
-            digest.update((text.len() as u64).to_be_bytes());
-            digest.update(text.as_bytes());
-        }
+        digest_text(&mut digest, ids.utf8(row).ok_or_else(invalid)?);
+        digest_text(&mut digest, bodies.utf8(row).ok_or_else(invalid)?);
     }
     let bytes = digest.finalize();
     ctx.reserve(bytes.len())?;
@@ -269,16 +265,13 @@ fn eval_rank_admitted_count(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Va
     if is_null(count) || is_null(limit) {
         return Ok(Value::Null);
     }
-    let nonnegative = |value| rtdb_value::numeric::integer(value).filter(|n| *n >= 0)
+    let nonnegative = |value| search_step::count_of(rtdb_value::numeric::integer(value))
         .ok_or_else(|| search_err("RANK_ADMITTED_COUNT requires nonnegative integers"));
-    let count = nonnegative(count)?;
-    if count > nonnegative(limit)? {
-        return Err(Anomaly::from_code(crate::errors::RANK_BOUND, "The rank candidate count exceeds its bound"));
+    match search_step::rank(nonnegative(count)?, nonnegative(limit)?) {
+        Rank::Admitted(count) => Ok(Value::I64(count)),
+        Rank::Beyond => Err(Anomaly::from_code(crate::errors::RANK_BOUND, "The rank candidate count exceeds its bound")),
+        Rank::TooWide => Err(Anomaly::from_code(rtdb_value::errors::OVERFLOW_ERROR, "The rank candidate count exceeds signed 64 bits")),
     }
-    let count = i64::try_from(count).map_err(|_| {
-        Anomaly::from_code(rtdb_value::errors::OVERFLOW_ERROR, "The rank candidate count exceeds signed 64 bits")
-    })?;
-    Ok(Value::I64(count))
 }
 
 fn eval_deferred_index_fn(_args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -300,16 +293,21 @@ fn document_result(result: LogicalType, args: &[LogicalType]) -> Result<LogicalT
 
 /// Position of the optional analyzer literal argument in a search function call.
 pub fn analyzer_index(id: ScalarId, arity: usize) -> Option<usize> {
-    match (id, arity) {
-        (ScalarId::Match | ScalarId::SearchScore | ScalarId::SearchTermMatches, 3)
-        | (ScalarId::SearchTerms | ScalarId::SearchLength | ScalarId::SearchTokenCount, 2) => {
-            Some(arity - 1)
-        }
-        _ => None,
-    }
+    let operands = match id {
+        ScalarId::Match | ScalarId::SearchScore | ScalarId::SearchTermMatches => 2,
+        ScalarId::SearchTerms | ScalarId::SearchLength | ScalarId::SearchTokenCount => 1,
+        _ => return None,
+    };
+    search_step::analyzer_place(arity, operands)
 }
 
 pub fn defs() -> Vec<FunctionDef> {
+    let mut defs = text_defs();
+    defs.extend(rank_defs());
+    defs
+}
+
+fn text_defs() -> Vec<FunctionDef> {
     vec![
         FunctionDef {
             id: ScalarId::Match,
@@ -389,6 +387,11 @@ pub fn defs() -> Vec<FunctionDef> {
                 volatility: Volatility::Immutable,
             }]),
         },
+    ]
+}
+
+fn rank_defs() -> Vec<FunctionDef> {
+    vec![
         FunctionDef {
             id: ScalarId::RankAdmittedCount,
             names: Nameable::named("rank_admitted_count"),

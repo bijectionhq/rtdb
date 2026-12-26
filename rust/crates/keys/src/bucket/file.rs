@@ -28,6 +28,10 @@ use zeroize::Zeroizing;
 use rtdb_seal::{KeyMaterial, NonceMode, Record, Sealed};
 use super::{DomainMaterial, bind};
 
+#[path = "file_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod file_step;
+
 use super::{
     BucketKeyService, BucketPosture, DomainKey, EncryptionContext, KeyBucket, KeyPosture, Medium,
     StorageDomain,
@@ -88,11 +92,8 @@ impl FileBucket {
 
     fn path(&self, name: &str) -> Result<PathBuf> {
         let relative = Path::new(name);
-        if name.is_empty()
-            || !relative
-                .components()
-                .all(|component| matches!(component, Component::Normal(_)))
-        {
+        let strays = relative.components().filter(|component| !matches!(component, Component::Normal(_))).count();
+        if !file_step::is_plain_name(name.is_empty(), strays) {
             return Err(Anomaly::from_code(
                 crate::errors::KEY_OBJECT_NAME,
                 "A key object name is a relative path of plain components",
@@ -116,10 +117,9 @@ impl KeyBucket for FileBucket {
 
     async fn get(&self, name: &str) -> Result<Option<Vec<u8>>> {
         let path = self.path(name)?;
-        blocking(self.runtime.as_ref(), "read a key object", move || match fs::read(&path) {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error),
+        blocking(self.runtime.as_ref(), "read a key object", move || {
+            let read = fs::read(&path);
+            if file_step::is_missing(absence(&read)) { Ok(None) } else { read.map(Some) }
         })
         .await
     }
@@ -148,21 +148,11 @@ impl FileDomainKey {
     /// Reads the key file, or creates it with mode 0600 if absent. Refuses a
     /// file of the wrong size or, on Unix, one readable by group or others.
     pub fn open(path: &Path, region: impl Into<String>, entropy: Arc<dyn Entropy>) -> Result<Self> {
-        let material = match read_key(path) {
-            Ok(material) => material,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                let created = random_key(entropy.as_ref())?;
-                let directory = parent(path).map_err(|error| io_failure("create the domain key", &error))?;
-                if !create_file(directory, path, &*created)
-                    .map_err(|error| io_failure("create the domain key", &error))?
-                {
-                    // Another opener created it first; adopt that key.
-                    read_key(path).map_err(|error| io_failure("read the domain key", &error))?
-                } else {
-                    created
-                }
-            }
-            Err(error) => return Err(io_failure("read the domain key", &error)),
+        let held = read_key(path);
+        let material = if file_step::is_missing(absence(&held)) {
+            create_key(path, entropy.as_ref())?
+        } else {
+            held.map_err(|error| io_failure("read the domain key", &error))?
         };
         Ok(Self {
             entropy,
@@ -199,12 +189,29 @@ impl DomainKey for FileDomainKey {
     }
 }
 
+/// None where a file call succeeded, and else whether it failed because nothing has the name.
+fn absence<T>(done: &io::Result<T>) -> Option<bool> {
+    done.as_ref().err().map(|error| error.kind() == io::ErrorKind::NotFound)
+}
+
+/// A new key at `path`, or the one that another opener created there first.
+fn create_key(path: &Path, entropy: &dyn Entropy) -> Result<DataKey> {
+    let created = random_key(entropy)?;
+    let bound = parent(path).and_then(|directory| create_file(directory, path, &*created))
+        .map_err(|error| io_failure("create the domain key", &error))?;
+    if file_step::adopts_other(bound) {
+        read_key(path).map_err(|error| io_failure("read the domain key", &error))
+    } else {
+        Ok(created)
+    }
+}
+
 fn read_key(path: &Path) -> io::Result<DataKey> {
     let mut file = fs::File::open(path)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        if file.metadata()?.permissions().mode() & 0o077 != 0 {
+        if file_step::others_may_use(file.metadata()?.permissions().mode()) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "the domain key file is readable by group or others",
@@ -212,8 +219,8 @@ fn read_key(path: &Path) -> io::Result<DataKey> {
         }
     }
     let mut bytes = Zeroizing::new(Vec::with_capacity(33));
-    Read::take(&mut file, 33).read_to_end(&mut bytes)?;
-    if bytes.len() != 32 {
+    Read::take(&mut file, file_step::read_bound()).read_to_end(&mut bytes)?;
+    if !file_step::is_whole_key(bytes.len()) {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "the domain key file is not 32 bytes"));
     }
     let mut material = DataKey::new([0; 32]);
@@ -242,21 +249,24 @@ fn create_file(root: &Path, path: &Path, bytes: &[u8]) -> io::Result<bool> {
 fn replace_file(root: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
     let directory = parent(path)?;
     ensure_directory(root, directory)?;
-    let left = temp_prefix(path)?;
-    for entry in fs::read_dir(directory)? {
-        let entry = entry?;
-        if entry.file_name().to_string_lossy().starts_with(&left) {
-            match fs::remove_file(entry.path()) {
-                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-                _ => {}
-            }
-        }
-    }
+    remove_left_overs(directory, &temp_prefix(path)?)?;
     let (temp, staged) = write_temp(directory, path, bytes)?;
     let published = staged.publish().inspect_err(|_| {
         let _ = fs::remove_file(&temp);
     })?;
     published.settle().map(drop)
+}
+
+/// Removes the files of `directory` whose names begin with `left`.
+fn remove_left_overs(directory: &Path, left: &str) -> io::Result<()> {
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        if file_step::is_left_over(entry.file_name().to_string_lossy().as_bytes(), left.as_bytes()) {
+            let removed = fs::remove_file(entry.path());
+            if !file_step::is_removed(absence(&removed)) { return removed; }
+        }
+    }
+    Ok(())
 }
 
 /// How the names of the temp files for `path` begin.
@@ -294,7 +304,7 @@ fn ensure_directory(root: &Path, directory: &Path) -> io::Result<()> {
     for ancestor in directory.ancestors().skip(1) {
         let named = if ancestor.as_os_str().is_empty() { Path::new(".") } else { ancestor };
         sync_directory(named, sync_policy())?;
-        if ancestor == root || !ancestor.starts_with(root) {
+        if file_step::ends_walk(ancestor == root, ancestor.starts_with(root)) {
             break;
         }
     }
@@ -304,10 +314,8 @@ fn ensure_directory(root: &Path, directory: &Path) -> io::Result<()> {
 /// `RTDB_APPLE_SYNC=fsync` selects plain `fsync` on Apple platforms, for local development. A command refuses an unknown value
 /// at its start (`rtdb_store_fs::AppleSync::from_setting`). Any other caller gets the stronger policy here.
 fn sync_policy() -> SyncPolicy {
-    match std::env::var("RTDB_APPLE_SYNC") {
-        Ok(value) if value.trim().eq_ignore_ascii_case("fsync") => SyncPolicy::Fsync,
-        _ => SyncPolicy::Full,
-    }
+    let asked = std::env::var("RTDB_APPLE_SYNC").ok().map(|value| value.trim().eq_ignore_ascii_case("fsync"));
+    if file_step::syncs_plainly(asked) { SyncPolicy::Fsync } else { SyncPolicy::Full }
 }
 
 fn parent(path: &Path) -> io::Result<&Path> {

@@ -9,6 +9,9 @@ pub(crate) use displaced::extent;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod masks;
 use masks::Start;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod instant_step;
+use instant_step::Kept;
 
 use crate::changes::{EditKeeps, EditSeen, edit_keeps};
 use crate::model::{MAX_KEY_BYTES, TableName, admitted_row_units};
@@ -37,7 +40,7 @@ impl Sample {
         use crate::model::{Row, ValidTime, Value};
         Row {
             id, place, units: self.units,
-            valid: ValidTime { from: self.at_micros, to: self.at_micros.checked_add(1) }, expires: self.expires_micros,
+            valid: ValidTime { from: self.at_micros, to: instant_step::next_instant(self.at_micros) }, expires: self.expires_micros,
             columns: BTreeMap::from([
                 ("accepted_micros".into(), self.accepted_micros.map_or(Value::Null, Value::Int64)),
                 ("value".into(), Value::Binary(self.value)),
@@ -85,7 +88,7 @@ impl Op {
     }
 
     pub fn covers(&self, at: i64) -> bool {
-        self.extent().is_some_and(|(first, last)| first <= at && at <= last)
+        instant_step::reaches(self.extent(), at)
     }
 }
 
@@ -128,7 +131,9 @@ impl Edit {
 
     /// Whether an erase took the key of this edit. A client may give an empty key, so one alone says it only where an erase
     /// `reached` the table at or after the commit of the edit.
-    pub fn lost_key(&self, reached: bool) -> bool { self.names_no_series() || reached && self.key_payload.is_empty() }
+    pub fn lost_key(&self, reached: bool) -> bool {
+        instant_step::key_is_lost(self.names_no_series(), reached, self.key_payload.is_empty())
+    }
 
     /// Takes the key from an edit whose sample an erase removed. A put becomes the removal that it began with. The series and
     /// the instant stay, because a sample that stands needs them.
@@ -140,7 +145,10 @@ impl Edit {
     /// Takes an erased sample from an edit that still ends samples of its series, which stand from `first` to `last`. The edit
     /// keeps the extent and the `label` of those, because its own can be those of the erased one.
     pub fn forget_sample(&mut self, (first, last): (i64, i64), label: Vec<u8>) {
-        self.op = if first == last { Op::Point(first) } else { Op::Span { from: first, to: last.checked_add(1) } };
+        self.op = match instant_step::kept_extent(first, last) {
+            Kept::Instant(only) => Op::Point(only),
+            Kept::Span(from, to) => Op::Span { from, to },
+        };
         self.label = label;
         self.key_payload.clear();
     }
@@ -163,14 +171,17 @@ impl Edit {
     }
 
     pub fn valid(&self) -> bool {
-        let key = |bytes: &[u8]| !bytes.is_empty() && bytes.len() <= MAX_KEY_BYTES;
-        key(&self.place) && key(&self.series_id) && key(&self.label) && match &self.op {
-            Op::Put(row) => row.label == self.label && !(row.expires_after_micros.is_some() && row.expires_micros.is_some()) && admitted_row_units(&row.units)
-                && row.units.iter().all(|unit| key(unit) && !rtdb_value::unit_digest::is_held_unit(unit) && !rtdb_value::unit_digest::is_held_preparation(unit)
-                    && !rtdb_value::unit_digest::is_held_source(unit)),
+        has_key(&self.place) && has_key(&self.series_id) && has_key(&self.label) && match &self.op {
+            Op::Put(row) => self.admits_put(row),
             Op::Point(_) => true,
-            Op::Span { from, to } => to.is_none_or(|end| *from < end),
+            Op::Span { from, to } => instant_step::span_stands(*from, *to),
         }
+    }
+
+    fn admits_put(&self, row: &Sample) -> bool {
+        instant_step::put_stands(row.label == self.label, row.expires_after_micros, row.expires_micros)
+            && admitted_row_units(&row.units)
+            && row.units.iter().all(|unit| is_client_unit(unit))
     }
 
     pub fn at_commit(&self, time: i64) -> Option<Self> {
@@ -178,9 +189,7 @@ impl Edit {
         let mut edit = self.clone();
         if let Op::Put(row) = &mut edit.op {
             if row.accepted_micros.replace(time).is_some() { return None; }
-            if let Some(offset) = row.expires_after_micros.take() {
-                row.expires_micros = Some(time.checked_add(offset)?);
-            }
+            row.expires_micros = instant_step::committed_expiry(row.expires_micros, row.expires_after_micros.take(), time)?;
         }
         Some(edit)
     }
@@ -191,6 +200,13 @@ impl Edit {
             Op::Point(_) | Op::Span { .. } => None,
         }
     }
+}
+
+fn has_key(bytes: &[u8]) -> bool { instant_step::key_fits(bytes.len(), MAX_KEY_BYTES) }
+
+fn is_client_unit(unit: &[u8]) -> bool {
+    use rtdb_value::unit_digest::{is_held_preparation, is_held_source, is_held_unit};
+    instant_step::unit_stands(has_key(unit), is_held_unit(unit), is_held_preparation(unit), is_held_source(unit))
 }
 
 /// Disjoint inclusive ranges avoid needing a successor for i64::MAX.

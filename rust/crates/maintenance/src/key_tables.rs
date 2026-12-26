@@ -22,6 +22,9 @@ use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 use rtdb_unit_store::allocation::ObjectAllocator;
 use crate::{CompactionJob, JobRank, RecencyMode, carry_step, RefusedGraduation, UnaccountedFile, compact::cold_tier::ColdTarget, merge::{Merged, SegmentCompactor, layout::Normalized}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod section_step;
+
 /// The refusal of a whole rewrite. No one input is at fault, so each is named.
 fn unaccounted_inputs(job: &CompactionJob, message: String) -> rtdb_value::error::Anomaly {
     match job.inputs.iter().map(|input| UnaccountedFile::new(input.name(), &input.trie().key, input.recorded_rows(), None)).collect::<Result<Vec<_>>>() {
@@ -59,7 +62,7 @@ impl SegmentCompactor {
         let mut outputs = outputs.into_iter().map(|output| output.finish(&self.memory, cancellation)).collect::<Result<Vec<_>>>()?;
         // A file emptied by the system-time horizon, receipt reclamation or a dropped table is dropped rather than published,
         // or the next plan would offer it again.
-        if job.horizon.is_some() || job.retry_floor.is_some() || job.dropped_below.is_some() {
+        if section_step::drops_empty(job.horizon.is_some(), job.retry_floor.is_some(), job.dropped_below.is_some()) {
             outputs.retain(|output| !output.leaves.is_empty());
         }
         // Keep the publication's historical-then-primary order, and record the primary's routing index explicitly.
@@ -124,7 +127,7 @@ impl SegmentCompactor {
             }
             let meta = Self::put_fresh(store, reserved.metadata, &FIXED, meta_file).await?;
             if let Some((_, keys)) = isolated { keys.publish().await?; }
-            let unit_count = (!unit_set.is_empty()).then_some(unit_set.len() as u64);
+            let unit_count = section_step::recorded_units(unit_set.len());
             let unit_set = rtdb_catalog::put_unit_set(&self.store, reserved.unit_set, &unit_set).await?;
             files.push(publication::File {
                 cold_unit: compartment.map(|unit| unit.0.to_vec()),
@@ -150,7 +153,7 @@ impl SegmentCompactor {
             if let Some(sections) = sections { file.sections.extend(sections.finish(&self.store, &names).await?); }
         }
         if let Some(primary) = primary
-            && (job.horizon.is_none() || self.projections.is_none())
+            && section_step::carries_on(job.horizon.is_some(), self.projections.is_some())
         {
             self.carry_sections(job, &mut files, (&written, primary), &names, cancellation).await
                 .map_err(|error| repeated_version(job, error))?;
@@ -299,9 +302,9 @@ impl SectionRuns {
     /// Stores the rest and gives every run of the file. A key without an entry has one empty run.
     pub(crate) async fn finish(mut self, store: &UnitStore, names: &ObjectAllocator) -> Result<Vec<publication::IndexSection>> {
         let keys: Vec<_> = self.held.iter()
-            .filter(|(key, held)| !held.sections.is_empty() || !self.stored.iter().any(|run| {
-                run.identity.as_deref() == Some(key.identity.as_slice()) && run.generation == Some(key.generation)
-            }))
+            .filter(|(key, held)| section_step::owes_run(!held.sections.is_empty(), self.stored.iter().any(|run| {
+                section_step::is_run_of(run.identity.as_deref() == Some(key.identity.as_slice()), run.generation, key.generation)
+            })))
             .map(|(key, _)| key.clone()).collect();
         for key in &keys { self.store(key, store, names).await?; }
         Ok(self.stored)
@@ -316,7 +319,7 @@ fn joined(sections: Vec<Section>) -> Section {
 
 /// Stores runs of `files` until what they hold together fits in the limit, or in an eighth of a budget too small for it.
 pub(crate) async fn store_past_limit(files: &mut [&mut SectionRuns], memory: &MemoryBudget, store: &UnitStore) -> Result<()> {
-    store_past(files, HELD_SECTION_BYTES.min(memory.limit_bytes() as u64 / 8), store).await
+    store_past(files, section_step::held_limit(HELD_SECTION_BYTES, memory.limit_bytes() as u64), store).await
 }
 
 async fn store_past(files: &mut [&mut SectionRuns], limit: u64, store: &UnitStore) -> Result<()> {
@@ -397,14 +400,13 @@ fn carrier(entry: &SignedEntry, written: &[Option<Written>], fallback: usize) ->
     if written.len() == 1 { return fallback; }
     let iid = Iid(entry.version.iid);
     let version = (entry.version.system_from, entry.version.version, entry.version.ordinal);
-    let writer = match entry.sign {
-        Sign::Plus if (entry.time, entry.at) == (version.0, version.1) => {
-            held(written, |output| output.events.contains(&(iid, version.0, version.1, version.2)).then_some(version)).next()
-        }
-        Sign::Plus | Sign::Minus => held(written, |output| output.first_at(iid, entry.time, entry.at).map(|ordinal| (entry.time, entry.at, ordinal)))
-            .min_by_key(|(order, _)| *order),
+    let writer = if section_step::is_original(matches!(entry.sign, Sign::Plus), (entry.time, entry.at), (version.0, version.1)) {
+        held(written, |output| output.events.contains(&(iid, version.0, version.1, version.2)).then_some(version)).next()
+    } else {
+        held(written, |output| output.first_at(iid, entry.time, entry.at).map(|ordinal| (entry.time, entry.at, ordinal)))
+            .reduce(section_step::earlier)
     };
-    writer.or_else(|| held(written, |output| output.newest(iid)).max_by_key(|(order, _)| *order))
+    writer.or_else(|| held(written, |output| output.newest(iid)).reduce(section_step::later))
         .map_or(fallback, |(_, index)| index)
 }
 

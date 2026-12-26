@@ -15,17 +15,21 @@ use crate::{
     spill::{SpillAccess, SpillFile, SpillPosition, SpillReader, SpillWriter},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod hash_spill_step;
+use hash_spill_step as step;
+
 const HASH_RADIX_BITS: u32 = 4;
 const PARTITIONS: usize = 1 << HASH_RADIX_BITS;
 
 /// Keep the rest of the statement budget available for input, encoding, and the reducer's
 /// transient allocations. The bound is based on free query bytes when the hash operator opens.
 pub(crate) fn hash_memory(memory: &MemoryBudget) -> usize {
-    memory.limit_bytes().saturating_sub(memory.used_bytes()) / 4
+    step::quarter_left(memory.limit_bytes(), memory.used_bytes())
 }
 
 pub(crate) fn batch_cost(batch: &ColumnBatch, memory: &Arc<MemoryBudget>) -> Result<usize> {
-    Ok(batch.working_set_bytes(memory)?.saturating_add(size_of::<ColumnBatch>()))
+    Ok(step::sum(batch.working_set_bytes(memory)?, size_of::<ColumnBatch>()))
 }
 
 #[derive(Clone)]
@@ -42,12 +46,11 @@ impl HashLayout {
     }
 
     pub(crate) fn groups(schema: Arc<Schema>, positions: Arc<[usize]>, shape: BatchShape, aggregates: usize) -> Self {
-        Self { schema, positions: Some(positions), shape,
-            row_cost: 192usize.saturating_add(64usize.saturating_mul(aggregates)) }
+        Self { schema, positions: Some(positions), shape, row_cost: step::group_cost(aggregates) }
     }
 
     pub(crate) fn cost(&self, batch: &ColumnBatch, memory: &Arc<MemoryBudget>) -> Result<usize> {
-        Ok(batch_cost(batch, memory)?.saturating_add(batch.len.saturating_mul(self.row_cost)))
+        Ok(step::rows_cost(batch_cost(batch, memory)?, batch.len, self.row_cost))
     }
 }
 
@@ -64,6 +67,12 @@ pub(crate) struct BufferedPages {
 
 impl BufferedPages {
     pub(crate) fn open(self) -> BoxBatchCursor { Box::new(self) }
+
+    /// Whether the budget covers the list of pages with one more.
+    fn holds_one_more(&mut self) -> Result<bool> {
+        let inventory = step::product(self.pages.len() + 1, 2 * size_of::<ColumnBatch>());
+        Ok(crate::sole(&mut self._reservation)?.cover(inventory).is_ok())
+    }
 }
 
 #[async_trait]
@@ -97,20 +106,27 @@ pub(crate) async fn buffer(
             }
         };
         if batch.len == 0 { continue; }
-        estimate = estimate.saturating_add(layout.cost(&batch, work.memory())?);
-        let inventory = (buffered.pages.len() + 1).saturating_mul(2 * size_of::<ColumnBatch>());
-        if (estimate > limit && (!buffered.pages.is_empty() || batch.len >= 128)) || crate::sole(&mut buffered._reservation)?.cover(inventory).is_err() {
-            let mut writer = HashWriter::new(layout.clone(), spill, work.memory()).await?;
-            while let Some(batch) = buffered.pages.pop_front() {
-                writer.append(batch, work).await?;
-            }
-            writer.append(batch, work).await?;
-            writer.extend(input, work).await?;
-            return writer.finish(work).await.map(BufferedInput::Disk);
+        estimate = step::sum(estimate, layout.cost(&batch, work.memory())?);
+        if step::leaves_memory(estimate, limit, buffered.pages.len(), batch.len) || !buffered.holds_one_more()? {
+            return write_out(buffered.pages, batch, input, layout, work, spill).await.map(BufferedInput::Disk);
         }
         buffered.pages.push_back(batch);
     }
     Ok(BufferedInput::Memory(buffered))
+}
+
+/// Writes the pages in memory, then `batch`, then the rest of the input.
+async fn write_out(
+    mut pages: VecDeque<ColumnBatch>, batch: ColumnBatch, rest: BoxBatchCursor, layout: &HashLayout,
+    work: &(dyn KeyWork + Send), spill: &SpillAccess,
+) -> Result<PartitionFile> {
+    let mut writer = HashWriter::new(layout.clone(), spill, work.memory()).await?;
+    while let Some(page) = pages.pop_front() {
+        writer.append(page, work).await?;
+    }
+    writer.append(batch, work).await?;
+    writer.extend(rest, work).await?;
+    writer.finish(work).await
 }
 
 #[derive(Default)]
@@ -149,7 +165,7 @@ impl HashWriter {
     async fn split_by(layout: HashLayout, split: Split, spill: &SpillAccess, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let reservation = memory.reserve(size_of::<Manifest>())?;
         let writer = spill.create(memory).await?;
-        let buffer_limit = (hash_memory(memory) / 2).min(2 << 20);
+        let buffer_limit = step::held_limit(hash_memory(memory));
         let pages = std::array::from_fn(|_| FundedVec::new_in(Credit::with_chunk(memory, 0).allocator()));
         Ok(Self { writer, layout, split, manifest: Manifest { partitions: Default::default(), reservation },
             pages, fills: [Fill::empty(); PARTITIONS], buffer_limit })
@@ -162,52 +178,66 @@ impl HashWriter {
         Ok(())
     }
 
-    #[allow(clippy::indexing_slicing, reason = "Each split here has `PARTITIONS` parts, and `hashes` has one for each row.")]
     pub(crate) async fn append(&mut self, batch: ColumnBatch, work: &(dyn KeyWork + Send)) -> Result<()> {
         if batch.len == 0 { return Ok(()); }
         work.check_cancelled()?;
         let memory = work.memory();
-        let _fields = memory.reserve(batch.columns.len().saturating_mul(size_of::<usize>()))?;
+        let _fields = memory.reserve(step::product(batch.columns.len(), size_of::<usize>()))?;
         let fields: Vec<_> = (0..batch.columns.len()).collect();
         for start in (0..batch.len).step_by(FRAME_ROWS) {
-            let count = (batch.len - start).min(FRAME_ROWS);
+            let count = step::window_rows(batch.len, start, FRAME_ROWS);
             let window = batch.try_clone(memory)?.slice(start, count, memory)?;
-            let scratch = count.saturating_mul(size_of::<u32>() + 4 * size_of::<(usize, usize)>())
-                .saturating_add(PARTITIONS * size_of::<Vec<(usize, usize)>>());
-            let _reservation = memory.reserve(scratch)?;
-            let mut hashes = vec![0; count];
-            partition_hashes(&window, self.layout.positions.as_deref(), self.layout.shape, &mut hashes, work)?;
-            for hash in &mut hashes {
-                // A bijective mix improves distribution of low-entropy keys without changing equality.
-                *hash ^= *hash >> 16;
-                *hash = hash.wrapping_mul(0x7feb_352d);
-                *hash ^= *hash >> 15;
-            }
-            for (index, positions) in self.split.deal(0, &hashes).into_iter().enumerate() {
-                if positions.is_empty() { continue; }
-                work.check_cancelled()?;
-                let inventory = &mut self.manifest.partitions[index];
-                for &(_, row) in &positions {
-                    inventory.hashes = inventory.hashes.with(hashes[row]);
-                }
-                if self.fills[index].with(positions.len(), 0).is_none() {
-                    self.flush(index, work).await?;
-                }
-                let selected = gather_rows(&[&window], &positions, &fields, GatherCustody::Compact, memory)?;
-                let bytes = batch_cost(&selected, memory)?;
-                let fill = self.fills[index].with(positions.len(), bytes)
-                    .ok_or_else(|| crate::broken("A part of a hash spill has more rows than a frame"))?;
-                try_reserve(&mut self.pages[index], 1)?;
-                self.pages[index].push(selected);
-                self.fills[index] = fill;
+            self.append_window(&window, count, &fields, work).await?;
+        }
+        Ok(())
+    }
 
-                if fill.rows == FRAME_ROWS || rtdb_effects::buggify!("query_operators::flush_partial_partition") {
-                    self.flush(index, work).await?;
-                }
-                while let Some(largest) = overfull(&self.fills, self.buffer_limit) {
-                    self.flush(largest, work).await?;
-                }
-            }
+    /// Deals the `count` rows of one window to their parts.
+    async fn append_window(
+        &mut self, window: &ColumnBatch, count: usize, fields: &[usize], work: &(dyn KeyWork + Send),
+    ) -> Result<()> {
+        let scratch = step::rows_cost(
+            PARTITIONS * size_of::<Vec<(usize, usize)>>(), count, size_of::<u32>() + 4 * size_of::<(usize, usize)>(),
+        );
+        let _reservation = work.memory().reserve(scratch)?;
+        let mut hashes = vec![0; count];
+        partition_hashes(window, self.layout.positions.as_deref(), self.layout.shape, &mut hashes, work)?;
+        for hash in &mut hashes { *hash = step::mixed(*hash); }
+        for (index, positions) in self.split.deal(0, &hashes).into_iter().enumerate() {
+            if positions.is_empty() { continue; }
+            work.check_cancelled()?;
+            self.append_part(index, window, &hashes, &positions, fields, work).await?;
+        }
+        Ok(())
+    }
+
+    /// Keeps the rows of `window` at `positions` in the part `index`, and writes the parts that are full.
+    #[allow(clippy::indexing_slicing, reason = "Each split here has `PARTITIONS` parts, and `hashes` has one for each row.")]
+    async fn append_part(
+        &mut self, index: usize, window: &ColumnBatch, hashes: &[u32], positions: &[(usize, usize)], fields: &[usize],
+        work: &(dyn KeyWork + Send),
+    ) -> Result<()> {
+        let memory = work.memory();
+        let inventory = &mut self.manifest.partitions[index];
+        for &(_, row) in positions {
+            inventory.hashes = inventory.hashes.with(hashes[row]);
+        }
+        if self.fills[index].with(positions.len(), 0).is_none() {
+            self.flush(index, work).await?;
+        }
+        let selected = gather_rows(&[window], positions, fields, GatherCustody::Compact, memory)?;
+        let bytes = batch_cost(&selected, memory)?;
+        let fill = self.fills[index].with(positions.len(), bytes)
+            .ok_or_else(|| crate::broken("A part of a hash spill has more rows than a frame"))?;
+        try_reserve(&mut self.pages[index], 1)?;
+        self.pages[index].push(selected);
+        self.fills[index] = fill;
+
+        if step::fills_frame(fill.rows, FRAME_ROWS) || rtdb_effects::buggify!("query_operators::flush_partial_partition") {
+            self.flush(index, work).await?;
+        }
+        while let Some(largest) = overfull(&self.fills, self.buffer_limit) {
+            self.flush(largest, work).await?;
         }
         Ok(())
     }
@@ -243,7 +273,7 @@ impl HashWriter {
         }
         self.writer.write_columns(batch, Arc::clone(&self.layout.schema), memory).await?;
         let inventory = &mut self.manifest.partitions[index];
-        inventory.estimate = inventory.estimate.saturating_add(estimate);
+        inventory.estimate = step::sum(inventory.estimate, estimate);
         inventory.offsets.push(at);
         Ok(())
     }
@@ -326,8 +356,8 @@ impl<const INPUTS: usize> HashPartitions<INPUTS> {
         files: [PartitionFile; INPUTS], layouts: [HashLayout; INPUTS], spill: SpillAccess,
         limit: usize, memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
-        let capacity = PARTITIONS + (u32::BITS / HASH_RADIX_BITS - 1) as usize * (PARTITIONS - 1);
-        let reservation = memory.reserve(capacity.saturating_mul(size_of::<(Split, [PartitionInput; INPUTS])>()))?;
+        let capacity = step::waiting_parts(PARTITIONS, (u32::BITS / HASH_RADIX_BITS) as usize);
+        let reservation = memory.reserve(step::product(capacity, size_of::<(Split, [PartitionInput; INPUTS])>()))?;
         let mut pending = Vec::with_capacity(capacity);
         Self::push(&mut pending, first_split()?, &files);
         Ok(Self { pending, layouts, spill, limit, _reservation: reservation })
@@ -344,7 +374,7 @@ impl<const INPUTS: usize> HashPartitions<INPUTS> {
     pub(crate) async fn next(&mut self, work: &(dyn KeyWork + Send)) -> Result<Option<[BoxBatchCursor; INPUTS]>> {
         while let Some((split, inputs)) = self.pending.pop() {
             work.check_cancelled()?;
-            let estimate = inputs.iter().fold(0usize, |total, input| total.saturating_add(input.inventory().estimate));
+            let estimate = inputs.iter().fold(0usize, |total, input| step::sum(total, input.inventory().estimate));
             let hashes = inputs.iter().fold(Hashes::none(), |seen, input| seen.beside(input.inventory().hashes));
             let Some(next) = split.again(estimate, self.limit, hashes) else {
                 return Ok(Some(inputs.map(|input| input.open(&self.spill, work))));

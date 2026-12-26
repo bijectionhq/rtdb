@@ -3,6 +3,10 @@ use num_traits::{Signed, ToPrimitive};
 
 use crate::{coercion::{Width, narrowed, unsigned}, decimal_text::DecimalValue, error::{Anomaly, Result}, nearest_integer::{Tie, takes_next}, numeric_list::NumericCell, logical::ScalarType, truth::Order, value::Value, whole_float, whole_part::{WholePart, nearest_whole, truncated_whole, whole_part}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod numeric_step;
+use numeric_step::{self as step, Format, Held, Parsed};
+
 pub fn integer(value: &Value) -> Option<i128> {
     match value {
         Value::I8(v) => Some((*v).into()), Value::I16(v) => Some((*v).into()),
@@ -44,21 +48,39 @@ pub fn floating_value(value: f64, ty: &ScalarType) -> Value {
 }
 
 pub fn floating_cell(value: f64, ty: &ScalarType) -> NumericCell {
-    match ty { ScalarType::F16 => NumericCell::F16(half::f16::from_f64(value).to_bits()), ScalarType::F32 => NumericCell::F32(value as f32), _ => NumericCell::F64(value) }
+    match format_of(ty) {
+        Format::Half => NumericCell::F16(half::f16::from_f64(value).to_bits()),
+        Format::Single => NumericCell::F32(value as f32),
+        Format::Double => NumericCell::F64(value),
+    }
+}
+
+fn format_of(ty: &ScalarType) -> Format {
+    step::format_of(matches!(ty, ScalarType::F16), matches!(ty, ScalarType::F32))
 }
 
 pub fn integer_cell(value: i128, ty: &ScalarType) -> Result<NumericCell> {
     use NumericCell as N;
     use ScalarType as S;
-    let unsigned = |width| unsigned(value, width).ok_or_else(overflow);
     match ty {
         S::I8 => Ok(N::I8(narrowed(value, Width::W8)? as i8)), S::I16 => Ok(N::I16(narrowed(value, Width::W16)? as i16)),
         S::I32 => Ok(N::I32(narrowed(value, Width::W32)? as i32)), S::I64 => Ok(N::I64(narrowed(value, Width::W64)?)),
-        S::U8 => Ok(N::U8(unsigned(Width::W8)? as u8)), S::U16 => Ok(N::U16(unsigned(Width::W16)? as u16)),
-        S::U32 => Ok(N::U32(unsigned(Width::W32)? as u32)), S::U64 => Ok(N::U64(unsigned(Width::W64)?)),
-        _ => Err(crate::compat::type_edn::function_type_mismatch("integer conversion", &[])),
+        _ => unsigned_cell(value, ty),
     }
 }
+
+fn unsigned_cell(value: i128, ty: &ScalarType) -> Result<NumericCell> {
+    use NumericCell as N;
+    use ScalarType as S;
+    let unsigned = |width| unsigned(value, width).ok_or_else(overflow);
+    match ty {
+        S::U8 => Ok(N::U8(unsigned(Width::W8)? as u8)), S::U16 => Ok(N::U16(unsigned(Width::W16)? as u16)),
+        S::U32 => Ok(N::U32(unsigned(Width::W32)? as u32)), S::U64 => Ok(N::U64(unsigned(Width::W64)?)),
+        _ => Err(not_an_integer()),
+    }
+}
+
+fn not_an_integer() -> Anomaly { crate::compat::type_edn::function_type_mismatch("integer conversion", &[]) }
 
 fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error") }
 fn number_format(message: String) -> Anomaly { Anomaly::from_code(crate::errors::NUMBER_FORMAT, message) }
@@ -69,13 +91,18 @@ fn inapplicable(name: &str, values: &[&Value]) -> Anomaly {
 pub fn parse_integer(text: &str, target: &ScalarType) -> Result<i128> {
     let invalid = || number_format(format!("For input string: \"{text}\""));
     let value = text.parse::<i64>().map_err(|_| invalid())?;
-    Ok(match target {
-        ScalarType::I64 => i128::from(value),
-        ScalarType::I32 => i128::from(i32::try_from(value).map_err(|_| invalid())?),
-        ScalarType::I8 => i128::from(i8::try_from(value).map_err(|_| number_format(format!("Value out of range: \"{text}\"")))?),
-        ScalarType::I16 => i128::from(i16::try_from(value).map_err(|_| number_format(format!("Value out of range: \"{text}\"")))?),
-        _ => return Err(crate::compat::type_edn::function_type_mismatch("integer conversion", &[])),
-    })
+    let held = match target {
+        ScalarType::I64 => Held::Long,
+        ScalarType::I32 => Held::Int,
+        ScalarType::I16 => Held::Short,
+        ScalarType::I8 => Held::Byte,
+        _ => return Err(not_an_integer()),
+    };
+    match step::parsed(value, held) {
+        Parsed::Fits => Ok(i128::from(value)),
+        Parsed::Unread => Err(invalid()),
+        Parsed::Outside => Err(number_format(format!("Value out of range: \"{text}\""))),
+    }
 }
 
 pub fn parse_float(text: &str, target: &ScalarType) -> Result<NumericCell> {
@@ -84,10 +111,10 @@ pub fn parse_float(text: &str, target: &ScalarType) -> Result<NumericCell> {
         return Err(number_format("empty String".into()));
     }
     let invalid = || number_format(format!("For input string: \"{trimmed}\""));
-    Ok(match target {
-        ScalarType::F32 => NumericCell::F32(trimmed.parse::<f32>().map_err(|_| invalid())?),
-        ScalarType::F16 => floating_cell(trimmed.parse::<f64>().map_err(|_| invalid())?, target),
-        _ => NumericCell::F64(trimmed.parse::<f64>().map_err(|_| invalid())?),
+    Ok(match format_of(target) {
+        Format::Single => NumericCell::F32(trimmed.parse::<f32>().map_err(|_| invalid())?),
+        Format::Half => floating_cell(trimmed.parse::<f64>().map_err(|_| invalid())?, target),
+        Format::Double => NumericCell::F64(trimmed.parse::<f64>().map_err(|_| invalid())?),
     })
 }
 
@@ -109,28 +136,30 @@ pub fn float_integer(number: f64) -> Result<i128> { whole_float::truncated(numbe
 
 /// Whether the REAL of a number lost it: a finite number became infinite, or a number that is not zero became zero.
 pub fn real_is_lost(number: f64, real: f32) -> bool {
-    (real.is_infinite() && number.is_finite()) || (real == 0.0 && number != 0.0)
+    step::is_lost(real.is_infinite(), number.is_finite(), real == 0.0, number != 0.0)
 }
 
 /// Whether the REAL read from a text lost its number. `Infinity` and `NaN` have no digit, and an exponent is not a value.
 pub fn text_is_lost(text: &str, real: f32) -> bool {
-    let digits = text.split(['e', 'E']).next().unwrap_or_default();
-    (real.is_infinite() && digits.bytes().any(|digit| digit.is_ascii_digit()))
-        || (real == 0.0 && digits.bytes().any(|digit| matches!(digit, b'1'..=b'9')))
+    let text = text.as_bytes();
+    let end = step::mantissa_end(text);
+    step::is_lost(real.is_infinite(), step::holds_digit(text, end, b'0'), real == 0.0, step::holds_digit(text, end, b'1'))
 }
 
 /// The REAL nearest to a value, refused where it lost the value: the SQL cast to REAL.
 pub fn sql_real(value: &Value) -> Result<f32> {
-    if let Value::Utf8(text) = value {
-        let NumericCell::F32(real) = parse_float(text, &ScalarType::F32)? else { return Err(past_real()); };
-        return if text_is_lost(text, real) { Err(past_real()) } else { Ok(real) };
-    }
+    if let Value::Utf8(text) = value { return text_real(text); }
     let nearest = real(value).ok_or_else(|| inapplicable("float", &[value]))?;
     let lost = match value {
-        Value::Decimal(decimal) => nearest.is_infinite() || (nearest == 0.0 && decimal.unscaled.iter().any(|byte| *byte != 0)),
+        Value::Decimal(decimal) => step::is_lost(nearest.is_infinite(), true, nearest == 0.0, step::has_size(&decimal.unscaled)),
         value => number(value).is_some_and(|number| real_is_lost(number, nearest)),
     };
     if lost { Err(past_real()) } else { Ok(nearest) }
+}
+
+fn text_real(text: &str) -> Result<f32> {
+    let NumericCell::F32(real) = parse_float(text, &ScalarType::F32)? else { return Err(past_real()); };
+    if text_is_lost(text, real) { Err(past_real()) } else { Ok(real) }
 }
 
 pub fn past_real() -> Anomaly { Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "The value is outside the range of REAL") }
@@ -160,36 +189,38 @@ pub fn nearest_float_integer(number: f64) -> Result<i128> {
 pub fn cast_number(value: &Value, target: &ScalarType) -> Result<Value> {
     use ScalarType as S;
     match target {
-        S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64 => {
-            let value = match value {
-                Value::Utf8(text) => match target {
-                    S::I8 | S::I16 | S::I32 | S::I64 => parse_integer(text, target)?,
-                    _ => text.parse::<i128>().map_err(|_| inapplicable("integer", &[value]))?,
-                },
-                Value::Bool(value) => i128::from(*value),
-                Value::Decimal(value) => i128::from(i64::try_from(decimal_integer(value)?).map_err(|_| overflow())?),
-                value => {
-                    if let Some(value) = integer(value) {
-                        value
-                    } else {
-                        let number = number(value).ok_or_else(|| inapplicable("integer", &[value]))?;
-                        float_integer(number)?
-                    }
-                }
-            };
-            integer_value(value, target)
-        }
-        S::F16 | S::F32 | S::F64 => {
-            if let Value::Utf8(text) = value {
-                return parse_float(text, target).map(NumericCell::into_value);
-            }
-            if *target == S::F32 {
-                return real(value).map(Value::F32).ok_or_else(|| inapplicable("float", &[value]));
-            }
-            Ok(floating_value(number(value).ok_or_else(|| inapplicable("float", &[value]))?, target))
-        }
+        S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64 => integer_value(cast_integer(value, target)?, target),
+        S::F16 | S::F32 | S::F64 => cast_float(value, target),
         _ => Err(inapplicable("numeric cast", &[value])),
     }
+}
+
+/// The integer that a value is cast to, before the integer type `target` narrows it.
+fn cast_integer(value: &Value, target: &ScalarType) -> Result<i128> {
+    use ScalarType as S;
+    match value {
+        Value::Utf8(text) => match target {
+            S::I8 | S::I16 | S::I32 | S::I64 => parse_integer(text, target),
+            _ => text.parse::<i128>().map_err(|_| inapplicable("integer", &[value])),
+        },
+        Value::Bool(value) => Ok(i128::from(*value)),
+        Value::Decimal(value) => step::within_long(decimal_integer(value)?).ok_or_else(overflow),
+        value => match integer(value) {
+            Some(value) => Ok(value),
+            None => float_integer(number(value).ok_or_else(|| inapplicable("integer", &[value]))?),
+        },
+    }
+}
+
+/// The float cell that a value is cast to. A REAL is rounded once ([`real`]).
+fn cast_float(value: &Value, target: &ScalarType) -> Result<Value> {
+    if let Value::Utf8(text) = value {
+        return parse_float(text, target).map(NumericCell::into_value);
+    }
+    if *target == ScalarType::F32 {
+        return real(value).map(Value::F32).ok_or_else(|| inapplicable("float", &[value]));
+    }
+    Ok(floating_value(number(value).ok_or_else(|| inapplicable("float", &[value]))?, target))
 }
 
 #[cfg(test)]

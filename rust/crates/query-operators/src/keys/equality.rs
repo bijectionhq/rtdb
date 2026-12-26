@@ -1,21 +1,33 @@
 use std::{borrow::Cow, hash::{Hash, Hasher}};
 
-use rtdb_value::{decimal_float::decimal_bytes_to_f64, error::Result, gather::{Gather, Node, gather}, order::{DecimalCoeff, OrderKey, TimePlace, Word}, scalar_order::Numeral, uri::UriParts, value::Value, zone::ZoneId};
+use rtdb_value::{decimal_float::decimal_bytes_to_f64, error::Result, gather::{Gather, Node, gather}, list_value::ListView, order::{DecimalCoeff, OrderKey, TimePlace, Word}, scalar_order::Numeral, uri::UriParts, value::Value, zone::ZoneId};
 
 use crate::{ScalarKey, keys::{KeyPurpose, NullEquality, member_hash::{add_member, fold_member}, number_word::NumberWord}};
 #[cfg(test)]
 use std::sync::Arc;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod equality_step;
+
+use equality_step::Holds;
+
 pub(super) fn has_uri(value: &Value) -> bool {
     match value {
         Value::Uri(_) => true,
         Value::Set(values) => values.iter().any(has_uri),
-        Value::List(values) | Value::FixedSizeList(values) => matches!(values.view(), rtdb_value::list_value::ListView::Values(values) if values.iter().any(has_uri)),
+        Value::List(values) | Value::FixedSizeList(values) => list_has_uri(values.view()),
         Value::Struct(fields) => fields.values().any(has_uri),
-        Value::Map { entries, .. } => entries.iter().any(|(key,value)| has_uri(key) || has_uri(value)),
+        Value::Map { entries, .. } => entries.iter().any(entry_has_uri),
         _ => false,
     }
 }
+
+/// A list that is held in a packed form holds no URI.
+fn list_has_uri(view: ListView<'_>) -> bool {
+    if let ListView::Values(values) = view { values.iter().any(has_uri) } else { false }
+}
+
+fn entry_has_uri((key, value): &(Value, Value)) -> bool { has_uri(key) || has_uri(value) }
 
 /// Whether a grouping puts two rows together: SQL equality with NULL beside NULL, URIs included.
 #[cfg(test)]
@@ -35,7 +47,6 @@ pub(super) fn group_hash(values: &[Value], timezone: &str) -> u32 {
 }
 
 const TEMPORAL_HASH: u32 = 0x7e3a_11c5;
-const SKIPPED_HASH: u32 = 0x5a1f_93d7;
 
 /// The hash a table of keys is built by, with the equality it follows.
 ///
@@ -73,13 +84,12 @@ impl KeyHash {
     fn key(self, key: &OrderKey<'_>) -> u32 {
         match key.word(nearest) {
             Word::Absent => 0,
-            Word::Truth(true) => 17,
-            Word::Truth(false) => 19,
+            Word::Truth(truth) => equality_step::truth_hash(truth),
             Word::Number(bits) => number(NumberWord::double(bits)),
             Word::Bytes(bytes) => rtdb_columnar::xxhash32(bytes, 0),
             Word::Uri(text) => UriParts::parse(text).map_or(0, |uri| fnv(uri.form())),
             Word::Time(TimePlace::At { seconds, nanos }) => fold_member(integer(seconds as i64), nanos),
-            Word::Time(TimePlace::Skipped { seconds, nanos }) => fold_member(integer(seconds as i64), nanos) ^ SKIPPED_HASH,
+            Word::Time(TimePlace::Skipped { seconds, nanos }) => equality_step::skipped_hash(fold_member(integer(seconds as i64), nanos)),
             Word::One(count) => integer(count as i64),
             Word::Two(first, second) => fold_member(integer(first), integer(second)),
             Word::Three(first, second, third) =>
@@ -147,6 +157,20 @@ impl<'a> Keyed<'a> {
         }
     }
 
+    fn holds(&self) -> Holds {
+        match self {
+            Self::Entry(..) | Self::Field(..) => Holds::Pair,
+            Self::Name(_) => Holds::Nothing,
+            Self::Value(value) => match value.as_ref() {
+                Value::List(values) | Value::FixedSizeList(values) => Holds::Members(values.len()),
+                Value::Set(values) => Holds::Members(values.len()),
+                Value::Map { entries, .. } => Holds::Members(entries.len()),
+                Value::Struct(fields) => Holds::Members(fields.len()),
+                _ => Holds::Nothing,
+            },
+        }
+    }
+
     fn into_owned(self) -> Keyed<'static> {
         let own = |value: Cow<'_, Value>| Cow::Owned(value.into_owned());
         match self {
@@ -159,27 +183,15 @@ impl<'a> Keyed<'a> {
 }
 
 impl Node for Keyed<'_> {
-    fn count(&self) -> usize {
-        match self {
-            Self::Entry(..) | Self::Field(..) => 2,
-            Self::Name(_) => 0,
-            Self::Value(value) => match value.as_ref() {
-                Value::List(values) | Value::FixedSizeList(values) => values.len(),
-                Value::Set(values) => values.len(),
-                Value::Map { entries, .. } => entries.len(),
-                Value::Struct(fields) => fields.len(),
-                _ => 0,
-            },
-        }
-    }
+    fn count(&self) -> usize { equality_step::member_count(self.holds()) }
 
     #[allow(clippy::expect_used, reason = "The walk asks only for a member that the node counts.")]
     fn member(&self, at: usize) -> Self {
         match self {
             Self::Value(Cow::Borrowed(value)) => Self::at(value, at),
             Self::Value(Cow::Owned(value)) => Keyed::at(value, at).map(Keyed::into_owned),
-            Self::Entry(key, value) => Some(Self::Value(if at == 0 { key.clone() } else { value.clone() })),
-            Self::Field(name, value) => Some(if at == 0 { Self::Name(name.clone()) } else { Self::Value(value.clone()) }),
+            Self::Entry(key, value) => Some(Self::Value(if equality_step::is_first(at) { key.clone() } else { value.clone() })),
+            Self::Field(name, value) => Some(if equality_step::is_first(at) { Self::Name(name.clone()) } else { Self::Value(value.clone()) }),
             Self::Name(_) => None,
         }.expect("a member that the node counts")
     }
@@ -212,9 +224,7 @@ fn number(word: NumberWord) -> u32 {
 struct Fnv(u32);
 
 impl Hasher for Fnv {
-    fn write(&mut self, bytes: &[u8]) {
-        for &byte in bytes { self.0 = (self.0 ^ u32::from(byte)).wrapping_mul(0x0100_0193); }
-    }
+    fn write(&mut self, bytes: &[u8]) { self.0 = equality_step::with_bytes(self.0, bytes); }
     fn finish(&self) -> u64 { self.0.into() }
 }
 
@@ -224,9 +234,7 @@ fn fnv(value: impl Hash) -> u32 {
     state.0
 }
 
-fn combine_equality_hash(hash: u32, cell: u32) -> u32 {
-    (hash ^ cell.wrapping_mul(0xcc9e_2d51).rotate_left(15)).rotate_left(13).wrapping_mul(5).wrapping_add(0xe654_6b64)
-}
+fn combine_equality_hash(hash: u32, cell: u32) -> u32 { equality_step::with_cell(hash, cell) }
 
 #[cfg(test)]
 mod uri_equality_tests {

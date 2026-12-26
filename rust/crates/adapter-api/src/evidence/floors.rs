@@ -14,6 +14,11 @@ use sha2::{Digest as _, Sha256};
 
 use crate::data::v1 as proto;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod floors_step;
+use floors_step::Opening;
+
 const FLOORS_SEAL: Code = Code::new("rtdb.adapter/floors-seal", Kind::Incorrect(IncorrectKind::Invalid));
 
 /// What the pool signer signs for a database's restorable floors.
@@ -32,29 +37,43 @@ impl Signable for FloorsSeal {
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        super::cbor(|b| b.array(4).u64(self.activation).str(&self.cell).str(&self.pool).bytes(&self.floors))
+        write_statement(self.activation, &self.cell, &self.pool, &self.floors)
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut decoder = Reader::new(bytes);
-        if decoder.array()? != 4 {
-            return None;
-        }
-        let activation = decoder.u64()?;
-        let cell = decoder.str()?.to_owned();
-        let pool = decoder.str()?.to_owned();
-        let floors = decoder.bytes()?.try_into().ok()?;
-        decoder.finished().then_some(Self { activation, cell, pool, floors })
+        let (activation, cell, pool, floors) = read_statement(bytes)?;
+        Some(Self { activation, cell, pool, floors })
     }
 }
 
+/// The statement of each seal of this file: who signed it, for which cell and pool, and the digest of what it binds.
+fn write_statement(activation: u64, cell: &str, pool: &str, digest: &[u8; 32]) -> Vec<u8> {
+    super::cbor(|b| b.array(floors_step::statement_items()).u64(activation).str(cell).str(pool).bytes(digest))
+}
+
+fn read_statement(bytes: &[u8]) -> Option<(u64, String, String, [u8; 32])> {
+    let mut decoder = Reader::new(bytes);
+    if !floors_step::is_statement(decoder.array()?) {
+        return None;
+    }
+    let activation = decoder.u64()?;
+    let cell = decoder.str()?.to_owned();
+    let pool = decoder.str()?.to_owned();
+    let digest = rtdb_value::record_field::fixed(decoder.bytes()?)?;
+    decoder.finished().then_some((activation, cell, pool, digest))
+}
+
+fn put_length(hash: &mut Sha256, length: usize) {
+    hash.update(floors_step::length_word(length).to_be_bytes());
+}
+
 fn put_bytes(hash: &mut Sha256, value: &[u8]) {
-    hash.update((value.len() as u64).to_be_bytes());
+    put_length(hash, value.len());
     hash.update(value);
 }
 
 fn put_present(hash: &mut Sha256, present: bool) {
-    hash.update([u8::from(present)]);
+    hash.update([floors_step::presence_byte(present)]);
 }
 
 /// A cut without its position never has the digest of one that names a position: it gives a mark, and no eight bytes.
@@ -70,8 +89,9 @@ fn put_cut(hash: &mut Sha256, cut: Option<&proto::Cut>) {
     if let Some(cut) = cut {
         put_bytes(hash, &cut.database_id);
         put_position(hash, cut.position);
-        put_present(hash, cut.time_micros.is_some());
-        if let Some(micros) = cut.time_micros {
+        let (present, time) = floors_step::time_part(cut.time_micros);
+        hash.update([present]);
+        if let Some(micros) = time {
             hash.update(micros.to_be_bytes());
         }
     }
@@ -79,13 +99,14 @@ fn put_cut(hash: &mut Sha256, cut: Option<&proto::Cut>) {
 
 fn put_incarnation(hash: &mut Sha256, incarnation: Option<&proto::Incarnation>) {
     use proto::incarnation::Opened;
-    match incarnation.and_then(|incarnation| incarnation.opened.as_ref()) {
-        None => hash.update([0]),
-        Some(Opened::Birth(_)) => hash.update([1]),
-        Some(Opened::RestoredAt(marker)) => {
-            hash.update([2]);
-            hash.update(marker.to_be_bytes());
-        }
+    let (tag, marker) = floors_step::opening_part(match incarnation.and_then(|incarnation| incarnation.opened.as_ref()) {
+        None => Opening::Unsaid,
+        Some(Opened::Birth(_)) => Opening::Birth,
+        Some(Opened::RestoredAt(marker)) => Opening::RestoredAt(*marker),
+    });
+    hash.update([tag]);
+    if let Some(marker) = marker {
+        hash.update(marker.to_be_bytes());
     }
 }
 
@@ -95,7 +116,7 @@ pub fn restorable_floors_digest(floors: &proto::RestorableFloors) -> [u8; 32] {
     hash.update(b"rtdb.data.v1.restorable-floors.v1");
     hash.update(floors.head_version.to_be_bytes());
     put_cut(&mut hash, floors.database_floor.as_ref());
-    hash.update((floors.incarnations.len() as u64).to_be_bytes());
+    put_length(&mut hash, floors.incarnations.len());
     for entry in &floors.incarnations {
         put_incarnation(&mut hash, entry.incarnation.as_ref());
         put_present(&mut hash, entry.retired.is_some());
@@ -105,16 +126,16 @@ pub fn restorable_floors_digest(floors: &proto::RestorableFloors) -> [u8; 32] {
         }
         put_cut(&mut hash, entry.floor.as_ref());
     }
-    hash.update((floors.targets.len() as u64).to_be_bytes());
+    put_length(&mut hash, floors.targets.len());
     for target in &floors.targets {
         put_bytes(&mut hash, target);
     }
     let distinct_versions = floors.incarnations.iter().enumerate().filter_map(|(index, entry)| {
-        entry.retired.as_ref()?.marker_version.map(|version| (index, version))
+        floors_step::version_row(index, entry.retired.as_ref()?.marker_version)
     });
     for (index, version) in distinct_versions {
         hash.update(b"rtdb.data.v1.retirement.marker_version");
-        hash.update((index as u64).to_be_bytes());
+        hash.update(index.to_be_bytes());
         hash.update(version.to_be_bytes());
     }
     hash.finalize().into()
@@ -137,7 +158,7 @@ pub fn seal(floors: &mut proto::RestorableFloors, cell: &str, pool: &str, signer
 /// nothing of which database of the pool they belong to, and the caller compares the ids of the cuts that are there.
 pub fn verify(floors: &proto::RestorableFloors, slot: &PoolSignerSlot) -> Result<FloorsSeal> {
     let statement = Signed::<FloorsSeal>::from_bytes(&floors.seal)?.verify(slot.key())?;
-    if statement.activation != slot.version() || statement.floors != restorable_floors_digest(floors) {
+    if !floors_step::seal_binds(statement.activation, slot.version(), &statement.floors, &restorable_floors_digest(floors)) {
         return Err(Anomaly::from_code(FLOORS_SEAL, "The restorable floors' seal does not bind their content"));
     }
     Ok(statement)
@@ -159,19 +180,12 @@ impl Signable for RaiseSeal {
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        super::cbor(|b| b.array(4).u64(self.activation).str(&self.cell).str(&self.pool).bytes(&self.raised))
+        write_statement(self.activation, &self.cell, &self.pool, &self.raised)
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut decoder = Reader::new(bytes);
-        if decoder.array()? != 4 {
-            return None;
-        }
-        let activation = decoder.u64()?;
-        let cell = decoder.str()?.to_owned();
-        let pool = decoder.str()?.to_owned();
-        let raised = decoder.bytes()?.try_into().ok()?;
-        decoder.finished().then_some(Self { activation, cell, pool, raised })
+        let (activation, cell, pool, raised) = read_statement(bytes)?;
+        Some(Self { activation, cell, pool, raised })
     }
 }
 
@@ -207,7 +221,7 @@ pub fn seal_raise(raised: &mut proto::RaisedFloor, database_id: &[u8], cell: &st
 /// Verifies the seal of a raise of `database_id`'s floor under the pool signer `slot`, and answers what it signed.
 pub fn verify_raise(raised: &proto::RaisedFloor, database_id: &[u8], slot: &PoolSignerSlot) -> Result<RaiseSeal> {
     let statement = Signed::<RaiseSeal>::from_bytes(&raised.seal)?.verify(slot.key())?;
-    if statement.activation != slot.version() || statement.raised != raised_floor_digest(database_id, raised) {
+    if !floors_step::seal_binds(statement.activation, slot.version(), &statement.raised, &raised_floor_digest(database_id, raised)) {
         return Err(Anomaly::from_code(FLOORS_SEAL, "The raised floor's seal does not bind its content"));
     }
     Ok(statement)
@@ -227,19 +241,12 @@ impl Signable for RetainedFloorSeal {
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        super::cbor(|b| b.array(4).u64(self.activation).str(&self.cell).str(&self.pool).bytes(&self.retained))
+        write_statement(self.activation, &self.cell, &self.pool, &self.retained)
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut decoder = Reader::new(bytes);
-        if decoder.array()? != 4 {
-            return None;
-        }
-        let activation = decoder.u64()?;
-        let cell = decoder.str()?.to_owned();
-        let pool = decoder.str()?.to_owned();
-        let retained = decoder.bytes()?.try_into().ok()?;
-        decoder.finished().then_some(Self { activation, cell, pool, retained })
+        let (activation, cell, pool, retained) = read_statement(bytes)?;
+        Some(Self { activation, cell, pool, retained })
     }
 }
 
@@ -265,7 +272,7 @@ pub fn seal_retained(retained: &mut proto::RetainedFloor, cell: &str, pool: &str
 /// nothing here says which database of the pool the floor belongs to.
 pub fn verify_retained(retained: &proto::RetainedFloor, slot: &PoolSignerSlot) -> Result<RetainedFloorSeal> {
     let statement = Signed::<RetainedFloorSeal>::from_bytes(&retained.seal)?.verify(slot.key())?;
-    if statement.activation != slot.version() || statement.retained != retained_floor_digest(retained) {
+    if !floors_step::seal_binds(statement.activation, slot.version(), &statement.retained, &retained_floor_digest(retained)) {
         return Err(Anomaly::from_code(FLOORS_SEAL, "The retained floor seal does not bind its content"));
     }
     Ok(statement)

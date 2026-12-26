@@ -5,8 +5,12 @@ use crate::error::{Anomaly, Result};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod age;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod calendar_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod civil_date;
+use calendar_step::YearForm;
 #[cfg(verus_keep_ghost)]
 pub(crate) use civil_date::{day_in_calendar, day_number, in_calendar, month_days, one_date_a_day, outside_the_calendar, real, within_its_year, year_starts_rise};
 pub use civil_date::{CivilDate, MAX_CALENDAR_YEAR, MAX_EPOCH_DAY, MIN_CALENDAR_YEAR, MIN_EPOCH_DAY};
@@ -112,20 +116,10 @@ impl CivilDate {
     /// Parses the strict `ISO_LOCAL_DATE` spelling, including signed extended years.
     pub fn parse_iso(text: &str) -> Result<Self> {
         let mut parts = text.rsplitn(3, '-');
-        let day = parts.next().ok_or_else(invalid)?;
-        let month = parts.next().ok_or_else(invalid)?;
-        let year = parts.next().ok_or_else(invalid)?;
-        let digits = year.strip_prefix(['+', '-']).unwrap_or(year);
-        if day.len() != 2 || month.len() != 2 || !(4..=10).contains(&digits.len())
-            || !day.bytes().chain(month.bytes()).chain(digits.bytes()).all(|byte| byte.is_ascii_digit()) { return Err(invalid()); }
-        match year.as_bytes().first() {
-            Some(b'+') if digits.len() <= 4 => return Err(invalid()),
-            Some(b'-') if digits.bytes().all(|byte| byte == b'0') => return Err(invalid()),
-            Some(b'+' | b'-') => (),
-            _ if digits.len() != 4 => return Err(invalid()),
-            _ => (),
-        }
-        Self::from_ymd(year.parse().map_err(|_| invalid())?, month.parse().map_err(|_| invalid())?, day.parse().map_err(|_| invalid())?)
+        let day = parts.next().and_then(two_digit_part).ok_or_else(invalid)?;
+        let month = parts.next().and_then(two_digit_part).ok_or_else(invalid)?;
+        let year = parts.next().and_then(written_year).ok_or_else(invalid)?;
+        Self::from_ymd(year, month, day)
     }
 
     pub fn year(self) -> i32 { self.ymd().0 }
@@ -133,12 +127,28 @@ impl CivilDate {
     pub fn day(self) -> u32 { self.ymd().2 }
 }
 
+/// The number that a month or a day of two digits writes.
+fn two_digit_part(part: &str) -> Option<u32> {
+    let &[tens, ones] = part.as_bytes() else { return None; };
+    two_digits(tens, ones)
+}
+
+/// The year that `text` spells: four digits, or a sign with up to ten.
+fn written_year(text: &str) -> Option<i32> {
+    let digits = text.strip_prefix(['+', '-']).unwrap_or(text).as_bytes();
+    let sign = calendar_step::sign_of(text.as_bytes().first().copied());
+    if !calendar_step::is_year(sign, digits.len(), calendar_step::all_zeros(digits)) || !calendar_step::all_digits(digits) { return None; }
+    calendar_step::signed_year(sign, calendar_step::number_of(digits))
+}
+
 impl fmt::Display for CivilDate {
     fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (year, month, day) = self.ymd();
-        if year < 0 { write!(output, "-{:04}", -i64::from(year))?; }
-        else if year > 9999 { write!(output, "+{year}")?; }
-        else { write!(output, "{year:04}")?; }
+        match calendar_step::form_of(year) {
+            YearForm::BeforeZero => write!(output, "-{:04}", -i64::from(year))?,
+            YearForm::Plain => write!(output, "{year:04}")?,
+            YearForm::Extended => write!(output, "+{year}")?,
+        }
         write!(output, "-{month:02}-{day:02}")
     }
 }
@@ -199,16 +209,16 @@ impl CivilDateTime {
     /// Interprets seconds from the Unix epoch as a local-clock count, with a nanosecond component below one second.
     /// Calendar-range violations return an error.
     pub fn from_epoch_second(seconds: i64, nanos: u32) -> Result<Self> {
-        if nanos >= 1_000_000_000 { return Err(Anomaly::from_code(crate::errors::INVALID_TIME, "Nanoseconds must be within one second")); }
+        if !calendar_step::within_second(nanos) { return Err(Anomaly::from_code(crate::errors::INVALID_TIME, "Nanoseconds must be within one second")); }
         let date = CivilDate::from_epoch_day(seconds.div_euclid(86_400))?;
-        Ok(Self { date, nano_of_day: seconds.rem_euclid(86_400) as u64 * 1_000_000_000 + u64::from(nanos) })
+        Ok(Self { date, nano_of_day: calendar_step::day_nanos(seconds.rem_euclid(86_400) as u64, nanos) })
     }
     pub fn date(self) -> CivilDate { self.date }
     pub fn nano_of_day(self) -> u64 { self.nano_of_day }
-    pub fn nano(self) -> u32 { (self.nano_of_day % 1_000_000_000) as u32 }
-    pub fn second_of_day(self) -> u32 { (self.nano_of_day / 1_000_000_000) as u32 }
-    pub fn epoch_second(self) -> i64 { self.date.epoch_day() * 86_400 + i64::from(self.second_of_day()) }
-    pub fn epoch_nanos(self) -> i128 { i128::from(self.epoch_second()) * 1_000_000_000 + i128::from(self.nano()) }
+    pub fn nano(self) -> u32 { calendar_step::nano_at(self.nano_of_day) }
+    pub fn second_of_day(self) -> u32 { calendar_step::second_at(self.nano_of_day) }
+    pub fn epoch_second(self) -> i64 { calendar_step::epoch_second_at(self.date.epoch_day(), self.second_of_day()) }
+    pub fn epoch_nanos(self) -> i128 { calendar_step::epoch_nanos_at(self.epoch_second(), self.nano()) }
 }
 
 /// The number two ASCII digits write.
@@ -225,7 +235,7 @@ pub(crate) fn two_digits(tens: u8, ones: u8) -> Option<u32> {
 pub(crate) fn clock_fraction(rest: &[u8]) -> Option<&[u8]> {
     match rest {
         [] => Some(rest),
-        [b'.', digits @ ..] if digits.len() <= 9 && digits.iter().all(u8::is_ascii_digit) => Some(digits),
+        [b'.', digits @ ..] if calendar_step::is_fraction(digits) => Some(digits),
         _ => None,
     }
 }
@@ -243,7 +253,7 @@ pub fn parse_iso_local_time(text: &str) -> Result<u64> {
         _ => return Err(bad()),
     };
     let (Some(hour), Some(minute), Some(second)) = (hour, minute, second) else { return Err(bad()); };
-    if hour > 23 || minute > 59 || second > 59 { return Err(bad()); }
-    let nanos = fraction.iter().fold(0u64, |value, byte| value * 10 + u64::from(byte - b'0')) * 10u64.pow(9 - fraction.len() as u32);
-    Ok(u64::from(hour * 3600 + minute * 60 + second) * 1_000_000_000 + nanos)
+    if !calendar_step::is_clock(hour, minute, second) { return Err(bad()); }
+    let nanos = calendar_step::fraction_nanos(calendar_step::number_of(fraction), fraction.len());
+    Ok(calendar_step::clock_nanos(hour, minute, second, nanos))
 }

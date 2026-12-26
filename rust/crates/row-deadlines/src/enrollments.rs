@@ -14,6 +14,9 @@ use uuid::Uuid;
 
 use super::{KeyNamespace, RowDeadlineIndex, TreeEdits, invalid, strictly_after};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod enrollments_step;
+
 const STOCK_FORMAT: u32 = 7;
 const ENROLLMENT_FORMAT: u32 = 9;
 
@@ -60,7 +63,8 @@ impl RowDeadlineIndex<'_> {
         let mut enrollments = Vec::new();
         rtdb_cow_tree::visit_prefix(&self.pages, &root, KeyNamespace::EnrollmentById.key(), self.memory, |row| {
             let enrollment: ReactionEnrollment = decode_value(ENROLLMENT_FORMAT, &row.value)?;
-            if row.key != id_key(enrollment.interest.id) || enrollments.len() >= MAX_DATABASE_INTERESTS as usize {
+            let own_key = row.key == id_key(enrollment.interest.id);
+            if !enrollments_step::takes_row(own_key, enrollments.len(), MAX_DATABASE_INTERESTS as usize) {
                 return Err(invalid("The reaction registry differs from its admitted stock"));
             }
             enrollment.check()?;
@@ -94,10 +98,9 @@ impl RowDeadlineIndex<'_> {
         }
         let stock = self.reaction_stock(root.as_ref(), enrollment.principal).await?;
         require_stock(stock.owner, stock.database)?;
-        self.stage_enrollment(roots, root.as_ref(), &enrollment, true, Stock {
-            owner: stock.owner + 1,
-            database: stock.database + 1,
-        }).await
+        let (owner, database) = enrollments_step::charged(stock.owner, stock.database)
+            .ok_or_else(|| invalid("A reaction quota stock counts more enrollments than it can hold"))?;
+        self.stage_enrollment(roots, root.as_ref(), &enrollment, true, Stock { owner, database }).await
     }
 
     /// Layout authority is the by-ID enrollment at this root, even before a place has posted.
@@ -130,13 +133,9 @@ impl RowDeadlineIndex<'_> {
         let roots = self.stage_reaction_debt_upgrade(roots).await?;
         let root = self.pages.root(roots.slots).await?;
         let stock = self.reaction_stock(root.as_ref(), principal).await?;
-        if stock.owner == 0 || stock.database == 0 {
-            return Err(invalid("A reaction enrollment was absent from its quota stock"));
-        }
-        let next = self.stage_enrollment(roots, root.as_ref(), &enrollment, false, Stock {
-            owner: stock.owner - 1,
-            database: stock.database - 1,
-        }).await?;
+        let (owner, database) = enrollments_step::released(stock.owner, stock.database)
+            .ok_or_else(|| invalid("A reaction enrollment was absent from its quota stock"))?;
+        let next = self.stage_enrollment(roots, root.as_ref(), &enrollment, false, Stock { owner, database }).await?;
         let next = self.withdraw_reaction_lanes(next, id).await?;
         Ok((next, Some(enrollment)))
     }
@@ -147,19 +146,28 @@ impl RowDeadlineIndex<'_> {
         let table = enrollment.interest.table.table_ref();
         let mut slots = BTreeMap::new();
         for prefix in [ReactionAddress::prefix(enrollment.interest.id), ReactionAddress::lane_prefix(enrollment.interest.id)] {
-            let (start, end) = rtdb_value::index_key::prefix_range(prefix);
-            let stop = (!end.is_empty()).then_some(end.as_slice());
-            let keys = RowRange { table: Some(&table), start: &start, end: stop }.fired_keys();
-            rtdb_cow_tree::visit(&self.pages, &root, keys, self.memory, |row| {
-                let (address, state): (RowAddress, Slots) = decode_value(super::ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
-                if ReactionAddress::parts(&address.row_key).is_none_or(|(_, id)| id != enrollment.interest.id) {
-                    return Err(invalid("The reaction slot differs from its enrollment key"));
-                }
-                slots.insert(address, state);
-                Ok(true)
-            }).await?;
+            self.slots_under(&root, &table, enrollment.interest.id, prefix, &mut slots).await?;
         }
         Ok(slots)
+    }
+
+    /// Adds the slots of the enrollment `id` whose addresses begin with `prefix`.
+    async fn slots_under(
+        &self, root: &RootRef, table: &TableRef, id: Uuid, prefix: Vec<u8>, slots: &mut BTreeMap<RowAddress, Slots>,
+    ) -> Result<()> {
+        let (start, end) = rtdb_value::index_key::prefix_range(prefix);
+        let stop = enrollments_step::has_end(&end).then_some(end.as_slice());
+        let keys = RowRange { table: Some(table), start: &start, end: stop }.fired_keys();
+        rtdb_cow_tree::visit(&self.pages, root, keys, self.memory, |row| {
+            let (address, state): (RowAddress, Slots) = decode_value(super::ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
+            let named = ReactionAddress::parts(&address.row_key).map(|(_, named)| named.as_u128());
+            if enrollments_step::is_foreign(named, id.as_u128()) {
+                return Err(invalid("The reaction slot differs from its enrollment key"));
+            }
+            slots.insert(address, state);
+            Ok(true)
+        }).await?;
+        Ok(())
     }
 
     pub(super) async fn edit_reaction_registry(
@@ -171,7 +179,8 @@ impl RowDeadlineIndex<'_> {
 
     pub(super) async fn enrollment_at(&self, root: Option<&RootRef>, id: Uuid) -> Result<Option<ReactionEnrollment>> {
         let enrollment: Option<ReactionEnrollment> = self.reaction_value(root, id_key(id), ENROLLMENT_FORMAT).await?;
-        if enrollment.as_ref().is_some_and(|entry| entry.interest.id != id) {
+        let stored = enrollment.as_ref().map(|entry| entry.interest.id.as_u128());
+        if enrollments_step::is_misplaced(stored, id.as_u128()) {
             return Err(invalid("The reaction enrollment differs from its id key"));
         }
         if let Some(entry) = &enrollment { entry.check()?; }
@@ -186,8 +195,8 @@ impl RowDeadlineIndex<'_> {
 
     async fn reaction_stock(&self, root: Option<&RootRef>, principal: [u8; 32]) -> Result<Stock> {
         Ok(Stock {
-            owner: self.reaction_value(root, owner_key(principal), STOCK_FORMAT).await?.unwrap_or(0),
-            database: self.reaction_value(root, KeyNamespace::DatabaseStock.key(), STOCK_FORMAT).await?.unwrap_or(0),
+            owner: enrollments_step::counted(self.reaction_value(root, owner_key(principal), STOCK_FORMAT).await?),
+            database: enrollments_step::counted(self.reaction_value(root, KeyNamespace::DatabaseStock.key(), STOCK_FORMAT).await?),
         })
     }
 
@@ -205,7 +214,7 @@ impl RowDeadlineIndex<'_> {
             (owner_key(old_or_new.principal), stock_value(stock.owner)?),
             (KeyNamespace::DatabaseStock.key(), stock_value(stock.database)?),
         ]);
-        if admit && stock.database == 1 {
+        if enrollments_step::is_first(admit, stock.database) {
             super::reaction_debt::mark_debt_covered(&mut edits);
         }
         let slots = self.apply_slots(roots.slots, root, edits, None).await?;
@@ -229,13 +238,11 @@ struct Stock {
 }
 
 fn stock_value(count: u32) -> Result<Option<Vec<u8>>> {
-    (count != 0).then(|| encode_value(STOCK_FORMAT, &count)).transpose()
+    enrollments_step::has_row(count).then(|| encode_value(STOCK_FORMAT, &count)).transpose()
 }
 
 fn id_key(id: Uuid) -> Vec<u8> {
-    let mut key = KeyNamespace::EnrollmentById.key();
-    key.extend_from_slice(id.as_bytes());
-    key
+    enrollments_step::key_in(&KeyNamespace::EnrollmentById.key(), id.as_bytes())
 }
 
 fn table_key(table: &TableRef) -> Vec<u8> {
@@ -243,15 +250,11 @@ fn table_key(table: &TableRef) -> Vec<u8> {
 }
 
 fn selection_key(table: &TableRef, id: Uuid) -> Vec<u8> {
-    let mut key = table_key(table);
-    key.extend_from_slice(id.as_bytes());
-    key
+    enrollments_step::key_in(&table_key(table), id.as_bytes())
 }
 
 fn owner_key(principal: [u8; 32]) -> Vec<u8> {
-    let mut key = KeyNamespace::OwnerStock.key();
-    key.extend_from_slice(&principal);
-    key
+    enrollments_step::key_in(&KeyNamespace::OwnerStock.key(), &principal)
 }
 
 #[cfg(test)]

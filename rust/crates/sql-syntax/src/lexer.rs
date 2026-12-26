@@ -5,6 +5,11 @@ use crate::budget::ParseBudget;
 use crate::diagnostic::{Found, ParseError, Span, SyntaxError};
 use rtdb_sql_ident::{Keyword, Lexicon};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lexer_step;
+
+use lexer_step::{Lead, Quoted};
+
 /// One punctuation or operator symbol.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Punct {
@@ -117,9 +122,8 @@ pub enum TokenKind {
 impl TokenKind {
     pub fn describe(&self) -> String {
         match self {
-            Self::Word { raw, .. } => raw.clone(),
+            Self::Word { raw, .. } | Self::Number(raw) => raw.clone(),
             Self::QuotedIdent(s) => format!("\"{s}\""),
-            Self::Number(n) => n.clone(),
             Self::SingleQuotedString(_) => "string literal".into(),
             Self::EscapedString(_) => "escaped string literal".into(),
             Self::DollarQuotedString { .. } => "dollar-quoted string".into(),
@@ -218,111 +222,59 @@ impl<'a> Lexer<'a> {
 
     fn skip_trivia(&mut self) -> Result<(), ParseError> {
         loop {
-            while let Some(b) = self.peek() {
-                if b.is_ascii_whitespace() {
-                    self.pos += 1;
-                } else {
-                    break;
-                }
+            self.pos = lexer_step::space_end(self.bytes, self.pos);
+            if !self.skip_comment()? {
+                return Ok(());
             }
-            if self.peek() == Some(b'-') && self.peek_at(1) == Some(b'-') {
-                self.pos += 2;
-                while let Some(b) = self.peek() {
-                    self.pos += 1;
-                    if b == b'\n' {
-                        break;
-                    }
-                }
-                continue;
-            }
-            if self.peek() == Some(b'/') && self.peek_at(1) == Some(b'*') {
-                let comment_start = self.pos;
-                self.pos += 2;
-                let mut depth = 1usize;
-                while depth > 0 {
-                    if self.peek() == Some(b'/') && self.peek_at(1) == Some(b'*') {
-                        depth += 1;
-                        self.pos += 2;
-                    } else if self.peek() == Some(b'*') && self.peek_at(1) == Some(b'/') {
-                        depth -= 1;
-                        self.pos += 2;
-                    } else if self.pos < self.bytes.len() {
-                        self.pos += 1;
-                    } else {
-                        return Err(SyntaxError::with_detail(
-                            Span::new(comment_start, self.pos),
-                            Found::EndOfInput,
-                            "Unterminated block comment",
-                        )
-                        .into());
-                    }
-                }
-                continue;
-            }
-            break;
         }
-        Ok(())
+    }
+
+    /// Skips the comment at `pos`. False where none begins there.
+    fn skip_comment(&mut self) -> Result<bool, ParseError> {
+        let start = self.pos;
+        if lexer_step::pair_at(self.bytes, start, b'-', b'-') {
+            self.pos = lexer_step::line_end(self.bytes, start + 2);
+            return Ok(true);
+        }
+        if !lexer_step::pair_at(self.bytes, start, b'/', b'*') {
+            return Ok(false);
+        }
+        self.pos = lexer_step::comment_end(self.bytes, start + 2)
+            .ok_or_else(|| unterminated(start, self.bytes.len(), "Unterminated block comment"))?;
+        Ok(true)
     }
 
     fn next_token_kind(&mut self) -> Result<TokenKind, ParseError> {
         let start = self.pos;
-        let Some(b) = self.peek() else { return Ok(TokenKind::Eof) };
+        let Some(first) = self.peek() else { return Ok(TokenKind::Eof) };
+        let lead = lexer_step::lead(first, self.peek_at(1), self.peek_at(2));
+        self.lex_led(lead, first, start)
+    }
 
-        // Prefixed string literals: E'...' (case-insensitive)
-        if matches!(b, b'e' | b'E') && self.peek_at(1) == Some(b'\'') {
-            self.pos += 1;
-            return Ok(TokenKind::EscapedString(self.lex_escaped_string(start)?));
+    fn lex_led(&mut self, lead: Lead, first: u8, start: usize) -> Result<TokenKind, ParseError> {
+        match lead {
+            Lead::Escaped => self.lex_escaped_string(start).map(TokenKind::EscapedString),
+            Lead::Unicode => Err(unicode_string(start)),
+            Lead::Text => self.lex_single_quoted_string(start).map(TokenKind::SingleQuotedString),
+            Lead::Name => self.lex_quoted_ident(start, first).map(TokenKind::QuotedIdent),
+            Lead::Parameter | Lead::Dollar => self.lex_dollar(lead, start),
+            // It begins with an ASCII digit; a leading '.' is rejected as syntax error.
+            Lead::Number => Ok(TokenKind::Number(self.lex_number(start))),
+            Lead::Word => Ok(self.lex_word(start)),
+            Lead::Symbol => self.lex_symbol(start),
         }
+    }
 
-        if matches!(b, b'u' | b'U') && self.bytes.get(start + 1..start + 3) == Some(b"&'") {
-            return Err(SyntaxError::with_detail(
-                Span { start, end: start + 3 },
-                Found::InvalidLexeme("Unicode string prefix".into()),
-                "Unicode escape string literals are unsupported",
-            ).into());
-        }
+    fn lex_dollar(&mut self, lead: Lead, start: usize) -> Result<TokenKind, ParseError> {
+        if let Lead::Parameter = lead { return Ok(self.lex_positional_param()); }
+        self.try_lex_dollar_quoted_string(start)?.ok_or_else(|| lone_dollar(start))
+    }
 
-        // Single-quoted string
-        if b == b'\'' {
-            return Ok(TokenKind::SingleQuotedString(self.lex_single_quoted_string(start)?));
-        }
-
-        // Delimited identifier ("..." or `...`)
-        if b == b'"' || b == b'`' {
-            return Ok(TokenKind::QuotedIdent(self.lex_quoted_ident(start, b)?));
-        }
-
-        // Dollar-quoted string or positional parameter ($1, $2, ...)
-        if b == b'$' {
-            if self.peek_at(1).is_some_and(|c| c.is_ascii_digit()) {
-                return Ok(self.lex_positional_param());
-            }
-            if let Some(tok) = self.try_lex_dollar_quoted_string(start)? {
-                return Ok(tok);
-            }
-            return Err(SyntaxError::with_detail(
-                Span::new(start, start + 1),
-                Found::Token("$".into()),
-                "Unexpected '$' outside positional parameter or dollar-quoted string",
-            )
-            .into());
-        }
-
-        // Number literal (must begin with ASCII digit; leading '.' is rejected as syntax error)
-        if b.is_ascii_digit() {
-            return Ok(TokenKind::Number(self.lex_number(start)));
-        }
-
-        // Identifier / keyword (ASCII letter or '_')
-        if is_ident_start(self.rest()) {
-            return Ok(self.lex_word(start));
-        }
-
-        // Punctuation and operators (longest match first)
+    /// Punctuation and operators.
+    fn lex_symbol(&mut self, start: usize) -> Result<TokenKind, ParseError> {
         if let Some(punct) = self.try_lex_punct() {
             return Ok(TokenKind::Punct(punct));
         }
-
         let Some(ch) = self.next_char() else { return Ok(TokenKind::Eof) };
         Err(SyntaxError::with_detail(
             Span::new(start, self.pos),
@@ -332,143 +284,93 @@ impl<'a> Lexer<'a> {
         .into())
     }
 
+    /// What `ch`, which was just read, does in a lexeme between two `quote`s. The second of two quotes is read with the first.
+    fn quoted(&mut self, ch: char, quote: u8) -> Quoted {
+        let step = lexer_step::quoted(ch == quote as char, self.peek() == Some(quote));
+        if let Quoted::Doubled = step { self.pos += 1; }
+        step
+    }
+
     fn lex_single_quoted_string(&mut self, start: usize) -> Result<String, ParseError> {
-        debug_assert_eq!(self.peek(), Some(b'\''));
         self.pos += 1;
         let mut out = String::new();
         while let Some(ch) = self.next_char() {
             if ch == '\n' {
-                return Err(SyntaxError::with_detail(
-                    Span::new(start, self.pos),
-                    Found::InvalidLexeme("line feed in string literal".into()),
-                    "A regular SQL string literal cannot contain a line feed",
-                )
-                .into());
+                return Err(line_feed(start, self.pos));
             }
-            if ch == '\'' {
-                if self.peek() == Some(b'\'') {
-                    self.pos += 1;
-                    out.push('\'');
-                } else {
-                    return Ok(out);
-                }
-            } else {
-                out.push(ch);
+            if let Quoted::Closes = self.quoted(ch, b'\'') {
+                return Ok(out);
             }
+            out.push(ch);
         }
-        Err(SyntaxError::with_detail(
-            Span::new(start, self.pos),
-            Found::EndOfInput,
-            "Unterminated string literal",
-        )
-        .into())
+        Err(unterminated(start, self.pos, "Unterminated string literal"))
     }
 
+    /// `start` is the `E` before the quote.
     fn lex_escaped_string(&mut self, start: usize) -> Result<String, ParseError> {
-        debug_assert_eq!(self.peek(), Some(b'\''));
-        self.pos += 1;
+        self.pos += 2;
         let mut out = String::new();
         while let Some(ch) = self.next_char() {
-            if ch == '\'' {
-                if self.peek() == Some(b'\'') {
-                    self.pos += 1;
-                    out.push('\'');
-                } else {
-                    return Ok(out);
-                }
-            } else if ch == '\\' {
-                let Some(esc) = self.next_char() else {
-                    return Err(SyntaxError::with_detail(
-                        Span::new(start, self.pos),
-                        Found::EndOfInput,
-                        "Unterminated escape sequence in string literal",
-                    )
-                    .into());
-                };
-                match esc {
-                    'n' => out.push('\n'),
-                    'r' => out.push('\r'),
-                    't' => out.push('\t'),
-                    'b' => out.push('\u{0008}'),
-                    'f' => out.push('\u{000C}'),
-                    '\\' => out.push('\\'),
-                    '\'' => out.push('\''),
-                    other => out.push(other),
-                }
-            } else {
-                out.push(ch);
+            if ch == '\\' {
+                out.push(self.lex_escape(start)?);
+                continue;
             }
+            if let Quoted::Closes = self.quoted(ch, b'\'') {
+                return Ok(out);
+            }
+            out.push(ch);
         }
-        Err(SyntaxError::with_detail(
-            Span::new(start, self.pos),
-            Found::EndOfInput,
-            "Unterminated escaped string literal",
-        )
-        .into())
+        Err(unterminated(start, self.pos, "Unterminated escaped string literal"))
+    }
+
+    /// The character that the one behind a backslash stands for.
+    fn lex_escape(&mut self, start: usize) -> Result<char, ParseError> {
+        self.next_char()
+            .map(lexer_step::unescaped)
+            .ok_or_else(|| unterminated(start, self.pos, "Unterminated escape sequence in string literal"))
     }
 
     fn lex_quoted_ident(&mut self, start: usize, delim: u8) -> Result<String, ParseError> {
-        debug_assert_eq!(self.peek(), Some(delim));
-        let delim_char = delim as char;
         self.pos += 1;
         let mut out = String::new();
         let mut segment_start = start;
         while let Some(ch) = self.next_char() {
             if ch == '/' {
-                return Err(SyntaxError::with_detail(
-                    Span::new(segment_start, self.pos),
-                    Found::InvalidLexeme(self.since(segment_start).to_owned()),
-                    format!("Invalid delimited identifier: '{}'", self.since(segment_start)),
-                )
-                .into());
+                return Err(slash_in_name(segment_start, self.pos, self.since(segment_start)));
             }
-            if ch == delim_char {
-                if self.peek() == Some(delim) {
-                    segment_start = self.pos;
-                    self.pos += 1;
-                    out.push(delim_char);
-                    out.push(delim_char);
-                } else {
-                    return Ok(out);
+            match self.quoted(ch, delim) {
+                Quoted::Closes => return Ok(out),
+                Quoted::Doubled => {
+                    segment_start = self.pos - 1;
+                    out.push(ch);
                 }
-            } else {
-                out.push(ch);
+                Quoted::Plain => {}
             }
+            out.push(ch);
         }
-        Err(SyntaxError::with_detail(
-            Span::new(start, self.pos),
-            Found::EndOfInput,
-            "Unterminated quoted identifier",
-        )
-        .into())
+        Err(unterminated(start, self.pos, "Unterminated quoted identifier"))
     }
 
     fn lex_positional_param(&mut self) -> TokenKind {
-        self.pos += 1;
-        let num_start = self.pos;
-        while self.peek().is_some_and(|c| c.is_ascii_digit()) {
-            self.pos += 1;
-        }
-        TokenKind::PositionalParam(self.since(num_start).parse().unwrap_or(0))
+        let start = self.pos + 1;
+        self.pos = lexer_step::digit_end(self.bytes, start);
+        TokenKind::PositionalParam(self.since(start).parse().unwrap_or(0))
     }
 
-    fn try_lex_dollar_quoted_string(&mut self, start: usize) -> Result<Option<TokenKind>, ParseError> {
-        // Match `$[tag]$...$[tag]$`
-        let opened = self
-            .rest()
+    /// The tag of the dollar-quoted string at `pos`, and the text behind its opening delimiter.
+    fn dollar_opened(&self) -> Option<(&'a str, &'a str)> {
+        self.rest()
             .strip_prefix('$')
             .and_then(|rest| rest.split_once('$'))
-            .filter(|(tag, _)| tag.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'));
-        let Some((tag, body)) = opened else { return Ok(None) };
+            .filter(|(tag, _)| lexer_step::is_tag(tag.as_bytes()))
+    }
+
+    /// Match `$[tag]$...$[tag]$`
+    fn try_lex_dollar_quoted_string(&mut self, start: usize) -> Result<Option<TokenKind>, ParseError> {
+        let Some((tag, body)) = self.dollar_opened() else { return Ok(None) };
         let delim = format!("${tag}$");
-        let Some((value, _)) = body.split_once(delim.as_str()) else {
-            return Err(SyntaxError::with_detail(
-                Span::new(start, self.bytes.len()),
-                Found::EndOfInput,
-                "Unterminated dollar-quoted string literal",
-            )
-            .into());
-        };
+        let (value, _) = body.split_once(delim.as_str())
+            .ok_or_else(|| unterminated(start, self.bytes.len(), "Unterminated dollar-quoted string literal"))?;
         self.pos += delim.len() * 2 + value.len();
         Ok(Some(TokenKind::DollarQuotedString {
             tag: (!tag.is_empty()).then(|| tag.to_owned()),
@@ -477,36 +379,14 @@ impl<'a> Lexer<'a> {
     }
 
     fn lex_number(&mut self, start: usize) -> String {
-        while self.peek().is_some_and(|c| c.is_ascii_digit()) {
-            self.pos += 1;
-        }
-        if self.peek() == Some(b'.') && self.peek_at(1).is_some_and(|c| c.is_ascii_digit()) {
-            self.pos += 1;
-            while self.peek().is_some_and(|c| c.is_ascii_digit()) {
-                self.pos += 1;
-            }
-        }
-        if self.peek().is_some_and(|c| matches!(c, b'e' | b'E')) {
-            let save = self.pos;
-            self.pos += 1;
-            if self.peek().is_some_and(|c| matches!(c, b'+' | b'-')) {
-                self.pos += 1;
-            }
-            let exp_start = self.pos;
-            while self.peek().is_some_and(|c| c.is_ascii_digit()) {
-                self.pos += 1;
-            }
-            if self.pos == exp_start {
-                self.pos = save;
-            }
-        }
+        let whole = lexer_step::digit_end(self.bytes, start);
+        let fraction = lexer_step::fraction_end(self.bytes, whole);
+        self.pos = lexer_step::exponent_end(self.bytes, fraction);
         self.since(start).to_owned()
     }
 
     fn lex_word(&mut self, start: usize) -> TokenKind {
-        while let Some(ch) = self.rest().chars().next().filter(|&ch| is_ident_continue(ch)) {
-            self.pos += ch.len_utf8();
-        }
+        self.pos = lexer_step::word_end(self.bytes, start);
         let raw = self.since(start).to_owned();
         let keyword = Lexicon::lookup(&raw);
         TokenKind::Word { raw, keyword }
@@ -514,64 +394,93 @@ impl<'a> Lexer<'a> {
 
     fn try_lex_punct(&mut self) -> Option<Punct> {
         let rest = self.rest();
-        const TABLE: &[(&str, Punct)] = &[
-            ("->>", Punct::JsonArrowText),
-            ("#>>", Punct::JsonPathText),
-            ("!~*", Punct::PgNotRegexI),
-            ("||", Punct::Concat),
-            ("->", Punct::JsonArrow),
-            ("#>", Punct::JsonPath),
-            ("<<", Punct::ShiftLeft),
-            (">>", Punct::ShiftRight),
-            ("!=", Punct::NotEqual),
-            ("<>", Punct::LtGt),
-            ("<=", Punct::Le),
-            (">=", Punct::Ge),
-            ("::", Punct::PgCast),
-            ("~*", Punct::PgRegexI),
-            ("!~", Punct::PgNotRegex),
-            (",", Punct::Comma),
-            (".", Punct::Dot),
-            (";", Punct::Semi),
-            (":", Punct::Colon),
-            ("?", Punct::Question),
-            ("(", Punct::LParen),
-            (")", Punct::RParen),
-            ("[", Punct::LBracket),
-            ("]", Punct::RBracket),
-            ("{", Punct::LBrace),
-            ("}", Punct::RBrace),
-            ("~", Punct::Tilde),
-            ("&", Punct::Ampersand),
-            ("+", Punct::Plus),
-            ("-", Punct::Minus),
-            ("*", Punct::Asterisk),
-            ("/", Punct::Solidus),
-            ("%", Punct::Percent),
-            ("|", Punct::BitwiseOr),
-            ("#", Punct::BitwiseXor),
-            ("=", Punct::Equal),
-            ("<", Punct::Lt),
-            (">", Punct::Gt),
-        ];
-        for &(spelling, punct) in TABLE {
-            if rest.starts_with(spelling) {
-                self.pos += spelling.len();
-                return Some(punct);
-            }
-        }
-        None
+        let &(spelling, punct) = PUNCTS.iter().find(|(spelling, _)| rest.starts_with(*spelling))?;
+        self.pos += spelling.len();
+        Some(punct)
     }
 }
 
-fn is_ident_start(rest: &str) -> bool {
-    rest.as_bytes()
-        .first()
-        .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+/// The spelling of each symbol. A longer one stands before each of its beginnings.
+const PUNCTS: &[(&str, Punct)] = &[
+    ("->>", Punct::JsonArrowText),
+    ("#>>", Punct::JsonPathText),
+    ("!~*", Punct::PgNotRegexI),
+    ("||", Punct::Concat),
+    ("->", Punct::JsonArrow),
+    ("#>", Punct::JsonPath),
+    ("<<", Punct::ShiftLeft),
+    (">>", Punct::ShiftRight),
+    ("!=", Punct::NotEqual),
+    ("<>", Punct::LtGt),
+    ("<=", Punct::Le),
+    (">=", Punct::Ge),
+    ("::", Punct::PgCast),
+    ("~*", Punct::PgRegexI),
+    ("!~", Punct::PgNotRegex),
+    (",", Punct::Comma),
+    (".", Punct::Dot),
+    (";", Punct::Semi),
+    (":", Punct::Colon),
+    ("?", Punct::Question),
+    ("(", Punct::LParen),
+    (")", Punct::RParen),
+    ("[", Punct::LBracket),
+    ("]", Punct::RBracket),
+    ("{", Punct::LBrace),
+    ("}", Punct::RBrace),
+    ("~", Punct::Tilde),
+    ("&", Punct::Ampersand),
+    ("+", Punct::Plus),
+    ("-", Punct::Minus),
+    ("*", Punct::Asterisk),
+    ("/", Punct::Solidus),
+    ("%", Punct::Percent),
+    ("|", Punct::BitwiseOr),
+    ("#", Punct::BitwiseXor),
+    ("=", Punct::Equal),
+    ("<", Punct::Lt),
+    (">", Punct::Gt),
+];
+
+/// The refusal of a lexeme that the end of the text cuts off.
+fn unterminated(start: usize, end: usize, detail: &'static str) -> ParseError {
+    SyntaxError::with_detail(Span::new(start, end), Found::EndOfInput, detail).into()
 }
 
-fn is_ident_continue(ch: char) -> bool {
-    ch.is_ascii_alphanumeric() || ch == '_' || ch == '$'
+fn unicode_string(start: usize) -> ParseError {
+    SyntaxError::with_detail(
+        Span { start, end: start + 3 },
+        Found::InvalidLexeme("Unicode string prefix".into()),
+        "Unicode escape string literals are unsupported",
+    )
+    .into()
+}
+
+fn lone_dollar(start: usize) -> ParseError {
+    SyntaxError::with_detail(
+        Span::new(start, start + 1),
+        Found::Token("$".into()),
+        "Unexpected '$' outside positional parameter or dollar-quoted string",
+    )
+    .into()
+}
+
+fn line_feed(start: usize, end: usize) -> ParseError {
+    SyntaxError::with_detail(
+        Span::new(start, end),
+        Found::InvalidLexeme("line feed in string literal".into()),
+        "A regular SQL string literal cannot contain a line feed",
+    )
+    .into()
+}
+
+fn slash_in_name(start: usize, end: usize, segment: &str) -> ParseError {
+    SyntaxError::with_detail(
+        Span::new(start, end),
+        Found::InvalidLexeme(segment.to_owned()),
+        format!("Invalid delimited identifier: '{segment}'"),
+    )
+    .into()
 }
 
 #[cfg(test)]

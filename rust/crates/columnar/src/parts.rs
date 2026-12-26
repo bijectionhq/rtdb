@@ -12,6 +12,10 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::page::{Bits, Flaw, Page, Texts, fixed_span, leg_row, long_row_span, row_span};
 
+#[path = "parts_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod parts_step;
+
 fn refused(flaw: Flaw) -> Anomaly {
     Anomaly::from_code(crate::errors::ARRAY_LAYOUT, match flaw {
         Flaw::ShortBits => "An Arrow bitmap ends before its last bit",
@@ -32,7 +36,9 @@ pub fn page<T: ArrowPrimitiveType>(array: &PrimitiveArray<T>) -> Result<Page<'_,
 /// The rows `rows` of a column of texts or binary values. Only the offsets of these rows are judged, and
 /// never whether the bytes of a text are UTF-8.
 pub fn texts<T: ByteArrayType<Offset = i32>>(array: &GenericByteArray<T>, rows: Range<usize>) -> Result<Texts<'_>> {
-    let offsets = rows.end.checked_add(1).and_then(|end| array.value_offsets().get(rows.start..end)).ok_or_else(layout)?;
+    let offsets = array.value_offsets();
+    let offsets = parts_step::offsets_of(rows.start, rows.end, offsets.len())
+        .and_then(|(start, end)| offsets.get(start..end)).ok_or_else(layout)?;
     let nulls = array.nulls().map(|nulls| Bits::check(nulls.validity(), nulls.offset(), nulls.len())
         .and_then(|bits| bits.slice(rows.start, rows.end).ok_or(Flaw::NullCount))).transpose().map_err(refused)?;
     Texts::check(offsets, array.value_data(), nulls).map_err(refused)
@@ -91,11 +97,14 @@ pub(crate) fn union_row(union: &UnionArray, row: usize) -> Result<(i8, usize)> {
 }
 
 /// How many ids lie at or below the greatest id of `legs`.
-pub(crate) fn id_count(legs: &UnionFields) -> usize { legs.iter().map(|(id, _)| id as usize + 1).max().unwrap_or(0) }
+pub(crate) fn id_count(legs: &UnionFields) -> usize { legs.iter().fold(0, |most, (id, _)| parts_step::count_through(most, id)) }
 
 /// What stands at the id of each leg, in the order of the legs.
 pub(crate) fn by_leg<T: Default>(legs: &UnionFields, mut by_id: Vec<T>) -> Vec<T> {
-    legs.iter().map(|(id, _)| by_id.get_mut(id as usize).map(std::mem::take).unwrap_or_default()).collect()
+    legs.iter().map(|(id, _)| {
+        let place = parts_step::place_of(id, by_id.len());
+        place.and_then(|place| by_id.get_mut(place)).map(std::mem::take).unwrap_or_default()
+    }).collect()
 }
 
 /// A cell of a union, seen in its leg.
@@ -119,12 +128,10 @@ pub(crate) fn runs(array: &dyn Array, rows: Range<usize>) -> Result<(&dyn Array,
     fn of<'a, R: RunEndIndexType>(array: &'a dyn Array, rows: &Range<usize>) -> Option<(&'a dyn Array, Option<Range<usize>>)> {
         let runs = array.as_any().downcast_ref::<RunArray<R>>()?;
         let (ends, values) = (runs.run_ends(), runs.values().as_ref());
-        let start = ends.offset().checked_add(rows.start);
-        let end = ends.offset().checked_add(rows.end);
-        let held = start.zip(end).and_then(|(start, end)| crate::runs_of_rows(ends.values(), start, end, |end| end.as_usize()));
-        Some((values, held.filter(|held| held.end <= values.len())))
+        let held = parts_step::shifted(ends.offset(), rows.start, rows.end).and_then(|(start, end)| crate::runs_of_rows(ends.values(), start, end, |end| end.as_usize()));
+        Some((values, held.filter(|held| parts_step::lies_within(held.end, values.len()))))
     }
-    if rows.end > array.len() { return Err(layout()); }
+    if !parts_step::lies_within(rows.end, array.len()) { return Err(layout()); }
     let (values, held) = of::<Int16Type>(array, &rows)
         .or_else(|| of::<Int32Type>(array, &rows))
         .or_else(|| of::<Int64Type>(array, &rows))
@@ -149,14 +156,14 @@ pub(crate) fn held<'f, 'a>(field: &'f Field, array: &'a dyn Array, row: usize) -
             Held { field: leg.field, array: leg.array, row: leg.row, leg: Some(leg.id) }
         }
         DataType::RunEndEncoded(_, field) => {
-            let (array, runs) = runs(array, row..row.checked_add(1).ok_or_else(layout)?)?;
+            let (array, runs) = runs(array, row..parts_step::end_of_row(row).ok_or_else(layout)?)?;
             Held { field, array, row: runs.start, leg: None }
         }
         _ => return Ok(None),
     }))
 }
 
-fn width(width: i32) -> Result<usize> { usize::try_from(width).map_err(|_| layout()) }
+fn width(width: i32) -> Result<usize> { parts_step::width_of(width).ok_or_else(layout) }
 
 pub(crate) fn cast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_ref().ok_or_else(layout) }
 

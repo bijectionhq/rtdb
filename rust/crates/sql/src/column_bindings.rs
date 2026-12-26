@@ -7,8 +7,12 @@ use crate::bind::error;
 use crate::plan_ids::PlanIds;
 use crate::scoping::{Lookup, Scoping, scoping};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum HiddenColumn { ExplicitOnly, Internal }
+#[path = "column_bindings_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod column_bindings_step;
+
+pub(crate) use column_bindings_step::HiddenColumn;
+use column_bindings_step::{BehindGroup, GroupedInput};
 
 struct CorrelationScope { schema: Schema, group_input: Option<Schema>, captures: BTreeMap<ColumnId, (usize, Expr)>, visible: bool }
 impl CorrelationScope {
@@ -61,7 +65,7 @@ impl ColumnBindings {
     pub(crate) fn show_outer_from(&mut self, start: usize) -> OuterVisibility {
         let previous = self.outer_scopes.iter().map(|scope| scope.visible).collect();
         for (index, scope) in self.outer_scopes.iter_mut().enumerate() {
-            scope.visible = index >= start;
+            scope.visible = column_bindings_step::shows_from(index, start);
         }
         OuterVisibility(previous)
     }
@@ -105,8 +109,9 @@ impl ColumnBindings {
             Scoping::Refuse => return Err(refusal(lookup, names)),
             Scoping::Next => {}
         }
-        for (scope, outer) in self.outer_scopes.iter().enumerate().rev() {
-            if !outer.visible { continue; }
+        let mut before = self.outer_scopes.len();
+        while let Some((scope, outer)) = self.next_scope(before) {
+            before = scope;
             let (lookup, field) = self.lookup(names, &outer.schema, outer.group_input.as_ref())?;
             match scoping(lookup) {
                 Scoping::Resolve => {
@@ -123,16 +128,38 @@ impl ColumnBindings {
     /// What one scope says about `names`: `schema` holds its visible columns and `group_input` the input it groups.
     /// Internal columns are invisible in both.
     fn lookup(&self, names: &[Identifier], schema: &Schema, group_input: Option<&Schema>) -> Result<(Lookup, Option<Field>)> {
-        let visible = Schema::new(schema.fields().iter().filter(|field| self.hidden_columns.get(&field.id) != Some(&HiddenColumn::Internal)).cloned().collect())?;
+        let visible = self.named_columns(schema)?;
         Ok(match visible.lookup(names) {
             Ok(field) => (Lookup::Found, Some(field.clone())),
             Err(Unresolved::Ambiguous) => (Lookup::Ambiguous, None),
-            Err(Unresolved::Missing) => match group_input.map(|input| input.lookup(names)) {
-                Some(Ok(field)) if self.hidden(field.id) != Some(HiddenColumn::Internal) => (Lookup::Ungrouped, None),
-                Some(Err(Unresolved::Ambiguous)) => (Lookup::Ambiguous, None),
-                _ => (Lookup::Missing, None),
-            },
+            Err(Unresolved::Missing) => (self.lookup_grouped(names, group_input), None),
         })
+    }
+
+    /// What a scope says about `names` that only its grouped input can have.
+    fn lookup_grouped(&self, names: &[Identifier], group_input: Option<&Schema>) -> Lookup {
+        let input = match group_input.map(|input| input.lookup(names)) {
+            Some(Ok(field)) => GroupedInput::Has(self.hidden(field.id)),
+            Some(Err(Unresolved::Ambiguous)) => GroupedInput::Ambiguous,
+            Some(Err(Unresolved::Missing)) | None => GroupedInput::Lacks,
+        };
+        match column_bindings_step::behind_group(input) {
+            BehindGroup::Missing => Lookup::Missing,
+            BehindGroup::Ambiguous => Lookup::Ambiguous,
+            BehindGroup::Ungrouped => Lookup::Ungrouped,
+        }
+    }
+
+    /// The columns of `schema` that a name can find.
+    fn named_columns(&self, schema: &Schema) -> Result<Schema> {
+        Schema::new(schema.fields().iter().filter(|field| column_bindings_step::is_named(self.hidden(field.id))).cloned().collect())
+    }
+
+    /// The next visible scope outward from `before`, and its place.
+    fn next_scope(&self, before: usize) -> Option<(usize, &CorrelationScope)> {
+        let shown: Vec<_> = self.outer_scopes.iter().map(|scope| scope.visible).collect();
+        let place = column_bindings_step::next_outward(&shown, before)?;
+        self.outer_scopes.get(place).map(|scope| (place, scope))
     }
 
     fn capture_outer(&mut self, scope: usize, field: &Field, ids: &mut PlanIds) -> Result<Expr> {
@@ -152,43 +179,49 @@ impl ColumnBindings {
 
     pub(crate) fn wildcard_columns(&mut self, schema: &Schema, qualifier: Option<&str>, excludes: &BTreeSet<String>, ids: &mut PlanIds) -> Result<Vec<(Field, Expr)>> {
         let selected = wildcard_fields(schema, qualifier, excludes, &self.hidden_columns);
-        if !selected.is_empty() {
+        if column_bindings_step::settles_wildcard(selected.len()) {
             return Ok(selected.into_iter().map(|field| {
                 self.record_column_demand(field.id);
                 let expr = field.expression();
                 (field, expr)
             }).collect());
         }
-        for (scope, outer) in self.outer_scopes.iter().enumerate().rev() {
-            if !outer.visible { continue; }
+        let mut before = self.outer_scopes.len();
+        while let Some((scope, outer)) = self.next_scope(before) {
+            before = scope;
             let selected = wildcard_fields(&outer.schema, qualifier, excludes, &self.hidden_columns);
-            if !selected.is_empty() { return selected.into_iter().map(|field| { let expr = self.capture_outer(scope, &field, ids)?; Ok((field, expr)) }).collect(); }
+            if column_bindings_step::settles_wildcard(selected.len()) { return selected.into_iter().map(|field| { let expr = self.capture_outer(scope, &field, ids)?; Ok((field, expr)) }).collect(); }
         }
         Ok(Vec::new())
     }
 
     pub(crate) fn wildcard_source_id(&mut self, names: &[Identifier], schema: &Schema) -> Result<Option<ColumnId>> {
-        let find = |schema: &Schema| -> Result<Option<ColumnId>> {
-            let schema = Schema::new(schema.fields().iter().filter(|field| self.hidden_columns.get(&field.id) != Some(&HiddenColumn::Internal)).cloned().collect())?;
-            match schema.lookup(names) { Ok(field) => Ok(Some(field.id)), Err(Unresolved::Missing) => Ok(None), Err(unresolved) => Err(unresolved.into_anomaly(names)) }
-        };
-        let mut id = find(schema)?;
-        if id.is_none() {
-            for scope in self.outer_scopes.iter().rev().filter(|scope| scope.visible) {
-                id = find(&scope.schema)?;
-                if id.is_some() { break; }
-            }
+        let mut id = self.source_in(schema, names)?;
+        let mut before = self.outer_scopes.len();
+        while id.is_none() && let Some((scope, outer)) = self.next_scope(before) {
+            before = scope;
+            id = self.source_in(&outer.schema, names)?;
         }
         if let Some(id) = id {
             self.record_column_demand(id);
         }
         Ok(id)
     }
+
+    fn source_in(&self, schema: &Schema, names: &[Identifier]) -> Result<Option<ColumnId>> {
+        match self.named_columns(schema)?.lookup(names) {
+            Ok(field) => Ok(Some(field.id)),
+            Err(Unresolved::Missing) => Ok(None),
+            Err(unresolved) => Err(unresolved.into_anomaly(names)),
+        }
+    }
 }
 
 fn wildcard_fields(schema: &Schema, qualifier: Option<&str>, excludes: &BTreeSet<String>, hidden: &BTreeMap<ColumnId, HiddenColumn>) -> Vec<Field> {
-    schema.fields().iter().filter(|field| !hidden.contains_key(&field.id) && !excludes.contains(&field.name)
-        && qualifier.is_none_or(|qualifier| field.qualifier.as_ref().is_some_and(|scope| scope.alias() == qualifier))).cloned().collect()
+    schema.fields().iter().filter(|field| {
+        let qualified = qualifier.map(|qualifier| field.qualifier.as_ref().is_some_and(|scope| scope.alias() == qualifier));
+        column_bindings_step::is_starred(hidden.contains_key(&field.id), excludes.contains(&field.name), qualified)
+    }).cloned().collect()
 }
 
 /// The error of a name that a scope refuses.

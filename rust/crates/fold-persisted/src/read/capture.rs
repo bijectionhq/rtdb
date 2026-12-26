@@ -27,6 +27,11 @@ use crate::HeadState;
 use crate::history::DbHead;
 use crate::snapshot::Snapshot;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod capture_step;
+
+use capture_step::{Times, Window};
+
 /// One partition's admitted [`Read`] paired with the [`PartitionShare`] of rows it serves.
 #[derive(Clone, Debug)]
 pub struct Partition {
@@ -174,7 +179,10 @@ impl CapturePins {
 fn temporal_basis_for(cut: Option<Timestamp>, seen: Option<Timestamp>) -> Result<TemporalBasis> {
     match cut {
         None => TemporalBasis::at_genesis(seen),
-        Some(cut) => TemporalBasis::new(cut, seen.map_or(cut, |seen| seen.max(cut)), cut.next()?),
+        Some(cut) => {
+            let seen = capture_step::latest_seen(cut.0, seen.map(|seen| seen.0));
+            TemporalBasis::new(cut, Timestamp(seen), cut.next()?)
+        }
     }
 }
 
@@ -186,23 +194,18 @@ fn temporal_basis_for(cut: Option<Timestamp>, seen: Option<Timestamp>) -> Result
 pub fn temporal_basis_for_read(read: &Read) -> Result<TemporalBasis> {
     let cut = read.cut();
     let seen = ReadCut::row_fold(read.head(), read.head().cut());
-    if read.snapshot().has_overlays() && let Some(top) = read.snapshot().tx_basis() {
-        let time = top.system_time;
-        return temporal_basis_for(Some(time), seen.recorded_time);
+    let last = read.snapshot().tx_basis().map(|last| last.system_time.0);
+    let own = read.snapshot().has_overlays();
+    match capture_step::times_from(own, last, cut.basis.position(), seen.basis.position()) {
+        Times::Own(time) => temporal_basis_for(Some(Timestamp(time)), seen.recorded_time),
+        Times::Recorded => temporal_basis_for(cut.recorded_time, seen.recorded_time),
+        Times::Snapshot(seen) => {
+            let cap = read.snapshot().system_time_cap().map(|cap| cap.0);
+            let cut = Timestamp(capture_step::capped_cut(cap, seen));
+            TemporalBasis::new(cut, Timestamp(seen), cut.next()?)
+        }
+        Times::Genesis => TemporalBasis::at_genesis(None),
     }
-    if cut.basis.position() > 0 || seen.basis.position() > 0 {
-        return temporal_basis_for(cut.recorded_time, seen.recorded_time);
-    }
-    if let Some(head_tx) = read.snapshot().tx_basis() {
-        let seen_time = head_tx.system_time;
-        let cut_time = read
-            .snapshot()
-            .system_time_cap()
-            .unwrap_or(seen_time)
-            .min(seen_time);
-        return TemporalBasis::new(cut_time, seen_time, cut_time.next()?);
-    }
-    TemporalBasis::at_genesis(None)
 }
 
 /// The admitted head and log cut paired with fold-core [`TemporalBasis`]; carries no erasure list and no history
@@ -422,10 +425,11 @@ impl DatabaseCapture {
 }
 
 pub fn basis_for_window(basis: TemporalBasis, exclusive_cap: Timestamp) -> Result<TemporalBasis> {
-    match (basis.cut(), basis.seen()) {
-        (Some(cut), Some(seen)) => TemporalBasis::new(cut, seen, exclusive_cap),
-        (None, _) if exclusive_cap == Timestamp::MIN => Ok(basis),
-        _ => Err(Anomaly::from_code(
+    let (cut, seen) = (basis.cut().map(|cut| cut.0), basis.seen().map(|seen| seen.0));
+    match capture_step::window_times(cut, seen, exclusive_cap.0) {
+        Window::Applied { cut, seen } => TemporalBasis::new(Timestamp(cut), Timestamp(seen), exclusive_cap),
+        Window::Genesis => Ok(basis),
+        Window::Refused => Err(Anomaly::from_code(
             crate::errors::BASIS_WINDOW,
             "The read window must start from its captured prefix",
         )),

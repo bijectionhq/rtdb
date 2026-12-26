@@ -13,15 +13,19 @@
 //! - Projecting an approved watermark never fences an active Control sweeper, while competing
 //!   Control sweepers mutually fence each other even when `ReceiptWatermark` does not change.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod receipt_reclamation_step;
+
 use std::{collections::BTreeSet, convert::Infallible};
 
 use rtdb_effects::plan::drive;
 use rtdb_store::register::{
-    Attempts, Identified, PreparedDelete, SendOutcome, WriteId, WriteSettlement,
+    Attempts, Identified, PreparedDelete, RegisterPrefix, SendOutcome, WriteId, WriteSettlement,
 };
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, page::Page};
 use serde::{Deserialize, Serialize};
 
+use self::receipt_reclamation_step::{self as reclamation_step, Visit};
 use super::routes::RouteState;
 use super::sweep_step::{is_swept, next_tenure, sweeps_again};
 use super::{Disorder, KeyPage, ReceiptLeader, drop_row_run::{self, Act, Dropped, Tally, Told}, receipt_clock::Publication};
@@ -149,6 +153,15 @@ impl PoolBacklogPhase {
             Self::Tracked => Self::Draining,
         }
     }
+
+    /// The keys that name the pools of this source.
+    fn prefix(self, cell: &Cell) -> Result<RegisterPrefix> {
+        match self {
+            Self::Draining => ControlFamily::RoutePoolDrain.prefix(cell.as_str(), &[]),
+            Self::Closed => ControlFamily::RoutePoolClosure.prefix(cell.as_str(), &[]),
+            Self::Tracked => ControlFamily::ReceiptSweep.prefix(cell.as_str(), &["pool"]),
+        }
+    }
 }
 
 /// Durable cell-wide scheduler cursor rotating fairly across live, draining, closed, and
@@ -185,7 +198,7 @@ impl PoolBacklogCursor {
     }
 
     pub fn is_wrapped(&self) -> bool {
-        self.phase == PoolBacklogPhase::Draining && self.cursor.is_none()
+        reclamation_step::begins_cycle(self.phase == PoolBacklogPhase::Draining, self.cursor.is_some())
     }
 }
 
@@ -246,6 +259,17 @@ struct ExpiredReceipt<'a> {
     watermark: i64,
 }
 
+/// What a sweep leaves behind of one page.
+struct SweptPage {
+    tally: Tally,
+    /// The last key that was dealt with.
+    place: Option<String>,
+    /// No receipt up to the watermark follows.
+    ended: bool,
+    /// Another sweep took over, or the watermark moved.
+    fenced: bool,
+}
+
 fn settled_receipt(receipt: &ReceiptRecord) -> SettledReceipt {
     SettledReceipt {
         issued_at: receipt.issued_at_millis, finished: receipt.outcome.is_some(), fork_until: receipt.fork_expires_at,
@@ -259,7 +283,7 @@ fn receipt_parts(rest: &str) -> Option<([&str; 3], i64)> {
         return None;
     };
     let millis = issued.parse::<i64>().ok()?;
-    (issued.len() == 20 && issued.bytes().all(|byte| byte.is_ascii_digit())).then_some(([issued, principal, key], millis))
+    reclamation_step::spells_time(issued.as_bytes()).then_some(([issued, principal, key], millis))
 }
 
 fn receipt_page(tally: Tally, next_cursor: Option<String>, more: bool, fenced: bool) -> ReceiptReclaimOutcome {
@@ -267,6 +291,74 @@ fn receipt_page(tally: Tally, next_cursor: Option<String>, more: bool, fenced: b
         deleted: tally.deleted, scanned: tally.scanned, deferred: tally.deferred, retained_live: tally.kept,
         next_cursor, more, fenced,
     }
+}
+
+/// The pool that `key` names under `prefix`. The control pool holds no receipts of tenants.
+fn listed_pool(key: &str, prefix: &RegisterPrefix) -> Option<Pool> {
+    key.strip_prefix(prefix.as_str())
+        .filter(|name| reclamation_step::names_pool(
+            name.is_empty(), name.contains('/'), *name == rtdb_identity::CONTROL_POOL,
+        ))
+        .map(Pool::new)
+}
+
+fn select_page(walk: &mut KeyPage<'_>, prefix: &RegisterPrefix, selected: &mut BTreeSet<Pool>) -> Result<()> {
+    while let Some(next) = walk.asks() {
+        let key = next.map_err(|Disorder| Anomaly::from_code(rtdb_store::errors::STORE, "The pool backlog listing gave its keys out of order"))?;
+        selected.extend(listed_pool(key, prefix));
+        walk.take();
+    }
+    Ok(())
+}
+
+/// The row of the claim that follows `current`. Another authority starts the pass over, and keeps the policy.
+fn claimed_row(current: Option<&PoolReceiptSweepRow>, owner: Uuid, authority: Option<Uuid>) -> Result<PoolReceiptSweepRow> {
+    let same_authority = current.is_none_or(|row| row.tenure.authority == authority);
+    let next = next_tenure(current.map(|row| row.tenure.epoch), same_authority).ok_or_else(|| {
+        Anomaly::from_code(rtdb_store::errors::STORE, "Pool receipt sweep tenure epoch overflowed")
+    })?;
+    let before = current.filter(|_| next.goes_on);
+    Ok(PoolReceiptSweepRow {
+        tenure: ReceiptSweepTenure { epoch: next.epoch, owner, authority },
+        pass: before.and_then(|row| row.pass.clone()),
+        swept_watermark_millis: before.and_then(|row| row.swept_watermark_millis),
+        policy_floor: current.and_then(|row| row.policy_floor),
+    })
+}
+
+/// The row of a write that had no answer, where it stands. `unknown` is what is told where nothing says so.
+fn landed_row<T>(settled: WriteSettlement<T>, unknown: &'static str) -> Result<Identified<T>> {
+    match settled {
+        WriteSettlement::Applied(landed) => Ok(landed),
+        WriteSettlement::NotApplied(_) | WriteSettlement::Pending(_) | WriteSettlement::Unknown(_) =>
+            Err(Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, unknown)),
+    }
+}
+
+/// The tally that a page starts from: what the `pass` left for later stays left.
+fn resumed_tally(pass: Option<&PoolReceiptSweepPass>) -> Tally {
+    Tally::resumed(pass.is_some_and(|pass| pass.incomplete), pass.is_some_and(|pass| pass.had_live_retained))
+}
+
+/// The row of a sweep after a page that nothing fenced, and whether the pool is swept again at once.
+fn swept_row(lease: &PoolReceiptSweepLease, watermark: i64, tally: &Tally, place: Option<String>, ended: bool) -> (PoolReceiptSweepRow, bool) {
+    let pass_watermark_millis = pass_bound(lease.pass.as_ref().map(|pass| pass.pass_watermark_millis), watermark);
+    let (pass, swept_watermark_millis, more) = if ended {
+        let swept = swept_through(
+            lease.swept_watermark_millis, pass_watermark_millis, !tally.incomplete && !tally.live,
+        );
+        // Re-run promptly if any candidate was deferred by contention/ambiguity or if the watermark
+        // advanced past pass_watermark_millis mid-pass. If only live-referenced rows remain at an
+        // unchanged watermark, wait for the next idle interval (swept stays < watermark so the next
+        // idle tick re-checks once those live ops finish).
+        (None, swept, sweeps_again(tally.incomplete, pass_watermark_millis, watermark))
+    } else {
+        let pass = place.map(|cursor| PoolReceiptSweepPass {
+            cursor, pass_watermark_millis, incomplete: tally.incomplete, had_live_retained: tally.live,
+        });
+        (pass, lease.swept_watermark_millis, true)
+    };
+    (PoolReceiptSweepRow { tenure: lease.tenure, pass, swept_watermark_millis, policy_floor: lease.policy_floor }, more)
 }
 
 impl ControlRecords {
@@ -291,6 +383,12 @@ impl ControlRecords {
             return true;
         };
         self.active_authority_incarnation(cell).await.is_ok_and(|active| active == expected)
+    }
+
+    /// Refuses a step under an authority that is not the active one. `why` is what the refusal says.
+    async fn require_receipt_authority(&self, cell: &Cell, authority: Option<Uuid>, why: &'static str) -> Result<()> {
+        if self.receipt_authority_matches(cell, authority).await { return Ok(()); }
+        Err(Anomaly::from_code(rtdb_store::errors::STORE, why))
     }
 
     pub(super) async fn project_pool_policy(
@@ -336,7 +434,7 @@ impl ControlRecords {
         authority: Option<Uuid>,
         limit: usize,
     ) -> Result<PoolBacklogBatch> {
-        let limit = limit.min(MAX_RECEIPT_RECLAIM_POOLS_PAGE);
+        let limit = reclamation_step::bounded(limit, MAX_RECEIPT_RECLAIM_POOLS_PAGE);
         if limit == 0 {
             let initial = PoolBacklogCursor::initial(authority);
             return Ok(PoolBacklogBatch {
@@ -347,70 +445,44 @@ impl ControlRecords {
                 more: false,
             });
         }
-        if !self.receipt_authority_matches(cell, authority).await {
-            return Err(Anomaly::from_code(
-                rtdb_store::errors::STORE,
-                "The requested authority epoch is unavailable for pool reclamation discovery",
-            ));
-        }
+        self.require_receipt_authority(
+            cell, authority, "The requested authority epoch is unavailable for pool reclamation discovery",
+        ).await?;
 
         let backlog_key = Self::pool_backlog_cursor_key(cell)?;
-        let stored = self.pool_backlog_cursors().read_identified(&backlog_key).await?;
-        let base_cursor = match &stored {
-            Some(row) if row.value.authority == authority => row.value.clone(),
-            _ => PoolBacklogCursor::initial(authority),
-        };
-        let mut cursor_state = base_cursor.clone();
-        let prev_cycle_more = cursor_state.cycle_more;
-
-        let mut selected: BTreeSet<Pool> = BTreeSet::new();
-        let mut phases_checked = 0usize;
-
-        while selected.len() < limit && phases_checked < 3 {
-            let remaining = limit - selected.len();
-            let prefix = match cursor_state.phase {
-                PoolBacklogPhase::Draining => ControlFamily::RoutePoolDrain.prefix(cell.as_str(), &[])?,
-                PoolBacklogPhase::Closed => ControlFamily::RoutePoolClosure.prefix(cell.as_str(), &[])?,
-                PoolBacklogPhase::Tracked => ControlFamily::ReceiptSweep.prefix(cell.as_str(), &["pool"])?,
-            };
-            let after = cursor_state.cursor.as_deref();
-            let keys = self.store().list(prefix.as_str(), after, remaining).await?;
-            let mut walk = KeyPage::begin(after, &keys);
-            while let Some(next) = walk.asks() {
-                let key = next.map_err(|Disorder| Anomaly::from_code(rtdb_store::errors::STORE, "The pool backlog listing gave its keys out of order"))?;
-                if let Some(name) = key.strip_prefix(prefix.as_str())
-                    && !name.is_empty()
-                    && !name.contains('/')
-                    && name != rtdb_identity::CONTROL_POOL
-                {
-                    selected.insert(Pool::new(name));
-                }
-                walk.take();
-            }
-            if !walk.is_last() {
-                cursor_state.cursor = walk.into_place();
-                break;
-            } else {
-                let wrapped = cursor_state.phase == PoolBacklogPhase::Tracked;
-                cursor_state.phase = cursor_state.phase.next();
-                cursor_state.cursor = None;
-                phases_checked += 1;
-                if wrapped {
-                    break;
-                }
-            }
-        }
-
-        let wrapped = cursor_state.is_wrapped();
-        cursor_state.cycle_more = if wrapped { false } else { prev_cycle_more };
-        let backlog_more = !wrapped || prev_cycle_more;
+        let observed = self.pool_backlog_cursors().read_identified(&backlog_key).await?;
+        let base_cursor = observed.as_ref().filter(|row| row.value.authority == authority)
+            .map_or_else(|| PoolBacklogCursor::initial(authority), |row| row.value.clone());
+        let (selected, mut next_cursor) = self.select_pools(cell, base_cursor.clone(), limit).await?;
+        let cycle = reclamation_step::cycle_after(next_cursor.is_wrapped(), base_cursor.cycle_more);
+        next_cursor.cycle_more = cycle.owes;
         Ok(PoolBacklogBatch {
-            pools: selected.into_iter().collect(),
-            observed: stored,
-            base_cursor,
-            next_cursor: cursor_state,
-            more: backlog_more,
+            pools: selected.into_iter().collect(), observed, base_cursor, next_cursor, more: cycle.more,
         })
+    }
+
+    /// Up to `limit` pools from `place` on, and the place behind them. It goes through each source once at most, and stops
+    /// where a cycle begins.
+    async fn select_pools(
+        &self, cell: &Cell, mut place: PoolBacklogCursor, limit: usize,
+    ) -> Result<(BTreeSet<Pool>, PoolBacklogCursor)> {
+        let mut selected: BTreeSet<Pool> = BTreeSet::new();
+        let mut visited = 0usize;
+        while let Some(remaining) = reclamation_step::still_asks(selected.len(), limit, visited) {
+            let prefix = place.phase.prefix(cell)?;
+            let after = place.cursor.take();
+            let keys = self.store().list(prefix.as_str(), after.as_deref(), remaining).await?;
+            let mut walk = KeyPage::begin(after.as_deref(), &keys);
+            select_page(&mut walk, &prefix, &mut selected)?;
+            if !walk.is_last() {
+                place.cursor = walk.into_place();
+                break;
+            }
+            place.phase = place.phase.next();
+            visited += 1;
+            if place.is_wrapped() { break; }
+        }
+        Ok((selected, place))
     }
 
     /// Persists `next` as the cell's durable [`PoolBacklogCursor`] strictly conditioned on the
@@ -428,12 +500,8 @@ impl ControlRecords {
         if !self.receipt_authority_matches(cell, next.authority).await {
             return Ok(false);
         }
-        if let Some(existing) = observed
-            && existing.value == *next
-        {
-            return Ok(true);
-        }
-        if observed.is_none() && *next == PoolBacklogCursor::initial(next.authority) {
+        let same = observed.map(|existing| existing.value == *next);
+        if reclamation_step::is_stored(same, *next == PoolBacklogCursor::initial(next.authority)) {
             return Ok(true);
         }
         Ok(self.replace_pool_backlog_cursor(cell, observed, next).await?.is_some())
@@ -496,78 +564,44 @@ impl ControlRecords {
         leader: impl ReceiptLeader,
         authority: Option<Uuid>,
     ) -> Result<PoolReceiptSweepLease> {
-        if !self.receipt_authority_matches(cell, authority).await {
-            return Err(Anomaly::from_code(
-                rtdb_store::errors::STORE,
-                "The requested authority epoch is unavailable for pool receipt sweep",
-            ));
-        }
+        self.require_receipt_authority(
+            cell, authority, "The requested authority epoch is unavailable for pool receipt sweep",
+        ).await?;
         let key = Self::pool_receipt_sweep_key(cell, pool)?;
-        let sweeps = self.pool_receipt_sweeps();
         for attempt in 0..DEFAULT_CAS_BUDGET {
-            if !self.receipt_authority_matches(cell, authority).await {
-                return Err(Anomaly::from_code(
-                    rtdb_store::errors::STORE,
-                    "The requested authority epoch changed during pool receipt sweep claim",
-                ));
-            }
-            let current = sweeps.read_identified(&key).await?;
-            let same_authority = current.as_ref().is_none_or(|row| row.value.tenure.authority == authority);
-            let next = next_tenure(current.as_ref().map(|row| row.value.tenure.epoch), same_authority).ok_or_else(|| {
-                Anomaly::from_code(rtdb_store::errors::STORE, "Pool receipt sweep tenure epoch overflowed")
-            })?;
-            let tenure = ReceiptSweepTenure { epoch: next.epoch, owner: leader.instance(), authority };
-            let before = current.as_ref().filter(|_| next.goes_on);
-            let next_pass = before.and_then(|row| row.value.pass.clone());
-            let next_swept = before.and_then(|row| row.value.swept_watermark_millis);
-            let next_policy = current.as_ref().and_then(|row| row.value.policy_floor);
-            let next_row = PoolReceiptSweepRow {
-                tenure,
-                pass: next_pass,
-                swept_watermark_millis: next_swept,
-                policy_floor: next_policy,
-            };
-            let mut prepared = match &current {
-                None => sweeps.prepare_create(&key, &next_row)?,
-                Some(current) => sweeps.prepare_replace(current, &next_row)?,
-            };
-            if !leader.ranked(authority).await? {
-                return Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Pool receipt leadership changed"));
-            }
-            match sweeps.send(&mut prepared).await? {
-                SendOutcome::Applied(tag) => {
-                    return Ok(PoolReceiptSweepLease {
-                        pool: pool.clone(),
-                        tenure,
-                        sweep_tag: tag,
-                        sweep_write: prepared.write_id(),
-                        pass: next_row.pass,
-                        swept_watermark_millis: next_row.swept_watermark_millis,
-                        policy_floor: next_row.policy_floor,
-                    });
-                }
-                SendOutcome::NotApplied => {
-                    if attempt + 1 < DEFAULT_CAS_BUDGET {
-                        tokio::time::sleep(std::time::Duration::from_micros(100 << attempt.min(6))).await;
-                    }
-                }
-                SendOutcome::Unknown => match sweeps.settle(&prepared).await? {
-                    WriteSettlement::Applied(landed) => {
-                        return Ok(PoolReceiptSweepLease::from_identified(pool.clone(), landed));
-                    }
-                    WriteSettlement::NotApplied(_) | WriteSettlement::Pending(_) | WriteSettlement::Unknown(_) => {
-                        return Err(Anomaly::from_code(
-                            rtdb_store::errors::OUTCOME_UNKNOWN,
-                            "Pool receipt sweep tenure CAS outcome is unknown",
-                        ));
-                    }
-                },
-            }
+            self.require_receipt_authority(
+                cell, authority, "The requested authority epoch changed during pool receipt sweep claim",
+            ).await?;
+            if let Some(lease) = self.claim_sweep_once(&key, pool, leader, authority).await? { return Ok(lease); }
+            pause_claim(attempt).await;
         }
         Err(Anomaly::from_code(
             rtdb_store::errors::CONTENDED,
             format!("Pool receipt sweep tenure claim contended on {key}"),
         ))
+    }
+
+    /// One claim over the sweep that stands now. `None`: another write came first.
+    async fn claim_sweep_once(
+        &self, key: &RegisterKey, pool: &Pool, leader: impl ReceiptLeader, authority: Option<Uuid>,
+    ) -> Result<Option<PoolReceiptSweepLease>> {
+        let sweeps = self.pool_receipt_sweeps();
+        let current = sweeps.read_identified(key).await?;
+        let next_row = claimed_row(current.as_ref().map(|row| &row.value), leader.instance(), authority)?;
+        let mut prepared = match &current {
+            None => sweeps.prepare_create(key, &next_row)?,
+            Some(current) => sweeps.prepare_replace(current, &next_row)?,
+        };
+        if !leader.ranked(authority).await? {
+            return Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Pool receipt leadership changed"));
+        }
+        let landed = match sweeps.send(&mut prepared).await? {
+            SendOutcome::Applied(tag) => Identified { value: next_row, tag, write: prepared.write_id() },
+            SendOutcome::NotApplied => return Ok(None),
+            SendOutcome::Unknown =>
+                landed_row(sweeps.settle(&prepared).await?, "Pool receipt sweep tenure CAS outcome is unknown")?,
+        };
+        Ok(Some(PoolReceiptSweepLease::from_identified(pool.clone(), landed)))
     }
 
     async fn pool_sweep_matches_lease(&self, cell: &Cell, lease: &PoolReceiptSweepLease) -> Result<bool> {
@@ -578,9 +612,9 @@ impl ControlRecords {
         let Some(current) = self.pool_receipt_sweeps().read_identified(&key).await? else {
             return Ok(false);
         };
-        Ok(current.tag == lease.sweep_tag
-            && current.write == lease.sweep_write
-            && current.value.tenure == lease.tenure)
+        Ok(reclamation_step::holds_lease(
+            current.tag == lease.sweep_tag, current.write == lease.sweep_write, current.value.tenure == lease.tenure,
+        ))
     }
 
     /// Executes one bounded, cursor-paginated, tenure-fenced `ControlFamily::Receipt` sweep page under `lease`.
@@ -600,20 +634,14 @@ impl ControlRecords {
         page_limit: usize,
         delete_limit: usize,
     ) -> Result<ReceiptReclaimOutcome> {
-        let page_limit = page_limit.min(MAX_RECEIPT_RECLAIM_PAGE);
-        let delete_limit = delete_limit.min(MAX_RECEIPT_RECLAIM_PAGE);
-        if page_limit == 0 || delete_limit == 0 {
+        let page_limit = reclamation_step::bounded(page_limit, MAX_RECEIPT_RECLAIM_PAGE);
+        let delete_limit = reclamation_step::bounded(delete_limit, MAX_RECEIPT_RECLAIM_PAGE);
+        if !reclamation_step::has_room(page_limit, delete_limit) {
             return Ok(ReceiptReclaimOutcome::default());
         }
         if !self.pool_sweep_matches_lease(cell, lease).await? {
             return Ok(ReceiptReclaimOutcome {
-                deleted: 0,
-                scanned: 0,
-                deferred: 0,
-                retained_live: 0,
-                next_cursor: lease.cursor().map(str::to_owned),
-                more: true,
-                fenced: true,
+                next_cursor: lease.cursor().map(str::to_owned), more: true, fenced: true, ..Default::default()
             });
         }
 
@@ -623,99 +651,70 @@ impl ControlRecords {
         };
 
         let prefix = ControlFamily::Receipt.prefix(lease.pool.as_str(), &[])?;
-        let receipts = self.receipts();
-        let page = receipts.list_page(&prefix, lease.cursor(), page_limit).await?;
+        let page = self.receipts().list_page(&prefix, lease.cursor(), page_limit).await?;
+        let SweptPage { tally, place, ended, fenced } =
+            self.drop_page(cell, lease, watermark.value, delete_limit, &prefix, &page).await?;
+        if fenced || !self.receipt_authority_matches(cell, lease.tenure.authority).await {
+            return Ok(receipt_page(tally, place, true, true));
+        }
+        let (next, more) = swept_row(lease, watermark.value, &tally, place, ended);
+        let landed = self.commit_sweep(cell, lease, &next).await?;
+        Ok(receipt_page(tally, next.pass.map(|pass| pass.cursor), more || !landed, !landed))
+    }
 
-        let pass_watermark_millis = pass_bound(lease.pass.as_ref().map(|pass| pass.pass_watermark_millis), watermark.value);
-        let mut tally = Tally::resumed(
-            lease.pass.as_ref().is_some_and(|pass| pass.incomplete), lease.pass.as_ref().is_some_and(|pass| pass.had_live_retained),
-        );
-        let mut reached_watermark = false;
-        let mut walk = KeyPage::begin(lease.cursor(), &page);
-
+    /// Drops what is over of one page of receipts, and stops at the first one behind the watermark.
+    async fn drop_page(
+        &self, cell: &Cell, lease: &PoolReceiptSweepLease, watermark: i64, most: usize, prefix: &RegisterPrefix, page: &Page<String>,
+    ) -> Result<SweptPage> {
+        let mut tally = resumed_tally(lease.pass());
+        let mut past = false;
+        let mut walk = KeyPage::begin(lease.cursor(), page);
         while let Some(next) = walk.asks() {
             let full = next.map_err(|Disorder| Anomaly::from_code(rtdb_store::errors::STORE, "The lifecycle receipt listing gave its keys out of order"))?;
-            let Some((parts, key_issued_millis)) = full.strip_prefix(prefix.as_str()).and_then(receipt_parts) else {
-                tally = tally.with(Dropped::Unreadable);
-                walk.take();
-                continue;
-            };
-            // Keys are ordered by 20-digit zero-padded issued_at_millis; stop once strictly above watermark.
-            if key_issued_millis > watermark.value {
-                reached_watermark = true;
-                break;
-            }
-            if tally.deleted >= delete_limit {
-                break;
-            }
-            let how = match ControlFamily::Receipt.key(lease.pool.as_str(), &parts) {
-                Ok(key) => {
-                    let place = &ExpiredReceipt { cell, lease, key, issued: key_issued_millis, watermark: watermark.value };
-                    let port = |act| async move {
-                        Ok::<_, Infallible>(self.expired_receipt_act(place, act).await.unwrap_or_else(Told::Failed))
-                    };
-                    let Ok(end) = drive(drop_row_run::begin(), port).await;
-                    super::dropped(end)?
-                }
-                Err(_) => Dropped::Unreadable,
+            let how = match full.strip_prefix(prefix.as_str()).and_then(receipt_parts) {
+                None => Dropped::Unreadable,
+                // Keys are ordered by 20-digit zero-padded issued_at_millis; stop once strictly above watermark.
+                Some((parts, issued)) => match reclamation_step::visit(issued, watermark, tally.deleted, most) {
+                    Visit::Past => { past = true; break; }
+                    Visit::Full => break,
+                    Visit::Judge => self.drop_receipt(cell, lease, &parts, issued, watermark).await?,
+                },
             };
             if how == Dropped::Fenced {
-                return Ok(receipt_page(tally, walk.into_place(), true, true));
+                return Ok(SweptPage { tally, place: walk.into_place(), ended: false, fenced: true });
             }
             tally = tally.with(how);
             walk.take();
         }
+        let ended = past || walk.is_last();
+        Ok(SweptPage { tally, place: walk.into_place(), ended, fenced: false })
+    }
 
-        if !self.receipt_authority_matches(cell, lease.tenure.authority).await {
-            return Ok(receipt_page(tally, walk.into_place(), true, true));
-        }
-
-        let reached_end = reached_watermark || walk.is_last();
-        let (next_pass, next_swept_wm, more) = if reached_end {
-            let swept = swept_through(
-                lease.swept_watermark_millis, pass_watermark_millis, !tally.incomplete && !tally.live,
-            );
-            // Re-run promptly if any candidate was deferred by contention/ambiguity or if the watermark
-            // advanced past pass_watermark_millis mid-pass. If only live-referenced rows remain at an
-            // unchanged watermark, wait for the next idle interval (swept stays < watermark so the next
-            // idle tick re-checks once those live ops finish).
-            let more = sweeps_again(tally.incomplete, pass_watermark_millis, watermark.value);
-            (None, swept, more)
-        } else {
-            let cursor = walk.into_place();
-            let pass = cursor.map(|cursor| PoolReceiptSweepPass {
-                cursor,
-                pass_watermark_millis,
-                incomplete: tally.incomplete,
-                had_live_retained: tally.live,
-            });
-            (pass, lease.swept_watermark_millis, true)
+    /// Runs [`drop_row_run`] on the receipt whose name has these `parts`.
+    async fn drop_receipt(
+        &self, cell: &Cell, lease: &PoolReceiptSweepLease, parts: &[&str; 3], issued: i64, watermark: i64,
+    ) -> Result<Dropped> {
+        let Ok(key) = ControlFamily::Receipt.key(lease.pool.as_str(), parts) else { return Ok(Dropped::Unreadable) };
+        let place = &ExpiredReceipt { cell, lease, key, issued, watermark };
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.expired_receipt_act(place, act).await.unwrap_or_else(Told::Failed))
         };
+        let Ok(end) = drive(drop_row_run::begin(), port).await;
+        super::dropped(end)
+    }
 
-        let sweep_key = Self::pool_receipt_sweep_key(cell, &lease.pool)?;
-        let next_cursor_out = next_pass.as_ref().map(|pass| pass.cursor.clone());
-        let next_row = PoolReceiptSweepRow {
-            tenure: lease.tenure,
-            pass: next_pass,
-            swept_watermark_millis: next_swept_wm,
-            policy_floor: lease.policy_floor,
-        };
+    /// Stores the row of a sweep over the one of its lease. `false`: another write stands there.
+    async fn commit_sweep(&self, cell: &Cell, lease: &PoolReceiptSweepLease, next: &PoolReceiptSweepRow) -> Result<bool> {
+        let key = Self::pool_receipt_sweep_key(cell, &lease.pool)?;
         let sweeps = self.pool_receipt_sweeps();
-        let observed_lease = lease.as_identified();
-        observed_lease.tag.at(&sweep_key)?;
-        let mut prepared = sweeps.prepare_replace(&observed_lease, &next_row)?;
+        let observed = lease.as_identified();
+        observed.tag.at(&key)?;
+        let mut prepared = sweeps.prepare_replace(&observed, next)?;
         match sweeps.send(&mut prepared).await? {
-            SendOutcome::Applied(_) => Ok(receipt_page(tally, next_cursor_out, more, false)),
-            SendOutcome::NotApplied => Ok(receipt_page(tally, next_cursor_out, true, true)),
-            SendOutcome::Unknown => match sweeps.settle(&prepared).await? {
-                WriteSettlement::Applied(_) => Ok(receipt_page(tally, next_cursor_out, more, false)),
-                WriteSettlement::NotApplied(_) | WriteSettlement::Pending(_) | WriteSettlement::Unknown(_) => {
-                    Err(Anomaly::from_code(
-                        rtdb_store::errors::OUTCOME_UNKNOWN,
-                        "Pool receipt sweep cursor commit outcome is unknown",
-                    ))
-                }
-            },
+            SendOutcome::Applied(_) => Ok(true),
+            SendOutcome::NotApplied => Ok(false),
+            SendOutcome::Unknown =>
+                landed_row(sweeps.settle(&prepared).await?, "Pool receipt sweep cursor commit outcome is unknown").map(|_| true),
         }
     }
 
@@ -723,34 +722,49 @@ impl ControlRecords {
     async fn expired_receipt_act(
         &self, place: &ExpiredReceipt<'_>, act: Act<Identified<ReceiptRecord>, PreparedDelete>,
     ) -> Result<Told<Identified<ReceiptRecord>, PreparedDelete, Anomaly>> {
-        let ExpiredReceipt { cell, lease, key, issued, watermark } = place;
         let receipts = self.receipts();
-        Ok(match act {
-            Act::Read => match receipts.read_identified(key).await {
-                Ok(None) => Told::Missing,
-                Ok(Some(row)) if row.value.issued_at_millis.max(0) != *issued => Told::Unreadable,
-                Ok(Some(row)) => Told::Row { over: is_over(settled_receipt(&row.value), *watermark), row },
-                Err(error) if crate::errors::is_of_one_row(&error) => Told::Unreadable,
-                Err(error) => return Err(error),
-            },
-            Act::Refers(row) => match self.receipt_is_referred(cell, &lease.pool, &row.value).await {
-                Ok(true) => Told::Referred,
-                Ok(false) => Told::Unreferred(row),
-                // It may refer to the receipt, so the receipt stays, and it keeps no other receipt of the pool.
-                Err(error) if crate::errors::is_of_one_row(&error) => Told::Unreadable,
-                Err(error) => return Err(error),
-            },
-            // The authority and the sweep tenure, and then the watermark that stands now.
-            Act::Stands(row) => {
-                if !self.pool_sweep_matches_lease(cell, lease).await? { return Ok(Told::Fenced); }
-                match self.receipt_watermarks().read_identified(&self.receipt_watermark_key(&lease.pool)?).await? {
-                    Some(current) if is_over(settled_receipt(&row.value), current.value) => Told::Stands(row),
-                    Some(_) | None => Told::Fenced,
-                }
-            }
-            Act::Delete(row) => super::delete_row(&receipts, &row).await?,
-            Act::Settle(delete) => super::settle_row(&receipts, &delete).await?,
-        })
+        match act {
+            Act::Read => self.read_expired(place).await,
+            Act::Refers(row) => self.unreferred_receipt(place, row).await,
+            Act::Stands(row) => self.standing_receipt(place, row).await,
+            Act::Delete(row) => super::delete_row(&receipts, &row).await,
+            Act::Settle(delete) => super::settle_row(&receipts, &delete).await,
+        }
+    }
+
+    async fn read_expired(
+        &self, place: &ExpiredReceipt<'_>,
+    ) -> Result<Told<Identified<ReceiptRecord>, PreparedDelete, Anomaly>> {
+        match self.receipts().read_identified(&place.key).await {
+            Ok(None) => Ok(Told::Missing),
+            Ok(Some(row)) if reclamation_step::spelled(row.value.issued_at_millis) != place.issued => Ok(Told::Unreadable),
+            Ok(Some(row)) => Ok(Told::Row { over: is_over(settled_receipt(&row.value), place.watermark), row }),
+            Err(error) if crate::errors::is_of_one_row(&error) => Ok(Told::Unreadable),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn unreferred_receipt(
+        &self, place: &ExpiredReceipt<'_>, row: Identified<ReceiptRecord>,
+    ) -> Result<Told<Identified<ReceiptRecord>, PreparedDelete, Anomaly>> {
+        match self.receipt_is_referred(place.cell, &place.lease.pool, &row.value).await {
+            Ok(true) => Ok(Told::Referred),
+            Ok(false) => Ok(Told::Unreferred(row)),
+            // It may refer to the receipt, so the receipt stays, and it keeps no other receipt of the pool.
+            Err(error) if crate::errors::is_of_one_row(&error) => Ok(Told::Unreadable),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The authority and the sweep tenure, and then the watermark that stands now.
+    async fn standing_receipt(
+        &self, place: &ExpiredReceipt<'_>, row: Identified<ReceiptRecord>,
+    ) -> Result<Told<Identified<ReceiptRecord>, PreparedDelete, Anomaly>> {
+        if !self.pool_sweep_matches_lease(place.cell, place.lease).await? { return Ok(Told::Fenced); }
+        match self.receipt_watermarks().read_identified(&self.receipt_watermark_key(&place.lease.pool)?).await? {
+            Some(current) if is_over(settled_receipt(&row.value), current.value) => Ok(Told::Stands(row)),
+            Some(_) | None => Ok(Told::Fenced),
+        }
     }
 
     /// Whether the database of `receipt` moves now, or the fork that it made is not settled.
@@ -799,17 +813,14 @@ impl ControlRecords {
         delete_limit: usize,
         skip_if_idle: bool,
     ) -> Result<ReceiptReclaimOutcome> {
-        let page_limit = page_limit.min(MAX_RECEIPT_RECLAIM_PAGE);
-        let delete_limit = delete_limit.min(MAX_RECEIPT_RECLAIM_PAGE);
-        if page_limit == 0 || delete_limit == 0 {
+        let page_limit = reclamation_step::bounded(page_limit, MAX_RECEIPT_RECLAIM_PAGE);
+        let delete_limit = reclamation_step::bounded(delete_limit, MAX_RECEIPT_RECLAIM_PAGE);
+        if !reclamation_step::has_room(page_limit, delete_limit) {
             return Ok(ReceiptReclaimOutcome::default());
         }
-        if !self.receipt_authority_matches(cell, authority).await {
-            return Err(Anomaly::from_code(
-                rtdb_store::errors::STORE,
-                "The requested authority epoch is unavailable for pool receipt reclamation",
-            ));
-        }
+        self.require_receipt_authority(
+            cell, authority, "The requested authority epoch is unavailable for pool receipt reclamation",
+        ).await?;
 
         let wm_key = self.receipt_watermark_key(pool)?;
         let required_policy = match advance {
@@ -840,19 +851,8 @@ impl ControlRecords {
             return Ok(ReceiptReclaimOutcome::default());
         };
 
-        if skip_if_idle {
-            let sweep_key = Self::pool_receipt_sweep_key(cell, pool)?;
-            if let Some(existing) = self.pool_receipt_sweeps().read_identified(&sweep_key).await? {
-                let policy_widened = required_policy.is_some_and(|req| {
-                    existing.value.policy_floor.is_none_or(|cur| !cur.covers(req))
-                });
-                if !policy_widened
-                    && is_swept(existing.value.pass.is_some(), existing.value.tenure.authority == authority,
-                        existing.value.swept_watermark_millis, watermark.value)
-                {
-                    return Ok(ReceiptReclaimOutcome::default());
-                }
-            }
+        if skip_if_idle && self.sweep_is_idle(cell, pool, authority, required_policy, watermark.value).await? {
+            return Ok(ReceiptReclaimOutcome::default());
         }
 
         let lease = self
@@ -863,6 +863,28 @@ impl ControlRecords {
         }
         self.sweep_expired_receipts_page(cell, &lease, page_limit, delete_limit)
             .await
+    }
+
+    /// Whether the stored sweep of `pool` came to `watermark` under a policy that covers the `required` one.
+    async fn sweep_is_idle(
+        &self, cell: &Cell, pool: &Pool, authority: Option<Uuid>, required: Option<ValidatedClockBounds>, watermark: i64,
+    ) -> Result<bool> {
+        let key = Self::pool_receipt_sweep_key(cell, pool)?;
+        let Some(existing) = self.pool_receipt_sweeps().read_identified(&key).await? else { return Ok(false) };
+        let row = existing.value;
+        let covered = required.and_then(|required| row.policy_floor.map(|held| held.covers(required)));
+        let widened = reclamation_step::policy_widened(required.is_some(), covered);
+        let swept = is_swept(
+            row.pass.is_some(), row.tenure.authority == authority, row.swept_watermark_millis, watermark,
+        );
+        Ok(reclamation_step::is_idle(widened, swept))
+    }
+}
+
+/// Waits before a claim that lost its `attempt` is tried again.
+async fn pause_claim(attempt: usize) {
+    if let Some(micros) = reclamation_step::pause_after(attempt, DEFAULT_CAS_BUDGET) {
+        tokio::time::sleep(std::time::Duration::from_micros(micros)).await;
     }
 }
 

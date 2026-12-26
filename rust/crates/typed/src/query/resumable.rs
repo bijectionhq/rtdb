@@ -15,6 +15,8 @@
 //!    reads race-free, and [`retained_groups_bytes`] accounts for its exact
 //!    retained memory footprint.
 pub mod equality;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod resumable_step;
 
 use super::{
     Group,
@@ -22,11 +24,17 @@ use super::{
     group_page::{GroupOrder, GroupTerm, sort_complete_groups},
     window::{compare_window_keys, window_nulls_last as nulls_last},
 };
-use crate::{errors::INVALID_PREDICATE, model::Value};
+use crate::{
+    errors::INVALID_PREDICATE,
+    model::Value,
+    planning::{PhysicalStrategy, PlanChoice, PlanDomain, PlanReceipt, RejectedCandidate, RejectionReason, SelectionBasis},
+};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use std::cmp::Ordering;
+
+use resumable_step::SeekRefusal;
 
 /// Maximum base index windows scanned by [`SeekPlan::OrderedSeek`] without
 /// filling a page before emitting a strictly advancing progress continuation.
@@ -102,13 +110,14 @@ impl RunSplitAnchor {
         Self { emitted: 0, behind: empty, run_skip: 0, run_behind: empty }
     }
 
+    fn emitted_after(self, emitted_now: usize) -> Result<usize> {
+        resumable_step::run_total(self.emitted, emitted_now).ok_or_else(|| invalid("Duplicate run emitted count overflowed"))
+    }
+
     /// Advance cleanly to a new sealed right-index continuation boundary with
     /// zero pending suffix replay (`run_skip = 0`).
     pub fn advance_anchored(self, emitted_now: usize, next_behind: PrefixChain) -> Result<Self> {
-        let emitted = self
-            .emitted
-            .checked_add(emitted_now)
-            .ok_or_else(|| invalid("Duplicate run emitted count overflowed"))?;
+        let emitted = self.emitted_after(emitted_now)?;
         Ok(Self { emitted, behind: next_behind, run_skip: 0, run_behind: next_behind })
     }
 
@@ -116,24 +125,18 @@ impl RunSplitAnchor {
     /// anchor (`run_skip` must be `0` before reading the page), preserving
     /// the prior anchor so the next resume replays at most one page.
     pub fn split_after_anchor(self, emitted_now: usize, next_behind: PrefixChain) -> Result<Self> {
-        if self.run_skip != 0 || emitted_now > SIDE_LIMIT {
+        if !resumable_step::replays_one_page(self.run_skip, emitted_now, SIDE_LIMIT) {
             return Err(invalid("Run split exceeded single-page replay bound"));
         }
-        let emitted = self
-            .emitted
-            .checked_add(emitted_now)
-            .ok_or_else(|| invalid("Duplicate run emitted count overflowed"))?;
+        let emitted = self.emitted_after(emitted_now)?;
         Ok(Self { emitted, behind: next_behind, run_skip: emitted_now, run_behind: self.behind })
     }
 
     /// Split inside a settled batched window (whose complete run is strictly
     /// bounded by `SIDE_LIMIT`), retaining exact cumulative prefix evidence.
     pub fn split_in_batch(self, emitted_now: usize, next_behind: PrefixChain) -> Result<Self> {
-        let emitted = self
-            .emitted
-            .checked_add(emitted_now)
-            .ok_or_else(|| invalid("Duplicate run emitted count overflowed"))?;
-        if emitted > SIDE_LIMIT {
+        let emitted = self.emitted_after(emitted_now)?;
+        if resumable_step::within_window(self.emitted, emitted_now, SIDE_LIMIT) != Some(true) {
             return Err(invalid("Batched run split exceeded window bound"));
         }
         Ok(Self {
@@ -277,68 +280,68 @@ pub enum SeekPlan {
     Materialized,
 }
 
+/// The reason that a receipt discloses for a refused seek.
+fn rejection(refusal: SeekRefusal) -> RejectionReason {
+    match refusal {
+        SeekRefusal::Shape => RejectionReason::UnsupportedShape,
+        SeekRefusal::Overflow => RejectionReason::OverflowRequiresCompleteFold,
+        SeekRefusal::EagerBound => RejectionReason::EagerBoundCheckRequired,
+        SeekRefusal::NoIndex => RejectionReason::MissingIndex,
+        SeekRefusal::Order => RejectionReason::OrderNotSatisfied,
+    }
+}
+
+/// The plan `plan` by the strategy `chosen`, with the one alternative that it passed over.
+fn planned(
+    plan: SeekPlan, chosen: PhysicalStrategy, basis: SelectionBasis, other: PhysicalStrategy, reason: RejectionReason,
+) -> PlanChoice<SeekPlan> {
+    PlanChoice {
+        plan,
+        receipt: PlanReceipt::with_rejected(PlanDomain::Group, chosen, basis, [RejectedCandidate::new(other, reason)]),
+    }
+}
+
+/// The dimension that the output is sorted by first: the first declared order term, or else dimension 0 ascending (from
+/// `group_page::compare`'s full-key tiebreak).
+fn first_dimension(order: &[GroupOrder]) -> Option<usize> {
+    let first = order.first();
+    let key = first.and_then(|first| match first.term { GroupTerm::Key(dimension) => Some(dimension), GroupTerm::Measure(_) => None });
+    resumable_step::first_dimension(first.is_some(), key, first.is_some_and(|first| first.descending))
+}
+
+/// The leading free index column that a seek streams, and its output dimension.
+fn seek_lead<'a>(inputs: &SeekInputs<'a>) -> std::result::Result<(&'a SeekColumn, usize), SeekRefusal> {
+    let refusal = resumable_step::shape_refusal(
+        inputs.dimensions.len(), inputs.has_any_of, inputs.has_overflowing_measure, inputs.require_eager_bound_check,
+    );
+    if let Some(refusal) = refusal { return Err(refusal); }
+    let lead = inputs.index_fields.first();
+    if let Some(refusal) = resumable_step::lead_refusal(lead.map(|lead| lead.order_preserving)) { return Err(refusal); }
+    let lead = lead.ok_or(SeekRefusal::NoIndex)?;
+    let dimension = first_dimension(inputs.order).ok_or(SeekRefusal::Order)?;
+    let named = inputs.dimensions.get(dimension);
+    let same_field = named.is_some_and(|(_, field)| *field == lead.field);
+    if !resumable_step::leads_base(named.map(|(relation, _)| *relation), same_field) { return Err(SeekRefusal::Order); }
+    Ok((lead, dimension))
+}
+
 /// Choose between stateless partition-ordered seeks and materialized paging
 /// purely from declarations, returning both the chosen [`SeekPlan`] and its
 /// closed disclosure-safe [`crate::planning::PlanReceipt`].
-pub fn plan_group_seek_with_receipt(inputs: SeekInputs<'_>) -> crate::planning::PlanChoice<SeekPlan> {
-    use crate::planning::{
-        PhysicalStrategy, PlanChoice, PlanDomain, PlanReceipt, RejectedCandidate, RejectionReason,
-        SelectionBasis,
-    };
-
-    let materialized = |reason: RejectionReason| PlanChoice {
-        plan: SeekPlan::Materialized,
-        receipt: PlanReceipt::with_rejected(
-            PlanDomain::Group,
-            PhysicalStrategy::GroupMaterializedFold,
-            SelectionBasis::OnlyLegalCandidate,
-            [RejectedCandidate::new(PhysicalStrategy::GroupOrderedSeek, reason)],
+pub fn plan_group_seek_with_receipt(inputs: SeekInputs<'_>) -> PlanChoice<SeekPlan> {
+    match seek_lead(&inputs) {
+        Err(refusal) => planned(
+            SeekPlan::Materialized, PhysicalStrategy::GroupMaterializedFold, SelectionBasis::OnlyLegalCandidate,
+            PhysicalStrategy::GroupOrderedSeek, rejection(refusal),
         ),
-    };
-
-    if inputs.dimensions.is_empty() || inputs.has_any_of {
-        return materialized(RejectionReason::UnsupportedShape);
-    }
-    if inputs.has_overflowing_measure {
-        return materialized(RejectionReason::OverflowRequiresCompleteFold);
-    }
-    if inputs.require_eager_bound_check {
-        return materialized(RejectionReason::EagerBoundCheckRequired);
-    }
-    let Some(lead) = inputs.index_fields.first() else {
-        return materialized(RejectionReason::MissingIndex);
-    };
-    if !lead.order_preserving {
-        return materialized(RejectionReason::OrderNotSatisfied);
-    }
-
-    // The effective first sort term is the first declared order term, or else
-    // dimension 0 ascending (from `group_page::compare`'s full-key tiebreak).
-    let first = inputs.order.first().copied().unwrap_or(GroupOrder {
-        term: GroupTerm::Key(0),
-        descending: false,
-    });
-    let GroupOrder { term: GroupTerm::Key(dimension), descending: false } = first else {
-        return materialized(RejectionReason::OrderNotSatisfied);
-    };
-    if inputs.dimensions.get(dimension).copied() != Some((0, lead.field.as_str())) {
-        return materialized(RejectionReason::OrderNotSatisfied);
-    }
-
-    PlanChoice {
-        plan: SeekPlan::OrderedSeek {
-            field: lead.field.clone(),
-            dimension,
-            null_phase_after: lead.nullable && !inputs.lead_excludes_null,
-        },
-        receipt: PlanReceipt::with_rejected(
-            PlanDomain::Group,
-            PhysicalStrategy::GroupOrderedSeek,
-            SelectionBasis::DeclarativePreference,
-            [RejectedCandidate::new(
-                PhysicalStrategy::GroupMaterializedFold,
-                RejectionReason::HigherEstimatedCost,
-            )],
+        Ok((lead, dimension)) => planned(
+            SeekPlan::OrderedSeek {
+                field: lead.field.clone(),
+                dimension,
+                null_phase_after: resumable_step::null_pass(lead.nullable, inputs.lead_excludes_null),
+            },
+            PhysicalStrategy::GroupOrderedSeek, SelectionBasis::DeclarativePreference,
+            PhysicalStrategy::GroupMaterializedFold, RejectionReason::HigherEstimatedCost,
         ),
     }
 }
@@ -387,6 +390,8 @@ fn invalid(detail: &'static str) -> Anomaly {
     Anomaly::from_code(INVALID_PREDICATE, detail)
 }
 
+fn stale() -> Anomaly { invalid("Stale group continuation") }
+
 impl OrderedGroups {
     /// Validate arity and key uniqueness, then sort into total order.
     pub fn new(groups: Vec<Group>, width: (usize, usize), order: Vec<GroupOrder>) -> Result<Self> {
@@ -424,27 +429,25 @@ impl OrderedGroups {
         retained_groups_bytes(&self.groups, &self.order)
     }
 
+    /// Where the group with exactly the key `after` stands.
+    fn found(&self, after: &[Value]) -> Option<usize> {
+        if resumable_step::sorted_by_key(self.order.len()) {
+            // Groups are sorted purely by `key` ascending with `nulls_last`.
+            return self.groups.binary_search_by(|group| compare_group_keys(&group.key, after)).ok();
+        }
+        self.groups.iter().position(|group| compare_group_keys(&group.key, after).is_eq())
+    }
+
     /// First index strictly after `after`, or `0` when `after` is `None`.
     /// Refuses with `INVALID_PREDICATE` when `after` is absent from the snapshot.
     pub fn start_after(&self, after: Option<&[Value]>) -> Result<usize> {
         let Some(after) = after else {
             return Ok(0);
         };
-        if after.len() != self.width.0 {
-            return Err(invalid("Stale group continuation"));
+        if !resumable_step::key_fits(after.len(), self.width.0) {
+            return Err(stale());
         }
-        let found = if self.order.is_empty() {
-            // Groups are sorted purely by `key` ascending with `nulls_last`.
-            self.groups
-                .binary_search_by(|group| compare_group_keys(&group.key, after))
-                .ok()
-        } else {
-            self.groups
-                .iter()
-                .position(|group| compare_group_keys(&group.key, after).is_eq())
-        };
-        let index = found.ok_or_else(|| invalid("Stale group continuation"))?;
-        Ok(index + 1)
+        resumable_step::next_start(self.found(after), self.groups.len()).ok_or_else(stale)
     }
 
     /// Borrow all remaining groups strictly after `after`. Callers that apply a
@@ -452,18 +455,18 @@ impl OrderedGroups {
     /// would exceed the bound after emitting at least one group.
     pub fn tail_after(&self, after: Option<&[Value]>) -> Result<&[Group]> {
         let start = self.start_after(after)?;
-        self.groups.get(start..).ok_or_else(|| invalid("Stale group continuation"))
+        self.groups.get(start..).ok_or_else(stale)
     }
 
     /// Borrow up to `size` groups strictly after `after`, with the exact resume
     /// key while later groups remain.
     pub fn page(&self, after: Option<&[Value]>, size: usize) -> Result<GroupSlice<'_>> {
-        if size == 0 {
-            return Err(invalid("A group page holds at least one group"));
-        }
+        let empty = || invalid("A group page holds at least one group");
+        resumable_step::page_length(size, 0).ok_or_else(empty)?;
         let tail = self.tail_after(after)?;
-        let groups = tail.get(..size).unwrap_or(tail);
-        let resume = if groups.len() < tail.len() { groups.last().map(|group| group.key.clone()) } else { None };
+        let taken = resumable_step::page_length(size, tail.len()).ok_or_else(empty)?;
+        let groups = tail.get(..taken).ok_or_else(stale)?;
+        let resume = if resumable_step::page_resumes(taken, tail.len()) { groups.last().map(|group| group.key.clone()) } else { None };
         Ok(GroupSlice { groups, resume })
     }
 }
@@ -492,7 +495,7 @@ pub fn checked_retained_groups_bytes(groups: &[Group], order: &[GroupOrder]) -> 
 
 /// Exact retained memory footprint of an [`OrderedGroups`] snapshot.
 pub fn retained_groups_bytes(groups: &[Group], order: &[GroupOrder]) -> u64 {
-    checked_retained_groups_bytes(groups, order).unwrap_or(u64::MAX)
+    resumable_step::charged_bytes(checked_retained_groups_bytes(groups, order).ok())
 }
 
 #[cfg(test)]

@@ -17,6 +17,10 @@ use vstd::prelude::*;
 use crate::framing::{half, half_binds, word};
 use crate::{big_endian, framing::Framing, record_field};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[path = "codec/codec_step.rs"]
+mod codec_step;
+
 /// Why bytes are not a record. It names no byte of a field.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
@@ -415,7 +419,7 @@ impl CanonicalCodec for () {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Committed for bool {
     fn commit(&self, out: &mut Framing) {
-        out.tag(if *self { 1 } else { 0 });
+        out.tag(codec_step::truth_tag(*self));
         #[cfg(verus_keep_ghost)]
         proof! { appended(old(out)@, seq![if *self { 1u8 } else { 0u8 }], out@); }
     }
@@ -451,7 +455,7 @@ impl CanonicalCodec for bool {
 impl Committed for u16 {
     fn commit(&self, out: &mut Framing) {
         let n = *self;
-        let encoded = [(n >> 8u16) as u8, n as u8];
+        let encoded = [codec_step::first_byte(n), codec_step::last_byte(n)];
         #[cfg(verus_keep_ghost)]
         proof! { assert(encoded@ =~= quarter(n)); }
         out.fixed(&encoded);
@@ -463,7 +467,7 @@ impl Committed for u16 {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CanonicalCodec for u16 {
     fn restore(bytes: &[u8]) -> Result<(Self, &[u8]), ImageError> {
-        if bytes.len() < 2 {
+        if !codec_step::holds(bytes.len(), 2) {
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert forall|value: u16, rest: Seq<u8>| value.fits() implies #[trigger] value.ahead(rest) != bytes@ by {
@@ -475,7 +479,7 @@ impl CanonicalCodec for u16 {
         }
         let (head, rest) = bytes.split_at(2);
         let (a, b) = (head[0], head[1]);
-        let n = (a as u16) << 8u16 | b as u16;
+        let n = codec_step::quarter_of(a, b);
         #[cfg(verus_keep_ghost)]
         proof! {
             assert((n >> 8u16) as u8 == a && n as u8 == b) by (bit_vector)
@@ -498,7 +502,7 @@ impl Committed for u32 {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CanonicalCodec for u32 {
     fn restore(bytes: &[u8]) -> Result<(Self, &[u8]), ImageError> {
-        if bytes.len() < 4 {
+        if !codec_step::holds(bytes.len(), 4) {
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert forall|value: u32, rest: Seq<u8>| value.fits() implies #[trigger] value.ahead(rest) != bytes@ by {
@@ -551,7 +555,7 @@ impl CanonicalCodec for u64 {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Committed for i64 {
-    fn commit(&self, out: &mut Framing) { (*self as u64).commit(out) }
+    fn commit(&self, out: &mut Framing) { codec_step::unsigned(*self).commit(out) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -561,7 +565,7 @@ impl CanonicalCodec for i64 {
             Ok((n, rest)) => {
                 #[cfg(verus_keep_ghost)]
                 proof! { assert((n as i64) as u64 == n) by (bit_vector); }
-                Ok((n as i64, rest))
+                Ok((codec_step::signed(n), rest))
             }
             Err(error) => {
                 #[cfg(verus_keep_ghost)]
@@ -581,10 +585,10 @@ impl CanonicalCodec for i64 {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Committed for u128 {
     fn commit(&self, out: &mut Framing) {
-        ((*self >> 64u128) as u64).commit(out);
+        codec_step::high_word(*self).commit(out);
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost high = out@; }
-        (*self as u64).commit(out);
+        codec_step::low_word(*self).commit(out);
         #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|rest: Seq<u8>| #[trigger] (out@ + rest) == old(out)@ + self.ahead(rest) by {
@@ -599,7 +603,7 @@ impl CanonicalCodec for u128 {
     fn restore(bytes: &[u8]) -> Result<(Self, &[u8]), ImageError> {
         match Pair::<u64, u64>::restore(bytes) {
             Ok((Pair(high, low), rest)) => {
-                let n = (high as u128) << 64u128 | low as u128;
+                let n = codec_step::joined(high, low);
                 #[cfg(verus_keep_ghost)]
                 proof! {
                     reveal(Pair::__ahead);
@@ -637,7 +641,7 @@ impl<const N: usize> Committed for [u8; N] {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<const N: usize> CanonicalCodec for [u8; N] {
     fn restore(bytes: &[u8]) -> Result<(Self, &[u8]), ImageError> {
-        if bytes.len() >= N {
+        if codec_step::holds(bytes.len(), N) {
             let (head, rest) = bytes.split_at(N);
             if let Some(held) = record_field::fixed::<N>(head) {
                 #[cfg(verus_keep_ghost)]
