@@ -3,9 +3,40 @@ use crate::admission_step::{
     wkb_max_bytes, work_release, work_take,
 };
 use crate::arc_step::{ortho_axis_slot, ring_edges_adjacent, ring_next_vertex, shift_clamp};
+use crate::time_step::{fresh_pair, intersection, offsets, overlaps};
 use vstd::prelude::*;
 
 verus! {
+
+/// Any common instant survives pruning by every hull enclosing the second motion.
+/// The endpoints used for refinement are inside both motions, including a singleton contact.
+fn encounter_time_cover(a: [i64; 2], b: [i64; 2], hull: [i64; 2], instant: i64)
+    requires
+        a@[0] <= a@[1],
+        hull@[0] <= b@[0] <= b@[1] <= hull@[1],
+{
+    let (start, end) = intersection(a, b);
+    let retained = overlaps(a, b);
+    let visited = overlaps(hull, a);
+    assert(retained <==> start <= end);
+    assert(retained ==> visited);
+    assert((start <= instant <= end) <==>
+        (a@[0] <= instant <= a@[1] && b@[0] <= instant <= b@[1]));
+    if retained {
+        let (elapsed, duration) = offsets(a[0], a[1], end);
+        let (first, span) = offsets(b[0], b[1], start);
+        assert(0 <= elapsed <= duration && 0 <= first <= span);
+    }
+}
+
+/// Recording the first visit excludes both a second seam hit and the reverse pair.
+fn encounter_pair_once(i: usize, j: usize, seen: usize, a: usize, b: usize) {
+    if fresh_pair(i, j, seen, a, b) {
+        let duplicate = fresh_pair(i, j, i, a, b);
+        let reverse = fresh_pair(j, i, seen, b, a);
+        assert(!duplicate && !reverse && a != b);
+    }
+}
 
 /// A higher tolerance is needed exactly when the kept count would exceed the allowance.
 /// Its rank is a valid index in the sorted interior points, even when no slots remain.

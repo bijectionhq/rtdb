@@ -30446,6 +30446,10 @@
         "rtdb_geometry::cells::id::next_level": "rust/crates/geometry/src/cells/id.rs",
         "rtdb_geometry::cells::id::one_of_a_level": "rust/crates/geometry/src/cells/id.rs",
         "rtdb_geometry::cells::id::quarter": "rust/crates/geometry/src/cells/id.rs",
+        "rtdb_geometry::encounters::time_step::fresh_pair": "rust/crates/geometry/src/encounters/time_step.rs",
+        "rtdb_geometry::encounters::time_step::intersection": "rust/crates/geometry/src/encounters/time_step.rs",
+        "rtdb_geometry::encounters::time_step::offsets": "rust/crates/geometry/src/encounters/time_step.rs",
+        "rtdb_geometry::encounters::time_step::overlaps": "rust/crates/geometry/src/encounters/time_step.rs",
         "rtdb_geometry::float::at_most": "rust/crates/geometry/src/float.rs",
         "rtdb_geometry::float::greatest": "rust/crates/geometry/src/float.rs",
         "rtdb_geometry::float::in_order": "rust/crates/geometry/src/float.rs",
@@ -30873,6 +30877,30 @@
           "file": "rust/crates/geometry/src/predicates/answers.rs",
           "find": "!at_most(a, GREATEST)",
           "replace": "!at_most(a, a)"
+        },
+        "encounter_epoch_origin": {
+          "function": "rtdb_geometry::encounters::time_step::offsets",
+          "file": "rust/crates/geometry/src/encounters/time_step.rs",
+          "find": "time as i128 - from as i128",
+          "replace": "time as i128 - to as i128"
+        },
+        "encounter_early_start": {
+          "function": "rtdb_geometry::encounters::time_step::intersection",
+          "file": "rust/crates/geometry/src/encounters/time_step.rs",
+          "find": "if a[0] > b[0]",
+          "replace": "if a[0] < b[0]"
+        },
+        "encounter_endpoint_pruned": {
+          "function": "rtdb_geometry::encounters::time_step::overlaps",
+          "file": "rust/crates/geometry/src/encounters/time_step.rs",
+          "find": "a[0] <= b[1] && b[0] <= a[1]",
+          "replace": "a[0] < b[1] && b[0] <= a[1]"
+        },
+        "encounter_seam_duplicate": {
+          "function": "rtdb_geometry::encounters::time_step::fresh_pair",
+          "file": "rust/crates/geometry/src/encounters/time_step.rs",
+          "find": "other > index && seen != index",
+          "replace": "other > index && seen != other"
         },
         "resource_path_separator": {
           "function": "rtdb_geometry::admission_step::resource_char",

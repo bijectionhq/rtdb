@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/geometry/src/lib.rs",
     "rust/crates/geometry/src/operations.rs",
+    "rust/crates/geometry/src/encounters.rs",
     "rust/crates/geometry/src/arcs.rs",
     "rust/crates/geometry/src/trajectory/simplify.rs"
   ],
@@ -17,9 +18,17 @@
     "--verify-module",
     "arc_step",
     "--verify-module",
+    "time_step",
+    "--verify-module",
     "laws"
   ],
   "required_functions": {
+    "proof::time_step::offsets": "rust/crates/geometry/src/encounters/time_step.rs",
+    "proof::time_step::intersection": "rust/crates/geometry/src/encounters/time_step.rs",
+    "proof::time_step::overlaps": "rust/crates/geometry/src/encounters/time_step.rs",
+    "proof::time_step::fresh_pair": "rust/crates/geometry/src/encounters/time_step.rs",
+    "proof::laws::encounter_time_cover": "verification/verus/w7_geometry_steps/laws.rs",
+    "proof::laws::encounter_pair_once": "verification/verus/w7_geometry_steps/laws.rs",
     "proof::admission_step::resource_char": "rust/crates/geometry/src/admission_step.rs",
     "proof::admission_step::resource_name": "rust/crates/geometry/src/admission_step.rs",
     "proof::admission_step::digest_char": "rust/crates/geometry/src/admission_step.rs",
@@ -73,6 +82,74 @@
     "proof::laws::consecutive_ring_edges_are_adjacent": "verification/verus/w7_geometry_steps/laws.rs"
   },
   "controls": {
+    "encounter_epoch_origin": {
+      "defect": "The relative time uses the end of the motion as its origin.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/time_step.rs",
+          "find": "time as i128 - from as i128",
+          "replace": "time as i128 - to as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/time_step.rs",
+          "function": "offsets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "encounter_early_start": {
+      "defect": "Refinement starts before the second motion begins.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/time_step.rs",
+          "find": "if a[0] > b[0]",
+          "replace": "if a[0] < b[0]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/time_step.rs",
+          "function": "intersection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "encounter_endpoint_pruned": {
+      "defect": "A contact at a shared endpoint is pruned.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/time_step.rs",
+          "find": "a[0] <= b[1] && b[0] <= a[1]",
+          "replace": "a[0] < b[1] && b[0] <= a[1]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/time_step.rs",
+          "function": "overlaps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "encounter_seam_duplicate": {
+      "defect": "A second box for one motion can select the same pair again.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/time_step.rs",
+          "find": "other > index && seen != index",
+          "replace": "other > index && seen != other"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/time_step.rs",
+          "function": "fresh_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "resource_path_separator": {
       "defect": "A directory separator can appear inside a resource name.",
       "mutate": [

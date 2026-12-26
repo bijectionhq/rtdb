@@ -6,6 +6,9 @@ mod admission_step;
 #[path = "../../../rust/crates/geometry/src/arcs/arc_step.rs"]
 mod arc_step;
 
+#[path = "../../../rust/crates/geometry/src/encounters/time_step.rs"]
+mod time_step;
+
 mod laws;
 
 fn main() {}

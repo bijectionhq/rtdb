@@ -9,6 +9,8 @@ use crate::{
 };
 
 pub mod geodesic;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod time_step;
 
 /// One declared separation model governs candidate dilation and refinement.
 /// The geodesic model follows native great elliptic arc motion; the
@@ -157,11 +159,11 @@ impl Motion {
     }
 
     fn at(&self, time: i64) -> Pos {
-        let fraction = if self.from == self.to {
+        let (elapsed, duration) = time_step::offsets(self.from, self.to, time);
+        let fraction = if duration == 0 {
             0.0
         } else {
-            (i128::from(time) - i128::from(self.from)) as f64
-                / (i128::from(self.to) - i128::from(self.from)) as f64
+            elapsed as f64 / duration as f64
         };
         crate::trajectory::position_at(self.points[0], self.points[1], fraction)
     }
@@ -187,8 +189,7 @@ pub fn refine(
     left.validate()?;
     right.validate()?;
     metric.validate()?;
-    let from = left.from.max(right.from);
-    let to = left.to.min(right.to);
+    let (from, to) = time_step::intersection([left.from, left.to], [right.from, right.to]);
     if from > to {
         return Ok(AlignedEncounters {
             from,
@@ -295,15 +296,11 @@ pub fn candidates(
         for bbox in path_boxes(motion.points, longitude_padding, latitude_padding) {
             let exceeded = tree.search_filtered(
                 &bbox,
-                &mut |node| hulls[node][0] <= motion.to && motion.from <= hulls[node][1],
+                &mut |node| time_step::overlaps(hulls[node], [motion.from, motion.to]),
                 &mut |leaf| {
                     let other = owners[leaf];
-                    if other > index
-                        && seen_from[other] != index
-                        && motions[other].group != motion.group
-                        && motion.from <= motions[other].to
-                        && motions[other].from <= motion.to
-                    {
+                    if time_step::fresh_pair(index, other, seen_from[other], motion.group, motions[other].group)
+                        && time_step::overlaps([motion.from, motion.to], [motions[other].from, motions[other].to]) {
                         seen_from[other] = index;
                         selected.push((index, other));
                     }
@@ -410,6 +407,22 @@ pub fn intervals(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_endpoint_yields_one_pair_across_the_seam() -> anyhow::Result<()> {
+        let motions = [
+            Motion { from: i64::MIN, to: 0, group: 0, points: [[179.0, 0.0], [180.0, 0.0]] },
+            Motion { from: 0, to: i64::MAX, group: 1, points: [[-180.0, 0.0], [-179.0, 0.0]] },
+            Motion { from: 1, to: 2, group: 1, points: [[-180.0, 0.0]; 2] },
+        ];
+        let metric = Metric::LinearGeodesic { within_m: 1.0 };
+        let mut work = GeometryWork::default();
+        assert_eq!(candidates(&motions, &metric, 1, &mut work)?, vec![(0, 1)]);
+        let answer = refine(&motions[0], &motions[1], &metric, &mut work)?;
+        assert_eq!((answer.from, answer.to), (0, 0));
+        assert!(!answer.intervals.is_empty());
+        Ok(())
+    }
 
     #[test]
     fn refinement_aligns_exact_epoch_differences_and_keeps_overlap_anchors() -> anyhow::Result<()> {
