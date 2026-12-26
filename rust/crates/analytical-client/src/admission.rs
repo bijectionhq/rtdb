@@ -105,21 +105,21 @@ fn resume(keyset: wire::Keyset) -> Result<TypedKeyset, ReadError> {
 
 /// A page can end early without a row, but its storage key and optional valid time must advance.
 fn primary_keyset_strictly_advances(previous: Option<&TypedKeyset>, next: &TypedKeyset) -> Result<(), ReadError> {
-    fn position(cursor: &TypedKeyset) -> Result<(&[u8], Option<i64>), ReadError> {
+    use reply_step::Progress;
+
+    fn position(cursor: &TypedKeyset) -> reply_step::Cursor<'_> {
         reply_step::cursor_position(
             cursor.values.len(),
             cursor.values.first().map(TypedValue::scalar),
             cursor.values.get(1).map(TypedValue::scalar),
-        ).ok_or(Protocol("malformed PrimaryRows resume keyset"))
+        )
     }
-    let next = position(next)?;
-    if let Some(previous) = previous {
-        let previous = position(previous)?;
-        if !reply_step::advances(previous.0, next.0, previous.1, next.1) {
-            return Err(Protocol("PrimaryRows resume cursor did not advance"));
-        }
+
+    match reply_step::progress(previous.map(position), position(next)) {
+        Progress::Malformed => Err(Protocol("malformed PrimaryRows resume keyset")),
+        Progress::Stalled => Err(Protocol("PrimaryRows resume cursor did not advance")),
+        Progress::Forward => Ok(()),
     }
-    Ok(())
 }
 
 #[cfg(test)]

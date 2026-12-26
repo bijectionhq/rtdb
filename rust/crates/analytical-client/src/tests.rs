@@ -276,6 +276,22 @@ fn reissuing_a_resume_preserves_the_exact_keyset_and_rejects_payload_aliases() {
 }
 
 #[test]
+fn an_invalid_predecessor_cannot_restart_a_scan_at_the_first_cursor() {
+    let next = TypedKeyset { values: vec![TypedValue::Binary(vec![1])] };
+    let mut page = page(Base(3));
+    rows(&mut page).resume = Some((&next).into());
+    let bytes = reply(Outcome::Page(page));
+    let mut read = request();
+    assert_eq!(read.admit_reply(bytes.clone()).unwrap().answer.resume, Some(next.clone()));
+    for values in [vec![], vec![TypedValue::Binary(vec![])], vec![TypedValue::Id(vec![0])]] {
+        read.primary_rows.after = Some(TypedKeyset { values });
+        assert_eq!(read.admit_reply(bytes.clone()), Err(ReadError::Protocol("malformed PrimaryRows resume keyset")));
+    }
+    read.primary_rows.after = Some(next);
+    assert_eq!(read.admit_reply(bytes), Err(ReadError::Protocol("PrimaryRows resume cursor did not advance")));
+}
+
+#[test]
 fn an_empty_window_can_advance_by_time_but_cannot_repeat_or_change_key_shape() {
     let cursor = |start: Option<i64>| {
         let mut values = vec![TypedValue::Binary(vec![1])];

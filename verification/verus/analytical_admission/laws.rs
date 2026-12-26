@@ -1,5 +1,6 @@
 use crate::{lex, reply_step::{Envelope, Evidence, Selection, advances, envelope, page_evidence, select_cut}};
 use crate::{custody_observation::{Sent, observed}, refusal_step::read_dependency};
+use crate::reply_step::{Cursor, progress};
 use crate::request_step::{CursorTerm, Scalar, required_features, same_scalar, write_term};
 use crate::refusal_step::{Cause, ReadError, diagnose, status, PAGE_BYTES, MESSAGE_SIZE};
 use crate::error::{IncorrectKind, Kind, LimitKind};
@@ -116,12 +117,12 @@ fn resume_round_trip(key: &[u8], start: Option<i64>) {
         Some(time) => (2usize, Some(write_term(CursorTerm::Start(time)))),
     };
     let opened = crate::reply_step::cursor_position(arity, Some(first), second);
-    assert(opened == if key@.len() > 0 { Some((key, start)) } else { None });
+    assert(opened == if key@.len() > 0 { Cursor::Key(key, start) } else { Cursor::Malformed });
 }
 
 /// M59. Reissuing an accepted continuation preserves both oneof tags and the exact field count.
 fn resume_reencodes<'a>(arity: usize, first: Option<Scalar<'a>>, second: Option<Scalar<'a>>) {
-    if let Some((key, start)) = crate::reply_step::cursor_position(arity, first, second) {
+    if let Cursor::Key(key, start) = crate::reply_step::cursor_position(arity, first, second) {
         let head = write_term(CursorTerm::Key(key));
         assert(first == Some(head));
         match start {
@@ -134,14 +135,34 @@ fn resume_reencodes<'a>(arity: usize, first: Option<Scalar<'a>>, second: Option<
     }
 }
 
+/// M59. Reissuing a cursor as the predecessor can never turn its replay into a first step.
+fn reissued_cursor_cannot_restart(key: &[u8], start: Option<i64>) {
+    let first = write_term(CursorTerm::Key(key));
+    let (arity, second) = match start {
+        None => (1usize, None),
+        Some(time) => (2usize, Some(write_term(CursorTerm::Start(time)))),
+    };
+    let opened = crate::reply_step::cursor_position(arity, Some(first), second);
+    let initial = progress(None, opened);
+    let replay = progress(Some(opened), opened);
+    let malformed = progress(Some(Cursor::Malformed), opened);
+    proof! { lex::order(key@, key@); }
+    assert(initial is Forward <==> key@.len() > 0);
+    assert(replay is Stalled <==> key@.len() > 0);
+    assert(replay is Malformed <==> key@.len() == 0);
+    assert(malformed is Malformed);
+}
+
 /// The next page has the same number of terms even when its key differs.
 fn resume_preserves_shape(a: &[u8], b: &[u8], x: Option<i64>, y: Option<i64>, n: usize, m: usize) {
     let left_time = match x { None => None, Some(t) => Some(Scalar::TimestampMicros(t)) };
     let right_time = match y { None => None, Some(t) => Some(Scalar::TimestampMicros(t)) };
     let old = crate::reply_step::cursor_position(n, Some(Scalar::Binary(a)), left_time);
     let new = crate::reply_step::cursor_position(m, Some(Scalar::Binary(b)), right_time);
-    if let (Some(left), Some(right)) = (old, new) {
-        let forward = advances(left.0, right.0, left.1, right.1);
+    let step = progress(Some(old), new);
+    if let (Cursor::Key(left, start), Cursor::Key(right, end)) = (old, new) {
+        let forward = advances(left, right, start, end);
+        assert(step is Forward <==> forward);
         proof! { lex::order(a@, b@); }
         assert(forward ==> n == m && (n == 1 || n == 2));
         assert(forward && a@ == b@ ==> n == 2);

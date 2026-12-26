@@ -39,6 +39,8 @@
     "proof::refusal_step::single_log_owner": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
     "proof::refusal_step::smaller_page": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
     "proof::refusal_step::ReadError::page_size_exceeded": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "proof::reply_step::progress": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "proof::laws::reissued_cursor_cannot_restart": "verification/verus/analytical_admission/laws.rs",
     "proof::reply_step::cursor_position": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::laws::exact_identity": "verification/verus/analytical_admission/laws.rs",
     "proof::reply_step::same_database": "rust/crates/analytical-client/src/admission/reply_step.rs",
@@ -60,6 +62,16 @@
       "defect": "A proxied storage work refusal invites a smaller page.",
       "mutate": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","find":"Kind::Incorrect(IncorrectKind::RowPageUnbounded) => Status::RowPageUnbounded,","replace":"Kind::Incorrect(IncorrectKind::RowPageUnbounded) => Status::MessageSize,"}],
       "expect": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","function":"status","category":"postcondition not satisfied"}]
+    },
+    "invalid_predecessor_restarts_scan": {
+      "defect": "A malformed previous keyset is treated as an absent predecessor.",
+      "mutate": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","find":"Some(Cursor::Malformed) => Progress::Malformed,","replace":"Some(Cursor::Malformed) => Progress::Forward,"}],
+      "expect": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","function":"progress","category":"postcondition not satisfied"}]
+    },
+    "resume_reuses_old_time": {
+      "defect": "A resumed page compares the previous time against itself.",
+      "mutate": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","find":"if advances(old, key, start, time)","replace":"if advances(old, key, start, start)"}],
+      "expect": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","function":"progress","category":"postcondition not satisfied"}]
     },
     "identifier_as_cursor_key": {
       "defect": "A binary key can be replaced by an identifier with the same bytes.",
@@ -670,8 +682,8 @@
       "mutate": [
         {
           "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
-          "find": "Some((bytes, start))",
-          "replace": "Some((bytes, None))"
+          "find": "Cursor::Key(bytes, start)",
+          "replace": "Cursor::Key(bytes, None)"
         }
       ],
       "expect": [

@@ -202,13 +202,22 @@ pub(super) fn answer<T>(witnessed: bool, rows: Option<Rows<T>>) -> Answer<T> {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn strictly_later(
+    old_key: Seq<u8>, new_key: Seq<u8>, previous: Option<i64>, next: Option<i64>,
+) -> bool {
+    match (previous, next) {
+        (None, None) => lex::before(old_key, new_key),
+        (Some(a), Some(b)) => lex::before(old_key, new_key) || (old_key == new_key && b > a),
+        _ => false,
+    }
+}
+}
+
 /// The byte order comes from the storage keys. Only equal keys compare their valid times.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> match (previous, next) {
-        (None, None) => lex::before(old_key@, new_key@),
-        (Some(a), Some(b)) => lex::before(old_key@, new_key@) || (old_key@ == new_key@ && b > a),
-        _ => false,
-    },
+    ensures out <==> strictly_later(old_key@, new_key@, previous, next),
 ))]
 pub(super) fn advances(old_key: &[u8], new_key: &[u8], previous: Option<i64>, next: Option<i64>) -> bool {
     let order = lex::compare(old_key, new_key);
@@ -242,32 +251,68 @@ fn cursor_shape(arity: usize, length: usize, timed: bool) -> bool {
     length != 0 && arity == expected
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Cursor<'a> {
+    Malformed,
+    Key(&'a [u8], Option<i64>),
+}
+
 /// Only a nonempty binary key, optionally followed by one valid time, can resume a page.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Some <==> (first matches Some(Scalar::Binary(bytes)) && bytes@.len() > 0)
+        out is Key <==> (first matches Some(Scalar::Binary(bytes)) && bytes@.len() > 0)
             && ((arity == 1 && second is None)
                 || (arity == 2 && (second matches Some(Scalar::TimestampMicros(_))))),
-        out matches Some(pair) ==> first == Some(Scalar::Binary(pair.0))
-            && second == match pair.1 {
+        out matches Cursor::Key(key, time) ==> first == Some(Scalar::Binary(key))
+            && second == match time {
                 None => None,
                 Some(start) => Some(Scalar::TimestampMicros(start)),
             },
 ))]
 pub(super) fn cursor_position<'a>(
     arity: usize, first: Option<Scalar<'a>>, second: Option<Scalar<'a>>,
-) -> Option<(&'a [u8], Option<i64>)> {
+) -> Cursor<'a> {
     let bytes = match first {
         Some(Scalar::Binary(bytes)) => bytes,
-        _ => return None,
+        _ => return Cursor::Malformed,
     };
     let start = match second {
         Some(Scalar::TimestampMicros(time)) => Some(time),
         None => None,
-        _ => return None,
+        _ => return Cursor::Malformed,
     };
     if !cursor_shape(arity, bytes.len(), start.is_some()) {
-        return None;
+        return Cursor::Malformed;
     }
-    Some((bytes, start))
+    Cursor::Key(bytes, start)
+}
+
+pub(super) enum Progress {
+    Malformed,
+    Stalled,
+    Forward,
+}
+
+/// Only an absent predecessor starts a scan. A malformed predecessor cannot reset progress.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Malformed <==> next is Malformed || previous == Some(Cursor::Malformed),
+        out is Forward <==> match (previous, next) {
+            (None, Cursor::Key(_, _)) => true,
+            (Some(Cursor::Key(a, x)), Cursor::Key(b, y)) => strictly_later(a@, b@, x, y),
+            _ => false,
+        },
+))]
+pub(super) fn progress(previous: Option<Cursor<'_>>, next: Cursor<'_>) -> Progress {
+    let (key, time) = match next {
+        Cursor::Malformed => return Progress::Malformed,
+        Cursor::Key(key, time) => (key, time),
+    };
+    match previous {
+        None => Progress::Forward,
+        Some(Cursor::Malformed) => Progress::Malformed,
+        Some(Cursor::Key(old, start)) => {
+            if advances(old, key, start, time) { Progress::Forward } else { Progress::Stalled }
+        }
+    }
 }
