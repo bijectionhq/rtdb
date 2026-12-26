@@ -6,6 +6,19 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Both coordinates point into the submitted request. Losing either preserves the other.
+fn binding_refusal_coordinates(mutation: usize, reference: usize) {
+    let pair = submit_refusal_step::binding_coordinates(mutation, reference);
+    assert(pair.0 is None <==> mutation as int > u32::MAX as int);
+    assert(pair.1 is None <==> reference as int > u32::MAX as int);
+    if let Some(at) = pair.0 {
+        assert(at as int == mutation as int);
+    }
+    if let Some(at) = pair.1 {
+        assert(at as int == reference as int);
+    }
+}
+
 /// An encodable refusal always names its actual operation, irrespective of how a missing ordinal is reported.
 fn refusal_ordinal_round_trip(index: usize) {
     let history = submit_refusal_step::named(index, Unnamed::History);

@@ -445,8 +445,10 @@
         "rtdb_adapter_api::typed::submit::submit_step::units_fit": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
         "rtdb_adapter_api::typed::submit::submit_step::valid_start": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
         "rtdb_adapter_api::typed::submit::submit_step::vector_dims": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+        "rtdb_adapter_api::typed::submit_refusal::submit_refusal_step::binding_coordinates": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
         "rtdb_adapter_api::typed::submit_refusal::submit_refusal_step::named": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
         "rtdb_adapter_api::typed::submit_refusal::submit_refusal_step::ordinal": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
+        "rtdb_adapter_api::typed::submit_refusal::submit_refusal_step::report": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
         "rtdb_adapter_api::typed::total_frame::fields": "rust/crates/adapter-api/src/typed/total_frame.rs",
         "rtdb_adapter_api::typed::total_frame::read": "rust/crates/adapter-api/src/typed/total_frame.rs",
         "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::bounded_product": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
@@ -3498,6 +3500,20 @@
           "file": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
           "find": "        Ok(key) => Some(key),\n",
           "replace": "        Ok(_) => None,\n"
+        },
+        "w24_c09_binding_ordinals": {
+          "function": "rtdb_adapter_api::typed::submit_refusal::submit_refusal_step::binding_coordinates",
+          "file": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
+          "find": "(ordinal(mutation), ordinal(reference))",
+          "replace": "(ordinal(mutation), ordinal(mutation))",
+          "defect": "Disclose the mutation ordinal twice in the binding refusal."
+        },
+        "w24_c09_unread_descendant": {
+          "function": "rtdb_adapter_api::typed::submit_refusal::submit_refusal_step::report",
+          "file": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
+          "find": "Gap::UnreadDescendant => Report::Busy",
+          "replace": "Gap::UnreadDescendant => Report::IncompleteHistory",
+          "defect": "Treat an unresolved descendant as an incomplete history."
         },
         "zero_retirement_opener": {
           "function": "rtdb_adapter_api::evidence::floors::admission_step::opener",

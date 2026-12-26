@@ -897,6 +897,7 @@ rust/crates/adapter-api/src/typed/submit.rs	submit_to_wire	shell	certified: same
 rust/crates/adapter-api/src/typed/submit.rs	table_op	shell	maps each definition operation to its wire kind
 rust/crates/adapter-api/src/typed/submit.rs	unique_to_wire	shell	copies a unique condition to the wire
 rust/crates/adapter-api/src/typed/submit.rs	window_to_wire	shell	maps each kind of history window to its two ends
+rust/crates/adapter-api/src/typed/submit_refusal.rs	submit_refusal	shell	Projects the cause and any authorized fields into the refusal oneof. submit_refusal_step determines evidence reporting and coordinate overflow independently.
 rust/crates/adapter-api/src/typed/wire_ipc.rs	batch	shell	builds a record batch and words its error
 rust/crates/adapter-api/src/typed/wire_ipc.rs	build_units_array	shell	appends each unit of each row to an Arrow builder
 rust/crates/adapter-api/src/typed/wire_ipc.rs	bytes_between	shell	passes the first and the last offset to wire_ipc_step::offset_bytes

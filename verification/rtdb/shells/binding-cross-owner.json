@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-api/src/typed/submit_refusal.rs"
+      ],
+      "require": {
+        "Every ordered binding refusal reports both coordinates and the reference or current unit when given": "(?s)tx::Refusal::BindingClosed \\{ mutation, binding_ref_index, ref binding_ref \\} => \\{\\s*let \\(mutation_ordinal, binding_ref_index\\) = binding_coordinates\\(mutation, binding_ref_index\\);\\s*Reason::BindingClosed\\(proto::refusal::BindingClosed \\{\\s*mutation_ordinal, binding_ref_index,\\s*binding_ref: Some\\(append::binding_ref_to_wire\\(binding_ref\\)\\),.*?tx::Refusal::BindingProposalExpired \\{ mutation, binding_ref_index \\} => \\{\\s*let \\(mutation_ordinal, binding_ref_index\\) = binding_coordinates\\(mutation, binding_ref_index\\);\\s*Reason::BindingProposalExpired\\(proto::refusal::BindingProposalExpired \\{ mutation_ordinal, binding_ref_index \\}\\).*?tx::Refusal::BindingConflict \\{ mutation, current, binding_ref_index, ref binding_ref \\} => \\{\\s*let \\(mutation_ordinal, binding_ref_index\\) = binding_coordinates\\(mutation, binding_ref_index\\);\\s*Reason::BindingConflict\\(proto::refusal::BindingConflict \\{\\s*mutation_ordinal, binding_ref_index,\\s*current_unit: current\\.bytes\\(\\)\\.into\\(\\),\\s*binding_ref: Some\\(append::binding_ref_to_wire\\(binding_ref\\)\\),",
+        "An unresolved binding reports the checked gap and preserves the cause through site attribution": "(?s)let unresolved = \\|gap\\| match submit_refusal_step::report\\(gap\\) \\{\\s*Report::Unavailable => Reason::Unavailable\\(Empty \\{\\}\\),\\s*Report::EraseRetired => Reason::EraseRetired\\(Empty \\{\\}\\),\\s*Report::Busy => Reason::Busy\\(refusal::Busy::default\\(\\)\\),\\s*Report::IncompleteHistory => Reason::IncompleteHistory\\(Empty \\{\\}\\),.*?tx::Refusal::ReservationDeferred \\{ \\.\\. \\} => unresolved\\(Gap::DeferredReservation\\),.*?tx::Refusal::BindingProbeRetired => unresolved\\(Gap::RetiredProbe\\),\\s*tx::Refusal::DescendantBindingUnread \\{ \\.\\. \\} => unresolved\\(Gap::UnreadDescendant\\),.*?tx::Refusal::BindingUnread \\{ \\.\\. \\} => unresolved\\(Gap::Binding\\),\\s*tx::Refusal::BindingParked => unresolved\\(Gap::ParkedBinding\\),.*?tx::Refusal::At \\{ ref cause, \\.\\. \\} => submit_refusal\\(database, cause\\),.*?let \\(site, cause\\) = refusal\\.site_and_cause\\(\\);\\s*\\(submit_refusal\\(database, cause\\), site\\.map\\(wire_site\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/transact/adapter_resolve.rs",
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],

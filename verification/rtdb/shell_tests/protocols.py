@@ -46,6 +46,19 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("queries-filter", law, original, (mutant,))
 
+    def test_submit_refusal_binding_and_gap(self):
+        pair = "Every ordered binding refusal reports both coordinates and the reference or current unit when given"
+        gap = "An unresolved binding reports the checked gap and preserves the cause through site attribution"
+        self.check_rejected_replacements(
+            "binding-cross-owner", pair, "binding_coordinates(mutation, binding_ref_index)",
+            ("binding_coordinates(binding_ref_index, mutation)",), occurrences=3)
+        for original, mutant in (
+            ("unresolved(Gap::UnreadDescendant)", "unresolved(Gap::Binding)"),
+            ("unresolved(Gap::RetiredProbe)", "unresolved(Gap::ParkedBinding)"),
+            ("(submit_refusal(database, cause), site.map(wire_site))", "(submit_refusal(database, cause), None)"),
+        ):
+            self.check_rejected_replacements("binding-cross-owner", gap, original, (mutant,))
+
     def test_audit_row_and_struct_fields_have_distinct_scopes(self):
         values = "Typed audit values use their canonical writers and retain every list slot"
         typed = "A typed struct counts only the exact named members it emits"

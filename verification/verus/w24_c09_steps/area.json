@@ -15,6 +15,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::submit_refusal_step::binding_coordinates": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
+    "proof::submit_refusal_step::report": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
+    "proof::laws::binding_refusal_coordinates": "verification/verus/w24_c09_steps/laws.rs",
     "proof::dispatch_step::is_spent": "rust/crates/cell-membership/src/dispatch_step.rs",
     "proof::submit_refusal_step::ordinal": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
     "proof::submit_refusal_step::named": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
@@ -42,6 +45,40 @@
     "proof::laws::an_unrouted_refusal_has_no_bound": "verification/verus/w24_c09_steps/laws.rs"
   },
   "controls": {
+    "w24_c09_binding_ordinals": {
+      "defect": "Disclose the mutation ordinal twice in the binding refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
+          "find": "(ordinal(mutation), ordinal(reference))",
+          "replace": "(ordinal(mutation), ordinal(mutation))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
+          "function": "binding_coordinates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c09_unread_descendant": {
+      "defect": "Treat an unresolved descendant as an incomplete history.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
+          "find": "Gap::UnreadDescendant => Report::Busy",
+          "replace": "Gap::UnreadDescendant => Report::IncompleteHistory"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
+          "function": "report",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "request_ordinal_claims_missing_history": {
       "defect": "A malformed request whose ordinal cannot fit is mistaken for lost history.",
       "mutate": [{"file":"verification/verus/w24_c09_steps/laws.rs","find":"let request = submit_refusal_step::named(index, Unnamed::Request);","replace":"let request = submit_refusal_step::named(index, Unnamed::History);"}],

@@ -125,8 +125,8 @@ rust/crates/adapter-api/src/typed/rows.rs	rust/crates/adapter-api	kernel+test	63
 rust/crates/adapter-api/src/typed/rows/rows_step.rs	rust/crates/adapter-api	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w13_c10_steps
 rust/crates/adapter-api/src/typed/submit.rs	rust/crates/adapter-api	kernel+test	53	0	0	1	0	0	0	49	3	0	0	0	-
 rust/crates/adapter-api/src/typed/submit/submit_step.rs	rust/crates/adapter-api	kernel	10	9	1	0	0	0	0	0	0	0	10	0	w15_c10_steps
-rust/crates/adapter-api/src/typed/submit_refusal.rs	rust/crates/adapter-api	kernel+test	15	0	0	0	0	1	0	9	5	0	0	0	-
-rust/crates/adapter-api/src/typed/submit_refusal_step.rs	rust/crates/adapter-api	kernel	4	2	0	0	0	0	0	0	0	2	2	0	w24_c09_steps
+rust/crates/adapter-api/src/typed/submit_refusal.rs	rust/crates/adapter-api	kernel+test	17	0	0	0	0	0	0	10	7	0	0	0	-
+rust/crates/adapter-api/src/typed/submit_refusal_step.rs	rust/crates/adapter-api	kernel	8	4	0	0	0	0	0	0	0	4	4	0	w24_c09_steps
 rust/crates/adapter-api/src/typed/total_frame.rs	rust/crates/adapter-api	kernel	2	2	0	0	0	0	0	0	0	0	2	0	told
 rust/crates/adapter-api/src/typed/wire_ipc.rs	rust/crates/adapter-api	kernel	54	0	0	2	0	0	0	51	0	1	0	0	-
 rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs	rust/crates/adapter-api	kernel	17	16	0	0	0	0	0	0	0	1	16	0	w17_c09_steps
