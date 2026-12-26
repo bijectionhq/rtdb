@@ -22,6 +22,7 @@ pub(super) fn extends(through: u64, end: u64, previous_last: u64, last: u64, lin
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (same_db && dropped && end == last && same_pool),
 ))]
+// lean-link: frame_address = RTDB.Log.FrameAddress.tailBasis
 pub(super) fn basis(same_db: bool, dropped: bool, end: u64, last: u64, same_pool: bool) -> bool {
     same_db && dropped && same_pool && end == last
 }
@@ -36,10 +37,49 @@ pub(super) fn next_position(through: u64, end: u64) -> Option<u64> {
     if through < end { Some(through + 1) } else { None }
 }
 
+/// A batch opens every position after the previous cut, with no trailing frames.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (previous < last && previous + count == last),
+))]
+// lean-link: frame_address = RTDB.Log.FrameAddress.fullSpan
+pub(super) fn full_span(previous: u64, last: u64, count: usize) -> bool {
+    previous < last && last - previous == count as u64
+}
+
+/// Slot zero follows the previous cut. Testing the difference first excludes both additions wrapping.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> previous + offset < last,
+        out matches Some(point) ==> previous < point <= last && point == previous + 1 + offset,
+))]
+pub(super) fn frame_at(previous: u64, last: u64, offset: usize) -> Option<u64> {
+    if previous >= last || offset as u64 >= last - previous { return None; }
+    Some(previous + 1 + offset as u64)
+}
+
 /// Stopping without another position does not by itself certify the tail.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (through == end && selected_chain),
 ))]
+// lean-link: frame_address = RTDB.Log.FrameAddress.tailComplete
 pub(super) fn complete(through: u64, end: u64, selected_chain: bool) -> bool {
     selected_chain && through == end
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_batch_has_no_slot_after_the_last_word() {
+        let previous = u64::MAX - 2;
+        assert!(full_span(previous, u64::MAX, 2));
+        assert!(!full_span(previous, u64::MAX, 1));
+        assert!(!full_span(previous, u64::MAX, 3));
+        assert!(!full_span(previous, previous, 0));
+        assert_eq!(frame_at(previous, u64::MAX, 0), Some(u64::MAX - 1));
+        assert_eq!(frame_at(previous, u64::MAX, 1), Some(u64::MAX));
+        assert_eq!(frame_at(previous, u64::MAX, 2), None);
+        assert_eq!(frame_at(u64::MAX, previous, 0), None);
+    }
 }

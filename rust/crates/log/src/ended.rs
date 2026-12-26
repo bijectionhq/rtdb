@@ -128,8 +128,10 @@ impl LogEnded {
             if !tail_step::extends(through.0, self.end.0, seal.previous_last.0, seal.last.0, linked, seal.reseals(held)) {
                 return Err(invalid());
             }
+            if !tail_step::full_span(through.0, seal.last.0, batch.frames().len()) { return Err(invalid()); }
             for (offset, frame) in batch.frames().iter().enumerate() {
-                frame.verify(batch.witness(), Lsn(at.0 + offset as u64))?;
+                let point = tail_step::frame_at(through.0, seal.last.0, offset).ok_or_else(invalid)?;
+                frame.verify(batch.witness(), Lsn(point))?;
             }
             (through, chain) = (seal.last, seal.chain);
         }
@@ -261,6 +263,8 @@ mod tests {
         assert_eq!(from_receipt, ended);
         let other_db = DbRef { db: DbId(Uuid::from_u128(2).as_u128()), ..request.child.clone() };
         assert_eq!(LogEnded::from_unborn_receipt(&other_db, &receipt).unwrap_err().code.name, NOT_ENDED);
+        let other_cell = DbRef { cell: CellId::new("other").unwrap(), ..request.child.clone() };
+        assert_eq!(LogEnded::from_unborn_receipt(&other_cell, &receipt).unwrap_err().code.name, NOT_ENDED);
 
         let other_feed = RetireUnborn { feed_key: FeedKey::new(b"other".to_vec()).unwrap(), ..request.clone() };
         let decoded = UnbornFenceReceipt::decode(&other_feed.receipt().bytes()).unwrap();
@@ -289,6 +293,9 @@ mod tests {
         let db = Uuid::from_u128(1);
         let dropped = end(terminal(Bytes::new()));
         assert_eq!(LogEnded::checked(db, EndWitness::Drop(&dropped)).map(|ended| (ended.db(), ended.end())).unwrap(), (db, Lsn(3)));
+        assert_eq!(LogEnded::unsealed_fork(db, &dropped, Lsn(3)).unwrap().kind(), EndKind::UnsealedFork);
+        assert_eq!(LogEnded::unsealed_fork(db, &dropped, Lsn(2)).unwrap_err().code.name, NOT_ENDED);
+        assert_eq!(LogEnded::unsealed_fork(db, &dropped, Lsn(4)).unwrap_err().code.name, NOT_ENDED);
         let cold = Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: Lsn(3), chain: [0; 32], last_masking: Lsn(0) }, root: Bytes::new(), basis: RootBasis::Empty });
         let other = (logkeeper_testkit::test_pool("other"), DbId(db.as_u128()));
         let lost = end(EndCause::Lost { successor: Some(other) });

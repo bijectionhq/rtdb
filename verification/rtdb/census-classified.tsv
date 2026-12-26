@@ -20688,13 +20688,18 @@ rust/crates/log/src/deadline.rs	settle_row_deadline_append	shell	passes the call
 rust/crates/log/src/deadline.rs	settle_row_deadline_reservation	shell	head reads and writes around the deadline roots; append_step, step and pending decide what a reservation and its roots become
 rust/crates/log/src/deadline.rs	settled_roots	shell	head reads and writes around the deadline roots; append_step, step and pending decide what a reservation and its roots become
 rust/crates/log/src/deadline.rs	step_over	shell	head reads and writes around the deadline roots; append_step, step and pending decide what a reservation and its roots become
+rust/crates/log/src/ended.rs	certify_held_tail	shell	reads the held head and each retained batch, verifies every frame at tail_step::frame_at and advances only on a full linked span through the selected seal
 rust/crates/log/src/ended.rs	checked	shell	Converts the witness to its head and optional record, then forwards the verdict from drop_read::judged.
+rust/crates/log/src/ended.rs	db	shell	projects the database from the dropped or lost witness
 rust/crates/log/src/ended.rs	dropped	shell	Copies the judged cut and retention into a drop with no tail certification and maps any refusal to not_ended.
+rust/crates/log/src/ended.rs	from_unborn_receipt	shell	maps the receipt child's Logkeeper same_database check to an unborn cut at zero without retention or a typed refusal
 rust/crates/log/src/ended.rs	names_no_other	shell	projects the terminal predecessor and checkpoint database ids into drop_read::names_only
 rust/crates/log/src/ended.rs	not_ended	shell	Attaches the database identifier to the existing not-ended anomaly.
 rust/crates/log/src/ended.rs	read	shell	Drives the drop_read plan using the requested terminal register as its port.
 rust/crates/log/src/ended.rs	recorded	shell	Projects the decision's head match and the recorded deadline for the drop judge.
+rust/crates/log/src/ended.rs	retired_unborn	shell	compares the complete Logkeeper receipt reconstructed by the request and wraps an exact match as an unborn cut at zero without retention
 rust/crates/log/src/ended.rs	shown	shell	the terminal-disposal rule binds the head kind and both cut positions and passes the actual memo length to drop_read::terminal
+rust/crates/log/src/ended.rs	unsealed_fork	shell	projects a checked plain drop at exactly the inherited position into its fork witness without changing either frontier
 rust/crates/log/src/ended_node.rs	claims	shell	constructs Revocations with the served head, its read port and the kept evidence verifier
 rust/crates/log/src/ended_node.rs	database	shell	projects the served or probe address of the ended node
 rust/crates/log/src/ended_node.rs	end_probe	shell	reads the probe head version and sends its empty seal

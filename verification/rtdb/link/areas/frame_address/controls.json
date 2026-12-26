@@ -1,5 +1,26 @@
 [
   {
+    "name": "certify_a_different_pool",
+    "file": "rust/crates/log/src/ended/tail_step.rs",
+    "find": "ensures out == (same_db && dropped && end == last && same_pool),",
+    "replace": "ensures out == (same_db && dropped && end == last),",
+    "theorem": "link_basis"
+  },
+  {
+    "name": "certify_a_short_packet",
+    "file": "rust/crates/log/src/ended/tail_step.rs",
+    "find": "previous < last && previous + count == last",
+    "replace": "previous < last && previous + count <= last",
+    "theorem": "link_full_span"
+  },
+  {
+    "name": "finish_on_another_chain",
+    "file": "rust/crates/log/src/ended/tail_step.rs",
+    "find": "ensures out == (through == end && selected_chain),",
+    "replace": "ensures out == (through == end),",
+    "theorem": "link_complete"
+  },
+  {
     "name": "a_position_ignores_the_offset",
     "file": "rust/crates/history/src/frame_header/version_line.rs",
     "find": "Some((version as int) - (offset as int))",

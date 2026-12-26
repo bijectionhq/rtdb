@@ -57,6 +57,22 @@ theorem link_names_earlier (c : FrameCoordinates) (publication through frontier 
         rfl
   · rw [ite_eq_left (by omega), ite_eq_right below]
 
+theorem link_basis (sameDb dropped : Bool) (cut sealed : Nat) (samePool : Bool) :
+    basis sameDb dropped cut sealed samePool ↔ FrameAddress.tailBasis sameDb dropped cut sealed samePool := by
+  simp [basis, FrameAddress.tailBasis, and_assoc]
+
+theorem link_full_span (previous last count : Nat) :
+    full_span previous last count ↔ FrameAddress.fullSpan previous last count := by
+  unfold full_span FrameAddress.fullSpan
+  omega
+
+theorem link_complete (through cut : Nat) (selected : Bool) :
+    complete through cut selected ↔ FrameAddress.tailComplete through cut selected := by
+  rfl
+
+#print axioms link_basis
+#print axioms link_full_span
+#print axioms link_complete
 #print axioms link_located
 #print axioms link_names_earlier
 

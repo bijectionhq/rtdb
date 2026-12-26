@@ -10,6 +10,47 @@ from shell_tests.base import ShellCase
 
 
 class LogShellTests(ShellCase):
+    def test_a_held_tail_opens_the_exact_signed_span(self):
+        for original, replacement in (
+            ("retained_frame_batch(&segment, at, Some(self.end))", "retained_frame_batch(&segment, at, None)"),
+            ("batch.witness().genesis == segment.genesis && seal.previous == chain", "true"),
+            ("linked, seal.reseals(held)", "linked, true"),
+        ):
+            self.check_rejected_replacements(
+                "standing", "every retained read takes the next physical position under the fixed terminal cut",
+                original, (replacement,),
+            )
+        for original, replacement in (
+            ("log.head().await.map_err(crate::log_error)? != *head", "false"),
+            ("!head.value.matches_held_terminal(&log.db, held)", "false"),
+        ):
+            self.check_rejected_replacements(
+                "standing", "the exact observed terminal head and its held seal precede the batch walk",
+                original, (replacement,),
+            )
+        for original, replacement in (
+            ("through.0, seal.last.0, batch.frames().len()", "through.0, self.end.0, batch.frames().len()"),
+            ("batch.frames().iter().enumerate()", "batch.frames().iter().skip(1).enumerate()"),
+            ("tail_step::frame_at(through.0, seal.last.0, offset)", "Some(at.0)"),
+            ("frame.verify(batch.witness(), Lsn(point))?;", ""),
+            ("(seal.last, seal.chain);", "(self.end, held.chain);"),
+            ("chain == held.chain", "true"),
+        ):
+            self.check_rejected_replacements(
+                "standing", "the walk verifies every frame at its signed position before advancing either endpoint",
+                original, (replacement,),
+            )
+
+    def test_an_ended_witness_keeps_its_database(self):
+        self.check_rejected_replacements(
+            "terminal-disposal", "a recovered unborn receipt names the same database and carries no hold",
+            "!receipt.child.same_database(db)", ("false",),
+        )
+        self.check_rejected_replacements(
+            "terminal-disposal", "an ended database keeps the identity of its own witness",
+            "Self::Lost(lost) => lost.db(),", ("Self::Lost(_) => Uuid::nil(),",),
+        )
+
     def test_restore_survey(self):
         for law, original, mutant in (
             ("an unraised floor distinguishes a missing birth from a known fork with no point",

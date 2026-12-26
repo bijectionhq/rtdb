@@ -1,8 +1,21 @@
 // What a certified walk of a dropped log's last segment has opened (`rtdb_log::ended::LogEnded::certify_held_tail`).
-use crate::tail_step::{complete, extends, next_position};
+use crate::tail_step::{complete, extends, frame_at, full_span, next_position};
 use vstd::prelude::*;
 
 verus! {
+
+/// A frame taken by the certified walk is at its unique one-based physical position.
+pub fn every_slot_opens_inside_the_signed_span(previous: u64, last: u64, count: usize, offset: usize) {
+    let full = full_span(previous, last, count);
+    let point = frame_at(previous, last, offset);
+    if full {
+        assert(point is Some <==> offset < count);
+        if let Some(at) = point {
+            assert(at - previous - 1 == offset);
+            assert(at == last <==> offset + 1 == count);
+        }
+    }
+}
 
 /// One of the first `count` batches, each over `(previous_last, last]`, holds the position `at`.
 pub open spec fn covered(batches: Seq<(u64, u64)>, count: int, at: int) -> bool {

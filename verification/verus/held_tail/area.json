@@ -8,12 +8,48 @@
   ],
   "required_functions": {
     "proof::tail_step::basis": "rust/crates/log/src/ended/tail_step.rs",
+    "proof::tail_step::frame_at": "rust/crates/log/src/ended/tail_step.rs",
+    "proof::tail_step::full_span": "rust/crates/log/src/ended/tail_step.rs",
+    "proof::laws::every_slot_opens_inside_the_signed_span": "verification/verus/held_tail/laws.rs",
     "proof::tail_step::next_position": "rust/crates/log/src/ended/tail_step.rs",
     "proof::tail_step::complete": "rust/crates/log/src/ended/tail_step.rs",
     "proof::tail_step::extends": "rust/crates/log/src/ended/tail_step.rs",
     "proof::laws::a_certified_walk_leaves_no_gap": "verification/verus/held_tail/laws.rs"
   },
   "controls": {
+    "omit_the_last_frame": {
+      "defect": "A proper prefix counts as the complete signed batch.",
+      "mutate": [{
+        "file": "rust/crates/log/src/ended/tail_step.rs",
+        "find": "last - previous == count as u64",
+        "replace": "last - previous >= count as u64"
+      }],
+      "expect": [{
+        "file": "rust/crates/log/src/ended/tail_step.rs",
+        "function": "full_span",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "skip_the_final_slot": {
+      "defect": "Both the contract and implementation skip the final frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "find": "out is Some <==> previous + offset < last,",
+          "replace": "out is Some <==> previous + offset + 1 < last,"
+        },
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "find": "offset as u64 >= last - previous { return None; }",
+          "replace": "offset as u64 >= last - previous - 1 { return None; }"
+        }
+      ],
+      "expect": [{
+        "file": "verification/verus/held_tail/laws.rs",
+        "function": "every_slot_opens_inside_the_signed_span",
+        "category": "assertion failed"
+      }]
+    },
     "certify_beyond_cut": {
       "defect": "Certify a segment that begins after the terminal cut.",
       "mutate": [

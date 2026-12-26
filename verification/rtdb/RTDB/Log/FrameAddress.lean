@@ -104,6 +104,31 @@ theorem member_iff :
   simp [member]
   omega
 
+def tailBasis (sameDb dropped : Bool) (cut sealed : Nat) (samePool : Bool) : Prop :=
+  sameDb = true ∧ dropped = true ∧ cut = sealed ∧ samePool = true
+
+def fullSpan (prior stop count : Nat) : Prop := prior < stop ∧ prior + count = stop
+
+def tailComplete (through cut : Nat) (selected : Bool) : Prop :=
+  through = cut ∧ selected = true
+
+/-- Every enumerated slot of the final packet opens at the corresponding physical position.
+The terminal cut is the signed upper bound, even for the last position in the word. -/
+theorem certified_tail_member {sameDb dropped samePool selected : Bool} {through cut count : Nat}
+    (start : tailBasis sameDb dropped cut last samePool)
+    (finish : tailComplete through cut selected)
+    (span : fullSpan previous last count)
+    (word : cut < UInt64.size) (slot : index < count)
+    (positive : 0 < base) (initial : base ≤ previous + 1) :
+    sameDb = true ∧ dropped = true ∧ samePool = true ∧ through = last ∧ selected = true ∧
+      member base cut previous last index false = some (previous + 1 + index) := by
+  obtain ⟨db, drop, hcut, pool⟩ := start
+  obtain ⟨_, hcount⟩ := span
+  exact ⟨db, drop, pool, finish.1.trans hcut, finish.2, member_iff.mpr
+    ⟨positive, initial, by omega, by omega, by omega, word, by omega⟩⟩
+
+#print axioms certified_tail_member
+
 theorem singleton_iff :
     member base allowed previous last index true = some point ↔
       previous + 1 = base ∧ last = base ∧ point = base ∧ index = 0 ∧

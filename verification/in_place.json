@@ -61803,6 +61803,8 @@
         "rtdb_log::ended::tail_step::basis": "rust/crates/log/src/ended/tail_step.rs",
         "rtdb_log::ended::tail_step::complete": "rust/crates/log/src/ended/tail_step.rs",
         "rtdb_log::ended::tail_step::extends": "rust/crates/log/src/ended/tail_step.rs",
+        "rtdb_log::ended::tail_step::frame_at": "rust/crates/log/src/ended/tail_step.rs",
+        "rtdb_log::ended::tail_step::full_span": "rust/crates/log/src/ended/tail_step.rs",
         "rtdb_log::ended::tail_step::next_position": "rust/crates/log/src/ended/tail_step.rs",
         "rtdb_log::ended_node::covered_end::covered_end": "rust/crates/log/src/ended_node/covered_end.rs",
         "rtdb_log::ends::FreshEnd::answered": "rust/crates/log/src/ends.rs",
@@ -62540,6 +62542,18 @@
           "file": "rust/crates/log/src/segment_log/cover.rs",
           "find": "pub(super) fn seals(self) -> &'a [BatchSeal] {\n        match self { Self::Held(path) | Self::Reply(path) => path }",
           "replace": "pub(super) fn seals(self) -> &'a [BatchSeal] {\n        match self { Self::Held(path) => path, Self::Reply(_) => &[] }"
+        },
+        "held_tail_reopens_predecessor": {
+          "function": "rtdb_log::ended::tail_step::frame_at",
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "find": "Some(previous + 1 + offset as u64)",
+          "replace": "Some(previous + offset as u64)"
+        },
+        "held_tail_allows_extra_frames": {
+          "function": "rtdb_log::ended::tail_step::full_span",
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "find": "last - previous == count as u64",
+          "replace": "last - previous <= count as u64"
         },
         "ended_node_inverts_statement": {
           "function": "rtdb_log::ended_node::covered_end::covered_end",
