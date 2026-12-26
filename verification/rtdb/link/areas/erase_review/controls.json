@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_clean_parent_excuses_its_first_unseen_root",
+    "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+    "find": "Some(first) => at < first,",
+    "replace": "Some(first) => at <= first,",
+    "theorem": "link_joins_clean_spec"
+  },
+  {
+    "name": "a_birth_without_evidence_counts_as_empty",
+    "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+    "find": "BirthEvidence::Unknown => false,\n        BirthEvidence::Empty => true,\n        BirthEvidence::Audited(proven)",
+    "replace": "BirthEvidence::Unknown => true,\n        BirthEvidence::Empty => true,\n        BirthEvidence::Audited(proven)",
+    "theorem": "link_joins_clean_spec"
+  },
+  {
     "name": "a_mask_excludes_its_own_position",
     "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
     "find": "masked matches Some(through) && position <= through",

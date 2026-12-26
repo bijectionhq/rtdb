@@ -53,12 +53,19 @@ fn settled_root(root: ColdRoot) -> Option<(u64, [u8; 32])> {
 }
 
 /// Whether a database born with these rows holds and will publish none that the erase covers.
-fn proven(source: Inherits, walks: &BTreeMap<Uuid, BTreeSet<Walk>>, owed: &BTreeMap<Uuid, Roots>) -> bool {
-    match source {
-        Inherits::Unstated => false,
-        Inherits::Nothing => true,
-        Inherits::Root(root) => clean(root, walks, owed),
-    }
+fn proven(
+    source: Inherits, joined_clean: &BTreeSet<Uuid>, walks: &BTreeMap<Uuid, BTreeSet<Walk>>, owed: &BTreeMap<Uuid, Roots>,
+) -> bool {
+    use walk_step::BirthEvidence;
+    walk_step::joins_clean(match source {
+        Inherits::Unstated => BirthEvidence::Unknown,
+        Inherits::Nothing => BirthEvidence::Empty,
+        Inherits::Root(root) if joined_clean.contains(&root.owner) => BirthEvidence::Descendant {
+            at: root.at,
+            first_owed: owed.get(&root.owner).and_then(|roots| roots.first()).map(|(at, _)| *at),
+        },
+        Inherits::Root(root) => BirthEvidence::Audited(clean(root, walks, owed)),
+    })
 }
 
 /// Whether one of the walks of the owner proves `root`. `owed` holds the owed roots of each database.
@@ -123,16 +130,14 @@ impl Joins {
     fn judge(
         mut joined: BTreeMap<Uuid, Inherits>, walks: &BTreeMap<Uuid, BTreeSet<Walk>>, owed: &BTreeMap<Uuid, Roots>,
     ) -> Self {
-        let mut walks = walks.clone();
         let mut clean = BTreeSet::new();
         loop {
             let proven: Vec<Uuid> = joined.iter()
-                .filter(|(_, source)| proven(**source, &walks, owed))
+                .filter(|(_, source)| proven(**source, &clean, walks, owed))
                 .map(|(database, _)| *database).collect();
             if proven.is_empty() { break; }
             for database in proven {
                 joined.remove(&database);
-                walks.insert(database, BTreeSet::from([Walk::default()]));
                 clean.insert(database);
             }
         }
@@ -347,6 +352,20 @@ mod tests {
         let own = BTreeMap::from([(CHILD, BTreeSet::from([(2, [7; 32])]))]);
         let joined = BTreeMap::from([(CHILD, born(PARENT, 9, 9)), (GRANDCHILD, born(CHILD, 2, 7))]);
         assert_eq!(Joins::judge(joined, &walked(), &own).unproven, BTreeSet::from([GRANDCHILD]), "a clean birth does not prove what its writer owes");
+    }
+
+    #[test]
+    fn a_descendant_inherits_only_below_its_parents_first_debt() {
+        let owed = BTreeMap::from([(CHILD, BTreeSet::from([(8, [4; 32]), (3, [5; 32]), (3, [2; 32])]))]);
+        for at in [2, 3, 4, u64::MAX] {
+            let joined = BTreeMap::from([(CHILD, Inherits::Nothing), (GRANDCHILD, born(CHILD, at, 9))]);
+            let result = Joins::judge(joined, &walked(), &owed);
+            assert!(result.clean.contains(&CHILD));
+            assert_eq!(result.clean.contains(&GRANDCHILD), at < 3);
+            assert_eq!(result.unproven.contains(&GRANDCHILD), at >= 3);
+        }
+        let cycle = BTreeMap::from([(CHILD, born(GRANDCHILD, 1, 1)), (GRANDCHILD, born(CHILD, 1, 1))]);
+        assert_eq!(judge(cycle).unproven, BTreeSet::from([CHILD, GRANDCHILD]));
     }
 
     #[test]

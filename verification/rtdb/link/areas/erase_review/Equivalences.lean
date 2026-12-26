@@ -10,6 +10,22 @@ namespace RTDB.Link.erase_review
 
 open RTDB.Erase
 
+def evidenceOf : BirthEvidence → ForkScope.Evidence
+  | .Unknown => .unknown
+  | .Empty => .empty
+  | .Audited clean => .audited clean
+  | .Descendant pos first => .descendant pos first
+
+theorem link_joins_clean_spec (evidence : BirthEvidence) :
+    joins_clean_spec evidence ↔ ForkScope.JoinsClean (evidenceOf evidence) := by
+  cases evidence with
+  | Unknown | Empty => simp [joins_clean_spec, evidenceOf, ForkScope.JoinsClean]
+  | Audited clean => cases clean <;> simp [joins_clean_spec, evidenceOf, ForkScope.JoinsClean]
+  | Descendant pos first => cases first <;> simp [joins_clean_spec, evidenceOf, ForkScope.JoinsClean]
+
+#print axioms link_joins_clean_spec
+#print axioms ForkScope.first_debt_replaces_an_empty_walk
+
 theorem link_is_masked (cut : Option Nat) (position : Nat) :
     is_masked cut position ↔ ForkScope.Masked cut position := by
   cases cut <;> simp [is_masked, masks, ForkScope.Masked]

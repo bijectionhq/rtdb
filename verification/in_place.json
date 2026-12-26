@@ -29469,6 +29469,7 @@
         "rtdb_erasure::passes::erasure::walks::walk_step::debt": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
         "rtdb_erasure::passes::erasure::walks::walk_step::is_masked": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
         "rtdb_erasure::passes::erasure::walks::walk_step::is_settled": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+        "rtdb_erasure::passes::erasure::walks::walk_step::joins_clean": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
         "rtdb_erasure::passes::erasure::walks::walk_step::opens_listed": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
         "rtdb_erasure::passes::erasure::walks::walk_step::stands_again": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
         "rtdb_erasure::passes::owed_erase::owed_erase_step::already_recorded": "rust/crates/erasure/src/passes/owed_erase_step.rs",
@@ -31053,6 +31054,12 @@
           "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
           "find": "    owed == 0\n}",
           "replace": "    owed <= 1\n}"
+        },
+        "w19_c02_walks_joins_clean": {
+          "function": "rtdb_erasure::passes::erasure::walks::walk_step::joins_clean",
+          "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
+          "find": "first_owed: Some(owed) } => owed > at,",
+          "replace": "first_owed: Some(owed) } => owed >= at,"
         },
         "w19_c02_walks_opens_listed": {
           "function": "rtdb_erasure::passes::erasure::walks::walk_step::opens_listed",

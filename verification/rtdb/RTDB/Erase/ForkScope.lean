@@ -136,6 +136,50 @@ def startsClean (walked : Bool) (newest : Option Nat) (held : Bool) (at_ : Nat) 
 def provesBirth (newest : Option Nat) (held : Bool) (at_ : Nat) (knew : Bool) : Bool :=
   startsClean (held || knew) newest held at_
 
+inductive Evidence where
+  | unknown
+  | empty
+  | audited (clean : Bool)
+  | descendant (pos : Nat) (first : Option Nat)
+
+def JoinsClean : Evidence → Prop
+  | .unknown => False
+  | .empty => True
+  | .audited clean => clean = true
+  | .descendant pos first => ∀ debt, first = some debt → pos < debt
+
+/-- A set of position and digest pairs is ordered by position first. -/
+def FirstDebt (owed : Nat → Prop) : Option Nat → Prop
+  | none => ∀ pos, ¬ owed pos
+  | some first => owed first ∧ ∀ pos, owed pos → first ≤ pos
+
+/-- A parent admitted on birth evidence has no named roots and knew no debts.
+Checking its first debt yields exactly the walk rule for that parent. -/
+theorem first_debt_replaces_an_empty_walk {owed : Nat → Prop} {first : Option Nat} {pos : Nat}
+    (least : FirstDebt owed first) {knew : Bool}
+    (complete : knew = true ↔ ∀ debt, owed debt → pos < debt) :
+    JoinsClean (.descendant pos first) ↔ provesBirth none false pos knew = true := by
+  have equivalent : provesBirth none false pos knew = true ↔ knew = true := by
+    cases knew <;> rfl
+  rw [equivalent, complete]
+  cases first with
+  | none =>
+    simp only [FirstDebt] at least
+    constructor
+    · exact fun _ debt h => (least debt h).elim
+    · intro _
+      simp [JoinsClean]
+  | some first =>
+    simp only [FirstDebt] at least
+    constructor
+    · exact fun passed debt h => Nat.lt_of_lt_of_le (passed first rfl) (least.2 debt h)
+    · intro allLater debt eq
+      have same : first = debt := Option.some.inj eq
+      subst debt
+      exact allLater first least.1
+
+#print axioms first_debt_replaces_an_empty_walk
+
 /-- Even if another root at the same position was known, a missed debt rules out position alone.
 Direct evidence names the exact root, including its digest. -/
 theorem unseen_debt_requires_named_root {owed : List (Nat × Bool)} {newest : Option Nat}

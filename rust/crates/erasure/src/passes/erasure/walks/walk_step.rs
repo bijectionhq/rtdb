@@ -6,8 +6,32 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A newly joined parent has no walk of its own to answer any debt.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: erase_review
+pub(super) enum BirthEvidence {
+    Unknown,
+    Empty,
+    Audited(bool),
+    Descendant { at: u64, first_owed: Option<u64> },
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+// lean-link: erase_review = RTDB.Erase.ForkScope.JoinsClean
+pub(super) open spec fn joins_clean_spec(evidence: BirthEvidence) -> bool {
+    match evidence {
+        BirthEvidence::Unknown => false,
+        BirthEvidence::Empty => true,
+        BirthEvidence::Audited(proven) => proven,
+        BirthEvidence::Descendant { at, first_owed } => match first_owed {
+            None => true,
+            Some(first) => at < first,
+        },
+    }
+}
 
 /// The masks reached the erase at `position`. Without a mask they reached none.
 // lean-link: erase_review
@@ -29,6 +53,20 @@ pub(super) open spec fn debt_spec<T, R, E>(position: u64, root: T, receipt: Resu
     }
 }
 
+}
+
+/// A fork inherits a clean birth only up to the first debt of its own parent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == joins_clean_spec(evidence),
+))]
+pub(super) fn joins_clean(evidence: BirthEvidence) -> bool {
+    match evidence {
+        BirthEvidence::Unknown => false,
+        BirthEvidence::Empty => true,
+        BirthEvidence::Audited(clean) => clean,
+        BirthEvidence::Descendant { at, first_owed: Some(owed) } => owed > at,
+        BirthEvidence::Descendant { first_owed: None, .. } => true,
+    }
 }
 
 /// An unmasked root owes this erase unless the archive has a published receipt.
