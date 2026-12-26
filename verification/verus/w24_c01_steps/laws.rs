@@ -5,6 +5,18 @@ use vstd::prelude::*;
 
 verus! {
 
+fn attach_wins_discard(id: u128, child: u128, root: Option<u128>) {
+    let bound = transition_step::reserved_child(id, child, root);
+    let parked = transition_step::born_discard(id, child, root, Some(false));
+    let attached = transition_step::born_discard(id, child, root, Some(true));
+    let direct = transition_step::born_discard(id, child, root, None);
+    assert((parked is End) == bound);
+    assert((attached is KeepAttached) == bound);
+    assert((direct is NoReservation) == bound);
+    assert(!(attached is End) && !(direct is End));
+    assert(!bound ==> parked is WrongChild && attached is WrongChild && direct is WrongChild);
+}
+
 /// Two headers that state one length are one header, so a protocol name has one encoding.
 proof fn a_length_has_one_header(high: u8, low: u8, other_high: u8, other_low: u8)
     requires frame_step::stated(high, low) == frame_step::stated(other_high, other_low),

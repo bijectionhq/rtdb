@@ -40,11 +40,46 @@ pub(super) fn holds_head(found: Option<u64>, head: u64) -> bool {
 // lean-link: family_member = RTDB.Read.FamilyIntake.namedReservation
 pub(super) fn names_reservation(id: u128) -> bool { id > 0 }
 
-/// The membership check in drop_member still owns absence and liveness.
+/// The membership check in retire_member still owns absence and liveness.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (child == id && root != Some(id))))]
 // lean-link: family_member = RTDB.Read.FamilyIntake.reservedChild
 pub(super) fn reserved_child(id: u128, child: u128, root: Option<u128>) -> bool {
     child == id && match root { Some(found) => found != id, None => true }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: family_member
+pub(super) enum BornDiscard { WrongChild, NoReservation, End, KeepAttached }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: family_member = RTDB.Read.FamilyIntake.bornDiscard
+pub(super) open spec fn born_discard_spec(id: u128, child: u128, root: Option<u128>, attached: Option<bool>) -> BornDiscard {
+    if child == id && root != Some(id) {
+        match attached {
+            None => BornDiscard::NoReservation,
+            Some(won) => if won { BornDiscard::KeepAttached } else { BornDiscard::End },
+        }
+    } else {
+        BornDiscard::WrongChild
+    }
+}
+}
+
+/// Only a fork has an Attach decision. Check its identity before consulting that decision.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == born_discard_spec(id, child, root, attached),
+    out is End <==> child == id && root != Some(id) && attached == Some(false),
+))]
+pub(super) fn born_discard(id: u128, child: u128, root: Option<u128>, attached: Option<bool>) -> BornDiscard {
+    if !reserved_child(id, child, root) { return BornDiscard::WrongChild; }
+    match attached {
+        Some(true) => BornDiscard::KeepAttached,
+        Some(false) => BornDiscard::End,
+        None => BornDiscard::NoReservation,
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -145,6 +180,15 @@ pub(super) fn admits_child(reserved: bool, direct: bool, same_source: bool, same
 mod tests {
     use super::*;
     use rtdb_value::coord::Version;
+
+    #[test]
+    fn discard_ends_only_the_reserved_child_and_cannot_undo_attach() {
+        assert_eq!(born_discard(4, 5, Some(1), Some(true)), BornDiscard::WrongChild);
+        assert_eq!(born_discard(4, 4, Some(4), Some(false)), BornDiscard::WrongChild);
+        assert_eq!(born_discard(4, 4, Some(1), None), BornDiscard::NoReservation);
+        assert_eq!(born_discard(4, 4, Some(1), Some(false)), BornDiscard::End);
+        assert_eq!(born_discard(4, 4, Some(1), Some(true)), BornDiscard::KeepAttached);
+    }
 
     #[test]
     fn discard_distinguishes_unused_spent_occupied_and_hidden_children() {

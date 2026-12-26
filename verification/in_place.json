@@ -110649,6 +110649,7 @@
         "rtdb_typed_memory::memory::family::transition::transition_step::names_nothing": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
         "rtdb_typed_memory::memory::family::transition::transition_step::names_reservation": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
         "rtdb_typed_memory::memory::family::transition::transition_step::owes_here": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_step::born_discard": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
         "rtdb_typed_memory::memory::family::transition::transition_step::reserved_child": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
         "rtdb_typed_memory::memory::family::transition::transition_step::restore_marker": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
         "rtdb_typed_memory::memory::family::transition::transition_step::same_reading": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
@@ -111165,6 +111166,12 @@
           "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
           "find": "{ id > 0 }",
           "replace": "{ true }"
+        },
+        "family_discard_after_attach": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_step::born_discard",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+          "find": "Some(true) => BornDiscard::KeepAttached,",
+          "replace": "Some(true) => BornDiscard::End,"
         },
         "family_discards_another_child": {
           "function": "rtdb_typed_memory::memory::family::transition::transition_step::reserved_child",

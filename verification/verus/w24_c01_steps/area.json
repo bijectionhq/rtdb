@@ -37,6 +37,8 @@
     "proof::transition_step::undoes": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::holds_head": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::names_reservation": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+    "proof::transition_step::born_discard": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+    "proof::laws::attach_wins_discard": "verification/verus/w24_c01_steps/laws.rs",
     "proof::transition_step::reserved_child": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::unborn_slot": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::admits_child": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
@@ -79,6 +81,16 @@
       "defect": "The missing identity can occupy a reservation.",
       "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"fn names_reservation(id: u128) -> bool { id > 0 }","replace":"fn names_reservation(id: u128) -> bool { true }"}],
       "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"names_reservation","category":"postcondition not satisfied"}]
+    },
+    "attach_read_as_parked": {
+      "defect": "The caller treats a child already selected by Attach as a parked reservation.",
+      "mutate": [{"file":"verification/verus/w24_c01_steps/laws.rs","find":"let attached = transition_step::born_discard(id, child, root, Some(true));","replace":"let attached = transition_step::born_discard(id, child, root, Some(false));"}],
+      "expect": [{"file":"verification/verus/w24_c01_steps/laws.rs","function":"attach_wins_discard","category":"assertion failed"}]
+    },
+    "discard_after_attach": {
+      "defect": "A selected Attach is followed by retirement of the attached child.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"Some(true) => BornDiscard::KeepAttached,","replace":"Some(true) => BornDiscard::End,"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"born_discard","category":"postcondition not satisfied"}]
     },
     "discard_substitutes_another_member": {
       "defect": "A different live member passes the hidden-child guard.",

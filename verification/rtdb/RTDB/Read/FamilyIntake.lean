@@ -78,6 +78,33 @@ def namedReservation (id : Nat) : Prop := id ≠ 0
 def reservedChild (id child : Nat) (root : Option Nat) : Prop :=
   child = id ∧ root ≠ some id
 
+inductive BornDiscard where
+  | wrongChild
+  | noReservation
+  | endChild
+  | keepAttached
+
+def bornDiscard (id child : Nat) (root : Option Nat) (attached : Option Bool) : BornDiscard :=
+  if child = id ∧ root ≠ some id then
+    match attached with
+    | none => .noReservation
+    | some true => .keepAttached
+    | some false => .endChild
+  else .wrongChild
+
+theorem discard_ends_only_reserved (id child : Nat) (root : Option Nat) (attached : Option Bool) :
+    bornDiscard id child root attached = .endChild ↔
+      reservedChild id child root ∧ attached = some false := by
+  by_cases same : child = id <;> by_cases founder : root = some id <;>
+    simp [bornDiscard, reservedChild, same, founder]
+  cases attached with
+  | none => simp
+  | some won => cases won <;> simp
+
+theorem attach_prevents_discard (id child : Nat) (root : Option Nat) :
+    bornDiscard id child root (some true) ≠ .endChild := by
+  simp [discard_ends_only_reserved]
+
 /-- The hidden-child gate precedes the directory's membership and liveness checks. -/
 theorem discard_excludes_roots_and_substitutions {id child : Nat} {root : Option Nat}
     (named : namedReservation id) (bound : reservedChild id child root) :

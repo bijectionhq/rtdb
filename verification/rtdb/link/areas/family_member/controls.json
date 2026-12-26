@@ -1,5 +1,12 @@
 [
   {
+    "name": "spec_discard_after_attach",
+    "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+    "find": "if won { BornDiscard::KeepAttached } else { BornDiscard::End }",
+    "replace": "if won { BornDiscard::End } else { BornDiscard::KeepAttached }",
+    "theorem": "link_born_discard_spec"
+  },
+  {
     "name": "a_second_embedded_part",
     "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "find": "routes && table <= 1 && part == 0 && limit > 0",
@@ -51,8 +58,8 @@
   {
     "name": "discard_ends_a_founder",
     "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "find": "child == id && root != Some(id)",
-    "replace": "child == id",
+    "find": "out == (child == id && root != Some(id))",
+    "replace": "out == (child == id)",
     "theorem": "link_reserved_child"
   },
   {

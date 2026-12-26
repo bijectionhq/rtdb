@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/typed-memory/src/memory/family/transition.rs"],
+      "require": {
+        "discard checks the actual fork child and preserves an attached route": "ForkReservation::Born\\(child\\) => self\\.discard_born\\(id, child\\),\\s+\\}\\s+\\}\\s+fn discard_born\\(&mut self, id: Id, child: &mut MemoryDatabase\\) -> Result<Discard, Anomaly> \\{\\s+let attached = match self\\.route\\(id\\) \\{\\s+Some\\(MemberRoute::Reserved\\) => Some\\(false\\),\\s+Some\\(MemberRoute::Attached\\) => Some\\(true\\),\\s+Some\\(MemberRoute::Direct\\) \\| None => None,\\s+\\};\\s+match transition_step::born_discard\\(\\s+u128::from_be_bytes\\(id\\), u128::from_be_bytes\\(child\\.id\\), self\\.root\\(id\\)\\.map\\(u128::from_be_bytes\\), attached,\\s+\\) \\{\\s+BornDiscard::WrongChild => Err\\(invalid\\(\"[^\"]+\"\\)\\),\\s+BornDiscard::NoReservation => Err\\(invalid\\(\"[^\"]+\"\\)\\),\\s+BornDiscard::KeepAttached => Ok\\(Discard::AttachSelected\\),\\s+BornDiscard::End => \\{\\s+self\\.retire_member\\(child\\)\\?;\\s+Ok\\(Discard::Ended\\)\\s+\\}\\s+\\}\\s+\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/store/src/fork_upload/staging_step.rs"],
       "require": {
         "an attempt holds at most 64 uploads at a time": "pub\\(super\\) const MAX_LIVE_UPLOADS: usize = 64;"

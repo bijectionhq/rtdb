@@ -47,6 +47,24 @@ theorem link_reserved_child (id child : Nat) (root : Option Nat) :
 
 #print axioms link_names_reservation
 #print axioms link_reserved_child
+
+def discardOf : BornDiscard → RTDB.Read.FamilyIntake.BornDiscard
+  | .WrongChild => .wrongChild
+  | .NoReservation => .noReservation
+  | .End => .endChild
+  | .KeepAttached => .keepAttached
+
+theorem link_born_discard_spec (id child : Nat) (root : Option Nat) (attached : Option Bool) :
+    discardOf (born_discard_spec id child root attached) = RTDB.Read.FamilyIntake.bornDiscard id child root attached := by
+  by_cases same : child = id <;> by_cases founder : root = some id <;>
+    simp [born_discard_spec, RTDB.Read.FamilyIntake.bornDiscard, same, founder, discardOf]
+  cases attached with
+  | none => rfl
+  | some won => cases won <;> rfl
+
+#print axioms link_born_discard_spec
+#print axioms RTDB.Read.FamilyIntake.discard_ends_only_reserved
+#print axioms RTDB.Read.FamilyIntake.attach_prevents_discard
 #print axioms RTDB.Read.FamilyIntake.discard_excludes_roots_and_substitutions
 
 theorem link_permitted_cut (position : Option Nat) (inherited terminal restores hasDues : Bool) :

@@ -4065,6 +4065,12 @@ class ControlPlaneShellTests(ShellCase):
         )
         shell = "staging-disposal"
         for law, original, mutant in (
+            ("discard checks the actual fork child and preserves an attached route",
+             "Some(MemberRoute::Attached) => Some(true),", "Some(MemberRoute::Attached) => Some(false),"),
+            ("discard checks the actual fork child and preserves an attached route",
+             "u128::from_be_bytes(child.id), self.root(id)", "u128::from_be_bytes(id), self.root(id)"),
+            ("discard checks the actual fork child and preserves an attached route",
+             "BornDiscard::KeepAttached => Ok(Discard::AttachSelected),", "BornDiscard::KeepAttached => Ok(Discard::Ended),"),
             ("a drain preserves each attached upload with an unproved outcome",
              ".filter(|(_, upload)| owes(upload.fence.custody()))", ""),
             ("a drain preserves each attached upload with an unproved outcome",

@@ -12,7 +12,7 @@ use super::super::family_step::{self, RestoreTarget, Settlement, SplitChild};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod transition_step;
 
-use transition_step::{Control, UnbornSlot};
+use transition_step::{BornDiscard, Control, UnbornSlot};
 
 /// Genesis carries no stamp. A later selection binds the exact reading.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -162,15 +162,24 @@ impl Families {
                 UnbornSlot::Spent => Ok(Discard::Spent),
                 UnbornSlot::Occupied => Ok(Discard::Occupied),
             },
-            ForkReservation::Born(child) => {
-                if !transition_step::reserved_child(reserved, u128::from_be_bytes(child.id), self.root(id).map(u128::from_be_bytes)) {
-                    return Err(invalid("Expected the reserved fork child for discard"));
-                }
-                match self.route(id) {
-                    Some(MemberRoute::Reserved) => self.retire_member(child)?,
-                    Some(MemberRoute::Attached) => return Ok(Discard::AttachSelected),
-                    Some(MemberRoute::Direct) | None => return Err(invalid("Expected a fork reservation")),
-                }
+            ForkReservation::Born(child) => self.discard_born(id, child),
+        }
+    }
+
+    fn discard_born(&mut self, id: Id, child: &mut MemoryDatabase) -> Result<Discard, Anomaly> {
+        let attached = match self.route(id) {
+            Some(MemberRoute::Reserved) => Some(false),
+            Some(MemberRoute::Attached) => Some(true),
+            Some(MemberRoute::Direct) | None => None,
+        };
+        match transition_step::born_discard(
+            u128::from_be_bytes(id), u128::from_be_bytes(child.id), self.root(id).map(u128::from_be_bytes), attached,
+        ) {
+            BornDiscard::WrongChild => Err(invalid("Expected the reserved fork child for discard")),
+            BornDiscard::NoReservation => Err(invalid("Expected a fork reservation")),
+            BornDiscard::KeepAttached => Ok(Discard::AttachSelected),
+            BornDiscard::End => {
+                self.retire_member(child)?;
                 Ok(Discard::Ended)
             }
         }
