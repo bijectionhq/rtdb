@@ -64630,7 +64630,9 @@
         "rtdb_typed::ordered_merge::selection::rank_order": "rust/crates/typed/src/ordered_merge/selection.rs",
         "rtdb_typed::ordered_merge::selection::rank_transitive": "rust/crates/typed/src/ordered_merge/selection.rs",
         "rtdb_typed::ordered_merge::step_parts::grown": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+        "rtdb_typed::ordered_merge::step_parts::initial_keys": "rust/crates/typed/src/ordered_merge/step_parts.rs",
         "rtdb_typed::ordered_merge::step_parts::nearest": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+        "rtdb_typed::ordered_merge::step_parts::paired": "rust/crates/typed/src/ordered_merge/step_parts.rs",
         "rtdb_typed::ordered_merge::step_parts::parts": "rust/crates/typed/src/ordered_merge/step_parts.rs",
         "rtdb_typed::ordered_merge::step_parts::share": "rust/crates/typed/src/ordered_merge/step_parts.rs",
         "rtdb_typed::ordered_merge::step_parts::unless_empty": "rust/crates/typed/src/ordered_merge/step_parts.rs",
@@ -66284,6 +66286,18 @@
           "file": "rust/crates/typed/src/judge/guard_reads.rs",
           "find": "Reads { of, after: Some(since), standing: present }",
           "replace": "Reads { of, after: if since < u64::MAX { Some(since + 1) } else { Some(since) }, standing: present }"
+        },
+        "initial_page_ignores_rows": {
+          "function": "rtdb_typed::ordered_merge::step_parts::initial_keys",
+          "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+          "find": "else { rows }",
+          "replace": "else { FIRST_KEYS }"
+        },
+        "a_front_is_dropped": {
+          "function": "rtdb_typed::ordered_merge::step_parts::paired",
+          "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+          "find": "{ fronts == runs }",
+          "replace": "{ fronts >= runs }"
         },
         "heads_are_arranged_backwards": {
           "function": "rtdb_typed::ordered_merge::selection::arrange",

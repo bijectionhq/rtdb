@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::step_parts::initial_keys": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+    "proof::step_parts::paired": "rust/crates/typed/src/ordered_merge/step_parts.rs",
     "proof::step_parts::nearest": "rust/crates/typed/src/ordered_merge/step_parts.rs",
     "proof::step_parts::unless_empty": "rust/crates/typed/src/ordered_merge/step_parts.rs",
     "proof::step_parts::parts": "rust/crates/typed/src/ordered_merge/step_parts.rs",
@@ -14,6 +16,26 @@
     "proof::step_parts::grown": "rust/crates/typed/src/ordered_merge/step_parts.rs"
   },
   "controls": {
+    "ignore_requested_page_size": {
+      "defect": "A first read always takes the minimum even when the requested size fits.",
+      "mutate": [{"file": "rust/crates/typed/src/ordered_merge/step_parts.rs", "find": "else { rows }", "replace": "else { FIRST_KEYS }"}],
+      "expect": [{"file": "rust/crates/typed/src/ordered_merge/step_parts.rs", "function": "initial_keys", "category": "postcondition not satisfied"}]
+    },
+    "unpaired_front": {
+      "defect": "A stop without a corresponding range disappears in the zip.",
+      "mutate": [{"file": "rust/crates/typed/src/ordered_merge/step_parts.rs", "find": "{ fronts == runs }", "replace": "{ fronts >= runs }"}],
+      "expect": [{"file": "rust/crates/typed/src/ordered_merge/step_parts.rs", "function": "paired", "category": "postcondition not satisfied"}]
+    },
+    "throw_away_the_share": {
+      "defect": "The minimum fits the old upper bound but leaves the rest of the front budget unused.",
+      "mutate": [{"file": "rust/crates/typed/src/ordered_merge/step_parts.rs", "find": "{ RANGE_KEYS } else { each }", "replace": "{ RANGE_KEYS } else { RANGE_KEYS }"}],
+      "expect": [{"file": "rust/crates/typed/src/ordered_merge/step_parts.rs", "function": "share", "category": "postcondition not satisfied"}]
+    },
+    "grow_by_only_two": {
+      "defect": "A step makes progress but doubles instead of quadrupling the allotted keys.",
+      "mutate": [{"file": "rust/crates/typed/src/ordered_merge/step_parts.rs", "find": "{ keys * 4 }", "replace": "{ keys * 2 }"}],
+      "expect": [{"file": "rust/crates/typed/src/ordered_merge/step_parts.rs", "function": "grown", "category": "postcondition not satisfied"}]
+    },
     "a_later_stop_is_taken": {
       "defect": "A step answers up to the first stop that it meets, though another range stopped before it.",
       "mutate": [

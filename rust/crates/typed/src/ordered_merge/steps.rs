@@ -7,11 +7,7 @@
 use rtdb_index::section::{ScanDirection, front::Reading};
 use rtdb_value::{error::Result, index_key::KeyRange};
 
-use super::{disordered, observed::OrderedRun, step_parts::{LAST_KEYS, grown, nearest, parts, share}, suffix_of};
-
-/// The first step of a page keeps about as many row keys as the page wants, and at least these. Each further one keeps four
-/// times as many as the one before, up to [`LAST_KEYS`].
-const FIRST_KEYS: usize = 64;
+use super::{disordered, observed::OrderedRun, step_parts::{grown, initial_keys, nearest, paired, parts, share}, suffix_of};
 
 /// The ranges that a page still has to read.
 pub struct Steps<'a> {
@@ -25,7 +21,7 @@ impl<'a> Steps<'a> {
     /// `sliced` tells whether the entries of the index carry a version and a valid slice in their keys.
     pub fn new(runs: &[OrderedRun<'a>], reverse: bool, sliced: bool, rows: usize) -> Self {
         let rest = runs.iter().map(|run| OrderedRun { range: run.range.clone(), ..*run }).collect();
-        Self { reverse, sliced, keys: rows.clamp(FIRST_KEYS, LAST_KEYS), rest }
+        Self { reverse, sliced, keys: initial_keys(rows), rest }
     }
 
     pub fn is_done(&self) -> bool { self.rest.is_empty() }
@@ -43,7 +39,7 @@ impl<'a> Steps<'a> {
 
     /// The parts that the opened fronts answer, each with the number of its front. `stops` says of each front where it stopped.
     pub fn answered(&mut self, stops: &[Option<&[u8]>]) -> Result<Vec<(usize, OrderedRun<'a>)>> {
-        if stops.len() != self.rest.len() { return Err(disordered()); }
+        if !paired(stops.len(), self.rest.len()) { return Err(disordered()); }
         let positions = self.rest.iter().zip(stops)
             .map(|(run, stop)| stop.map(|stop| Ok((suffix_of(stop, run.suffix_start)?, run.place))).transpose())
             .collect::<Result<Vec<_>>>()?;
@@ -70,7 +66,31 @@ mod tests {
     use rtdb_value::index_key::{ordered_bytes, successor};
 
     use super::*;
-    use crate::ordered_merge::OrderedMerge;
+    use crate::ordered_merge::{OrderedMerge, step_parts::{FIRST_KEYS, LAST_KEYS, RANGE_KEYS}};
+
+    #[test]
+    fn front_budgets_grow_from_the_clamped_page_and_never_starve_a_range() {
+        assert_eq!(initial_keys(0), FIRST_KEYS);
+        assert_eq!(initial_keys(129), 129);
+        assert_eq!(initial_keys(usize::MAX), LAST_KEYS);
+        assert_eq!(grown(129), 516);
+        assert_eq!(grown(LAST_KEYS / 4), LAST_KEYS);
+        assert_eq!(grown(usize::MAX), LAST_KEYS);
+        assert_eq!(share(129, 2), 64);
+        assert_eq!(share(129, 0), 129);
+        assert_eq!(share(129, usize::MAX), RANGE_KEYS);
+    }
+
+    #[test]
+    fn unmatched_fronts_leave_the_step_untouched() {
+        let run = OrderedRun { range: (b"p".to_vec(), b"q".to_vec()), suffix_start: 1, place: b"p" };
+        let mut steps = Steps::new(&[run], true, false, 129);
+        assert!(steps.answered(&[]).is_err());
+        assert!(steps.answered(&[None, None]).is_err());
+        assert_eq!(steps.reading().keys, 129);
+        assert_eq!(steps.answered(&[None]).unwrap().len(), 1);
+        assert!(steps.is_done());
+    }
 
     const PLACES: [&[u8]; 3] = [b"p", b"q", b"r"];
     const CUT: u64 = 60;

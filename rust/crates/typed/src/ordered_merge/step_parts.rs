@@ -17,6 +17,10 @@ use rtdb_value::index_key::within;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// The first read asks for at least one small batch, even for a single row.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const FIRST_KEYS: usize = 64;
+
 /// A step reads the front of each range at least so many keys deep.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const RANGE_KEYS: usize = 16;
@@ -168,10 +172,30 @@ pub(super) fn parts(
     Some(out)
 }
 
+/// The initial budget is the requested size projected onto the allowed interval.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    FIRST_KEYS <= out <= LAST_KEYS,
+    rows <= LAST_KEYS ==> rows <= out,
+    FIRST_KEYS <= rows ==> out <= rows,
+    rows < FIRST_KEYS ==> out == FIRST_KEYS,
+    rows > LAST_KEYS ==> out == LAST_KEYS,
+))]
+pub(super) fn initial_keys(rows: usize) -> usize {
+    if rows < FIRST_KEYS { FIRST_KEYS } else if rows > LAST_KEYS { LAST_KEYS } else { rows }
+}
+
+/// Zipping the opened fronts with their runs must consume both inputs completely.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (fronts == runs)))]
+pub(super) fn paired(fronts: usize, runs: usize) -> bool { fronts == runs }
+
 /// How many keys the front of each of `ranges` keeps, where the step keeps about `keys`. Never none, so each step gets on.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out >= RANGE_KEYS,
+        ({
+            let each = if ranges == 0 { keys as int } else { keys as int / ranges as int };
+            out == if each < RANGE_KEYS { RANGE_KEYS as int } else { each }
+        }),
         // What the step holds is bounded by its keys, or by the least count of each range.
         out > RANGE_KEYS ==> out * ranges <= keys || ranges == 0 && out == keys,
 ))]
@@ -186,6 +210,7 @@ pub(super) fn share(keys: usize, ranges: usize) -> usize {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out <= LAST_KEYS,
+        out == if keys * 4 <= LAST_KEYS { keys * 4 } else { LAST_KEYS as int },
         keys <= LAST_KEYS ==> out >= keys,
         // A page over many keys that no longer count takes few steps.
         0 < keys < LAST_KEYS ==> out > keys,

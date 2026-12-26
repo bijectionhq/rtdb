@@ -29319,6 +29319,9 @@ rust/crates/typed/src/model.rs	validate_total_index	shell	thin typed-model shell
 rust/crates/typed/src/model.rs	validate_vector_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/model.rs	vector_options_valid	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/model.rs	visibility_label	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/typed/src/ordered_merge/steps.rs	new	shell	Copies each range and its fixed prefix and delegates the initial key count to initial_keys.
+rust/crates/typed/src/ordered_merge/steps.rs	ranges	shell	Clones each remaining key range in order.
+rust/crates/typed/src/ordered_merge/steps.rs	reading	shell	Maps the requested direction to ScanDirection and obtains the per-range key budget from share.
 rust/crates/typed/src/place_census.rs	admits	shell	passes occupancy, table, erasure, access and generation evidence to table_admitted
 rust/crates/typed/src/place_census.rs	admits_range	shell	projects the hold, version bounds and table verdict for range_admitted
 rust/crates/typed/src/place_census.rs	check_limit	shell	maps page_fits rejection to the page size anomaly
