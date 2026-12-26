@@ -27648,6 +27648,18 @@
           "find": "return if held.0.same(&row) { Taken::Held } else { Taken::Conflicting };",
           "replace": "if held.0.same(&row) { return Taken::Held; }"
         },
+        "a_replayed_revocation_restamps_its_first_receipt": {
+          "function": "rtdb_domain::principal_revocation::RevocationRows::take",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "return if held.0.same(&row) { Taken::Held } else { Taken::Conflicting };",
+          "replace": "if !held.0.same(&row) { return Taken::Conflicting; }"
+        },
+        "a_foreign_revocation_discards_the_accepted_rows": {
+          "function": "rtdb_domain::principal_revocation::RevocationRows::take",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "if !one_cell || row.unidentified() { return Taken::Foreign; }",
+          "replace": "if !one_cell || row.unidentified() { self.rows = BTreeMap::new(); return Taken::Foreign; }"
+        },
         "a_list_is_empty_when_it_holds_one": {
           "function": "rtdb_domain::principal_revocation::PrincipalRevocations::is_empty",
           "file": "rust/crates/domain/src/principal_revocation.rs",

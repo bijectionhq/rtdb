@@ -164,6 +164,7 @@ spec fn listed<At>(held: RevocationRows<At>, walk: Seq<&(TerminalPrincipalRevoca
         byte_order((#[trigger] walk[i]).0.digest()@, (#[trigger] walk[j]).0.digest()@) == Ordering::Less
     &&& forall|i: int| 0 <= i < walk.len() ==>
         held.holds((#[trigger] walk[i]).0.digest()) && held.row(walk[i].0.digest()) == walk[i].0
+            && held.at(walk[i].0.digest()) == walk[i].1
     &&& forall|p: Digest| #[trigger] held.holds(p) ==> exists|i: int| 0 <= i < walk.len() && (#[trigger] walk[i]).0.digest() == p
 }
 
@@ -176,7 +177,8 @@ proof fn a_walk_lists_every_row<At>(held: RevocationRows<At>, walk: Seq<&(Termin
     byte_strings_compare_lexicographically::<32>();
     axiom_increasing_seq_meaning(keys);
     assert forall|i: int| 0 <= i < walk.len() implies
-        held.holds((#[trigger] walk[i]).0.digest()) && held.row(walk[i].0.digest()) == walk[i].0 && walk[i].0.digest() == keys[i] by {
+        held.holds((#[trigger] walk[i]).0.digest()) && held.row(walk[i].0.digest()) == walk[i].0
+            && held.at(walk[i].0.digest()) == walk[i].1 && walk[i].0.digest() == keys[i] by {
         assert(keys.contains(keys[i]));
         assert(keys.to_set().contains(keys[i]));
         assert(held.rows@.contains_key(keys[i]));
@@ -301,10 +303,12 @@ impl<At: Copy> RevocationRows<At> {
                 final(self).holds(p) && final(self).row(p) == old(self).row(p) && final(self).at(p) == old(self).at(p),
             forall|p: Digest| #[trigger] final(self).holds(p) ==> old(self).holds(p) || (out is Held && p == row.digest()),
             out is Foreign <==> row.of_cell() != cell@ || !row.identified(),
-            out is Conflicting ==> old(self).holds(row.digest()) && !old(self).has(row),
+            out is Conflicting <==> row.of_cell() == cell@ && row.identified()
+                && old(self).holds(row.digest()) && !old(self).has(row),
+            (out is Foreign || out is Conflicting || old(self).holds(row.digest())) ==> *final(self) == *old(self),
             out is Held ==> final(self).has(row)
                 && (old(self).holds(row.digest()) ==> old(self).has(row))
-                && (!old(self).holds(row.digest()) ==> final(self).at(row.digest()) == at),
+                && (!old(self).holds(row.digest()) ==> final(self).row(row.digest()) == row && final(self).at(row.digest()) == at),
             old(self).of_one(cell@) ==> final(self).of_one(cell@),
     ))]
     pub fn take(&mut self, cell: &str, row: TerminalPrincipalRevocation, at: At) -> Taken {
@@ -438,6 +442,7 @@ impl PrincipalRevocations {
             out is Ok <==> row.of_cell() == old(self).cell_text() && row.identified()
                 && (old(self).held().holds(row.digest()) ==> old(self).held().has(row)),
             out is Ok ==> final(self).held().has(row),
+            (out is Err || old(self).held().holds(row.digest())) ==> *final(self) == *old(self),
     ))]
     pub fn observe(&mut self, row: TerminalPrincipalRevocation) -> Result<()> {
         match self.rows.take(self.cell.as_str(), row, ()) {
@@ -580,6 +585,24 @@ mod tests {
 
     fn row(principal: u8, id: u128) -> TerminalPrincipalRevocation {
         TerminalPrincipalRevocation::new("cell-one".into(), [principal; 32], Uuid::from_u128(id)).unwrap()
+    }
+
+    #[test]
+    fn replay_and_refusal_keep_the_first_receipt_until_explicit_restamping() {
+        let mut rows = RevocationRows::new();
+        assert_eq!(rows.take("cell-one", row(4, 17), 3u64), Taken::Held);
+        assert_eq!(rows.take("cell-one", row(1, 21), 5), Taken::Held);
+        let original = rows.clone();
+        assert_eq!(rows.take("cell-one", row(4, 17), 7), Taken::Held);
+        assert_eq!(rows, original);
+        assert_eq!(rows.take("cell-one", row(1, 37), 9), Taken::Conflicting);
+        assert_eq!(rows, original);
+        assert_eq!(rows.take("cell-two", row(1, 37), 11), Taken::Foreign);
+        assert_eq!(rows.take("cell-two", row(3, 73), 13), Taken::Foreign);
+        assert_eq!(rows, original);
+        let checkpoint = rows.all_at(23u32);
+        assert_eq!(checkpoint.rows().cloned().collect::<Vec<_>>(), [(row(1, 21), 23), (row(4, 17), 23)]);
+        assert_eq!(rows.rows().cloned().collect::<Vec<_>>(), [(row(1, 21), 5), (row(4, 17), 3)]);
     }
 
     #[test]
