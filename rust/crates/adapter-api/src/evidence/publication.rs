@@ -12,6 +12,29 @@ use crate::data::v1 as proto;
 
 pub const PAGE_BYTES: usize = 256 << 10;
 
+/// The exact directory prefix a client has acknowledged. A Stage reply can
+/// already cover a longer prefix on retry. Only a matching prefix may be released.
+#[derive(Clone, Default)]
+pub struct AcknowledgedParts(rtdb_domain::publication::Manifest);
+
+impl AcknowledgedParts {
+    pub fn append(&mut self, request: &proto::AdmitPublicationPartRequest, part: &[u8; 32]) -> Result<[u8; 32]> {
+        use proto::publication_cell::Location;
+
+        let missing = || Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Missing publication part address");
+        if request.part_name.is_empty() { return Err(missing()); }
+        let endpoints = match request.cell.as_ref().and_then(|cell| cell.location.as_ref()).ok_or_else(missing)? {
+            Location::Home(_) => None,
+            Location::Span(span) => {
+                let range = rtdb_domain::cell::CellRange::new(span.start.ok_or_else(missing)?, span.end)?;
+                Some((range.start, range.end.map_or(u64::MAX, |end| end - 1)))
+            }
+        };
+        self.0.append(endpoints, &request.part_name, part);
+        Ok(self.0.clone().finish())
+    }
+}
+
 /// Digest of the protobuf message after decoding and canonical re-encoding.
 pub fn request_digest(request: &proto::PublishRequest) -> [u8; 32] {
     Sha256::digest(request.encode_to_vec()).into()
@@ -110,6 +133,25 @@ pub fn open(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn malformed_addresses_leave_the_acknowledged_prefix_unchanged() {
+        use proto::publication_cell::{Location, Span};
+        let request = |start, end| proto::AdmitPublicationPartRequest {
+            cell: Some(proto::PublicationCell { location: Some(Location::Span(Span { start, end })) }),
+            part_name: Bytes::from_static(b"p"),
+            ..Default::default()
+        };
+        let mut prefix = AcknowledgedParts::default();
+        for bad in [request(None, None), request(Some(0), Some(0)), request(Some(3), Some(2))] {
+            assert!(prefix.append(&bad, &[7; 32]).is_err());
+        }
+        let mut expected = rtdb_domain::publication::Manifest::default();
+        expected.append(Some((1, 2)), b"p", &[7; 32]);
+        assert_eq!(prefix.append(&request(Some(1), Some(3)), &[7; 32]).unwrap(), expected.clone().finish());
+        expected.append(Some((u64::MAX, u64::MAX)), b"p", &[7; 32]);
+        assert_eq!(prefix.append(&request(Some(u64::MAX), None), &[7; 32]).unwrap(), expected.finish());
+    }
 
     #[test]
     fn a_publication_reply_signature_binds_the_manifest_and_complete_reply() {

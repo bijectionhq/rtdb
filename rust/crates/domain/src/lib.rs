@@ -14,6 +14,7 @@ pub mod claim;
 pub mod key_home;
 pub mod names;
 pub mod principal_revocation;
+pub mod publication;
 pub mod rendezvous;
 pub mod revision;
 pub mod tenant;

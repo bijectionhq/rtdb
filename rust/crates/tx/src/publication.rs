@@ -357,14 +357,11 @@ impl PublicationPlacements {
 
 /// Commitment to the exact keyed parts of a publication. The input is in ascending cell/name order.
 pub fn manifest_digest<'a>(parts: impl IntoIterator<Item = (&'a PartKey, &'a Digest)>) -> Digest {
-    let mut digest = Sha256::new_with_prefix(b"rtdb.tx/staged-publication/cell-manifest\0");
+    let mut manifest = rtdb_domain::publication::Manifest::default();
     for (key, part) in parts {
-        digest.update(key.cell.encode());
-        digest.update((key.name.len() as u64).to_be_bytes());
-        digest.update(&key.name);
-        digest.update(part);
+        manifest.append(key.cell.0, &key.name, part);
     }
-    digest.finalize().into()
+    manifest.finish()
 }
 
 /// What a Publish retry can prove after the acknowledged staging release. The manifest is taken over salted commitments
@@ -644,6 +641,25 @@ mod tests {
             BoundGroup { table: table.clone(), index: "ceiling".into(), scope: Vec::new() },
             ]).unwrap());
         assert_staged_condition_joined(table, condition);
+    }
+
+    #[test]
+    fn manifest_preserves_the_directory_encoding_including_the_last_cell() {
+        let body = [6; 32];
+        let parts = [
+            PartKey { cell: PartCell::at(Cell::Home), name: vec![1] },
+            PartKey { cell: PartCell::range(CellRange { start: 5, end: Some(9) }).unwrap(), name: vec![1, 2] },
+            PartKey { cell: PartCell::at(Cell::At(u64::MAX)), name: vec![3] },
+        ];
+        let mut directory = Sha256::new_with_prefix(b"rtdb.tx/staged-publication/cell-manifest\0");
+        for key in &parts {
+            directory.update(key.cell.encode());
+            directory.update((key.name.len() as u64).to_be_bytes());
+            directory.update(&key.name);
+            directory.update(body);
+        }
+        let expected: Digest = directory.finalize().into();
+        assert_eq!(manifest_digest(parts.iter().map(|key| (key, &body))), expected);
     }
 
     #[test]
