@@ -19865,6 +19865,7 @@ rust/crates/keys/src/keyrings/ggm.rs	puncture	shell	applies cut parts with sibli
 rust/crates/keys/src/keyrings/ggm.rs	seed_at_depth12	shell	fills the prefix cache lazily along the bucket path
 rust/crates/keys/src/keyrings/ggm.rs	split	shell	partitions names using the proved child boundary and visits both subtrees
 rust/crates/keys/src/keyrings/ggm.rs	without	shell	collects and sorts named and free spans for the tiling check
+rust/crates/keys/src/keyrings/keyring.rs	acknowledged	shell	compares only a live payload and applies the landed decision with its exact next base and send outcome under page-successors
 rust/crates/keys/src/keyrings/keyring.rs	add_successor	shell	Forwards the leaf and its arguments to rotation::add_successor
 rust/crates/keys/src/keyrings/keyring.rs	bind	shell	ring_step::bind decides
 rust/crates/keys/src/keyrings/keyring.rs	close_swaps	shell	passes the bound to close_through of the key home

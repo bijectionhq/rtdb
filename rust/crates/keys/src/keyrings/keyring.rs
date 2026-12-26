@@ -8,6 +8,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     num::NonZeroU64,
+    ops::ControlFlow,
     sync::Arc,
     time::Duration,
 };
@@ -25,7 +26,7 @@ use super::{
     ggm::{Cover, Leaf, Subtree},
     held_state,
     page::PageKey,
-    ring_step::{self, Bind, Created, Landed, Look},
+    ring_step::{self, Bind, Compared, Created, Landed, Look},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -220,6 +221,22 @@ pub(super) enum UpdateOutcome {
     /// Definite pre-commit refusal (`!sends.in_doubt()`): the keyring's closed swap floor
     /// already covers the attempted swap generation.
     SwapClosed { closed_through: u64 },
+}
+
+type Update<'a> = ControlFlow<KeyringCommit, keyhome::StoredKey<'a>>;
+
+fn acknowledged<'a>(held: Held<'a>, expected: &[u8], name: &KeyringName) -> (Sent, Result<Update<'a>>) {
+    let compared = match held {
+        Held::Live(latest) => Compared::Live(latest.payload() == expected, latest),
+        Held::Retired => Compared::Retired,
+        Held::Absent => Compared::Absent,
+    };
+    match ring_step::landed(compared) {
+        Landed::InStep => (Sent::Committed, Ok(ControlFlow::Break(KeyringCommit::InStep))),
+        Landed::Other(latest) => (Sent::Refused, Ok(ControlFlow::Continue(latest))),
+        Landed::Punctured => (Sent::Refused, Err(Error::Punctured)),
+        Landed::Missing => (Sent::Refused, Err(Error::NotFound(name.as_str().to_owned()))),
+    }
 }
 
 /// A keyring's name within its lineage: one path segment.
@@ -503,14 +520,11 @@ impl Keyrings {
             };
             let latest = match commit {
                 Ok(settled) => {
-                    let same = matches!(&settled.held, Held::Live(latest) if latest.payload() == expected);
-                    let landed = ring_step::landed(held_state(&settled.held), same);
-                    pending.finish(if matches!(landed, Landed::InStep) { Sent::Committed } else { Sent::Refused });
-                    match (landed, settled.held) {
-                        (Landed::InStep, _) => return Ok(UpdateOutcome::Committed(KeyringCommit::InStep)),
-                        (Landed::Other, Held::Live(latest)) => latest,
-                        (Landed::Punctured, _) => return Err(doubt.keep(Error::Punctured)),
-                        (Landed::Other | Landed::Missing, _) => return Err(doubt.keep(missing())),
+                    let (sent, result) = acknowledged(settled.held, expected, name);
+                    pending.finish(sent);
+                    match result.map_err(|error| doubt.keep(error))? {
+                        ControlFlow::Break(commit) => return Ok(UpdateOutcome::Committed(commit)),
+                        ControlFlow::Continue(latest) => latest,
                     }
                 }
                 Err(Error::Unsettled(message) | Error::Unavailable(message)) => {

@@ -65,30 +65,45 @@ pub(super) fn created(found: Look, won: bool) -> Created {
     }
 }
 
+/// Only a live slot has bytes to compare and a revision that can become the next base.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Compared<T> {
+    Live(bool, T),
+    Retired,
+    Absent,
+}
+
 /// What an answered change of a keyring came to.
-#[derive(Clone, Copy)]
-pub(super) enum Landed {
-    /// Both regions hold the change.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Landed<T> {
     InStep,
-    /// Another change stands. It is the next base.
-    Other,
+    Other(T),
     Punctured,
     Missing,
 }
 
-/// `same` says that the bytes in the slot are those that the change made.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is InStep <==> state is Live && same,
-        out is Punctured <==> state is Destroyed,
-        out is Missing <==> state is Absent,
+        out is InStep <==> (held matches Compared::Live(true, _)),
+        out is Punctured <==> held is Retired,
+        out is Missing <==> held is Absent,
+        held matches Compared::Live(false, latest) ==> out == Landed::Other(latest),
 ))]
-pub(super) fn landed(state: KeyState, same: bool) -> Landed {
-    match state {
-        KeyState::Live => if same { Landed::InStep } else { Landed::Other },
-        KeyState::Destroyed => Landed::Punctured,
-        KeyState::Absent => Landed::Missing,
+pub(super) fn landed<T>(held: Compared<T>) -> Landed<T> {
+    match held {
+        Compared::Live(same, latest) => if same { Landed::InStep } else { Landed::Other(latest) },
+        Compared::Retired => Landed::Punctured,
+        Compared::Absent => Landed::Missing,
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_competing_revision_is_returned_intact_for_the_next_edit() {
+    assert!(matches!(landed(Compared::Live(false, String::from("winner"))), Landed::Other(base) if base == "winner"));
+    assert!(matches!(landed(Compared::Live(true, 7)), Landed::InStep));
+    assert!(matches!(landed(Compared::<u64>::Retired), Landed::Punctured));
+    assert!(matches!(landed(Compared::<u64>::Absent), Landed::Missing));
 }
 
 /// What a refusal of the key home says about the two copies of a keyring.

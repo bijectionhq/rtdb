@@ -62,8 +62,8 @@
       "mutate": [
         {
           "file": "rust/crates/keys/src/keyrings/ring_step.rs",
-          "find": "if same { Landed::InStep } else { Landed::Other }",
-          "replace": "{ let _ = same; Landed::InStep }"
+          "find": "if same { Landed::InStep } else { Landed::Other(latest) }",
+          "replace": "Landed::InStep"
         }
       ],
       "expect": [

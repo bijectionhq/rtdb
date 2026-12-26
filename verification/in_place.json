@@ -64681,6 +64681,18 @@
           "find": "Some((true, before)) => Some(before),\n        Some((false, _)) | None => None,",
           "replace": "Some((_, before)) => Some(before),\n        None => None,"
         },
+        "keyring_wrong_winner_counts_as_our_write": {
+          "function": "rtdb_keys::keyrings::ring_step::landed",
+          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
+          "find": "if same { Landed::InStep } else { Landed::Other(latest) }",
+          "replace": "Landed::InStep"
+        },
+        "keyring_wrong_winner_is_lost": {
+          "function": "rtdb_keys::keyrings::ring_step::landed",
+          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
+          "find": "else { Landed::Other(latest) }",
+          "replace": "else { Landed::Missing }"
+        },
         "witness_fails_to_replay": {
           "function": "rtdb_keys::family_head::recovery::witness_step::replay_mark",
           "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
