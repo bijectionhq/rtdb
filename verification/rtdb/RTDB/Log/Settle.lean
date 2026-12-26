@@ -883,6 +883,17 @@ theorem recordAt_bounds (ls : List (Option Nat)) :
         · obtain ⟨s, hs, hsb⟩ := ih b hr l' hm
           exact ⟨s, hs, hab ▸ Nat.le_trans hsb (Nat.le_max_right a b)⟩
 
+/-- The time component of `SettledPurge::from_wire` is read before a consumer selects
+    surface lines. Dropping regional statements from the projection cannot make an
+    unfinished or late statement admissible. -/
+theorem settled_purge_bounds_both_inventories (surfaces losses : List (Option Nat))
+    {recorded observed : Nat} (dated : recordAt (surfaces ++ losses) = some recorded)
+    (visible : recorded ≤ observed) :
+    ∀ l, l ∈ surfaces ∨ l ∈ losses → ∃ t, l = some t ∧ t ≤ observed := by
+  intro l member
+  obtain ⟨t, settled, le⟩ := recordAt_bounds _ recorded dated l (List.mem_append.mpr member)
+  exact ⟨t, settled, Nat.le_trans le visible⟩
+
 /-- The Rust decision is the Settlement record over the lines (`recordAt_is_ready_stamp`). -/
 theorem coldSettle_is_ready_stamp (cs : List Coverage) :
     coldSettle cs = (timed.ready ((cs.map Coverage.line).map line)).map timed.stamp :=

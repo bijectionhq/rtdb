@@ -1708,6 +1708,10 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A disposal carries both the attributing issuer position and the disposed member's terminal log position.
 -- The signed shredded set equals the erase position union the issuer positions of all rewrites, clears and disposals.
 -- No source precedes the erase, and neither a member end nor a coverage watermark contributes a source.
+-- SettledPurge admits only durable evidence with a family mask, named nonzero discharge members and the issuer-first census with sorted relatives.
+-- Its destroyed Log line binds the exact cut, audit, key posture, time and entire census, including relatives that only owed log review.
+-- Every surface and destroyed region must have settled by observation, and their latest date remains distinct from observation.
+-- The same decision serves live, archived and retired receipts without authenticating a signer or choosing the deployment's recovery or key-home policy.
 -- The issuer arms Home router retirement for a recorded erase naming router models.
 -- A router due wakes a cold writer, and a repeated due accepts the existing witness.
 -- A missing witness leaves the due eligible, and settlement requires the issuer's confirmed retirement after the erase cut for every named model.

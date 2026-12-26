@@ -222,6 +222,51 @@ pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> 
     Ok(outcome)
 }
 
+/// A complete durable purge and the exact receipt from which it was read.
+/// The caller still authenticates the seal and decides which key home, recovery region
+/// and deadlines are required. No local or pending outcome can become this value.
+#[derive(Debug)]
+pub struct SettledPurge<'a> {
+    receipt: &'a proto::PurgeReceipt,
+    erasure: [u8; 16],
+    erased: TimedCut,
+    settlement: DurableSettlement,
+    family_mask_digest: [u8; 32],
+    surfaces: Vec<SurfaceLine>,
+    recorded_at: Timestamp,
+    retired: Option<Retirement>,
+}
+
+impl<'a> SettledPurge<'a> {
+    /// Decode before projecting. The ordinary decoder admits open reports, checks
+    /// discharge coordinates and the exact shredded set, and bounds every date by
+    /// observation. A final report also requires the archive's complete log census.
+    pub fn from_wire(receipt: &'a proto::PurgeReceipt) -> Result<Self, Status> {
+        let PurgeOutcome { erasure, erased, evidence, .. } = from_wire(receipt)?;
+        let recorded_at = evidence.record_at().ok_or_else(invalid_settlement)?;
+        if !evidence.databases.iter().skip(1).is_sorted() || !evidence.has_destroyed_log_line(erased) {
+            return Err(invalid_settlement());
+        }
+        let settlement = evidence.durable_settlement.ok_or_else(invalid_settlement)?;
+        if settlement.members.contains_key(&DatabaseId([0; 16])) { return Err(invalid_settlement()); }
+        Ok(Self {
+            receipt, erasure, erased, settlement, recorded_at,
+            family_mask_digest: evidence.family_mask_digest.ok_or_else(invalid_settlement)?,
+            surfaces: evidence.surfaces,
+            retired: evidence.retired,
+        })
+    }
+
+    pub fn receipt(&self) -> &'a proto::PurgeReceipt { self.receipt }
+    pub fn erasure(&self) -> [u8; 16] { self.erasure }
+    pub fn erased(&self) -> TimedCut { self.erased }
+    pub fn settlement(&self) -> &DurableSettlement { &self.settlement }
+    pub fn family_mask_digest(&self) -> [u8; 32] { self.family_mask_digest }
+    pub fn surfaces(&self) -> &[SurfaceLine] { &self.surfaces }
+    pub fn recorded_at(&self) -> Timestamp { self.recorded_at }
+    pub fn retired(&self) -> Option<Retirement> { self.retired }
+}
+
 /// Whether the evidence is well formed and nothing in the receipt is dated after what it has to precede.
 fn stands(outcome: &PurgeOutcome) -> bool {
     let (evidence, observed) = (&outcome.evidence, outcome.observed.0);
@@ -504,6 +549,7 @@ mod tests {
         assert!(expected.evidence.surfaces.iter().all(|line| line.state == SurfaceState::Deleted));
         let wire = proto::PurgeReceipt::decode(to_wire(&expected).encode_to_vec().as_slice()).unwrap();
         assert!(wire.durable_settlement.is_none());
+        assert!(SettledPurge::from_wire(&wire).is_err());
         assert_eq!(from_wire(&wire).unwrap(), expected);
     }
 
@@ -560,6 +606,7 @@ mod tests {
         let receipt = to_wire(&outcome);
         assert_eq!(from_wire(&receipt).unwrap(), outcome);
         assert_eq!(outcome.evidence.record_at(), None);
+        assert!(SettledPurge::from_wire(&receipt).is_err());
         let mut foreseen = receipt.clone();
         foreseen.requested_micros = Some(52);
         assert!(from_wire(&foreseen).is_err(), "nobody asks for an erasure after its commit");
@@ -615,5 +662,38 @@ mod tests {
             index: "events_by_place".into(), generation: 3, projection: bytes::Bytes::from_static(&[7; 32]),
         }]);
         assert!(receipt.seal.is_empty(), "the receipt is sealed by the writer call, under its pool signer");
+
+        let mut complete = outcome;
+        let evidence = &mut complete.evidence;
+        for line in &mut evidence.surfaces {
+            if line.state == SurfaceState::Pending {
+                line.state = SurfaceState::Punctured;
+                line.settled = Some(Timestamp(660));
+            }
+        }
+        evidence.surfaces[1] = rtdb_typed::purge::destroyed_log_line(
+            complete.erased, evidence.audit, evidence.key_posture, &evidence.databases, Timestamp(650),
+        );
+        let wire = to_wire(&complete);
+        let settled = SettledPurge::from_wire(&wire).unwrap();
+        assert_eq!(settled.recorded_at(), Timestamp(880), "the loss statement settled last");
+        assert_eq!(settled.erased(), complete.erased);
+        assert_eq!(settled.erasure(), complete.erasure);
+        assert_eq!(settled.retired(), complete.evidence.retired);
+        assert_eq!(Some(settled.settlement()), complete.evidence.durable_settlement.as_ref());
+        assert_eq!(settled.family_mask_digest(), [8; 32]);
+
+        let mut stale = wire.clone();
+        stale.surfaces[1].digest = Bytes::from_static(&[0; 32]);
+        assert!(from_wire(&stale).is_ok());
+        assert!(SettledPurge::from_wire(&stale).is_err());
+        let mut pending = wire.clone();
+        pending.surfaces[0].status = Some(proto::surface_purge::Status::Pending(proto::Empty {}));
+        pending.surfaces[0].settled_micros = None;
+        assert!(from_wire(&pending).is_ok());
+        assert!(SettledPurge::from_wire(&pending).is_err());
+        let mut repeated = wire;
+        repeated.durable_settlement.as_mut().unwrap().key_shredded_positions.push(13);
+        assert!(SettledPurge::from_wire(&repeated).is_err());
     }
 }
