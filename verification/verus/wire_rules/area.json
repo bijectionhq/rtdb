@@ -52,7 +52,9 @@
     "proof::admission_rule::delivery_limit": "rust/crates/wire/src/admission_rule.rs",
     "proof::admission_rule::has_record": "rust/crates/wire/src/admission_rule.rs",
     "proof::admission_rule::permits_record": "rust/crates/wire/src/admission_rule.rs",
-    "proof::admission_rule::row_delivery": "rust/crates/wire/src/admission_rule.rs"
+    "proof::admission_rule::row_delivery": "rust/crates/wire/src/admission_rule.rs",
+    "proof::admission_rule::permits_footprint": "rust/crates/wire/src/admission_rule.rs",
+    "proof::laws::witness_modes_are_disjoint": "verification/verus/wire_rules/laws.rs"
   },
   "controls": {
     "child_route_checks_wrong_descriptor": {
@@ -680,6 +682,40 @@
         {
           "file": "rust/crates/wire/src/admission_rule.rs",
           "function": "delivery_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "marker_accepted_for_witnessed_read": {
+      "defect": "A read that needs a witness accepts an explicit unwitnessed footprint.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "Some(FootprintEvidence::Unwitnessed) => unwitnessed,",
+          "replace": "Some(FootprintEvidence::Unwitnessed) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "permits_footprint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "absent_dependency_counts_as_unwitnessed": {
+      "defect": "A missing dependency is treated as explicit permission to omit evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "None | Some(FootprintEvidence::Derived) |",
+          "replace": "None => unwitnessed,\n        Some(FootprintEvidence::Derived) |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "permits_footprint",
           "category": "postcondition not satisfied"
         }
       ]

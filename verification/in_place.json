@@ -70310,6 +70310,7 @@
         "rtdb_wire::admission_rule::exact_bytes": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::has_record": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::is_proved_wire": "rust/crates/wire/src/admission_rule.rs",
+        "rtdb_wire::admission_rule::permits_footprint": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::permits_record": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::proof_wire_number": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::read_proof": "rust/crates/wire/src/admission_rule.rs",
@@ -70408,6 +70409,12 @@
           "file": "rust/crates/wire/src/admission_rule.rs",
           "find": "Some(key) => RowDelivery::Event { time_micros, key, interest },",
           "replace": "Some(key) => RowDelivery::Event { time_micros, key, interest: 0 },"
+        },
+        "marker_accepted_for_witnessed_read": {
+          "function": "rtdb_wire::admission_rule::permits_footprint",
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "Some(FootprintEvidence::Unwitnessed) => unwitnessed,",
+          "replace": "Some(FootprintEvidence::Unwitnessed) => true,"
         },
         "missing_event_precedence": {
           "function": "rtdb_wire::admission_rule::row_delivery",

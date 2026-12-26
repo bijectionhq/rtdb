@@ -3,6 +3,7 @@
 
 use crate::admission_rule::{authority_admits, is_proved_wire, proof_wire_number, ActorProof, AuthorityArm, PROOF_NAMED, PROOF_PROVED};
 use crate::admission_rule::{delivery_limit, row_delivery, DeliveryLimit, LimitClass, RowDelivery};
+use crate::admission_rule::{FootprintEvidence, permits_footprint, permits_record};
 use crate::fields_rule::{charge_bytes, charge_each, count_step, descend_depth, field_kind_of, memory_of, WireFieldKind};
 use crate::pool_rule::{check_sole_header, SoleHeaderFault};
 use vstd::prelude::*;
@@ -97,6 +98,15 @@ fn evidence_requires_a_witness(answer: usize, recipe: usize, contributors: bool)
     let recorded = crate::admission_rule::has_record(answer, recipe, contributors);
     let allowed = crate::admission_rule::permits_record(true, recorded);
     assert(allowed <==> answer == 0 && recipe == 0 && !contributors);
+}
+
+/// Evidence in any component and the dependency arm must agree on one request mode.
+fn witness_modes_are_disjoint(dependency: Option<FootprintEvidence>, recorded: bool) {
+    let without = permits_record(true, recorded) && permits_footprint(true, dependency);
+    let witnessed = permits_record(false, recorded) && permits_footprint(false, dependency);
+    assert(without <==> !recorded && dependency == Some(FootprintEvidence::Unwitnessed));
+    assert(witnessed <==> dependency != Some(FootprintEvidence::Unwitnessed));
+    assert(!(witnessed && without));
 }
 
 /// A known child keeps its descriptor index and spends exactly one level.

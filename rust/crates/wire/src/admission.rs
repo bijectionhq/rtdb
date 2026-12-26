@@ -203,6 +203,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_an_explicit_marker_agrees_with_an_unwitnessed_request() {
+        use crate::admission_rule::{FootprintEvidence, permits_footprint};
+
+        for dependency in [None, Some(FootprintEvidence::Derived), Some(FootprintEvidence::PlaceWide)] {
+            assert!(permits_footprint(false, dependency));
+            assert!(!permits_footprint(true, dependency));
+        }
+        assert!(!permits_footprint(false, Some(FootprintEvidence::Unwitnessed)));
+        assert!(permits_footprint(true, Some(FootprintEvidence::Unwitnessed)));
+    }
+
+    #[test]
     fn only_the_two_declared_proofs_round_trip() {
         for proof in [ActorProof::Proved, ActorProof::Named] {
             assert_eq!(read_proof(proof_wire_number(proof)), Some(proof));
