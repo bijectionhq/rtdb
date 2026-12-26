@@ -1,5 +1,8 @@
 {
   "summary": "When an erase is purged: every line settled in this storage domain, and no lost region the family was imported from without a statement that its storage is destroyed (RTDB Erase.ReplacedRegion).",
+  "caller_sources": [
+    "rust/crates/erasure/src/settlement/carried.rs"
+  ],
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",

@@ -19199,6 +19199,12 @@
           "find": "    !same_cut || !own_cut\n",
           "replace": "    let _ = own_cut;\n    !same_cut\n"
         },
+        "partial_statements_clear_import": {
+          "function": "rtdb_erasure::settlement::source_region::carried_standing",
+          "file": "rust/crates/erasure/src/settlement/source_region.rs",
+          "find": "purge_standing(destroyed || pending, pending)",
+          "replace": "purge_standing(destroyed || pending, pending && !destroyed)"
+        },
         "w15_c01_settlement_earliest_loss": {
           "function": "rtdb_erasure::settlement::settlement_step::earliest_loss",
           "file": "rust/crates/erasure/src/settlement_step.rs",
