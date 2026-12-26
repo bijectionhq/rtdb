@@ -252,16 +252,11 @@ pub fn verify_read_page(
     let at = told_cut(cut)?;
     if at.database != database { return Err(Invalid::Malformed.anomaly()); }
     let evidence = required(&page.evidence)?;
-    super::edep::admit_page(page, Some(stated_opening(evidence.certificate.as_ref())?))?;
+    page.admitted_edep()?;
     match &evidence.certificate {
         Some(wire) => certified_read_page(page, wire, database, selection, kind, state).map(Some),
         None => framed_read_page(evidence, cut, database, selection, kind, state),
     }
-}
-
-/// The opening that a page states. A page without a certificate brings the frame of the single log.
-fn stated_opening(certificate: Option<&proto::CutCertificate>) -> Result<super::edep::Opening> {
-    Ok(certificate.map(super::edep::Opening::of).transpose()?.unwrap_or(super::edep::Opening::SingleLog))
 }
 
 /// Judges a read page by its certificate, after the caller has bound its cut to `database`.
@@ -403,7 +398,7 @@ pub(super) fn inherited_page_frame(
     ) {
         return Err(invalid());
     }
-    super::edep::admit(page.edep_evidence.as_ref(), Some(super::edep::Opening::SingleLog), at.position)?;
+    page.admitted_edep()?;
     inherited_cut_frame(required(&page.inherited)?, cut, database)
 }
 
@@ -502,7 +497,7 @@ pub fn verify_change_page(
         return Err(invalid());
     }
     let kind = ReadKind::Feed { after };
-    super::edep::admit(page.edep_evidence.as_ref(), Some(stated_opening(page.certificate.as_ref())?), at.position)?;
+    page.admitted_edep()?;
     if let Some(certificate) = &page.certificate {
         return verify_wire(certificate, database, at.position, selection, &kind, state).map(Verdict::Certified).map(Some);
     }
@@ -563,9 +558,7 @@ pub fn verify_owner_change_page(
     if cut.database != database { return Err(invalid()); }
     check_owner_page(page, complete, cut.position, after, owner)?;
     let certificate = required(&complete.certificate)?;
-    let opening = Some(super::edep::Opening::of(certificate)?);
-    super::edep::admit(page.edep_evidence.as_ref(), opening, cut.position)?;
-    super::edep::admit(complete.edep_evidence.as_ref(), opening, complete.version)?;
+    page.admitted_edep()?;
     let witness = complete.time_witness.as_ref().map(decode_single_log_time_witness).transpose()?;
     let kind = ReadKind::OwnerPage { after, owner, witness };
     let mut next = state.clone();

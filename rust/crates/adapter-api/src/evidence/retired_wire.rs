@@ -42,6 +42,8 @@ macro_rules! reply_admission {
 static SCHEMAS: LazyLock<Schemas<Status>> = LazyLock::new(|| {
     let admission = reply_admission![
         data::Refusal,
+        data::ReadPage,
+        data::RowChangePage,
         data::WitnessInvalidated,
         data::FamilyMemberPageReply,
         data::OwnerCounterPage,
@@ -232,10 +234,10 @@ mod tests {
     fn client_checks_dependency_evidence_before_yielding_pages_witnesses_or_refusals() {
         let base = data::EdepEvidence { observation: Some(Observation::Base(0)) };
         let replies = |edep_evidence: Option<data::EdepEvidence>| {
-            let cut = Some(data::Cut::default());
+            let cut = Some(data::Cut { database_id: vec![0; 16].into(), position: Some(0), ..Default::default() });
             [
                 check_reply(data::PlaceCensusReply { cut: cut.clone(), edep_evidence: edep_evidence.clone(), ..Default::default() }),
-                check_reply(data::FamilyMemberPageReply { edep_evidence: edep_evidence.clone(), ..Default::default() }),
+                check_reply(data::FamilyMemberPageReply { ceiling: Some(0), edep_evidence: edep_evidence.clone(), ..Default::default() }),
                 check_reply(data::OwnerCounterPage { through: cut.clone(), edep_evidence: edep_evidence.clone(), ..Default::default() }),
                 check_reply(data::ChangesReply {
                     outcome: Some(data::changes_reply::Outcome::WitnessInvalidated(data::WitnessInvalidated {
@@ -271,6 +273,23 @@ mod tests {
         assert_unsupported_cut(check_request_fields::<data::OwnerCounterPage>(&field(10, &placed)).unwrap_err());
         assert_unsupported_cut(check_request_fields::<data::WitnessInvalidated>(&field(5, &placed)).unwrap_err());
         assert_unsupported_cut(check_request_fields::<data::Refusal>(&field(141, &placed)).unwrap_err());
+    }
+
+    #[test]
+    fn checked_replies_apply_custody_without_a_certificate() {
+        let cut = Some(data::Cut { database_id: vec![0; 16].into(), position: Some(2), ..Default::default() });
+        let evidence = |n| Some(data::EdepEvidence { observation: Some(Observation::NoneThrough(n)) });
+        let mut page = data::ReadPage {
+            cut: cut.clone(), edep_evidence: evidence(2), answers: vec![data::Answer {
+                summary_footprint: Some(data::ReadFootprint { edep_evidence: evidence(3), ..Default::default() }),
+                ..Default::default()
+            }], ..Default::default()
+        };
+        assert!(check_reply(page.clone()).is_err());
+        page.edep_evidence = evidence(3);
+        check_reply(page).unwrap();
+        let change = data::RowChangePage { through: cut, edep_evidence: evidence(1), ..Default::default() };
+        assert!(check_reply(change).is_err());
     }
 
     #[test]

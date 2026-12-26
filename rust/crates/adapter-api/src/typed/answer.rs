@@ -634,34 +634,50 @@ fn check_contributors(
 fn is_unwitnessed(wire: &proto::Answer) -> Result<bool, Status> {
     use proto::read_footprint::Dependency;
 
-    let footprints = stated_footprints(wire);
-    let unasked = footprints.iter()
-        .filter(|footprint| matches!(footprint.dependency, Some(Dependency::Unwitnessed(_)))).count();
-    step::unwitnessed(unasked, footprints.len(), carries_record(wire))
+    let mut unasked = 0;
+    let mut stated = 0;
+    for footprint in wire.stated_footprints() {
+        stated += 1;
+        if matches!(footprint.dependency, Some(Dependency::Unwitnessed(_))) { unasked += 1; }
+    }
+    step::unwitnessed(unasked, stated, carries_record(wire))
         .ok_or_else(|| invalid("an unwitnessed answer carries nothing to present, and each of its footprints says so"))
 }
 
-/// Every footprint that the answer states.
-fn stated_footprints(wire: &proto::Answer) -> Vec<&proto::ReadFootprint> {
-    use proto::answer::{Answer as Wire, section_page::Fragment};
-
-    let mut footprints: Vec<Option<&proto::ReadFootprint>> = vec![wire.summary_footprint.as_ref()];
-    match wire.answer.as_ref() {
-        Some(Wire::Rows(rows) | Wire::Ranked(rows)) => footprints.push(rows.footprint.as_ref()),
-        Some(Wire::Nearest(nearest)) => footprints.push(nearest.footprint.as_ref()),
-        Some(Wire::Fused(fused)) => {
-            footprints.push(fused.footprint.as_ref());
-            footprints.extend(fused.components.iter().map(|component| component.footprint.as_ref()));
-        }
-        Some(Wire::Joined(joined)) => {
-            footprints.extend(joined.left.iter().chain(&joined.right).map(|side| side.footprint.as_ref()));
-        }
-        Some(Wire::SectionPage(page)) => {
-            if let Some(Fragment::Rows(rows)) = &page.fragment { footprints.push(rows.footprint.as_ref()); }
-        }
-        _ => {}
+impl proto::Answer {
+    /// Every footprint of this answer, including the summary, each fusion component and both sides of a join.
+    pub fn stated_footprints(&self) -> impl Iterator<Item = &proto::ReadFootprint> {
+        use proto::answer::{Answer as Wire, section_page::Fragment};
+        let mut components = &[][..];
+        let mut sides = &[][..];
+        let primary = match self.answer.as_ref() {
+            Some(Wire::Rows(rows) | Wire::Ranked(rows)) => rows.footprint.as_ref(),
+            Some(Wire::Nearest(nearest)) => nearest.footprint.as_ref(),
+            Some(Wire::Fused(fused)) => {
+                components = fused.components.as_slice();
+                fused.footprint.as_ref()
+            }
+            Some(Wire::Joined(joined)) => {
+                sides = joined.right.as_slice();
+                joined.left.as_ref().and_then(|side| side.footprint.as_ref())
+            }
+            Some(Wire::SectionPage(page)) => match &page.fragment {
+                Some(Fragment::Rows(rows)) => rows.footprint.as_ref(),
+                _ => None,
+            },
+            _ => None,
+        };
+        self.summary_footprint.iter().chain(primary)
+            .chain(components.iter().filter_map(|component| component.footprint.as_ref()))
+            .chain(sides.iter().filter_map(|side| side.footprint.as_ref()))
     }
-    footprints.into_iter().flatten().collect()
+
+    /// The request determines whether the response can carry evidence to present later.
+    pub fn agrees_on_witness(&self, unwitnessed: bool) -> bool {
+        (!unwitnessed || !carries_record(self)) && self.stated_footprints().all(|footprint| {
+            matches!(footprint.dependency, Some(proto::read_footprint::Dependency::Unwitnessed(_))) == unwitnessed
+        })
+    }
 }
 
 /// Whether the answer holds anything that a guard or a watch could present, apart from its footprints.

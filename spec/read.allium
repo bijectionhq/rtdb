@@ -1477,7 +1477,10 @@ entity SealedSnapshotRead {
 -- Data Read's evidence-bearing response requires an unrestricted reader until its fields can be projected over the admitted view.
 -- Scoped Data Read refuses before opening a database, requesting a read index or relaying the request.
 -- R103 a Read, SealedRead or PlaceCensus refusal reports the maximum of the owner registers and masks examined before it refused.
--- A refusal before data admission carries zero explicitly.
+-- Before any observation, a refusal may be silent. Present evidence must have an observation.
+-- A registry owner must name its identity. Single-log evidence is never evidence for a placed registry owner.
+-- Change pages and owner progress answer for their own positions. Their combined dependency is the maximum admitted
+-- version under the same opening, including zero, with no version only when neither observed one.
 -- A relay preserves the serving peer's reported maximum.
 -- Every footprint on a ReadPage repeats the page's custody observation exactly, including the horizon of NoneThrough.
 -- Two different observations that each cover the cut are still a disagreement. This applies with or without a certificate.

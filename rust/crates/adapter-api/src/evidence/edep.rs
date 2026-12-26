@@ -70,6 +70,7 @@ impl wire::Refusal {
     pub fn admitted_edep(&self) -> Result<Option<(Opening, u64)>> {
         let observation = admit_refused(self.edep_evidence.as_ref(), None)?;
         for owner in &self.registry_owners {
+            owner.told_owner()?;
             owner.admitted_edep()?;
         }
         Ok(observation)
@@ -149,38 +150,44 @@ pub fn encode_refused(dependency: Option<u64>, opening: Opening) -> Result<Optio
 /// Each footprint of a page states the page's own dependency. A relay keeps the page's alone, so a footprint that states
 /// another one would lose it there.
 fn check_footprints(page: &wire::ReadPage) -> Result<()> {
-    use crate::data::v1::answer::{Answer, section_page::Fragment};
     let observation = sent(page.edep_evidence.as_ref());
-    let check = |footprint: &wire::ReadFootprint| if agrees(observation, sent(footprint.edep_evidence.as_ref())) { Ok(()) } else {
-        Err(invalid("A footprint states another custody dependency than its page"))
-    };
-    for answer in &page.answers {
-        let footprint = match &answer.answer {
-            Some(Answer::Rows(rows) | Answer::Ranked(rows)) => rows.footprint.as_ref(),
-            Some(Answer::Nearest(rows)) => rows.footprint.as_ref(),
-            Some(Answer::Fused(rows)) => {
-                for component in &rows.components {
-                    if let Some(footprint) = &component.footprint { check(footprint)?; }
-                }
-                rows.footprint.as_ref()
-            }
-            Some(Answer::Joined(joined)) => {
-                for side in &joined.right {
-                    if let Some(footprint) = &side.footprint { check(footprint)?; }
-                }
-                joined.left.as_ref().and_then(|left| left.footprint.as_ref())
-            }
-            Some(Answer::SectionPage(page)) => match &page.fragment {
-                Some(Fragment::Rows(rows)) => rows.footprint.as_ref(),
-                _ => None,
-            },
-            _ => None,
-        };
-        for footprint in footprint.into_iter().chain(answer.summary_footprint.as_ref()) {
-            check(footprint)?;
+    for footprint in page.answers.iter().flat_map(wire::Answer::stated_footprints) {
+        if !agrees(observation, sent(footprint.edep_evidence.as_ref())) {
+            return Err(invalid("A footprint states another custody dependency than its page"));
         }
     }
     Ok(())
+}
+
+impl wire::ReadPage {
+    /// Admit custody before a consumer drops any part of the page, including on an uncertified read.
+    /// This does not verify a certificate or bind the reply to its request.
+    pub fn admitted_edep(&self) -> Result<Option<(Opening, u64)>> {
+        let certificate = self.evidence.as_ref().and_then(|evidence| evidence.certificate.as_ref());
+        admit_page(self, certificate.map(Opening::of).transpose()?)
+    }
+}
+
+impl wire::RowChangePage {
+    /// A page and its owner's completeness observation can refer to different cuts. Each must cover its own
+    /// cut, and a consumer of both waits for the newest observed version of the same single log.
+    pub fn admitted_edep(&self) -> Result<Option<(Opening, u64)>> {
+        let owner = self.owner_complete_through.as_ref();
+        if owner.is_some() && self.certificate.is_some() {
+            return Err(invalid("A change page with owner progress carries its certificate only on that progress"));
+        }
+        let certificate = self.certificate.as_ref().or_else(|| owner.and_then(|owner| owner.certificate.as_ref()));
+        let opening = certificate.map(Opening::of).transpose()?;
+        let page = admit(self.edep_evidence.as_ref(), opening, position(self.through.as_ref())?)?;
+        let Some(owner) = owner else { return Ok(page) };
+        if owner.owner.is_none() { return Err(invalid("Change progress names no owner")); }
+        let progress = admit(owner.edep_evidence.as_ref(), opening, owner.version)?;
+        match (page, progress) {
+            (Some((a, x)), Some((b, y))) if a == b => Ok(Some((a, x.max(y)))),
+            (Some(_), Some(_)) => Err(invalid("Change page and owner progress name different logs")),
+            _ => Ok(page.or(progress)),
+        }
+    }
 }
 
 pub(super) fn invalid(message: &str) -> Anomaly {
@@ -295,6 +302,26 @@ mod tests {
         assert!(admit_page(&page, None).is_err());
         page.edep_evidence = encode(None, Opening::SingleLog, 8).unwrap();
         assert_eq!(admit_page(&page, None).unwrap(), None);
+    }
+
+    #[test]
+    fn change_progress_has_its_own_cut_and_can_advance_the_dependency() {
+        let mut page = wire::RowChangePage {
+            through: Some(wire::Cut { database_id: vec![1; 16].into(), position: Some(7), ..Default::default() }),
+            edep_evidence: encode(Some(0), Opening::SingleLog, 7).unwrap(),
+            owner_complete_through: Some(wire::OwnerCompleteThrough {
+                owner: Some(0), version: 9, edep_evidence: encode(None, Opening::SingleLog, 8).unwrap(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert!(page.admitted_edep().is_err());
+        page.owner_complete_through.as_mut().unwrap().edep_evidence = encode(None, Opening::SingleLog, 9).unwrap();
+        assert_eq!(page.admitted_edep().unwrap(), Some((Opening::SingleLog, 0)));
+        page.owner_complete_through.as_mut().unwrap().edep_evidence = encode(Some(5), Opening::SingleLog, 9).unwrap();
+        assert_eq!(page.admitted_edep().unwrap(), Some((Opening::SingleLog, 5)));
+        page.through = None;
+        assert!(page.admitted_edep().is_err());
     }
 
     #[test]
