@@ -15317,6 +15317,7 @@
         "rtdb_database::feeds::adapter_read::plan_page_step::ends_before": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
         "rtdb_database::feeds::adapter_read::plan_page_step::flushed_rows": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
         "rtdb_database::feeds::adapter_read::plan_page_step::has_values": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+        "rtdb_database::feeds::adapter_read::plan_page_step::scan_resume": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
         "rtdb_database::feeds::adapter_read::plan_page_step::holds_rows": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
         "rtdb_database::feeds::adapter_read::plan_page_step::is_spent": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
         "rtdb_database::feeds::adapter_read::plan_page_step::lost_sketches": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
@@ -15529,6 +15530,24 @@
         "rtdb_database::view_cache::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs"
       },
       "controls": {
+        "scan_resume_exclusive_end": {
+          "function": "rtdb_database::feeds::adapter_read::plan_page_step::scan_resume",
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "(next as u128) < end",
+          "replace": "(next as u128) <= end"
+        },
+        "scan_resume_no_progress": {
+          "function": "rtdb_database::feeds::adapter_read::plan_page_step::scan_resume",
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "next > start && (next as u128)",
+          "replace": "next >= start && (next as u128)"
+        },
+        "scan_resume_wrong_binding": {
+          "function": "rtdb_database::feeds::adapter_read::plan_page_step::scan_resume",
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "bound && next > start &&",
+          "replace": "next > start &&"
+        },
         "feed_definition_missed": {
           "function": "rtdb_database::feeds::page_span::definition_index",
           "file": "rust/crates/database/src/feeds/page_span.rs",

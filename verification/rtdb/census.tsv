@@ -1025,8 +1025,8 @@ rust/crates/database/src/feeds/adapter_changes.rs	rust/crates/database	kernel+te
 rust/crates/database/src/feeds/adapter_changes_step.rs	rust/crates/database	kernel	13	11	0	0	0	0	0	0	0	2	11	0	w7_db_cell_sql_steps
 rust/crates/database/src/feeds/adapter_read.rs	rust/crates/database	kernel+test	171	0	0	9	0	11	0	127	22	2	0	0	-
 rust/crates/database/src/feeds/adapter_read/engine_equivalence.rs	rust/crates/database	out-of-scope+test	89	0	0	0	0	0	0	0	89	0	0	0	-
-rust/crates/database/src/feeds/adapter_read/plan_page_step.rs	rust/crates/database	kernel	15	13	0	0	0	0	0	0	0	2	13	0	w19_c03_steps
-rust/crates/database/src/feeds/adapter_read/strict_scan.rs	rust/crates/database	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
+rust/crates/database/src/feeds/adapter_read/plan_page_step.rs	rust/crates/database	kernel	16	14	0	0	0	0	0	0	0	2	14	0	w19_c03_steps
+rust/crates/database/src/feeds/adapter_read/strict_scan.rs	rust/crates/database	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
 rust/crates/database/src/feeds/adapter_read_step.rs	rust/crates/database	kernel	22	20	0	0	0	0	0	0	0	2	20	0	auth_db_engine_steps
 rust/crates/database/src/feeds/batch_order.rs	rust/crates/database	kernel	1	0	1	0	0	0	0	0	0	0	1	0	-
 rust/crates/database/src/feeds/clear_history.rs	rust/crates/database	kernel	2	1	0	0	0	0	0	0	0	1	1	0	feed_delivery

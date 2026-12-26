@@ -193,3 +193,11 @@ pub(super) fn resumes_inside(full: bool, spent: bool, stopped: bool) -> bool {
 pub(super) fn told_nanos(nanos: u128) -> u64 {
     if nanos <= u64::MAX as u128 { nanos as u64 } else { u64::MAX }
 }
+
+/// A bound cursor must advance into the original window. Its exclusive end can be 2^64.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (bound && start < next && (next as int) < end),
+))]
+pub(super) fn scan_resume(bound: bool, start: u64, next: u64, end: u128) -> bool {
+    bound && next > start && (next as u128) < end
+}

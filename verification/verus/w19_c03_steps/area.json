@@ -6,7 +6,8 @@
     "rust/crates/erasure/src/passes/erasure/patch.rs",
     "rust/crates/erasure/src/passes/collection.rs",
     "rust/crates/value/src/keyed.rs",
-    "rust/crates/database/src/feeds/adapter_read.rs"
+    "rust/crates/database/src/feeds/adapter_read.rs",
+    "rust/crates/database/src/feeds/adapter_read/strict_scan.rs"
   ],
   "flags": [
     "--edition",
@@ -40,6 +41,7 @@
     "proof::laws::crossed_bounds_are_empty": "verification/verus/w19_c03_steps/laws.rs",
     "proof::plan_page_step::withheld": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
     "proof::plan_page_step::flushed_rows": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::scan_resume": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
     "proof::plan_page_step::holds_rows": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
     "proof::plan_page_step::lost_sketches": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
     "proof::plan_page_step::distinct_keys": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
@@ -62,6 +64,57 @@
     "proof::laws::a_covered_floor_stays_covered": "verification/verus/w19_c03_steps/laws.rs"
   },
   "controls": {
+    "scan_resume_exclusive_end": {
+      "defect": "A terminal cursor opens another scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "(next as u128) < end",
+          "replace": "(next as u128) <= end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "function": "scan_resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scan_resume_no_progress": {
+      "defect": "The cursor repeats the first cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "next > start && (next as u128)",
+          "replace": "next >= start && (next as u128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "function": "scan_resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scan_resume_wrong_binding": {
+      "defect": "A cursor from another read resumes in the window.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "find": "bound && next > start &&",
+          "replace": "next > start &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "function": "scan_resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_open_key_range_is_empty": {
       "defect": "A missing endpoint is treated like a crossed pair of bounds.",
       "mutate": [

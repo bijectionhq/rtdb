@@ -34,7 +34,7 @@ pub(crate) async fn read_strict_scan_at(
     let (start, predecessor) = match &query.section_after {
         None => (cells.start, None),
         Some(after @ SectionCursor { position: SectionPosition::StrictScan { next, predecessor }, .. })
-            if after.goes_on(cut.basis, context) && *next > cells.start && u128::from(*next) < cells.end_wide() =>
+            if plan_page_step::scan_resume(after.goes_on(cut.basis, context), cells.start, *next, cells.end_wide()) =>
                 (*next, predecessor.clone()),
         Some(_) => return Err(rtdb_typed::query::page_ended()),
     };
@@ -130,4 +130,15 @@ fn scan_binding(head: &CapturedHead, query: &Query, cut: Cut, cells: CellRange) 
         Ok((name, entry.oid))
     }).collect::<Result<_>>()?;
     Ok(ReadBinding { tables, windows: vec![cells], row_cells: Vec::new() })
+}
+
+#[cfg(test)]
+#[test]
+fn scan_resume_requires_binding_and_strict_progress_even_in_the_last_cell() {
+    use super::plan_page_step::scan_resume;
+    assert!(!scan_resume(false, 4, 5, 6));
+    assert!(!scan_resume(true, 4, 4, 6));
+    assert!(!scan_resume(true, 4, 6, 6));
+    assert!(scan_resume(true, 4, 5, 6));
+    assert!(scan_resume(true, u64::MAX - 1, u64::MAX, 1u128 << 64));
 }
