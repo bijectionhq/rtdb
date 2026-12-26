@@ -55,12 +55,7 @@ pub fn bytes_like(input: &[u8], pattern: &[u8]) -> bool {
 pub fn binary_like(input: &[u8], pattern: &[u8], allocation: &AllocationScope) -> Result<bool> {
     use rtdb_value::ordered_hex::hex_bytes;
 
-    allocation.reserve(
-        input
-            .len()
-            .saturating_mul(2)
-            .saturating_add(pattern.len().saturating_mul(8)),
-    )?;
+    allocation.reserve(crate::regex_work::binary_like_bytes(input.len(), pattern.len()))?;
     let pattern = hex_bytes(pattern).replace("25", "%").replace("5f", "_");
     let mut patterns = crate::like::LikePatterns::new(None, false, allocation);
     let program = patterns.compiled(&pattern)?
@@ -311,8 +306,8 @@ fn replacement_parts<'a>(
 
 fn append(output: &mut String, text: &str, allocation: &AllocationScope) -> Result<()> {
     let len = checked_add(output.len(), text.len())?;
-    if len > output.capacity() {
-        let capacity = len.max(output.capacity().saturating_mul(2));
+    let capacity = crate::regex_work::replacement_capacity(output.capacity(), len);
+    if capacity > output.capacity() {
         allocation.reserve(capacity - output.capacity())?;
         output.reserve_exact(capacity - output.len());
     }

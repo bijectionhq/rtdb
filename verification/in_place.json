@@ -34096,6 +34096,8 @@
         "rtdb_lang::privilege_words::gives": "rust/crates/lang/src/privilege_words.rs",
         "rtdb_lang::privilege_words::without_a_write_only_reading_is_held": "rust/crates/lang/src/privilege_words.rs",
         "rtdb_lang::regex_work::RegexFlags::with_flag": "rust/crates/lang/src/regex_work.rs",
+        "rtdb_lang::regex_work::replacement_capacity": "rust/crates/lang/src/regex_work.rs",
+        "rtdb_lang::regex_work::binary_like_bytes": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::search_budget": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::charge_search": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::row_failure::can_be_of_a_row": "rust/crates/lang/src/row_failure.rs",
@@ -34220,6 +34222,18 @@
           "file": "rust/crates/lang/src/regex_work.rs",
           "find": "next.case_insensitive = true;",
           "replace": "next.case_insensitive = !next.case_insensitive;"
+        },
+        "regex_work_replacement_capacity": {
+          "function": "rtdb_lang::regex_work::replacement_capacity",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "if doubled > needed { doubled } else { needed }",
+          "replace": "needed"
+        },
+        "regex_work_binary_like_bytes": {
+          "function": "rtdb_lang::regex_work::binary_like_bytes",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "pattern.saturating_mul(8)",
+          "replace": "pattern.saturating_mul(2)"
         },
         "regex_work_double_the_input_allowance": {
           "function": "rtdb_lang::regex_work::search_budget",
