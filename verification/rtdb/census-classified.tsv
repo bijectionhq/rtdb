@@ -1168,10 +1168,12 @@ rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	told_end	shell	puts each
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	with_replication	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs	answered	shell	Projects the answer oneof and uses refusal_number to bind the standing decision to its reason
 rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs	database	shell	Constructs the UUID or RPC status after names_database checks width and nil
+rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs	decide_loss_holds	shell	Applies admit_loss_holds and same_cell before forwarding the order to the desk and mapping the result
 rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs	decided	shell	Attaches the original timestamp to wire_decision
 rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs	decision	shell	Decodes required protobuf fields and statuses with database, basis_read and is_statement_digest
 rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs	named	shell	Projects the carried loss into two checked database identities and its required version
 rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs	other_loss	shell	Forwards the OtherLoss reply to answered
+rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs	read_loss_holds	shell	Applies admit_loss_holds and same_cell before loading holds from the desk and projecting the optional result
 rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs	try_from	shell	Unpacks required request fields into the database, named and decision decoders
 rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs	wire_decision	shell	Packs each decision oneof and delegates the basis tag to basis_number
 rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs	wire_holds	shell	Packs loss coordinates and state, taking the suffix tag from above_end_number

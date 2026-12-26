@@ -7,6 +7,11 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (requested@ == serving@)))]
+pub(super) fn same_cell(requested: &str, serving: &str) -> bool {
+    requested == serving
+}
+
 /// A lost database or its successor has a full UUID and is never the nil UUID.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     !out <==> bytes@.len() != 16 || (forall|i: int| 0 <= i < bytes@.len() ==> bytes@[i] == 0),

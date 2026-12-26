@@ -17,12 +17,13 @@
   ],
   "required_functions": {
     "proof::laws::a_field_charges_one_tag_then_its_name_and_value": "verification/verus/w21_c04_steps/laws.rs",
-    "proof::loss_form_step::is_set": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_form_step.rs",
-    "proof::loss_form_step::database_id": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_form_step.rs",
-    "proof::loss_form_step::statement_digest": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_form_step.rs",
-    "proof::loss_form_step::same_cell": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_form_step.rs",
-    "proof::loss_form_step::basis_of": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_form_step.rs",
-    "proof::loss_form_step::basis_number": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_form_step.rs",
+    "proof::loss_step::names_database": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+    "proof::loss_step::is_statement_digest": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+    "proof::loss_step::same_cell": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+    "proof::loss_step::basis_read": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+    "proof::loss_step::basis_number": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+    "proof::loss_step::above_end_number": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+    "proof::loss_step::refusal_number": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
     "proof::fork_page_step::takes_more": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
     "proof::fork_page_step::passed_over": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
     "proof::fork_page_step::page_end": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
@@ -60,6 +61,21 @@
     "proof::laws::a_longer_cut_reports_no_less": "verification/verus/w21_c04_steps/laws.rs"
   },
   "controls": {
+    "loss_accepts_another_cell": {
+      "defect": "A loss request can address a different cell.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs","find":"    requested == serving\n","replace":"    true\n"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs","function":"same_cell","category":"postcondition not satisfied"}]
+    },
+    "loss_reencodes_any_basis_as_read_to_end": {
+      "defect": "The second trip replaces a custody confirmation with a claim to have read through the end.",
+      "mutate": [{"file":"verification/verus/w21_c04_steps/laws.rs","find":"let canonical = loss_step::basis_number(decoded);","replace":"let canonical = loss_step::basis_number(loss_step::Basis::ReadToEnd);"}],
+      "expect": [{"file":"verification/verus/w21_c04_steps/laws.rs","function":"a_told_basis_is_read_back","category":"assertion failed"}]
+    },
+    "loss_drops_the_statement": {
+      "defect": "A complete release statement is discarded.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs","find":"    Some(digest)\n}","replace":"    None\n}"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs","function":"is_statement_digest","category":"postcondition not satisfied"}]
+    },
     "a_field_omits_its_value": {
       "defect": "A full field name budget hides the overflow of a nonempty payload.",
       "mutate": [{"file":"verification/verus/w21_c04_steps/laws.rs","find":"Some(named) => size_step::grown(named, value)","replace":"Some(named) => Some(named)"}],

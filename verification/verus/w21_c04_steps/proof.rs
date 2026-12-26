@@ -6,6 +6,8 @@ mod cut_step;
 mod ending_step;
 #[path = "../../../rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs"]
 mod fork_page_step;
+#[path = "../../../rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs"]
+mod loss_step;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs"]
 mod section_step;
 #[path = "../../../rust/crates/value/src/canonical_size/size_step.rs"]

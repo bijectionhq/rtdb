@@ -1,11 +1,33 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{cut_step, ending_step, fork_page_step, section_step, size_step};
+use crate::{cut_step, ending_step, fork_page_step, loss_step, section_step, size_step};
 use vstd::prelude::*;
 
 verus! {
 
+/// M59. Both the decision and any accepted wire tag survive the reverse trip.
+fn a_told_basis_is_read_back(basis: loss_step::Basis, tag: i32) {
+    let written = loss_step::basis_number(basis);
+    let read = loss_step::basis_read(written);
+    assert(read == Some(basis));
+    if let Some(decoded) = loss_step::basis_read(tag) {
+        let canonical = loss_step::basis_number(decoded);
+        assert(canonical == tag);
+    } else {
+        assert(tag != 1 && tag != 2);
+    }
+}
 
+/// A statement, even an all-zero one, has a different width from either database identifier.
+fn a_digest_names_no_database(bytes: &[u8]) {
+    let database = loss_step::names_database(bytes);
+    let statement = loss_step::is_statement_digest(bytes);
+    assert(statement is Some <==> bytes@.len() == 32);
+    assert(database ==> statement is None);
+    if let Some(digest) = statement {
+        assert(!database && digest@ == bytes@);
+    }
+}
 
 /// The page that ends at a cursor and the count that the next page takes up lose no fork between them.
 proof fn a_cursor_hands_its_trailing_forks_on(named_over: u64, trailing: u64)

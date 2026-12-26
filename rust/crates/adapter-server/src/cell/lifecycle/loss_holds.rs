@@ -177,7 +177,7 @@ impl BoundLifecycleReads {
     pub(crate) async fn read_loss_holds(&self, asked: LossHoldsQuestion) -> Reply<Answer> {
         self.admit_loss_holds(Verb::ReadLossHolds, asked.database).await?;
         let desk = &self.reads.desk;
-        if asked.cell != desk.cell().as_str() { return Ok(other_loss(desk.cell())); }
+        if !loss_step::same_cell(&asked.cell, desk.cell().as_str()) { return Ok(other_loss(desk.cell())); }
         let holds = desk.loss_holds(&self.caller, &self.reads.pool, asked.database).await.map_err(|error| refusal(&error))?;
         Ok(answered(desk.cell(), holds.map_or(LossHoldsAnswer::NotOpen, LossHoldsAnswer::Holds)))
     }
@@ -187,7 +187,7 @@ impl BoundLifecycle {
     pub(crate) async fn decide_loss_holds(&self, order: LossHoldsOrder) -> WriteOutcome<Answer> {
         self.reads().admit_loss_holds(Verb::DecideLossHolds, Db(order.loss.database)).await.map_err(WriteRefused::settled)?;
         let desk = self.api.desk();
-        if order.cell != desk.cell().as_str() { return Ok(other_loss(desk.cell())); }
+        if !loss_step::same_cell(&order.cell, desk.cell().as_str()) { return Ok(other_loss(desk.cell())); }
         desk.decide_loss_holds(&self.caller, self.api.pool(), order.loss, order.decision).await
             .map(|answer| answered(desk.cell(), answer)).map_err(|error| WriteRefused::of(refusal(&error), &error))
     }
@@ -250,6 +250,11 @@ mod tests {
 
         let loss = proto::LossNamed { cell: "cell-1".into(), lost_database_id: vec![1; 16].into(), successor_database_id: vec![2; 16].into(), end_version: Some(0) };
         assert!(named(&loss).is_ok());
+        assert!(loss_step::same_cell(&loss.cell, "cell-1"));
+        assert!(!loss_step::same_cell(&loss.cell, "cell-10"));
+        assert!(!loss_step::same_cell(&loss.cell, "Cell-1"));
+        assert!(database(&[0; 16]).is_err());
+        assert!(database(&[1; 32]).is_err());
         assert_eq!(database(Uuid::from_u128(1).as_bytes()).unwrap(), Uuid::from_u128(1));
         assert!(database(&[1; 15]).is_err());
         assert!(database(&[1; 17]).is_err());
@@ -268,6 +273,7 @@ mod tests {
             Some(Decision::NoneStands(NoneStands { basis: 0, ..none.clone() })),
             Some(Decision::NoneStands(NoneStands { basis: 9, ..none.clone() })),
             Some(Decision::NoneStands(NoneStands { database_id: Default::default(), ..none.clone() })),
+            Some(Decision::Released(Released { statement_digest: vec![7; 16].into() })),
             Some(Decision::Released(Released { statement_digest: vec![7; 31].into() })),
             Some(Decision::Released(Released { statement_digest: vec![7; 33].into() })),
         ] {
