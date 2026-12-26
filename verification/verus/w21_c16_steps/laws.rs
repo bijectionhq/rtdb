@@ -5,6 +5,15 @@ use vstd::prelude::*;
 
 verus! {
 
+/// One set of request headers can never authorize both a flush and pool retirement.
+fn flush_and_retirement_exclude_each_other(account: Option<u64>, another: bool, chain: Option<u64>) {
+    let flush = operator_step::flush_account(chain.is_some(), account, another);
+    let chain_only = operator_step::chain_only(account.is_some());
+    let grant = operator_step::retirement_grant(Ok(chain), 0u64);
+    assert(flush is One ==> !chain_only && grant is Err);
+    assert(chain_only && grant is Ok ==> flush is Capability);
+}
+
 /// No retirement mode can consume an epoch, even when the epoch is zero.
 fn retirement_is_independent_of_writers(mode: i32, epoch: u64) {
     let refused = operator_step::retirement(Some(epoch), mode, 1i32, 2i32);

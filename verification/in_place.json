@@ -3535,10 +3535,13 @@
         "rtdb_adapter_server::admin::operator::operator_step::current_request": "rust/crates/adapter-server/src/admin/operator_step.rs",
         "rtdb_adapter_server::admin::operator::operator_step::database": "rust/crates/adapter-server/src/admin/operator_step.rs",
         "rtdb_adapter_server::admin::operator::operator_step::edit_reply": "rust/crates/adapter-server/src/admin/operator_step.rs",
+        "rtdb_adapter_server::admin::operator::operator_step::flush_account": "rust/crates/adapter-server/src/admin/operator_step.rs",
+        "rtdb_adapter_server::admin::operator::operator_step::message_limit": "rust/crates/adapter-server/src/admin/operator_step.rs",
         "rtdb_adapter_server::admin::operator::operator_step::node": "rust/crates/adapter-server/src/admin/operator_step.rs",
         "rtdb_adapter_server::admin::operator::operator_step::refusal": "rust/crates/adapter-server/src/admin/operator_step.rs",
         "rtdb_adapter_server::admin::operator::operator_step::reply_revision": "rust/crates/adapter-server/src/admin/operator_step.rs",
         "rtdb_adapter_server::admin::operator::operator_step::retirement": "rust/crates/adapter-server/src/admin/operator_step.rs",
+        "rtdb_adapter_server::admin::operator::operator_step::retirement_grant": "rust/crates/adapter-server/src/admin/operator_step.rs",
         "rtdb_adapter_server::admin::root_admin::operator_step::connection_calls": "rust/crates/adapter-server/src/admin/root_admin/operator_step.rs",
         "rtdb_adapter_server::admin::root_admin::operator_step::connection_streams": "rust/crates/adapter-server/src/admin/root_admin/operator_step.rs",
         "rtdb_adapter_server::admin::root_admin::operator_step::queued_connections": "rust/crates/adapter-server/src/admin/root_admin/operator_step.rs",
@@ -7455,6 +7458,24 @@
           "file": "rust/crates/adapter-server/src/admin/operator_step.rs",
           "find": "        Err(held) => (false, held),\n",
           "replace": "        Err(held) => (true, held),\n"
+        },
+        "w21_c16_operator_flush_account": {
+          "function": "rtdb_adapter_server::admin::operator::operator_step::flush_account",
+          "file": "rust/crates/adapter-server/src/admin/operator_step.rs",
+          "find": "Some(account) if !another",
+          "replace": "Some(account) if !capability"
+        },
+        "w21_c16_operator_message_limit": {
+          "function": "rtdb_adapter_server::admin::operator::operator_step::message_limit",
+          "file": "rust/crates/adapter-server/src/admin/operator_step.rs",
+          "find": "if revocation { 1024 } else { ordinary }",
+          "replace": "ordinary"
+        },
+        "w21_c16_operator_retirement_grant": {
+          "function": "rtdb_adapter_server::admin::operator::operator_step::retirement_grant",
+          "file": "rust/crates/adapter-server/src/admin/operator_step.rs",
+          "find": "Err(reason) => Err(refusal(reason, unauthorized)),",
+          "replace": "Err(_) => Err(unauthorized),"
         },
         "w21_c16_operator_node": {
           "function": "rtdb_adapter_server::admin::operator::operator_step::node",

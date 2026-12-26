@@ -114,3 +114,51 @@ pub(crate) fn chain_only(has_authorization: bool) -> bool {
 pub(crate) fn refusal<T>(decoded: Option<T>, fallback: T) -> T {
     match decoded { None => fallback, Some(reason) => reason }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if revocation { 1024usize } else { ordinary },
+))]
+pub(super) fn message_limit(revocation: bool, ordinary: usize) -> usize {
+    if revocation { 1024 } else { ordinary }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum FlushAccount<A> {
+    Capability,
+    WrongCount,
+    One(A),
+}
+
+/// A capability takes precedence over any error in the count of configured accounts.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Capability <==> capability,
+        out is WrongCount <==> !capability && (first is None || another),
+        first matches Some(account) ==> (!capability && !another ==> out == FlushAccount::One(account)),
+))]
+pub(super) fn flush_account<A>(capability: bool, first: Option<A>, another: bool) -> FlushAccount<A> {
+    if capability {
+        return FlushAccount::Capability;
+    }
+    match first {
+        Some(account) if !another => FlushAccount::One(account),
+        Some(_) | None => FlushAccount::WrongCount,
+    }
+}
+
+/// An undecodable refusal and an absent chain deny retirement alike.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Ok <==> (chain matches Ok(Some(_))),
+        chain matches Ok(Some(bytes)) ==> out == Ok::<C, E>(bytes),
+        chain matches Err(Some(reason)) ==> out == Err::<C, E>(reason),
+        chain matches Ok(None) ==> out == Err::<C, E>(unauthorized),
+        chain matches Err(None) ==> out == Err::<C, E>(unauthorized),
+))]
+pub(super) fn retirement_grant<C, E>(chain: Result<Option<C>, Option<E>>, unauthorized: E) -> Result<C, E> {
+    match chain {
+        Ok(Some(bytes)) => Ok(bytes),
+        Ok(None) => Err(unauthorized),
+        Err(reason) => Err(refusal(reason, unauthorized)),
+    }
+}

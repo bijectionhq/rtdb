@@ -86,7 +86,7 @@
         "rust/crates/adapter-server/src/admin/operator.rs"
       ],
       "require": {
-        "only operator dispatch admits a bounded terminal revocation": "(?s)http\\.uri\\(\\)\\.path\\(\\) == path::REVOKE_PRINCIPAL \\{ 1024 \\}.*?CheckedRequestCodec::default\\(\\), limit, limit.*?path::REVOKE_PRINCIPAL => authorized!"
+        "only operator dispatch admits a bounded terminal revocation": "(?s)let limit = Some\\(step::message_limit\\(http\\.uri\\(\\)\\.path\\(\\) == path::REVOKE_PRINCIPAL, crate::cell::service::MAX_MESSAGE_BYTES\\)\\);.*?CheckedRequestCodec::default\\(\\), limit, limit.*?path::REVOKE_PRINCIPAL => authorized!"
       }
     }
   ]

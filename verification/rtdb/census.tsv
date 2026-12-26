@@ -149,9 +149,9 @@ rust/crates/adapter-server/src/admin/installation.rs	rust/crates/adapter-server	
 rust/crates/adapter-server/src/admin/maintenance.rs	rust/crates/adapter-server	kernel	6	0	0	0	0	0	0	6	0	0	0	0	-
 rust/crates/adapter-server/src/admin/maintenance_step.rs	rust/crates/adapter-server	kernel+test	7	4	0	0	0	0	0	0	2	1	4	0	w24_c08_steps
 rust/crates/adapter-server/src/admin/mod.rs	rust/crates/adapter-server	kernel+test	17	0	0	1	0	0	0	13	3	0	0	0	-
-rust/crates/adapter-server/src/admin/operator.rs	rust/crates/adapter-server	kernel+test	15	0	0	1	0	2	0	10	2	0	0	0	-
+rust/crates/adapter-server/src/admin/operator.rs	rust/crates/adapter-server	kernel+test	16	0	0	1	0	0	0	12	3	0	0	0	-
 rust/crates/adapter-server/src/admin/operator_reads.rs	rust/crates/adapter-server	kernel	10	0	0	3	0	0	0	7	0	0	0	0	-
-rust/crates/adapter-server/src/admin/operator_step.rs	rust/crates/adapter-server	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w21_c16_steps
+rust/crates/adapter-server/src/admin/operator_step.rs	rust/crates/adapter-server	kernel	13	12	0	0	0	0	0	0	0	1	12	0	w21_c16_steps
 rust/crates/adapter-server/src/admin/root_admin.rs	rust/crates/adapter-server	kernel	26	0	0	1	0	0	4	21	0	0	0	0	-
 rust/crates/adapter-server/src/admin/root_admin/operator_step.rs	rust/crates/adapter-server	kernel+test	6	4	0	0	0	0	0	0	2	0	4	0	w20_c05_steps
 rust/crates/adapter-server/src/admin/service_step.rs	rust/crates/adapter-server	kernel	4	2	0	0	0	0	0	0	0	2	2	0	w22_c09_steps

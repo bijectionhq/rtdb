@@ -77,11 +77,9 @@ fn retirement_chain(headers: &http::HeaderMap) -> Result<Vec<u8>, crate::protoco
     if !step::chain_only(headers.contains_key("authorization")) {
         return Err(Refused::before_order(unauthorized()));
     }
-    let chain = rtdb_grpc::login::capability_chain(headers).map_err(|status| {
-        let decoded = decode_status_refusal(&status).and_then(|refusal| refusal.reason);
-        Refused::before_order(step::refusal(decoded, unauthorized()))
-    })?;
-    Ok(chain.ok_or_else(|| Refused::before_order(unauthorized()))?.to_vec())
+    let chain = rtdb_grpc::login::capability_chain(headers)
+        .map_err(|status| decode_status_refusal(&status).and_then(|refusal| refusal.reason));
+    Ok(step::retirement_grant(chain, unauthorized()).map_err(Refused::before_order)?.to_vec())
 }
 
 impl OperatorService {
@@ -91,7 +89,7 @@ impl OperatorService {
         use crate::dispatch::streaming_route;
         use rtdb_adapter_api::maintenance::v1::{Flush, Quiesce, Transfer, work::Action};
         let service = self.clone();
-        let limit = Some(if http.uri().path() == path::REVOKE_PRINCIPAL { 1024 } else { crate::cell::service::MAX_MESSAGE_BYTES });
+        let limit = Some(step::message_limit(http.uri().path() == path::REVOKE_PRINCIPAL, crate::cell::service::MAX_MESSAGE_BYTES));
         macro_rules! unary {
             ($message:ident, |$s:ident, $request:ident, $peer:ident| $call:expr) => {{
                 let $s = service;
@@ -208,12 +206,13 @@ impl OperatorService {
                 Ok(proto::Completed {})
             }),
             path::FINISH_BLOCK => authorized!(FinishBlockRequest, Write, |b| node(&b.target)?, |s, r, permit, peer| {
-                if r.metadata().contains_key(rtdb_auth::CAPABILITY_CHAIN_HEADER) {
-                    return Err(WriteStatus::refused(forbidden_status("Block flush requires a configured account")));
-                }
+                let capability = r.metadata().contains_key(rtdb_auth::CAPABILITY_CHAIN_HEADER);
                 let mut values = r.metadata().get_all("authorization").iter();
-                let auth = values.next().cloned().filter(|_| values.next().is_none())
-                    .ok_or_else(|| WriteStatus::refused(forbidden_status("Exactly one configured account is required")))?;
+                let auth = match step::flush_account(capability, values.next(), values.next().is_some()) {
+                    step::FlushAccount::One(account) => account.clone(),
+                    step::FlushAccount::Capability => return Err(WriteStatus::refused(forbidden_status("Block flush requires a configured account"))),
+                    step::FlushAccount::WrongCount => return Err(WriteStatus::refused(forbidden_status("Exactly one configured account is required"))),
+                };
                 let action = Action::Flush(Flush { database: r.into_inner().database, client_ip: peer.ip.map(|ip| ip.to_string()) });
                 let result = maintenance::dispatch(&s.cell.plane, &permit, action, Some(auth)).await?;
                 Ok(proto::FinishBlockReply { flushed: result.flushed })
@@ -302,6 +301,21 @@ impl OperatorService {
 mod tests {
     use super::*;
     use rtdb_cell::lifecycle::desk::PoolRetirement;
+
+    #[test]
+    fn operator_credentials_do_not_cross_between_maintenance_and_retirement() {
+        use step::FlushAccount;
+        assert!(matches!(step::flush_account(false, Some(7), false), FlushAccount::One(7)));
+        assert!(matches!(step::flush_account(false, Some(7), true), FlushAccount::WrongCount));
+        assert!(matches!(step::flush_account(false, None::<i32>, false), FlushAccount::WrongCount));
+        assert!(matches!(step::flush_account(true, Some(7), true), FlushAccount::Capability));
+        assert!(!step::chain_only(true));
+        let grant = |chain| step::retirement_grant::<u8, u8>(chain, 1);
+        assert_eq!(grant(Ok(Some(7))), Ok(7));
+        assert_eq!(grant(Ok(None)), Err(1));
+        assert_eq!(grant(Err(None)), Err(1));
+        assert_eq!(grant(Err(Some(2))), Err(2));
+    }
 
     #[test]
     fn a_retirement_names_one_mode_and_no_writer() {

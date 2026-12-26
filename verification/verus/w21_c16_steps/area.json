@@ -32,6 +32,10 @@
     "proof::operator_step::current_request": "rust/crates/adapter-server/src/admin/operator_step.rs",
     "proof::operator_step::begin_drain": "rust/crates/adapter-server/src/admin/operator_step.rs",
     "proof::operator_step::retirement": "rust/crates/adapter-server/src/admin/operator_step.rs",
+    "proof::operator_step::message_limit": "rust/crates/adapter-server/src/admin/operator_step.rs",
+    "proof::operator_step::flush_account": "rust/crates/adapter-server/src/admin/operator_step.rs",
+    "proof::operator_step::retirement_grant": "rust/crates/adapter-server/src/admin/operator_step.rs",
+    "proof::laws::flush_and_retirement_exclude_each_other": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::retirement_is_independent_of_writers": "verification/verus/w21_c16_steps/laws.rs",
     "proof::operator_step::chain_only": "rust/crates/adapter-server/src/admin/operator_step.rs",
     "proof::operator_step::refusal": "rust/crates/adapter-server/src/admin/operator_step.rs",
@@ -264,6 +268,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "revocation_takes_ordinary_limit": {
+      "defect": "Revocations take the full operator message budget.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/admin/operator_step.rs","find":"if revocation { 1024 } else { ordinary }","replace":"ordinary"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/admin/operator_step.rs","function":"message_limit","category":"postcondition not satisfied"}]
+    },
+    "flush_with_duplicate_account": {
+      "defect": "A second configured account is silently ignored.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/admin/operator_step.rs","find":"Some(account) if !another","replace":"Some(account) if !capability"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/admin/operator_step.rs","function":"flush_account","category":"postcondition not satisfied"}]
+    },
+    "lose_retirement_refusal": {
+      "defect": "A typed capability rejection is lost behind the absent-chain error.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/admin/operator_step.rs","find":"Err(reason) => Err(refusal(reason, unauthorized)),","replace":"Err(_) => Err(unauthorized),"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/admin/operator_step.rs","function":"retirement_grant","category":"postcondition not satisfied"}]
     },
     "retire_a_draining_pool": {
       "defect": "The caller asks to close incoming admission and the operator attempts permanent retirement.",

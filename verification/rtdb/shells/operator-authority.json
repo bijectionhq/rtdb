@@ -110,7 +110,9 @@
         "rust/crates/adapter-server/src/admin/operator.rs"
       ],
       "require": {
-        "operator requests check retired fields before dispatch": "\\}, CheckedRequestCodec::default\\(\\), limit, limit\\)"
+        "operator requests check retired fields before dispatch": "\\}, CheckedRequestCodec::default\\(\\), limit, limit\\)",
+        "block flush passes the sole configured account and rejects a capability": "(?s)path::FINISH_BLOCK => authorized!.*?let capability = r\\.metadata\\(\\)\\.contains_key\\(rtdb_auth::CAPABILITY_CHAIN_HEADER\\);\\s*let mut values = r\\.metadata\\(\\)\\.get_all\\(\"authorization\"\\)\\.iter\\(\\);\\s*let auth = match step::flush_account\\(capability, values\\.next\\(\\), values\\.next\\(\\)\\.is_some\\(\\)\\) \\{\\s*step::FlushAccount::One\\(account\\) => account\\.clone\\(\\),\\s*step::FlushAccount::Capability => return Err.*?step::FlushAccount::WrongCount => return Err.*?maintenance::dispatch\\(&s\\.cell\\.plane, &permit, action, Some\\(auth\\)\\)",
+        "pool retirement uses the admitted grant and the requested mode under one permit": "(?s)if !step::chain_only\\(headers\\.contains_key\\(\"authorization\"\\)\\) \\{\\s*return Err.*?let chain = rtdb_grpc::login::capability_chain\\(headers\\).*?step::retirement_grant\\(chain, unauthorized\\(\\)\\)\\.map_err\\(Refused::before_order\\).*?let mode = retirement_mode\\(&body\\)\\?;\\s*let pool = rtdb_cell_records::pool_name::data_pool\\(&body\\.pool\\).*?let chain = retirement_chain\\(&headers\\)\\?;\\s*let state = self\\.cell\\.plane\\.retire_pool\\(permit, pool, mode, body\\.retry_key, chain\\)\\.await"
       }
     },
     {

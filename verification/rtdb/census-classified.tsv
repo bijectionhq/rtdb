@@ -1011,10 +1011,12 @@ rust/crates/adapter-server/src/admin/mod.rs	written	shell	ending decides; gives 
 rust/crates/adapter-server/src/admin/operator.rs	admit_stores	shell	validates the revision set and reports the store admission edit
 rust/crates/adapter-server/src/admin/operator.rs	database_id	shell	maps named_database rejection to the operator RPC status
 rust/crates/adapter-server/src/admin/operator.rs	digest	shell	hashes the message name and encoded request in the operator domain
+rust/crates/adapter-server/src/admin/operator.rs	dispatch	shell	binds each RPC to its typed target and permit, passes both codec limits from message_limit and takes the flush credential from flush_account
 rust/crates/adapter-server/src/admin/operator.rs	limits	shell	converts nonzero charging limits and projects the recorded edit
 rust/crates/adapter-server/src/admin/operator.rs	node	shell	parses a UUID and checks its canonical representation before binding the node
 rust/crates/adapter-server/src/admin/operator.rs	operator	shell	reads the authenticated operator extension or reports missing identity
-rust/crates/adapter-server/src/admin/operator.rs	retirement_chain	shell	reads the capability header and decodes typed refusals
+rust/crates/adapter-server/src/admin/operator.rs	retire	shell	sends the validated mode, pool, key and chain through the operator permit and encodes the desk outcome or typed order refusal
+rust/crates/adapter-server/src/admin/operator.rs	retirement_chain	shell	reads the capability header and passes the decoded typed reason to retirement_grant after chain_only
 rust/crates/adapter-server/src/admin/operator.rs	retirement_mode	shell	passes the optional epoch, wire tag and both desk commands to retirement and maps rejection to InvalidRequest
 rust/crates/adapter-server/src/admin/operator.rs	store_admission	shell	projects optional store admission into the wire reply
 rust/crates/adapter-server/src/admin/operator.rs	swap	shell	converts the request and forwards the proposal to the control plane
