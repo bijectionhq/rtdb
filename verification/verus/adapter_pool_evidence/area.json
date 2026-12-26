@@ -1,13 +1,20 @@
 {
-  "summary": "Pool evidence binds a signer scope, a member request, an inclusive skew-adjusted deadline, publication reply framing and the exact fields of each database end cause.",
+  "summary": "Pool evidence binds a signer scope, a placed read's cut and scan window, a member request, an inclusive skew-adjusted deadline, publication reply framing and the exact fields of each database end cause.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/clock_bounds.rs",
     "rust/crates/adapter-api/src/evidence/database_end.rs",
     "rust/crates/adapter-api/src/evidence/member_read.rs",
-    "rust/crates/adapter-api/src/evidence/publication.rs"
+    "rust/crates/adapter-api/src/evidence/publication.rs",
+    "rust/crates/adapter-api/src/evidence/read_selection.rs"
   ],
   "flags": ["--no-external-by-default"],
   "required_functions": {
+    "proof::pool_step::selection_cut": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "proof::pool_step::can_seal": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "proof::pool_step::bound_queries": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "proof::pool_step::ordered_windows": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "proof::pool_step::scan_window": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "proof::laws::strict_scan_binding": "verification/verus/adapter_pool_evidence/laws.rs",
     "proof::pool_step::write_end": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::pool_step::read_end": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::laws::end_round_trip": "verification/verus/adapter_pool_evidence/laws.rs",
@@ -23,6 +30,31 @@
     "proof::pool_step::live": "rust/crates/adapter-api/src/evidence/pool_step.rs"
   },
   "controls": {
+    "selection_missing_position": {
+      "defect": "A selection treats an omitted position as the certified version.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "Some(version) == position", "replace": "(position.is_none() || Some(version) == position)"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "selection_cut", "category": "postcondition not satisfied"}]
+    },
+    "selection_overwrite": {
+      "defect": "A second seal replaces the original query bindings.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "bindings != 0 && !already_bound", "replace": "bindings != 0"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "can_seal", "category": "postcondition not satisfied"}]
+    },
+    "selection_unsigned_suffix": {
+      "defect": "More queries than signed bindings pass the zip check.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "queries != 0 && queries == bindings", "replace": "queries != 0 && queries >= bindings"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "bound_queries", "category": "postcondition not satisfied"}]
+    },
+    "selection_adjacent_windows": {
+      "defect": "Disjoint windows sharing a boundary are refused.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "ordered && end <= start as u128", "replace": "ordered && end < start as u128"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "ordered_windows", "category": "postcondition not satisfied"}]
+    },
+    "selection_wrong_scan": {
+      "defect": "A strict scan accepts a certificate with a different window.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "exact && certified && queries == 1", "replace": "certified && queries == 1"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "scan_window", "category": "postcondition not satisfied"}]
+    },
     "end_drop_times_swapped": {
       "defect": "A drop signs its lower bound as its unreadability deadline.",
       "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "(1, unreadable_by, dropped_at, ordered, None, None),", "replace": "(1, dropped_at, unreadable_by, ordered, None, None),"}],

@@ -13,6 +13,7 @@ use rtdb_value::{error::Result};
 use rtdb_domain::{cell::CellRange};
 use sha2::{Digest as _, Sha256};
 
+use super::pool_step;
 use crate::{data::v1 as proto, typed};
 
 struct ReadSelectionSeal {
@@ -63,7 +64,7 @@ fn digest(
     certificate: &proto::CutCertificate,
     queries: [u8; 32],
 ) -> Result<[u8; 32]> {
-    if Some(certificate.version) != cut.position || cut.database_id.len() != 16 {
+    if !pool_step::selection_cut(cut.database_id.len(), cut.position, certificate.version) {
         return Err(Invalid::Malformed.anomaly());
     }
     let mut certificate = certificate.clone();
@@ -90,7 +91,7 @@ pub fn seal(
 ) -> Result<()> {
     use proto::read_selection_bindings::{QueryBinding, RowCell, TableBinding};
 
-    if bindings.is_empty() || certificate.read_selection.is_some() {
+    if !pool_step::can_seal(bindings.len(), certificate.read_selection.is_some()) {
         return Err(Invalid::Malformed.anomaly());
     }
     let bindings = bindings
@@ -166,13 +167,11 @@ pub fn verify(
 ) -> Result<BoundSelection> {
     let invalid = || Invalid::Malformed.anomaly();
     let bindings = certificate.read_selection.as_ref().ok_or_else(invalid)?;
-    if queries.is_empty() || queries.len() != bindings.queries.len() {
+    if !pool_step::bound_queries(queries.len(), bindings.queries.len()) {
         return Err(invalid());
     }
     let statement = Signed::<ReadSelectionSeal>::from_bytes(&bindings.seal)?.verify(slot.key())?;
-    if statement.activation != slot.version()
-        || statement.cell != cell
-        || statement.pool != pool
+    if !pool_step::in_scope(statement.cell == cell, statement.pool == pool, statement.activation, slot.version())
         || statement.digest != digest(cut, certificate, query_digest(queries))?
     {
         return Err(invalid());
@@ -206,7 +205,7 @@ pub fn verify(
                 .collect::<Result<Vec<_>>>()?;
             if !tables.iter().map(|(name, _)| name).eq(expected.iter())
                 || !windows.is_sorted_by(|before, after| {
-                    before < after && before.end_wide() <= u128::from(after.start)
+                    pool_step::ordered_windows(before < after, before.end_wide(), after.start)
                 })
             {
                 return Err(invalid());
@@ -217,12 +216,12 @@ pub fn verify(
             if !row_cells.is_empty() {
                 return Err(invalid());
             }
-            match &query.shape {
-                rtdb_typed::query::Shape::StrictScan { cells, .. }
-                    if queries.len() == 1 && certificate.scan_window.is_some() && windows == [*cells] => {}
-                rtdb_typed::query::Shape::StrictScan { .. } => return Err(Invalid::ScanWindow.anomaly()),
-                _ if certificate.scan_window.is_some() => return Err(Invalid::ScanWindow.anomaly()),
-                _ => {}
+            let exact_window = match &query.shape {
+                rtdb_typed::query::Shape::StrictScan { cells, .. } => Some(windows == [*cells]),
+                _ => None,
+            };
+            if !pool_step::scan_window(exact_window, certificate.scan_window.is_some(), queries.len()) {
+                return Err(Invalid::ScanWindow.anomaly());
             }
             Ok(ReadBinding {
                 tables: tables.into_iter().collect(),
@@ -294,6 +293,10 @@ mod tests {
         let selected = verify(&cut, &certificate, &request).unwrap();
         assert_eq!(selected.selection().tables, [19]);
         assert_eq!(selected.selection().windows, windows);
+        assert!(super::verify(&cut, &certificate, &request, "cell", "other", &slot).is_err());
+        assert!(verify(&cut, &certificate, &[]).is_err());
+        assert!(seal(&cut, &mut certificate, query_digest(&request), &bindings, "cell", "pool", &signer).is_err());
+        assert!(verify(&cut, &certificate, &request).is_ok());
         assert!(
             verify(
                 &proto::Cut {
@@ -310,6 +313,19 @@ mod tests {
         assert!(verify(&cut, &certificate, &altered).is_err());
         certificate.read_selection.as_mut().unwrap().queries[0].tables[0].oid = 20;
         assert!(verify(&cut, &certificate, &request).is_err());
+    }
+
+    #[test]
+    fn scan_evidence_requires_the_sole_query_and_its_exact_window() {
+        assert!(pool_step::scan_window(None, false, 2));
+        assert!(!pool_step::scan_window(None, true, 1));
+        assert!(pool_step::scan_window(Some(true), true, 1));
+        assert!(!pool_step::scan_window(Some(true), false, 1));
+        assert!(!pool_step::scan_window(Some(false), true, 1));
+        assert!(!pool_step::scan_window(Some(true), true, 2));
+        assert!(pool_step::ordered_windows(true, 5, 5));
+        assert!(!pool_step::ordered_windows(true, 5, 4));
+        assert!(!pool_step::ordered_windows(true, 1u128 << 64, u64::MAX));
     }
 
 }

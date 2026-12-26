@@ -73,8 +73,13 @@
         "rtdb_adapter_api::evidence::floors::floors_step::version_row": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
         "rtdb_adapter_api::evidence::observation::Asked::judge": "rust/crates/adapter-api/src/evidence/observation.rs",
         "rtdb_adapter_api::evidence::observation::same_challenge": "rust/crates/adapter-api/src/evidence/observation.rs",
+        "rtdb_adapter_api::evidence::pool_step::bound_queries": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+        "rtdb_adapter_api::evidence::pool_step::can_seal": "rust/crates/adapter-api/src/evidence/pool_step.rs",
         "rtdb_adapter_api::evidence::pool_step::in_scope": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+        "rtdb_adapter_api::evidence::pool_step::ordered_windows": "rust/crates/adapter-api/src/evidence/pool_step.rs",
         "rtdb_adapter_api::evidence::pool_step::read_end": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+        "rtdb_adapter_api::evidence::pool_step::scan_window": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+        "rtdb_adapter_api::evidence::pool_step::selection_cut": "rust/crates/adapter-api/src/evidence/pool_step.rs",
         "rtdb_adapter_api::evidence::pool_step::write_end": "rust/crates/adapter-api/src/evidence/pool_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::are_numbered": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::bucket_holds": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
@@ -1965,6 +1970,12 @@
           "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
           "find": "    database && birth\n",
           "replace": "    database\n"
+        },
+        "selection_mixed_scan": {
+          "function": "rtdb_adapter_api::evidence::pool_step::scan_window",
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "exact && certified && queries == 1",
+          "replace": "exact && certified"
         },
         "w20_end_lost_cut": {
           "function": "rtdb_adapter_api::evidence::pool_step::write_end",

@@ -134,6 +134,8 @@ rust/crates/adapter-api/src/evidence/floors.rs	verify	shell	seal_binds of the ve
 rust/crates/adapter-api/src/evidence/floors.rs	verify_raise	shell	seal_binds of the verified floors_step decides once the signature stands
 rust/crates/adapter-api/src/evidence/floors.rs	verify_retained	shell	seal_binds of the verified floors_step decides once the signature stands
 rust/crates/adapter-api/src/evidence/floors.rs	write_statement	shell	writes the four fields of a statement; statement_items of the verified floors_step counts them
+rust/crates/adapter-api/src/evidence/read_selection.rs	query_digest	shell	hashes the domain separator and length-delimited protobuf messages in request order
+rust/crates/adapter-api/src/evidence/read_selection.rs	seal	shell	can_seal checks fresh bindings before protobuf projection and signing the cut digest. The digest preimage remains open in digest
 rust/crates/adapter-api/src/evidence/recovery_certificate.rs	census_micros	shell	Wire protobuf/CBOR codec and signature shell delegating validation and tag mapping to recovery_certificate_step and rtdb_keys
 rust/crates/adapter-api/src/evidence/recovery_certificate.rs	covered_cut	shell	Wire protobuf/CBOR codec and signature shell delegating validation and tag mapping to recovery_certificate_step and rtdb_keys
 rust/crates/adapter-api/src/evidence/recovery_certificate.rs	database_cut	shell	Wire protobuf/CBOR codec and signature shell delegating validation and tag mapping to recovery_certificate_step and rtdb_keys

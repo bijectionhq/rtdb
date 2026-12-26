@@ -1,7 +1,21 @@
-use crate::pool_step::{EndCause, EndFields, binds_clock, end_shape, read_end, write_clock, write_end};
+use crate::pool_step::{
+    EndCause, EndFields, binds_clock, bound_queries, can_seal, end_shape, read_end,
+    scan_window, write_clock, write_end,
+};
 use vstd::prelude::*;
 
 verus! {
+
+/// A strict scan that passes sealing and opening uses exactly one fresh binding.
+fn strict_scan_binding(
+    bindings: usize, queries: usize, already_bound: bool, certified: bool, exact: bool,
+) -> (out: bool)
+    ensures out <==> (bindings == 1 && queries == 1 && !already_bound && certified && exact),
+{
+    can_seal(bindings, already_bound)
+        && bound_queries(queries, bindings)
+        && scan_window(Some(exact), certified, queries)
+}
 
 /// M59: a signed scalar payload accepts exactly the original cut and clock bounds.
 fn clock_round_trip(
