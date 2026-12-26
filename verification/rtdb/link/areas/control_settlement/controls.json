@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_newer_revision_bypasses_the_recorded_successor",
+    "file": "rust/crates/cell-records/src/records/founder_step.rs",
+    "find": "    expected != current\n",
+    "replace": "    current < expected\n",
+    "theorem": "link_check_successor"
+  },
+  {
+    "name": "a_historical_acceptance_gets_the_current_signature",
+    "file": "rust/crates/cell-records/src/records/founder_step.rs",
+    "find": "    accepted == Some(true)\n",
+    "replace": "    accepted != None\n",
+    "theorem": "link_refreshes_decision"
+  },
+  {
     "name": "a_drop_without_a_restore_always_runs",
     "file": "rust/crates/cell-records/src/records/drop/drop_step.rs",
     "find": "    named == hidden\n",

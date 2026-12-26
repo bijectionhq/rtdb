@@ -12,6 +12,8 @@
   ],
   "required_functions": {
     "proof::founder_step::continues_history": "rust/crates/cell-records/src/records/founder_step.rs",
+    "proof::founder_step::renewed_signature": "rust/crates/cell-records/src/records/founder_step.rs",
+    "proof::founder_step::successor_to_check": "rust/crates/cell-records/src/records/founder_step.rs",
     "proof::founder_step::rotating": "rust/crates/cell-records/src/records/founder_step.rs",
     "proof::founder_step::went_back": "rust/crates/cell-records/src/records/founder_step.rs",
     "proof::founder_step::decided": "rust/crates/cell-records/src/records/founder_step.rs",
@@ -21,6 +23,40 @@
     "proof::laws::a_raise_over_another_revision_is_refused": "verification/verus/founder_entry/laws.rs"
   },
   "controls": {
+    "a_founder_retry_bypasses_the_successor": {
+      "defect": "A later rotation lets a retry write over a replacement.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "find": "if current == expected { None } else { Some(successor) }",
+          "replace": "if current >= expected { None } else { Some(successor) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "function": "successor_to_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_founder_rotation_rewrites_a_refusal": {
+      "defect": "Renewing the signature also turns a refused raise into an accepted one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "find": "Some(false) | None => None,",
+          "replace": "Some(false) => None, None => Some(renewed),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "function": "renewed_signature",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_history_with_a_gap": {
       "defect": "A revision of the trust history is missing, and the history still opens.",
       "mutate": [

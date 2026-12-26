@@ -4466,10 +4466,13 @@ rust/crates/cell-records/src/records/founder_authority.rs	open_founder_birth	she
 rust/crates/cell-records/src/records/founder_authority.rs	read_founder	shell	opens the typed founder register after checking its target
 rust/crates/cell-records/src/records/founder_authority.rs	read_founder_trust	shell	one read; the history's verify decides; open callees: verify (this file)
 rust/crates/cell-records/src/records/founder_authority.rs	register_error	shell	translates register format failures to integrity errors
+rust/crates/cell-records/src/records/founder_authority.rs	renew	shell	projects the accepted signature for renewed_signature and installs its selection
 rust/crates/cell-records/src/records/founder_authority.rs	require_birth	shell	passes the birth coordinates to the founder and pool checks
 rust/crates/cell-records/src/records/founder_authority.rs	require_founder_target	shell	checks that the named birth is not a descendant
 rust/crates/cell-records/src/records/founder_authority.rs	require_founder_trust	shell	reads the required trust history or reports missing authority
 rust/crates/cell-records/src/records/founder_authority.rs	require_signer	shell	checks Control scope and opens the signer under the committed trust roots
+rust/crates/cell-records/src/records/founder_authority.rs	rotate_founder_trust	shell	successor_to_check selects the recorded revision and rotating decides the tagged write or the replay
+rust/crates/cell-records/src/records/founder_authority.rs	settle_founder	shell	reobserves after each tagged write and applies entry_settles and renewed_signature to the signed entry
 rust/crates/cell-records/src/records/founder_authority.rs	sign	shell	obtains the certified signer and signs the canonical founder entry
 rust/crates/cell-records/src/records/founder_authority.rs	sign_destroyed_region	shell	certify_control decides; then the statement is signed
 rust/crates/cell-records/src/records/founder_authority.rs	trust	shell	decodes the stored trust anchors

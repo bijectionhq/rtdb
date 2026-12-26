@@ -95,6 +95,22 @@ def installStep (held : Installation) (registered : Bool) : InstallStep :=
 
 def entrySettles (signed current : Nat) : Bool := decide (signed = current)
 
+def checkSuccessor (expected current : Nat) : Prop := expected ≠ current
+
+def refreshes {Entry : Type} (previous : Entry) (accepted : Option Entry) : Prop :=
+  accepted = some previous
+
+theorem a_later_rotation_still_requires_the_successor {expected current later : Nat}
+    (replaced : expected < current) (advanced : current ≤ later) : checkSuccessor expected later :=
+  Nat.ne_of_lt (Nat.lt_of_lt_of_le replaced advanced)
+
+theorem a_renewal_cannot_change_a_historical_decision {Entry : Type} {previous historical : Entry}
+    (different : historical ≠ previous) : ¬ refreshes previous (some historical) := by
+  simp [refreshes, different]
+
+#print axioms a_later_rotation_still_requires_the_successor
+#print axioms a_renewal_cannot_change_a_historical_decision
+
 /-- A lineage that stands is never proposed over or created again. -/
 theorem registered_lineage_is_kept (held : Installation) :
     installStep held true = .answer \/ installStep held true = .settle := by

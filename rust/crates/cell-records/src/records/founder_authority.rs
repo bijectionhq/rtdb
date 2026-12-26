@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{settlement::entry_settles, standing::ReceiptKey};
 use rtdb_history::lineage::AudienceSeed;
-use super::founder_step::{Raise, Rotate, Rotation, continues_history, decided, rotating, went_back};
+use super::founder_step::{Raise, Rotate, Rotation, continues_history, decided, renewed_signature, rotating, successor_to_check, went_back};
 use super::{check_receipt_admission, Anomaly, CasOutcome, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Db, Expected, Pool, Register, Result, Tagged};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -190,6 +190,16 @@ enum FounderOutcome {
 }
 
 impl FounderDecision {
+    fn renew(&mut self, previous: &SignedFounder, signed: &SignedFounder) {
+        let accepted = match &self.outcome {
+            FounderOutcome::Accepted(held) => Some(held == previous),
+            FounderOutcome::RevisionConflict | FounderOutcome::BoundLowered => None,
+        };
+        if let Some(replacement) = renewed_signature(accepted, signed) {
+            self.outcome = FounderOutcome::Accepted(replacement.clone());
+        }
+    }
+
     fn open(&self, cell: &Cell, db: Db, trust: &FounderTrust) -> Result<FounderAuthority> {
         let agrees = |raise| decided(raise, self.request.expected_revision.get(), self.decided_at.get());
         match &self.outcome {
@@ -337,11 +347,12 @@ impl ControlRecords {
         let prior = observed.value.at(expected_revision).map_err(|_| conflict())?;
         let current = observed.value.current()?;
         let revision = expected_revision.checked_add(1).ok_or_else(|| integrity("The founder trust revision is exhausted"))?;
-        let found = if current.revision == expected_revision {
-            prior.require_signer(cell, control)?;
-            Rotation::Current { same: current.roots == roots }
-        } else {
-            Rotation::Replaced { same: observed.value.at(revision).map_err(|_| conflict())?.roots == roots }
+        let found = match successor_to_check(expected_revision.get(), current.revision.get(), revision) {
+            None => {
+                prior.require_signer(cell, control)?;
+                Rotation::Current { same: current.roots == roots }
+            }
+            Some(successor) => Rotation::Replaced { same: observed.value.at(successor).map_err(|_| conflict())?.roots == roots },
         };
         match rotating(found) {
             Rotate::Write => {}
@@ -414,9 +425,7 @@ impl ControlRecords {
                         "The founder entry landed after a trust rotation that does not certify this Control; retry through a certified one")
                 })?;
                 for decision in &mut next.decisions {
-                    if let FounderOutcome::Accepted(accepted) = &mut decision.outcome && *accepted == next.authority {
-                        *accepted = signed.clone();
-                    }
+                    decision.renew(&next.authority, &signed);
                 }
                 next.authority = signed;
             }

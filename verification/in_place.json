@@ -19915,7 +19915,9 @@
         "rtdb_cell_records::records::founder_authority::founder_authority_step::trust_index": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
         "rtdb_cell_records::records::founder_step::continues_history": "rust/crates/cell-records/src/records/founder_step.rs",
         "rtdb_cell_records::records::founder_step::decided": "rust/crates/cell-records/src/records/founder_step.rs",
+        "rtdb_cell_records::records::founder_step::renewed_signature": "rust/crates/cell-records/src/records/founder_step.rs",
         "rtdb_cell_records::records::founder_step::rotating": "rust/crates/cell-records/src/records/founder_step.rs",
+        "rtdb_cell_records::records::founder_step::successor_to_check": "rust/crates/cell-records/src/records/founder_step.rs",
         "rtdb_cell_records::records::founder_step::went_back": "rust/crates/cell-records/src/records/founder_step.rs",
         "rtdb_cell_records::records::history_window::bounds_admitted": "rust/crates/cell-records/src/records/history_window.rs",
         "rtdb_cell_records::records::history_window::window_admitted": "rust/crates/cell-records/src/records/history_window.rs",
@@ -20277,6 +20279,18 @@
           "file": "rust/crates/cell-records/src/ended_name.rs",
           "find": "NameHeld::Bound { ours } | NameHeld::Dropped { ours } => ours,",
           "replace": "NameHeld::Bound { ours } => ours, NameHeld::Dropped { .. } => false,"
+        },
+        "a_founder_retry_bypasses_the_successor": {
+          "function": "rtdb_cell_records::records::founder_step::successor_to_check",
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "find": "if current == expected { None } else { Some(successor) }",
+          "replace": "if current >= expected { None } else { Some(successor) }"
+        },
+        "a_founder_rotation_rewrites_a_refusal": {
+          "function": "rtdb_cell_records::records::founder_step::renewed_signature",
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "find": "Some(false) | None => None,",
+          "replace": "Some(false) => None, None => Some(renewed),"
         },
         "a_history_with_a_gap": {
           "function": "rtdb_cell_records::records::founder_step::continues_history",

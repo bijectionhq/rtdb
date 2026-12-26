@@ -11,6 +11,40 @@ pub(super) fn continues_history(index: u64, revision: u64, follows: bool, canoni
     revision > 0 && revision - 1 == index && follows && canonical_roots
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: control_settlement = RTDB.Cell.Settlement.checkSuccessor
+pub(super) open spec fn check_successor(expected: u64, current: u64) -> bool {
+    expected != current
+}
+
+// lean-link: control_settlement = RTDB.Cell.Settlement.refreshes
+pub(super) open spec fn refreshes_decision(accepted: Option<bool>) -> bool {
+    accepted == Some(true)
+}
+}
+
+/// A retry checks the immediate successor of the requested revision, however far trust has advanced.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> check_successor(expected, current),
+    out matches Some(revision) ==> revision == successor,
+))]
+pub(super) fn successor_to_check<T>(expected: u64, current: u64, successor: T) -> Option<T> {
+    if current == expected { None } else { Some(successor) }
+}
+
+/// Only a decision accepting the old signature follows it through a rotation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> refreshes_decision(accepted),
+    out matches Some(signature) ==> signature == renewed,
+))]
+pub(super) fn renewed_signature<T>(accepted: Option<bool>, renewed: T) -> Option<T> {
+    match accepted {
+        Some(true) => Some(renewed),
+        Some(false) | None => None,
+    }
+}
+
 /// What a rotation finds at the revision that it expects to replace.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -38,6 +72,7 @@ pub(super) enum Rotate {
     out is Write <==> found == (Rotation::Current { same: false }),
     out is Answer <==> found == (Rotation::Replaced { same: true }),
     out is Conflict <==> found == (Rotation::Replaced { same: false }),
+    out is Nothing <==> found == (Rotation::Current { same: true }),
 ))]
 pub(super) fn rotating(found: Rotation) -> Rotate {
     match found {

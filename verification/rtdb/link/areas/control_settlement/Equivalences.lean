@@ -34,6 +34,17 @@ theorem link_entry_settles (signed current : Nat) :
     entry_settles signed current <-> Cell.Settlement.entrySettles signed current = true := by
   simp [entry_settles, Cell.Settlement.entrySettles]
 
+theorem link_check_successor (expected current : Nat) :
+    check_successor expected current ↔ Cell.Settlement.checkSuccessor expected current := by
+  simp [check_successor, Cell.Settlement.checkSuccessor]
+
+theorem link_refreshes_decision {Entry : Type} [DecidableEq Entry] (previous : Entry) (accepted : Option Entry) :
+    refreshes_decision (accepted.map fun held => decide (held = previous)) ↔
+      Cell.Settlement.refreshes previous accepted := by
+  cases accepted <;> simp [refreshes_decision, Cell.Settlement.refreshes]
+
+#print axioms link_check_successor
+#print axioms link_refreshes_decision
 #print axioms link_install_step
 #print axioms link_drop_over
 #print axioms link_entry_settles
