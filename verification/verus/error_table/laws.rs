@@ -1,6 +1,6 @@
 // What a refusal says after it has crossed the wire. The codecs of `rtdb.error.v1.Error` and of `rtdb.data.v1.Refusal` carry
 // the fields, and the table of rtdb-wire alone says what they mean.
-use crate::error::{FaultKind, InterruptedKind, Kind, LimitKind, OutcomeEffect, Remedy};
+use crate::error::{FaultKind, ForbiddenKind, InterruptedKind, Kind, LimitKind, OutcomeEffect, Remedy};
 use crate::table::{
     decoded_kind, duration_from_wire, duration_to_wire, effect_number, effect_told, grpc_code_number, kind_form, kind_number, kind_of,
     limit_of, move_cause_of, one_kind, overload_of, refused_limit_number, refused_limit_of, remedy_form, remedy_told, row_of,
@@ -9,6 +9,25 @@ use crate::table::{
 use vstd::prelude::*;
 
 verus! {
+
+/// M59. Rejected and current versions keep their roles even if only one was supplied.
+fn grant_root_fields_cross<T>(id: T, version: u64, current: Option<u64>, pool: Option<T>) {
+    let kind = Kind::Forbidden(ForbiddenKind::PermissionDenied);
+    let read = crate::table::rejected_root(&kind, Some(id), Some(version), current, pool);
+    assert(read == Some((id, version, current, pool)));
+    let missing = crate::table::rejected_root(&kind, None::<T>, Some(version), current, None);
+    assert(missing is None);
+}
+
+/// M59. The same native limit has two different tags. Only its own table can read the original limit back.
+fn limit_tags_stay_in_their_protocol(limit: LimitKind) {
+    let diagnostic = crate::table::limit_number(limit);
+    let refusal = refused_limit_number(limit);
+    let from_error = limit_of(diagnostic);
+    let from_refusal = refused_limit_of(refusal);
+    assert(from_error == Some(limit) && from_refusal == Some(limit));
+    assert(diagnostic != refusal);
+}
 
 /// The kind that was written is the kind that is read, with each of its values.
 fn a_kind_crosses(kind: &Kind) -> (read: Option<Kind>)

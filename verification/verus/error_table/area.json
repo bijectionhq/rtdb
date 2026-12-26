@@ -44,6 +44,9 @@
     "proof::table::decoded_kind": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::marks_prior_use_unknown": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::admits_rejected_grant_root": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::rejected_root": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::laws::grant_root_fields_cross": "verification/verus/error_table/laws.rs",
+    "proof::laws::limit_tags_stay_in_their_protocol": "verification/verus/error_table/laws.rs",
     "proof::cure::Remedy::repeat": "rust/crates/value/src/error/cure.rs",
     "proof::laws::a_kind_crosses": "verification/verus/error_table/laws.rs",
     "proof::laws::an_effect_crosses": "verification/verus/error_table/laws.rs",
@@ -66,6 +69,21 @@
     "proof::laws::move_cause_reencodes_exactly": "verification/verus/error_table/laws.rs"
   },
   "controls": {
+    "discard_current_root_version": {
+      "defect": "A complete rejection loses the version the issuer currently serves.",
+      "mutate": [{"file":"rust/crates/wire/src/error_codec/table.rs","find":"=> Some((name, rejected, current, pool)),","replace":"=> Some((name, rejected, None, pool)),"}],
+      "expect": [{"file":"rust/crates/wire/src/error_codec/table.rs","function":"rejected_root","category":"postcondition not satisfied"}]
+    },
+    "substitute_current_root_version": {
+      "defect": "An absent rejected version is filled from the issuer's current version.",
+      "mutate": [{"file":"rust/crates/wire/src/error_codec/table.rs","find":"match (admits_rejected_grant_root(kind), id, version) {","replace":"match (admits_rejected_grant_root(kind), id, current) {"}],
+      "expect": [{"file":"rust/crates/wire/src/error_codec/table.rs","function":"rejected_root","category":"postcondition not satisfied"}]
+    },
+    "error_tag_in_a_data_refusal": {
+      "defect": "A refusal copies the numeric diagnostic limit and changes its meaning.",
+      "mutate": [{"file":"verification/verus/error_table/laws.rs","find":"let refusal = refused_limit_number(limit);","replace":"let refusal = diagnostic;"}],
+      "expect": [{"file":"verification/verus/error_table/laws.rs","function":"limit_tags_stay_in_their_protocol","category":"assertion failed"}]
+    },
     "settled_pin_leaks_position": {
       "defect": "A settled pin writes a position that its decoder ignores.",
       "mutate": [

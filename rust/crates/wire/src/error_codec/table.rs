@@ -1184,3 +1184,20 @@ pub fn admits_rejected_grant_root(kind: &Kind) -> bool {
         _ => false,
     }
 }
+
+/// A current version or pool qualifies a rejection only when its id and rejected version travel together.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (id is Some && version is Some &&
+        (*kind matches Kind::Forbidden(ForbiddenKind::PermissionDenied)
+            || *kind matches Kind::Forbidden(ForbiddenKind::AuthenticationFailed))),
+    out matches Some((name, rejected, latest, origin)) ==>
+        id == Some(name) && version == Some(rejected) && current == latest && pool == origin,
+))]
+pub(super) fn rejected_root<T>(
+    kind: &Kind, id: Option<T>, version: Option<u64>, current: Option<u64>, pool: Option<T>,
+) -> Option<(T, u64, Option<u64>, Option<T>)> {
+    match (admits_rejected_grant_root(kind), id, version) {
+        (true, Some(name), Some(rejected)) => Some((name, rejected, current, pool)),
+        _ => None,
+    }
+}

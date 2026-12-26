@@ -86390,6 +86390,7 @@
         "rtdb_wire::error_codec::table::overload_of": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::refused_limit_number": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::refused_limit_of": "rust/crates/wire/src/error_codec/table.rs",
+        "rtdb_wire::error_codec::table::rejected_root": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::remedy_form": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::remedy_told": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::route_form": "rust/crates/wire/src/error_codec/table.rs",
@@ -86460,6 +86461,12 @@
           "file": "rust/crates/wire/src/fields_rule.rs",
           "find": "Some(remaining) => FieldRoute::Descend { index, remaining },",
           "replace": "Some(remaining) => FieldRoute::Descend { index: 0, remaining },"
+        },
+        "discard_current_root_version": {
+          "function": "rtdb_wire::error_codec::table::rejected_root",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "=> Some((name, rejected, current, pool)),",
+          "replace": "=> Some((name, rejected, None, pool)),"
         },
         "error_table_effect_default_not_applied": {
           "function": "rtdb_wire::error_codec::table::effect_told",

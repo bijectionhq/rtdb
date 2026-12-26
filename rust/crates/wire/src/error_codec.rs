@@ -151,11 +151,11 @@ fn attach_diagnostics(mut anomaly: Anomaly, kind: &Kind, wire: &Error) -> Anomal
     {
         anomaly = anomaly.with_expected_calibration_bound(bound);
     }
-    if table::admits_rejected_grant_root(kind)
-        && let (Some(id), Some(version)) = (wire.root_id.as_deref(), wire.root_version)
-    {
+    if let Some((id, version, current_version, pool)) = table::rejected_root(
+        kind, wire.root_id.as_deref(), wire.root_version, wire.current_root_version, wire.root_pool.as_deref(),
+    ) {
         anomaly = anomaly.with_rejected_grant_root(rtdb_value::error::RejectedGrantRoot {
-            id, version, current_version: wire.current_root_version, pool: wire.root_pool.as_deref(),
+            id, version, current_version, pool,
         });
     }
     if let Some(feature) = &wire.feature {
@@ -362,6 +362,16 @@ mod tests {
         assert_eq!(wire.current_root_version, Some(5));
         assert_eq!(wire.root_pool.as_deref(), Some("example"));
         assert_eq!(decode_anomaly(&wire).rejected_grant_root(), Some(root));
+        for incomplete in [
+            Error { root_id: None, ..wire.clone() },
+            Error { root_version: None, ..wire.clone() },
+        ] {
+            assert_eq!(decode_anomaly(&incomplete).rejected_grant_root(), None);
+        }
+        let minimal = Error { root_version: Some(0), current_root_version: None, root_pool: None, ..wire.clone() };
+        assert_eq!(decode_anomaly(&minimal).rejected_grant_root(), Some(rtdb_value::error::RejectedGrantRoot {
+            version: 0, current_version: None, pool: None, ..root
+        }));
         let unrelated = Error { kind: ErrorKind::Unavailable as i32, ..wire };
         assert_eq!(decode_anomaly(&unrelated).rejected_grant_root(), None);
     }
@@ -380,6 +390,19 @@ mod tests {
         assert_eq!(decoded.expected_calibration_bound(), Some(0.25));
         let unrelated = Error { kind: ErrorKind::Unavailable as i32, ..wire };
         assert_eq!(decode_anomaly(&unrelated).expected_calibration_bound(), None);
+    }
+
+    #[test]
+    fn error_limits_and_data_refusals_use_distinct_numbers() {
+        for limit in [NativeLimit::MemoryBudget, NativeLimit::BatchSize, NativeLimit::RowCount, NativeLimit::SeriesBytes] {
+            let diagnostic = table::limit_number(limit);
+            let refusal = table::refused_limit_number(limit);
+            assert_ne!(diagnostic, refusal);
+            assert_eq!(table::limit_of(diagnostic), Some(limit));
+            assert_eq!(table::refused_limit_of(refusal), Some(limit));
+            assert_ne!(table::limit_of(refusal), Some(limit));
+            assert_ne!(table::refused_limit_of(diagnostic), Some(limit));
+        }
     }
 
     #[test]

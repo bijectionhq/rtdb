@@ -32140,7 +32140,7 @@ rust/crates/wire/src/admission.rs	open_proved_actor	shell	requires Proved from r
 rust/crates/wire/src/admission.rs	open_write_admission	shell	calls open_admission_body and require_realm(realm)
 rust/crates/wire/src/admission.rs	proved_actor	shell	calls TenantSelector::from_member and encode_actor
 rust/crates/wire/src/admission.rs	try_from	shell	passes the version and payload to from_versioned, which decides; open callees: from_versioned (value/src/admission.rs)
-rust/crates/wire/src/error_codec.rs	attach_diagnostics	shell	attaches optional prost diagnostic fields using table::admits_rejected_grant_root and native_duration
+rust/crates/wire/src/error_codec.rs	attach_diagnostics	shell	attaches optional prost diagnostic fields after rejected_root, admits_calibration_bound and native_duration check their inputs
 rust/crates/wire/src/error_codec.rs	decode_anomaly	shell	unpacks prost Error using verified table::decoded_kind, table::marks_prior_use_unknown, and native_remedy
 rust/crates/wire/src/error_codec.rs	decode_error_bytes	shell	one prost decoding into decode_anomaly
 rust/crates/wire/src/error_codec.rs	encode_anomaly	shell	packs verified table::kind_form, table::effect_number, and wire_remedy into prost Error
