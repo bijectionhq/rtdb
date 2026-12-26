@@ -1,6 +1,7 @@
 {
   "summary": "Pure Verus-verified decision steps carved out of database_scope, segment_log, scoped_head, and seat: sweep budgets and pre-barrier gating, park/resume control transitions, key-observation and refusal classification, page/trimmed/extension/idle-beacon validation, move-evidence and replication policy fit combination, and seat send/roll/recover/unfenced transition gates.",
   "caller_sources": [
+    "rust/crates/log/src/limits.rs",
     "rust/crates/log/src/database_scope.rs",
     "rust/crates/log/src/segment_log.rs",
     "rust/crates/log/src/scoped_head.rs",
@@ -14,6 +15,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::segment_step::covers_escrow": "rust/crates/log/src/segment_step.rs",
+    "proof::segment_step::roll_bytes": "rust/crates/log/src/segment_step.rs",
     "proof::scope_step::sweep_limits": "rust/crates/log/src/scope_step.rs",
     "proof::scope_step::terminal_sweep_gate": "rust/crates/log/src/scope_step.rs",
     "proof::scope_step::terminal_page_action": "rust/crates/log/src/scope_step.rs",
@@ -73,6 +76,16 @@
     "proof::laws::idle_floor_rejects_overflow": "verification/verus/log_engine_steps/laws.rs"
   },
   "controls": {
+    "refuse_exact_escrow": {
+      "defect": "Reject a cell quota equal to the unpublished bound.",
+      "mutate": [{"file": "rust/crates/log/src/segment_step.rs", "find": "    quota >= unpublished", "replace": "    quota > unpublished"}],
+      "expect": [{"file": "rust/crates/log/src/segment_step.rs", "function": "covers_escrow", "category": "postcondition not satisfied"}]
+    },
+    "zero_roll_threshold": {
+      "defect": "Roll empty segments when the quota is below four bytes.",
+      "mutate": [{"file": "rust/crates/log/src/segment_step.rs", "find": "{ if quota < 4 { 1 } else { quota / 4 } }", "replace": "{ quota / 4 }"}],
+      "expect": [{"file": "rust/crates/log/src/segment_step.rs", "function": "roll_bytes", "category": "postcondition not satisfied"}]
+    },
     "sweep_limits_drops_upper_clamp": {
       "defect": "Sweep page limit ignores max_page upper bound.",
       "mutate": [{"file": "rust/crates/log/src/scope_step.rs", "find": "} else if page_limit > max_page {\n        max_page", "replace": "} else if page_limit > max_page {\n        page_limit"}],

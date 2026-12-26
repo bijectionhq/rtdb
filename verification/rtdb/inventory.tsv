@@ -3964,6 +3964,7 @@ rust/crates/log/src/held_votes/ledger.rs	seat_custody	verus	keep	r-w1-core	What 
 rust/crates/log/src/held_votes/quorum_step.rs	kept_votes	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
 rust/crates/log/src/held_votes/quorum_step.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
 rust/crates/log/src/lib.rs	segment_collection	verus	keep	r-w3-reclaim	The scoped head and its annex use the same integer codec	design	active
+rust/crates/log/src/limits.rs	log_engine_steps	verus	keep	r-w1-core	Keeper quota backstop and nonzero segment roll threshold	design	active
 rust/crates/log/src/lost_end.rs	loss_evidence	verus	keep	r-w1-core	What the record of a declared loss must show	inferred	active
 rust/crates/log/src/lost_end.rs	w19_c19_steps	verus	keep	r-w1-core	W19-C19: Keeper release, declared loss, geometry measurements, gRPC status, seal history and pre-warmed handoff decisions. (w19_c19_steps)	inferred	active
 rust/crates/log/src/lost_end/evidence.rs	loss_evidence	verus	keep	r-w1-core	What the record of a declared loss must show	design	active

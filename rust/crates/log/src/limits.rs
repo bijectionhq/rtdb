@@ -56,7 +56,7 @@ impl CellLimits {
 /// `rtdb.log/quota-below-unpublished` otherwise. Pure: every seam that sets either side calls it (a node's start, a
 /// database's writer open, a shard database's seat).
 pub fn backstop(cell_quota: u64, unpublished: u64) -> Result<()> {
-    if cell_quota >= unpublished {
+    if crate::segment_step::covers_escrow(cell_quota, unpublished) {
         return Ok(());
     }
     Err(Anomaly::from_code(crate::errors::QUOTA_BELOW_UNPUBLISHED, format!(
@@ -65,10 +65,7 @@ pub fn backstop(cell_quota: u64, unpublished: u64) -> Result<()> {
     )))
 }
 
-/// The bytes a writer's own segment holds when it comes due to roll: a quarter of the retained byte `quota`, and at least
-/// one byte. The keepers release a log one whole segment at a time, and client appends stop at three quarters of the quota
-/// (`LogAppend::Client`), so a segment has to end well before that for its bytes to be released while clients write.
-pub const fn roll_bytes(quota: u64) -> u64 { if quota < 4 { 1 } else { quota / 4 } }
+pub use crate::segment_step::roll_bytes;
 
 /// How long before its segment's lifetime a writer rolls: a writer tick and as much again as a margin. Logkeeper refuses a
 /// segment's appends `Expired` once it reaches its lifetime, so a writer that rolled only then would have its writes

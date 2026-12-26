@@ -424,3 +424,20 @@ pub fn segment_error_code_class(tag: SegmentErrorTag) -> SegmentCodeClass {
 pub fn fresh_needs_settled_stand(has_named: bool, named_differs_from_stand: bool) -> bool {
     has_named && named_differs_from_stand
 }
+
+/// The keeper must allow every byte that the database escrow allows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (unpublished <= quota)))]
+pub(crate) fn covers_escrow(quota: u64, unpublished: u64) -> bool {
+    quota >= unpublished
+}
+
+/// The bytes a writer's own segment holds when it comes due to roll: a quarter of the retained byte `quota`, and at least
+/// one byte. The keepers release a log one whole segment at a time, and client appends stop at three quarters of the quota
+/// (`LogAppend::Client`), so a segment has to end well before that for its bytes to be released while clients write.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out > 0,
+        out == (if quota < 4 { 1 } else { quota / 4 }),
+        quota >= 4 ==> 4 * out <= quota < 4 * (out + 1),
+))]
+pub const fn roll_bytes(quota: u64) -> u64 { if quota < 4 { 1 } else { quota / 4 } }
