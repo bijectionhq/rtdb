@@ -4352,6 +4352,7 @@ rust/crates/query-operators/src/keys/number_word.rs	equal_keys	verus	keep	r-w4-q
 rust/crates/query-operators/src/keys/purpose.rs	key_purpose	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
 rust/crates/query-operators/src/keys/selection.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	inferred	active
 rust/crates/query-operators/src/lib.rs	join_sides	verus	keep	r-w4-query	RTDB.Query.Decorrelate refusesMatch, single_refuses, a_page_refuses (link join_sides)	design	active
+rust/crates/query-operators/src/list.rs	row_slice	verus	keep	r-w4-query	Complete-page skips stay before the offset and skipped rows advance ordinality exactly as emitted rows do.	design	active
 rust/crates/query-operators/src/mark.rs	hash_split	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: rows with equal keys meet in one spilled part (spec sql.allium)	inferred	active
 rust/crates/query-operators/src/mark.rs	join_sides	verus	keep	r-w4-query	RTDB.Query.OuterJoin keepsMember, RTDB.Query.Semantics intersectAll_step/exceptAll_step (link join_sides)	design	active
 rust/crates/query-operators/src/mark.rs	key_purpose	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active

@@ -1,7 +1,8 @@
 {
-  "summary": "LIMIT and OFFSET page by page: take names the rows of a page that belong to the slice and moves the bounds past the page, and the parts of the pages are the slice of all rows (a_page_and_the_rest, the statement of Lean RTDB.Query.Semantics.slice_append, whose numbers link area row_slice proves equal). pass refuses rows left out unread that belong to the slice. is_done holds only where no later row is kept.",
+  "summary": "LIMIT and OFFSET page by page: take names the rows of a page that belong to the slice and moves the bounds past the page, and the parts of the pages are the slice of all rows (a_page_and_the_rest, the statement of Lean RTDB.Query.Semantics.slice_append, whose numbers link area row_slice proves equal). pass refuses rows left out unread that belong to the slice. is_done holds only where no later row is kept. List cursors skip complete pages and account for every ordinal, including skipped rows.",
   "caller_sources": [
-    "rust/crates/query-operators/src/batches.rs"
+    "rust/crates/query-operators/src/batches.rs",
+    "rust/crates/query-operators/src/list.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -9,6 +10,8 @@
   "required_functions": {
     "proof::row_slice::RowSlice::a_page_moves_the_bounds": "rust/crates/query-operators/src/row_slice.rs",
     "proof::row_slice::RowSlice::a_page_and_the_rest": "rust/crates/query-operators/src/row_slice.rs",
+    "proof::row_slice::complete_rows": "rust/crates/query-operators/src/row_slice.rs",
+    "proof::row_slice::ordinal_span": "rust/crates/query-operators/src/row_slice.rs",
     "proof::row_slice::RowSlice::a_finished_slice_keeps_nothing": "rust/crates/query-operators/src/row_slice.rs",
     "proof::row_slice::RowSlice::new": "rust/crates/query-operators/src/row_slice.rs",
     "proof::row_slice::RowSlice::offset": "rust/crates/query-operators/src/row_slice.rs",
@@ -17,6 +20,74 @@
     "proof::row_slice::RowSlice::take": "rust/crates/query-operators/src/row_slice.rs"
   },
   "controls": {
+    "short_list_skip": {
+      "defect": "A non-indexed list skips a partial page.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "if indexed && requested >= remaining as u64",
+          "replace": "if requested >= remaining as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "function": "complete_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_through_offset": {
+      "defect": "A page ending after the offset is partially skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "    limit - limit % page",
+          "replace": "    limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "function": "complete_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ordinal_repeats_previous": {
+      "defect": "A nonempty page starts with the preceding ordinal.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "Some((if len == 0 { previous } else { previous + 1 }, end))",
+          "replace": "Some((previous, end))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "function": "ordinal_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reject_last_ordinal": {
+      "defect": "A page reaching exactly the last signed ordinal is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "if len > i64::MAX as u64",
+          "replace": "if len >= i64::MAX as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "function": "ordinal_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_full_page_ends_the_offset": {
       "defect": "A page wholly before the slice moves nothing, so later pages are passed over too.",
       "mutate": [

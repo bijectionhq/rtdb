@@ -155,10 +155,7 @@ impl<W: BatchWork + Send + 'static> BatchCursor for ListCursor<W> {
             ListSource::Series(Series::Integer(series)) => (series.row_count() - self.offset, true),
             ListSource::Expressions { .. } | ListSource::Series(_) => return Ok(0),
         };
-        let rows = usize::try_from(rows).unwrap_or(usize::MAX);
-        // A known terminal page still counts as a complete page for an indexed series.
-        let skipped = if indexed && rows >= remaining { remaining }
-            else { rows.min(remaining) / self.page_rows * self.page_rows };
+        let skipped = crate::row_slice::complete_rows(remaining, rows, self.page_rows, indexed);
         self.offset += skipped;
         Ok(skipped as u64)
     }
@@ -198,10 +195,8 @@ impl<W: BatchWork + Send + 'static> BatchCursor for BatchOrdinality<W> {
         let Some(mut batch) = poll_nested_batch(self.input.as_mut()).await? else {
             return Ok(None);
         };
-        let length = i64::try_from(batch.len).map_err(|_| ordinality_overflow())?;
-        let previous = self.relation_rows.unwrap_or(0);
-        let end = previous.checked_add(length).ok_or_else(ordinality_overflow)?;
-        let start = if length == 0 { end } else { previous + 1 };
+        let (start, end) = crate::row_slice::ordinal_span(self.relation_rows.unwrap_or(0), batch.len as u64)
+            .ok_or_else(ordinality_overflow)?;
         let (column, reservation) =
             ordinal_column(batch.len, start, &self.name, self.context.as_ref())?;
         batch.append_column(column, reservation, self.context.memory())?;
@@ -214,8 +209,8 @@ impl<W: BatchWork + Send + 'static> BatchCursor for BatchOrdinality<W> {
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> {
         let skipped = self.input.skip_complete_pages(rows)?;
         if let Some(rows) = &mut self.relation_rows {
-            let skipped = i64::try_from(skipped).map_err(|_| ordinality_overflow())?;
-            *rows = rows.checked_add(skipped).ok_or_else(ordinality_overflow)?;
+            let (_, end) = crate::row_slice::ordinal_span(*rows, skipped).ok_or_else(ordinality_overflow)?;
+            *rows = end;
         }
         Ok(skipped)
     }

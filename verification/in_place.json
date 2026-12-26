@@ -41575,6 +41575,8 @@
         "rtdb_query_operators::row_chains::a_walk_grows_at_its_end": "rust/crates/query-operators/src/row_chains.rs",
         "rtdb_query_operators::row_chains::a_walk_is_not_empty": "rust/crates/query-operators/src/row_chains.rs",
         "rtdb_query_operators::row_chains::an_item_moves_no_link": "rust/crates/query-operators/src/row_chains.rs",
+        "rtdb_query_operators::row_slice::complete_rows": "rust/crates/query-operators/src/row_slice.rs",
+        "rtdb_query_operators::row_slice::ordinal_span": "rust/crates/query-operators/src/row_slice.rs",
         "rtdb_query_operators::row_slice::RowSlice::a_finished_slice_keeps_nothing": "rust/crates/query-operators/src/row_slice.rs",
         "rtdb_query_operators::row_slice::RowSlice::a_page_and_the_rest": "rust/crates/query-operators/src/row_slice.rs",
         "rtdb_query_operators::row_slice::RowSlice::a_page_moves_the_bounds": "rust/crates/query-operators/src/row_slice.rs",
@@ -41877,6 +41879,30 @@
           "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
           "find": "Self::Cell(*reader, *start + at)",
           "replace": "Self::Cell(*reader, *start)"
+        },
+        "short_list_skip": {
+          "function": "rtdb_query_operators::row_slice::complete_rows",
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "if indexed && requested >= remaining as u64",
+          "replace": "if requested >= remaining as u64"
+        },
+        "skip_through_offset": {
+          "function": "rtdb_query_operators::row_slice::complete_rows",
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "    limit - limit % page",
+          "replace": "    limit"
+        },
+        "ordinal_repeats_previous": {
+          "function": "rtdb_query_operators::row_slice::ordinal_span",
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "Some((if len == 0 { previous } else { previous + 1 }, end))",
+          "replace": "Some((previous, end))"
+        },
+        "reject_last_ordinal": {
+          "function": "rtdb_query_operators::row_slice::ordinal_span",
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "if len > i64::MAX as u64",
+          "replace": "if len >= i64::MAX as u64"
         },
         "a_full_page_ends_the_offset": {
           "function": "rtdb_query_operators::row_slice::RowSlice::take",

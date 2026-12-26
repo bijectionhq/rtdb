@@ -167,9 +167,67 @@ impl RowSlice {
     }
 }
 
+/// Only an indexed series can skip its final short page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= remaining, out <= requested,
+        indexed && requested >= remaining ==> out == remaining,
+        !(indexed && requested >= remaining) && page == 0 ==> out == 0,
+        !(indexed && requested >= remaining) && page > 0 ==> {
+            let limit = if requested < remaining { requested as int } else { remaining as int };
+            out == limit - limit % (page as int)
+        },
+))]
+pub(crate) fn complete_rows(remaining: usize, requested: u64, page: usize, indexed: bool) -> usize {
+    if indexed && requested >= remaining as u64 { return remaining; }
+    if page == 0 { return 0; }
+    let limit = if requested < remaining as u64 { requested as usize } else { remaining };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        vstd::arithmetic::div_mod::lemma_mod_bound(limit as int, page as int);
+        if limit < page {
+            vstd::arithmetic::div_mod::lemma_small_mod(limit as nat, page as nat);
+        }
+    }
+    limit - limit % page
+}
+
+/// Emitted and skipped pages advance relation ordinality by the same amount.
+/// An empty page needs no successor even at the last signed ordinal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (len <= i64::MAX && previous + len <= i64::MAX),
+        out matches Some(span) ==> span.1 == previous + len,
+        out matches Some(span) ==> span.0 == previous + (if len == 0 { 0int } else { 1int }),
+))]
+pub(crate) fn ordinal_span(previous: i64, len: u64) -> Option<(i64, i64)> {
+    if len > i64::MAX as u64 { return None; }
+    match previous.checked_add(len as i64) {
+        None => None,
+        Some(end) => Some((if len == 0 { previous } else { previous + 1 }, end)),
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_known_series_end_allows_a_short_skip() {
+        assert_eq!(complete_rows(11, 11, 4, false), 8);
+        assert_eq!(complete_rows(11, 10, 4, true), 8);
+        assert_eq!(complete_rows(11, 11, 4, true), 11);
+        assert_eq!(complete_rows(11, u64::MAX, 4, false), 8);
+    }
+
+    #[test]
+    fn skipped_ordinals_precede_the_next_page() {
+        let (_, skipped) = ordinal_span(3, 5).unwrap();
+        assert_eq!(ordinal_span(skipped, 2), Some((9, 10)));
+        assert_eq!(ordinal_span(i64::MAX, 0), Some((i64::MAX, i64::MAX)));
+        assert_eq!(ordinal_span(i64::MAX, 1), None);
+        assert_eq!(ordinal_span(0, u64::MAX), None);
+    }
 
     #[test]
     fn the_parts_of_the_pages_are_the_slice_of_all_rows() {
