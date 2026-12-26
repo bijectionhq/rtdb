@@ -187,23 +187,23 @@ impl<'a> CompiledReplacement<'a> {
         let mut output = String::new();
         let mut parts = None;
         let mut last = None;
-        let mut start = 0;
+        let mut resume = Some(0);
         // A single search is linear, but repeated searches can rescan the remaining suffix.
         // Bound cumulative search length by a linear function of the input length.
         let mut remaining_work = search_budget(text.len());
-        while start <= text.len() {
+        while let Some(start) = resume {
             remaining_work = charge_search(remaining_work, text.len(), start)
                 .ok_or_else(|| pattern_limit("REGEXP_REPLACE exceeds its search work limit"))?;
             let Some(found) = regex.captures_read_at(&mut captures, text, start) else {
                 break;
             };
-            start = found.end();
             if found.is_empty() {
-                start += text[start..].chars().next().map_or(1, char::len_utf8);
-                if last == Some(found.end()) {
-                    // Rust's UTF-8 iterator skips empty matches adjacent to the previous match.
-                    continue;
-                }
+                let width = text[found.end()..].chars().next().map_or(0, char::len_utf8);
+                let (next, emit) = crate::regex_work::empty_match(found.end(), width, last);
+                resume = next;
+                if !emit { continue; }
+            } else {
+                resume = Some(found.end());
             }
 
             // Template errors are observable only when the pattern matches.
@@ -397,6 +397,12 @@ mod tests {
             replacement.replace("aa azaa", &scope).unwrap(),
             "[aa az][aa]"
         );
+
+        let empty = CompiledReplacement::for_call("", "|", &[], &scope).unwrap();
+        assert_eq!(empty.replace("é🦀", &scope).unwrap(), "|é|🦀|");
+        assert_eq!(empty.replace("", &scope).unwrap(), "|");
+        let adjacent = CompiledReplacement::for_call("a|", "|", &[], &scope).unwrap();
+        assert_eq!(adjacent.replace("aé", &scope).unwrap(), "|é|");
 
         let expansion = "x".repeat(8192);
         let replacement = CompiledReplacement::for_call(".", &expansion, &[], &scope).unwrap();
