@@ -1,17 +1,16 @@
-use std::{borrow::Borrow, ops::Range, sync::Arc};
+use std::{borrow::Borrow, mem::size_of, ops::Range, sync::Arc};
 
 use arrow_schema::DataType;
 use {rtdb_value::{logical::LogicalType, error::Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
-use crate::memory::sole_charge;
+use crate::{batch_step, memory::sole_charge};
 use crate::{Column, ColumnBatch, SelectedColumn, compact_arrow_rows, distinct_charges, flat_copy_bytes, gather_column_cells, invalid, picks, scalar_layout, size_error};
 
 pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[usize], memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
-    use std::mem::size_of;
-
-    if rows.is_empty() || rows.end > batch.len { return Ok(None); }
-    let mut metadata = positions.len().checked_mul(size_of::<Column>() + size_of::<Arc<MemoryReservation>>())
-        .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+    if !batch_step::selected_rows_contiguous_precheck(rows.start, rows.end, batch.len) { return Ok(None); }
+    let mut metadata = batch_step::column_batch_capacity_bytes(
+        positions.len(), size_of::<Column>() + size_of::<Arc<MemoryReservation>>(),
+    ).ok_or_else(size_error)?;
     for &position in positions {
         let Some(Column::Arrow { array, field, logical }) = batch.columns.get(position) else { return Ok(None); };
         if rows.end > array.len() || array.data_type() != field.data_type()
@@ -63,13 +62,12 @@ pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[
 }
 
 pub fn gather_batch_spans(mut sources: Vec<Arc<ColumnBatch>>, spans: &[Range<usize>], rows: usize, memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
-    let whole = matches!((sources.as_slice(), spans), ([source], [span, ..]) if *span == (0..source.len));
-    if whole && let Some(batch) = sources.pop() {
+    let Some(first) = sources.first() else { return Ok(None); };
+    let width = first.columns.len();
+    if picks::whole_source(sources.len(), first.len, spans) && let Some(batch) = sources.pop() {
         return Arc::try_unwrap(batch).map(Some).map_err(|_| invalid(crate::errors::BATCH_STATE, "A complete output batch remains shared"));
     }
-    let Some(width) = sources.first().map(|source| source.columns.len()) else { return Ok(None); };
-    let bytes = rows.checked_mul(std::mem::size_of::<(usize, usize)>())
-        .and_then(|bytes| bytes.checked_add(width.checked_mul(std::mem::size_of::<usize>())?)).ok_or_else(size_error)?;
+    let bytes = batch_step::gather_scratch(rows, width, size_of::<picks::Pick>(), size_of::<usize>()).ok_or_else(size_error)?;
     let _selection = memory.reserve(bytes)?;
     let picks = picks::laid_out(spans, rows);
     let positions = (0..width).collect::<Vec<_>>();
@@ -83,8 +81,7 @@ pub enum SelectionCustody {
 }
 
 pub fn project_columns(batch: &ColumnBatch, positions: &[usize], custody: SelectionCustody, memory: &Arc<MemoryBudget>) -> Result<ColumnBatch> {
-    let base = positions.len().checked_mul(std::mem::size_of::<Column>())
-        .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+    let base = batch_step::column_batch_capacity_bytes(positions.len(), size_of::<Column>()).ok_or_else(size_error)?;
     let mut reservation = memory.reserve(base)?;
     let mut columns = Vec::with_capacity(positions.len());
     for &position in positions {
@@ -138,12 +135,12 @@ pub fn gather_rows(
     custody: GatherCustody, memory: &Arc<MemoryBudget>,
 ) -> Result<ColumnBatch> {
     let source = |batch: usize| -> &ColumnBatch { sources[batch].borrow() };
-    if rows.is_empty() || sources.iter().map(|source| source.borrow()).any(|source| positions.iter().any(|&position| position >= source.columns.len()))
+    if rows.is_empty() || sources.iter().map(|source| source.borrow()).any(|source| !picks::columns_fit(positions, source.columns.len()))
         || !picks::all_held(rows, sources.len(), |batch| source(batch).len)
     {
         return Err(invalid(crate::errors::COLUMN_GATHER, "Row position is outside its source batch"));
     }
-    let mut reservation = memory.reserve(positions.len().saturating_mul(256).saturating_add(256))?;
+    let mut reservation = memory.reserve(batch_step::gather_header(positions.len()))?;
     let mut columns = Vec::with_capacity(positions.len());
     for &position in positions {
         let (column, _scratch) = gather_column_cells(source, rows.iter().copied().map(Some), rows.len(), position, custody == GatherCustody::RetainSources, memory)?;

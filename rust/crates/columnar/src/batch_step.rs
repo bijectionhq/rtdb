@@ -22,6 +22,40 @@ verus! {
 pub open spec fn list_span_bytes(pages: nat, slot: nat, logical: nat, spans: nat) -> nat {
     spans + (pages * (slot + logical) + 1024)
 }
+
+// lean-link: column_charge = RTDB.Read.ColumnCharge.gatherScratch
+pub open spec fn gather_scratch_spec(rows: nat, width: nat, pick: nat, position: nat) -> nat {
+    rows * pick + width * position
+}
+}
+
+/// Both temporary vectors coexist until the gathered batch is built.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> gather_scratch_spec(rows as nat, width as nat, pick as nat, position as nat) <= usize::MAX,
+    out matches Some(total) ==> total == gather_scratch_spec(rows as nat, width as nat, pick as nat, position as nat),
+))]
+pub(crate) fn gather_scratch(rows: usize, width: usize, pick: usize, position: usize) -> Option<usize> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(rows as int * pick as int >= 0) by(nonlinear_arith)
+            requires rows >= 0, pick >= 0;
+        assert(width as int * position as int >= 0) by(nonlinear_arith)
+            requires width >= 0, position >= 0;
+    }
+    let Some(picks) = all_of(rows, pick) else { return None };
+    let Some(positions) = all_of(width, position) else { return None };
+    plus(picks, positions)
+}
+
+/// A gather submits the largest request to the budget when the estimate overflows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if width * 256 + 256 <= usize::MAX { width * 256 + 256 } else { usize::MAX as int },
+))]
+pub(crate) fn gather_header(width: usize) -> usize {
+    match column_batch_capacity_bytes(width, 256) {
+        Some(header) => header,
+        None => usize::MAX,
+    }
 }
 
 /// Reserve the row spans and the sources together before splitting off the span allocation.
@@ -485,4 +519,23 @@ pub fn joined_nullable_child_compatible(
     can_interleave: bool,
 ) -> bool {
     type_matches && meta_matches && logical_matches && can_interleave
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gather_reserves_picks_and_positions_together_and_saturates_only_the_header() {
+        assert_eq!(gather_scratch(3, 2, 16, 8), Some(64));
+        assert_eq!(gather_scratch(0, 2, usize::MAX, 8), Some(16));
+        assert_eq!(gather_scratch(usize::MAX, 0, 2, 8), None);
+        assert_eq!(gather_scratch(0, usize::MAX, 16, 2), None);
+        assert_eq!(gather_scratch(1, 1, usize::MAX - 8, 8), Some(usize::MAX));
+        assert_eq!(gather_scratch(1, 1, usize::MAX - 7, 8), None);
+        assert_eq!(gather_header(0), 256);
+        assert_eq!(gather_header(usize::MAX / 256 - 1), usize::MAX - 255);
+        assert_eq!(gather_header(usize::MAX / 256), usize::MAX);
+        assert_eq!(gather_header(usize::MAX), usize::MAX);
+    }
 }

@@ -79,6 +79,14 @@ theorem retaining_fits_iff (visible backing : Nat) :
   · rintro paid ⟨index, inside, outside⟩
     exact (Nat.not_lt_of_ge outside) (paid index inside)
 
+/-- Each selected column needs one position, and each row needs a page and a row number. -/
+def gatherScratch (rows width pick position : Nat) : Nat :=
+  width * position + rows * pick
+
+theorem gather_after_picks (rows width pick position : Nat) :
+    gatherScratch rows width pick position - rows * pick = width * position := by
+  simp [gatherScratch]
+
 /-- The least increment taking a vector's length to at least the requested run count. -/
 def runDeficit (current target : Nat) : Nat := target - current
 

@@ -1,5 +1,12 @@
 [
   {
+    "name": "gather_charges_a_single_position",
+    "file": "rust/crates/columnar/src/batch_step.rs",
+    "find": "rows * pick + width * position",
+    "replace": "rows * pick + position",
+    "theorem": "link_gather_scratch_spec"
+  },
+  {
     "name": "growth_asks_for_the_whole_target",
     "file": "rust/crates/columnar/src/row_runs.rs",
     "find": "if current < target { (target - current) as nat }",

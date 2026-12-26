@@ -22,6 +22,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::picks::whole_source": "rust/crates/columnar/src/picks.rs",
+    "proof::picks::columns_fit": "rust/crates/columnar/src/picks.rs",
     "proof::selection_step::mask_fits": "rust/crates/columnar/src/selection_step.rs",
     "proof::selection_step::null_slots_clear": "rust/crates/columnar/src/selection_step.rs",
     "proof::selection_step::selects_all": "rust/crates/columnar/src/selection_step.rs",
@@ -46,6 +48,16 @@
     "proof::laws::absent_rows_read_as_null": "verification/verus/picked_rows/laws.rs"
   },
   "controls": {
+    "gather_forgets_later_sources": {
+      "defect": "A complete first source suppresses the rest of the pages.",
+      "mutate": [{"file": "rust/crates/columnar/src/picks.rs", "find": "pages == 1 && spans.len() != 0", "replace": "spans.len() != 0"}],
+      "expect": [{"file": "rust/crates/columnar/src/picks.rs", "function": "whole_source", "category": "postcondition not satisfied"}]
+    },
+    "gather_accepts_missing_columns": {
+      "defect": "A requested position beyond the source width is accepted.",
+      "mutate": [{"file": "rust/crates/columnar/src/picks.rs", "find": "if positions[at] >= width { return false; }", "replace": "if positions[at] >= width { return true; }"}],
+      "expect": [{"file": "rust/crates/columnar/src/picks.rs", "function": "columns_fit", "category": "postcondition not satisfied"}]
+    },
     "selection_step_selects_none": {
       "defect": "A singleton selection is discarded as empty.",
       "mutate": [{"file": "rust/crates/columnar/src/selection_step.rs", "find": "    selected == 0\n}", "replace": "    selected <= 1\n}"}],

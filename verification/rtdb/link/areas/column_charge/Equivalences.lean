@@ -79,6 +79,14 @@ theorem link_compact_backing (visible backing : Nat) :
   · rintro ⟨i, hi, h⟩
     omega
 
+theorem link_gather_scratch_spec (rows width pick position : Nat) :
+    gather_scratch_spec rows width pick position = gatherScratch rows width pick position := by
+  exact Nat.add_comm _ _
+
+theorem positions_after_picks (rows width pick position : Nat) :
+    gather_scratch_spec rows width pick position - rows * pick = width * position := by
+  rw [link_gather_scratch_spec, gather_after_picks]
+
 theorem link_additional_runs_spec (current target : Nat) :
     additional_runs_spec current target = runDeficit current target := by
   unfold additional_runs_spec runDeficit
@@ -120,6 +128,8 @@ theorem borrowed_slice_funded {bytes reserved start width : Nat}
 #print axioms link_compact_backing
 #print axioms link_starts_span_run
 #print axioms link_span_row_spec
+#print axioms link_gather_scratch_spec
+#print axioms positions_after_picks
 #print axioms link_additional_runs_spec
 #print axioms smallest_reservation
 #print axioms span_row_before_end

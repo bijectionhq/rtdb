@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/columnar/src/arguments.rs",
     "rust/crates/columnar/src/batch.rs",
+    "rust/crates/columnar/src/gather.rs",
     "rust/crates/columnar/src/lib.rs",
     "rust/crates/format/src/ipc/flight.rs",
     "rust/crates/format/src/ipc/read.rs",
@@ -18,6 +19,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::col_batch_step::gather_header": "rust/crates/columnar/src/batch_step.rs",
+    "proof::col_batch_step::gather_scratch": "rust/crates/columnar/src/batch_step.rs",
     "proof::col_batch_step::list_span_reservation": "rust/crates/columnar/src/batch_step.rs",
     "proof::batch_work_step::check_due": "rust/crates/columnar/src/batch_work_step.rs",
     "proof::col_batch_step::admit_arguments": "rust/crates/columnar/src/batch_step.rs",
@@ -122,6 +125,16 @@
     "proof::laws::appended_slot_index_in_bounds": "verification/verus/format_col_engine_steps/laws.rs"
   },
   "controls": {
+    "gather_omits_positions": {
+      "defect": "The pick vector is funded without the simultaneous position vector.",
+      "mutate": [{"file": "rust/crates/columnar/src/batch_step.rs", "find": "plus(picks, positions)", "replace": "plus(picks, 0)"}],
+      "expect": [{"file": "rust/crates/columnar/src/batch_step.rs", "function": "gather_scratch", "category": "postcondition not satisfied"}]
+    },
+    "gather_overflow_is_free": {
+      "defect": "The largest gathered schema asks for no header reservation after overflow.",
+      "mutate": [{"file": "rust/crates/columnar/src/batch_step.rs", "find": "Some(header) => header,\n        None => usize::MAX,", "replace": "Some(header) => header,\n        None => 0,"}],
+      "expect": [{"file": "rust/crates/columnar/src/batch_step.rs", "function": "gather_header", "category": "postcondition not satisfied"}]
+    },
     "forget_the_split_reservation": {
       "defect": "The grant omits the row spans that the caller immediately splits off.",
       "mutate": [{"file": "rust/crates/columnar/src/batch_step.rs", "find": "    plus(spans, retained)\n", "replace": "    Some(retained)\n"}],

@@ -7376,6 +7376,8 @@ rust/crates/columnar/src/funded.rs	with_replaced_column	shell	thin funded Arrow 
 rust/crates/columnar/src/funded.rs	wrap_slice	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	wrap_transport_columns	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	zero_columns	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
+rust/crates/columnar/src/gather.rs	gather_batch_spans	shell	unwraps the sole whole_source or funds gather_scratch before passing laid_out picks to gather_rows
+rust/crates/columnar/src/gather.rs	gather_rows	shell	checks each source with columns_fit and all_held, then reserves gather_header and extends it by each gathered column's retained bytes
 rust/crates/columnar/src/hash.rs	cell	shell	keeps the refusal of open as a node that the walk refuses
 rust/crates/columnar/src/hash.rs	day_time_bytes	shell	puts two counts one after the other
 rust/crates/columnar/src/hash.rs	decimal_double	shell	coefficient_bytes decides the width; decimal_bytes_to_f64 converts

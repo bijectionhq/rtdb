@@ -1412,7 +1412,8 @@ rust/crates/columnar/src/funded.rs	w9_ffcb_steps	verus	keep	r-w1-core	Pure state
 rust/crates/columnar/src/funded_step.rs	w22_c09_steps	verus	keep	r-w1-core	Subtract backing from the array size before charging distinct allocations	design	active
 rust/crates/columnar/src/funded_step.rs	w9_ffcb_steps	verus	keep	r-w1-core	Pure state-machine steps carved from fold-persisted/{live/state/table,history}, format/{ipc/write,timeseries}, columnar/funded, blob/spaces, and value/list_value (w9_ffcb_steps)	design	active
 rust/crates/columnar/src/gather.rs	column_charge	verus	keep	r-w1-core	Compact retained views only beyond twice the visible bytes plus one page	design	active
-rust/crates/columnar/src/gather.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	inferred	active
+rust/crates/columnar/src/gather.rs	format_col_engine_steps	verus	keep	r-w1-core	The gather reservation covers both temporary vectors, and an overflowing header saturates	design	active
+rust/crates/columnar/src/gather.rs	picked_rows	verus	keep	r-w4-query	A full single source can pass through, and every projected position must fit every page	design	active
 rust/crates/columnar/src/gather.rs	w9_ffcb_steps	verus	keep	r-w1-core	Only the descriptors of the lent array need a separate reservation	inferred	active
 rust/crates/columnar/src/hash.rs	scalar_table	verus	keep	r-w4-query	SCALAR-TABLE-1 to 3: a column has one type, a type one column, and a written type is read back (scalar_table)	inferred	active
 rust/crates/columnar/src/hash.rs	vector_hash	verus	keep	r-w1-core	The step of the vector hash	design	active

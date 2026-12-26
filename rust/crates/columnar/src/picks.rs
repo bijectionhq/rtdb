@@ -127,6 +127,33 @@ pub fn run_of(rows: &[Pick]) -> Option<(usize, Range<usize>)> {
     Some((page, start..end))
 }
 
+/// With one span per source, only a complete sole page can pass through unchanged.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (pages == 1 && spans@.len() > 0 && spans@[0].start == 0 && spans@[0].end == first_len),
+))]
+pub fn whole_source(pages: usize, first_len: usize, spans: &[Range<usize>]) -> bool {
+    pages == 1 && spans.len() != 0 && spans[0].start == 0 && spans[0].end == first_len
+}
+
+/// Every requested position must exist on each page, even a page that supplies no row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (forall|i: int| 0 <= i < positions@.len() ==> #[trigger] positions@[i] < width),
+))]
+pub fn columns_fit(positions: &[usize], width: usize) -> bool {
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= positions@.len(),
+            forall|i: int| 0 <= i < at ==> #[trigger] positions@[i] < width,
+        decreases positions@.len() - at,
+    ))]
+    while at < positions.len() {
+        if positions[at] >= width { return false; }
+        at += 1;
+    }
+    true
+}
+
 /// Whether every pick names a row of one of `pages` pages. `length` gives the rows of a page.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     with Ghost(lengths): Ghost<Lengths>
@@ -461,6 +488,24 @@ pub fn place_of<K, F: Fn(&K, &K) -> bool>(names: &mut Vec<K>, name: K, hint: Opt
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_page_needs_one_source_and_both_boundaries() {
+        assert!(whole_source(1, 0, &[0..0]));
+        assert!(whole_source(1, 3, &[0..3]));
+        assert!(!whole_source(1, 3, &[]));
+        assert!(!whole_source(1, 3, &[1..3]));
+        assert!(!whole_source(1, 3, &[0..2]));
+        assert!(!whole_source(2, 3, &[0..3, 0..1]));
+    }
+
+    #[test]
+    fn repeated_columns_must_fit_the_narrowest_page() {
+        assert!(columns_fit(&[], 0));
+        assert!(columns_fit(&[2, 0, 2], 3));
+        assert!(!columns_fit(&[2, 0, 2], 2));
+        assert!(!columns_fit(&[0, usize::MAX], usize::MAX));
+    }
 
     #[test]
     fn only_rows_that_follow_one_another_are_a_run() {

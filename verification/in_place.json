@@ -18938,6 +18938,8 @@
         "rtdb_columnar::batch_step::filter_arrow_column_sliceable": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::filter_slice_within_budget": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::fragment_boundary_needed": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::gather_header": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::gather_scratch": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::is_absent_null_source": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::joined_nullable_child_compatible": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::list_span_reservation": "rust/crates/columnar/src/batch_step.rs",
@@ -19272,9 +19274,11 @@
         "rtdb_columnar::picks::all_held": "rust/crates/columnar/src/picks.rs",
         "rtdb_columnar::picks::by_first_use": "rust/crates/columnar/src/picks.rs",
         "rtdb_columnar::picks::by_page": "rust/crates/columnar/src/picks.rs",
+        "rtdb_columnar::picks::columns_fit": "rust/crates/columnar/src/picks.rs",
         "rtdb_columnar::picks::laid_out": "rust/crates/columnar/src/picks.rs",
         "rtdb_columnar::picks::place_of": "rust/crates/columnar/src/picks.rs",
         "rtdb_columnar::picks::run_of": "rust/crates/columnar/src/picks.rs",
+        "rtdb_columnar::picks::whole_source": "rust/crates/columnar/src/picks.rs",
         "rtdb_columnar::probe_rows::ProbeRows::contiguous": "rust/crates/columnar/src/probe_rows.rs",
         "rtdb_columnar::probe_rows::ProbeRows::end_row": "rust/crates/columnar/src/probe_rows.rs",
         "rtdb_columnar::probe_rows::ProbeRows::first_run": "rust/crates/columnar/src/probe_rows.rs",
@@ -19775,6 +19779,30 @@
           "file": "rust/crates/columnar/src/charge_step.rs",
           "find": "visible < remaining - visible",
           "replace": "visible <= remaining - visible"
+        },
+        "gather_accepts_missing_columns": {
+          "function": "rtdb_columnar::picks::columns_fit",
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "if positions[at] >= width { return false; }",
+          "replace": "if positions[at] >= width { return true; }"
+        },
+        "gather_forgets_later_sources": {
+          "function": "rtdb_columnar::picks::whole_source",
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "pages == 1 && spans.len() != 0",
+          "replace": "spans.len() != 0"
+        },
+        "gather_omits_positions": {
+          "function": "rtdb_columnar::batch_step::gather_scratch",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "plus(picks, positions)",
+          "replace": "plus(picks, 0)"
+        },
+        "gather_overflow_is_free": {
+          "function": "rtdb_columnar::batch_step::gather_header",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "Some(header) => header,\n        None => usize::MAX,",
+          "replace": "Some(header) => header,\n        None => 0,"
         },
         "join_growth_admission": {
           "function": "rtdb_columnar::join_growth::admission",
