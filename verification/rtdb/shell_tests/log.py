@@ -1128,7 +1128,9 @@ class LogShellTests(ShellCase):
         for law, original, replacement in (
             (atomic, "reserved, at.0, staged_here", "reserved, floor.position, staged_here"),
             (atomic, "annex.floor_lsn = Some(at);", "annex.floor_lsn = None;"),
-            (atomic, " && version == trim.over", ""),
+            (atomic, "raise::trim_ready(version.0, trim.over.0,", "raise::trim_ready(version.0, version.0,"),
+            (atomic, "trim.over.0, annex.has_pending_row_deadline_append()", "trim.over.0, false"),
+            (atomic, "if !raise::reached(RestorableFloor::from_head(&committed)?.position, floor.position)", "if false"),
             (projected, "self.pin.map(|pin| pin.0)", "None"),
             (projected, "head.meta.oldest_pin().map(|pin| pin.0)", "None"),
             (policy, "same_holds: prepared.snapshot.still_applies(self.database),", "same_holds: true,"),
@@ -1137,6 +1139,18 @@ class LogShellTests(ShellCase):
             (policy, "RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)? == prepared.in_force,", "true,"),
             (policy, "== prepared.slots,", "!= prepared.slots,"),
             (policy, "observed, prepared.floor, at, prepared.trim.as_ref()", "observed, prepared.floor, Lsn(prepared.floor.position), None"),
+        ):
+            self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
+
+    def test_floor_retry_checks_the_original_writer_and_seal_and_reads_back_the_committed_floor(self):
+        retry = "a raise retries only under the same authority or direct park"
+        committed = "a failed or unfinished raise cannot supply a new cut"
+        for law, original, replacement in (
+            (retry, "checked_epoch: epoch.0,", "checked_epoch: observed.writer_epoch.0,"),
+            (retry, "annex_only: head.differs_only_by_annex(&original)", "annex_only: true"),
+            (retry, "original.version.0, observed.last_seal.0,", "original.version.0, head.version.0,"),
+            (committed, "Some(committed) if raise::reached(RestorableFloor::from_head(&committed)?.position, floor.position)",
+             "Some(committed)"),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 

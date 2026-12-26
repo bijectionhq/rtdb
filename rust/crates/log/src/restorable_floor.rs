@@ -61,7 +61,7 @@ impl DatabaseLog {
         let mut open = self.open_annex(head).await?;
         let version = open.over().version;
         let annex = open.value();
-        let staged_here = trim.map(|trim| !annex.has_pending_row_deadline_append() && version == trim.over);
+        let staged_here = trim.map(|trim| raise::trim_ready(version.0, trim.over.0, annex.has_pending_row_deadline_append()));
         let reserved = annex.row_deadline_append.map(|pending| pending.at().0);
         let raises = match raise::judge_hot(annex.floor.position, floor.position, reserved, at.0, staged_here) {
             raise::HotEdit::Nothing => return Ok(open.into_parts().0),
@@ -76,7 +76,7 @@ impl DatabaseLog {
         }
         if let Some(trim) = trim { annex.row_deadlines.slots = trim.to; }
         let committed = self.update_annex(open).await?;
-        if RestorableFloor::from_head(&committed)?.position < floor.position {
+        if !raise::reached(RestorableFloor::from_head(&committed)?.position, floor.position) {
             return Err(Refusal::Corrupted.into());
         }
         Ok(committed)
@@ -132,10 +132,12 @@ impl DatabaseLog {
             self.require_not_moving(&head).await?;
             // A new writer can admit pins. A proposal from the previous
             // writer's fold must be recomputed under that writer's authority.
-            let same_authority = if self.scoped_heads.is_some() {
-                observed.writer_epoch == epoch
+            let authority = if self.scoped_heads.is_some() {
+                raise::Authority::Scoped { checked_epoch: epoch.0, writer_epoch: observed.writer_epoch.0 }
             } else {
-                head.version == original.version || head.differs_only_by_annex(&original)
+                raise::Authority::Unscoped {
+                    checked_version: original.version.0, version: head.version.0, annex_only: head.differs_only_by_annex(&original),
+                }
             };
             let image_through = match &head.value {
                 Head::Cold(image) => Some(image.cut.through.0),
@@ -144,9 +146,10 @@ impl DatabaseLog {
             let found = raise::Found {
                 floor: RestorableFloor::from_head(&head)?.position,
                 ended: matches!(head.value, Head::End { .. }),
-                same_authority,
-                directly_parked: matches!(original.value, Head::Hot { .. }) && image_through.is_some()
-                    && raise::sealed_over(original.version.0, observed.last_seal.0),
+                same_authority: raise::same_authority(authority),
+                directly_parked: raise::direct_park(
+                    matches!(original.value, Head::Hot { .. }), image_through, original.version.0, observed.last_seal.0,
+                ),
                 image_through,
             };
             match raise::judge(found, floor.position, at.0) {
@@ -164,7 +167,7 @@ impl DatabaseLog {
             annex.floor = floor;
             annex.floor_lsn = archive_boundary;
             match self.resend_annex(sends, open).await? {
-                Some(committed) if RestorableFloor::from_head(&committed)?.position >= floor.position => return Ok(committed),
+                Some(committed) if raise::reached(RestorableFloor::from_head(&committed)?.position, floor.position) => return Ok(committed),
                 Some(_) => return Err(Refusal::Corrupted.into()),
                 // A read-back of a committed raise is sufficient to retire its prefix.
                 None => observed = self.observe_head().await?,
@@ -195,6 +198,25 @@ fn record_release(annex: &mut HeadAnnex, candidate: u64, now: crate::Witnessed) 
 mod tests {
     use super::*;
     use rtdb_value::timestamp::Timestamp;
+
+    #[test]
+    fn only_a_direct_park_bridges_a_changed_writer_and_a_trim_needs_its_own_idle_head() {
+        use raise::{Authority, direct_park, reached, same_authority, trim_ready};
+
+        assert!(!same_authority(Authority::Scoped { checked_epoch: 7, writer_epoch: 8 }));
+        assert!(same_authority(Authority::Unscoped { checked_version: 7, version: 8, annex_only: true }));
+        assert!(!same_authority(Authority::Unscoped { checked_version: 7, version: 8, annex_only: false }));
+        assert!(direct_park(true, Some(0), u64::MAX - 1, u64::MAX));
+        assert!(!direct_park(true, Some(0), u64::MAX, 0));
+        assert!(!direct_park(true, None, 4, 5));
+        assert!(!direct_park(false, Some(0), 4, 5));
+        assert!(!direct_park(true, Some(0), 4, 6));
+        assert!(trim_ready(4, 4, false));
+        assert!(!trim_ready(4, 4, true));
+        assert!(!trim_ready(5, 4, false));
+        assert!(reached(u64::MAX, u64::MAX));
+        assert!(!reached(u64::MAX - 1, u64::MAX));
+    }
 
     #[test]
     fn a_collection_receipt_waits_for_the_persisted_lease_deadline() {

@@ -53,9 +53,54 @@ pub(super) open spec fn may_raise(found: Found, target: u64, position: u64) -> b
 
 }
 
+/// A scoped writer can roll heads within one epoch.
+/// Without a scoped register only the original head or an annex-only edit preserves the check.
+#[derive(Clone, Copy)]
+pub(super) enum Authority {
+    Scoped { checked_epoch: u64, writer_epoch: u64 },
+    Unscoped { checked_version: u64, version: u64, annex_only: bool },
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match authority {
+        Authority::Scoped { checked_epoch, writer_epoch } => writer_epoch == checked_epoch,
+        Authority::Unscoped { checked_version, version, annex_only } => version == checked_version || annex_only,
+    },
+))]
+pub(super) fn same_authority(authority: Authority) -> bool {
+    match authority {
+        Authority::Scoped { checked_epoch, writer_epoch } => checked_epoch == writer_epoch,
+        Authority::Unscoped { checked_version, version, annex_only } => annex_only || version == checked_version,
+    }
+}
+
+/// A trim replaces slots from one precise annex and must not overwrite an append in flight.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (version == prepared && !pending),
+))]
+pub(super) fn trim_ready(version: u64, prepared: u64, pending: bool) -> bool {
+    !pending && prepared == version
+}
+
+/// A competing raise can satisfy this request, including exactly at the requested floor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (target <= stored),
+))]
+pub(super) fn reached(stored: u64, target: u64) -> bool {
+    stored >= target
+}
+
 /// Whether the head `sealed` is the seal written over exactly the head `observed`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (observed + 1 == sealed)))]
 pub(super) fn sealed_over(observed: u64, sealed: u64) -> bool { observed < sealed && sealed - observed == 1 }
+
+/// Only a hot head parked by its very next seal can bypass a changed epoch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (was_hot && image_through is Some && observed + 1 == last_seal),
+))]
+pub(super) fn direct_park(was_hot: bool, image_through: Option<u64>, observed: u64, last_seal: u64) -> bool {
+    was_hot && image_through.is_some() && sealed_over(observed, last_seal)
+}
 
 /// Judges a raise of the floor to `target`, whose frame is at the log position `at`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -69,7 +114,7 @@ pub(super) fn sealed_over(observed: u64, sealed: u64) -> bool { observed < seale
     },
 ))]
 pub(super) fn judge(found: Found, target: u64, at: u64) -> Raise {
-    if found.floor >= target { return Raise::Reached; }
+    if reached(found.floor, target) { return Raise::Reached; }
     if found.ended { return Raise::Ended; }
     if !found.same_authority && !found.directly_parked { return Raise::Moved; }
     match found.image_through {

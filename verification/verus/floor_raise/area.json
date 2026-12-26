@@ -7,6 +7,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::retry_after_a_writer_change": "verification/verus/floor_raise/laws.rs",
+    "proof::laws::trim_needs_its_idle_annex": "verification/verus/floor_raise/laws.rs",
+    "proof::raise::direct_park": "rust/crates/log/src/restorable_floor/raise.rs",
+    "proof::raise::reached": "rust/crates/log/src/restorable_floor/raise.rs",
+    "proof::raise::same_authority": "rust/crates/log/src/restorable_floor/raise.rs",
+    "proof::raise::trim_ready": "rust/crates/log/src/restorable_floor/raise.rs",
     "proof::laws::hot_and_general_agree": "verification/verus/floor_raise/laws.rs",
     "proof::raise::sealed_over": "rust/crates/log/src/restorable_floor/raise.rs",
     "proof::raise::judge": "rust/crates/log/src/restorable_floor/raise.rs",
@@ -16,6 +22,16 @@
     "proof::raise::judge_hot": "rust/crates/log/src/restorable_floor/raise.rs"
   },
   "controls": {
+    "retry_forgives_epoch_change": {
+      "defect": "The retry compares the observed writer epoch to itself and misses a writer change.",
+      "mutate": [{"file": "verification/verus/floor_raise/laws.rs", "find": "checked_epoch: checked, writer_epoch: writer", "replace": "checked_epoch: writer, writer_epoch: writer"}],
+      "expect": [{"file": "verification/verus/floor_raise/laws.rs", "function": "retry_after_a_writer_change", "category": "assertion failed"}]
+    },
+    "trim_discards_pending_append": {
+      "defect": "A trim erases a pending append when only the neutral digest names it.",
+      "mutate": [{"file": "verification/verus/floor_raise/laws.rs", "find": "trim_ready(version, prepared, pending)", "replace": "trim_ready(version, prepared, false)"}],
+      "expect": [{"file": "verification/verus/floor_raise/laws.rs", "function": "trim_needs_its_idle_annex", "category": "assertion failed"}]
+    },
     "unrelated_reservation_blocks_raise": {
       "defect": "Refuse a floor even when the only reserved group is strictly beyond it.",
       "mutate": [

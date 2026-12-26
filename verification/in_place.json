@@ -58974,10 +58974,14 @@
         "rtdb_log::region_answer::region_answer": "rust/crates/log/src/region_answer.rs",
         "rtdb_log::released_record::ReleasedRecord::at": "rust/crates/log/src/released_record.rs",
         "rtdb_log::released_record::ReleasedRecord::of": "rust/crates/log/src/released_record.rs",
+        "rtdb_log::restorable_floor::raise::direct_park": "rust/crates/log/src/restorable_floor/raise.rs",
         "rtdb_log::restorable_floor::raise::held_by": "rust/crates/log/src/restorable_floor/raise.rs",
         "rtdb_log::restorable_floor::raise::judge": "rust/crates/log/src/restorable_floor/raise.rs",
         "rtdb_log::restorable_floor::raise::judge_hot": "rust/crates/log/src/restorable_floor/raise.rs",
+        "rtdb_log::restorable_floor::raise::reached": "rust/crates/log/src/restorable_floor/raise.rs",
+        "rtdb_log::restorable_floor::raise::same_authority": "rust/crates/log/src/restorable_floor/raise.rs",
         "rtdb_log::restorable_floor::raise::sealed_over": "rust/crates/log/src/restorable_floor/raise.rs",
+        "rtdb_log::restorable_floor::raise::trim_ready": "rust/crates/log/src/restorable_floor/raise.rs",
         "rtdb_log::restorable_floor::release::advance": "rust/crates/log/src/restorable_floor/release.rs",
         "rtdb_log::scope_step::classify_key_observation": "rust/crates/log/src/scope_step.rs",
         "rtdb_log::scope_step::complete_walk_entry_valid": "rust/crates/log/src/scope_step.rs",
@@ -59850,6 +59854,36 @@
           "file": "rust/crates/log/src/released_record.rs",
           "find": "if cut.covers(db, at) { Some(Self { at }) } else { None }",
           "replace": "if cut.covers(db, at) { None } else { None }"
+        },
+        "restorable_floor_reuses_a_changed_epoch": {
+          "function": "rtdb_log::restorable_floor::raise::same_authority",
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "find": "=> checked_epoch == writer_epoch,",
+          "replace": "=> checked_epoch <= writer_epoch,"
+        },
+        "restorable_floor_misses_an_unscoped_roll": {
+          "function": "rtdb_log::restorable_floor::raise::same_authority",
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "find": "=> annex_only || version == checked_version,",
+          "replace": "=> annex_only || version >= checked_version,"
+        },
+        "restorable_floor_treats_a_later_park_as_direct": {
+          "function": "rtdb_log::restorable_floor::raise::direct_park",
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "find": "was_hot && image_through.is_some() && sealed_over(observed, last_seal)",
+          "replace": "was_hot && image_through.is_some() && observed < last_seal"
+        },
+        "restorable_floor_accepts_a_short_readback": {
+          "function": "rtdb_log::restorable_floor::raise::reached",
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "find": "    stored >= target",
+          "replace": "    stored <= target"
+        },
+        "restorable_floor_trims_a_different_head": {
+          "function": "rtdb_log::restorable_floor::raise::trim_ready",
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "find": "    !pending && prepared == version",
+          "replace": "    !pending"
         },
         "restorable_floor_release_admits_above_floor": {
           "function": "rtdb_log::restorable_floor::release::advance",

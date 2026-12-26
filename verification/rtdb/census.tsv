@@ -3035,8 +3035,8 @@ rust/crates/log/src/refusal/refusal_step.rs	rust/crates/log	kernel	9	7	0	0	0	0	0
 rust/crates/log/src/refusal/word.rs	rust/crates/log	kernel	3	2	0	0	0	0	0	0	0	1	2	0	told_word;w16_c07_steps
 rust/crates/log/src/region_answer.rs	rust/crates/log	kernel	3	1	1	0	0	0	0	0	0	1	2	0	region_answer
 rust/crates/log/src/released_record.rs	rust/crates/log	kernel	3	2	0	1	0	0	0	0	0	0	2	0	segment_collection
-rust/crates/log/src/restorable_floor.rs	rust/crates/log	kernel+test	11	0	0	0	0	4	0	6	1	0	0	0	-
-rust/crates/log/src/restorable_floor/raise.rs	rust/crates/log	kernel	6	3	1	0	0	0	0	0	0	2	4	0	floor_raise
+rust/crates/log/src/restorable_floor.rs	rust/crates/log	kernel+test	12	0	0	0	0	3	0	7	2	0	0	0	-
+rust/crates/log/src/restorable_floor/raise.rs	rust/crates/log	kernel	11	7	1	0	0	0	0	0	0	3	8	0	floor_raise
 rust/crates/log/src/restorable_floor/release.rs	rust/crates/log	kernel	1	1	0	0	0	0	0	0	0	0	1	0	segment_collection
 rust/crates/log/src/retry.rs	rust/crates/log	kernel+test	3	0	0	0	0	0	0	2	1	0	0	0	-
 rust/crates/log/src/scope_step.rs	rust/crates/log	kernel	25	16	0	0	0	0	0	0	0	9	16	0	log_engine_steps

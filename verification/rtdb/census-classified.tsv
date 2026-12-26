@@ -20367,6 +20367,7 @@ rust/crates/log/src/restorable_floor.rs	decode	shell	projects the floor from Hea
 rust/crates/log/src/restorable_floor.rs	from_head	shell	projects floor and retention fields from the annex and maps decode failure to Corrupted
 rust/crates/log/src/restorable_floor.rs	install_restorable_floor	shell	passes the call to install_restorable_floor_over; SealSends::conclude decides what an error says; open callees: install_restorable_floor_over (this file)
 rust/crates/log/src/restorable_floor.rs	raise_restorable_floor	shell	passes the call to install_restorable_floor with its own cut as the archive boundary
+rust/crates/log/src/restorable_floor.rs	record_release	shell	release::advance judges the floor, prior candidate and collection receipt using the witnessed deadline and lease callbacks
 rust/crates/log/src/restorable_floor.rs	recorded_lsn	shell	projects the archive position from HeadAnnex::decode or reports Corrupted
 rust/crates/log/src/retry.rs	new	shell	initializes an empty last pause and the configured Fuel budget
 rust/crates/log/src/retry.rs	pause	shell	delegates exhaustion to Fuel::burn and duration to next_pause then records the completed sleep

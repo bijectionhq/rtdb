@@ -17,6 +17,33 @@ fn a_raise_keeps_what_a_recovery_reads(found: Found, target: u64, at: u64, reser
     matches!(judge(found, target, at), Raise::Open) && !held_by(reserved, at)
 }
 
+/// A retry across a writer change can open only over the original head's direct park.
+/// The coverage check uses its physical position even when the version already diverged from that position.
+fn retry_after_a_writer_change(
+    checked: u64, writer: u64, was_hot: bool, image_through: Option<u64>, observed: u64, last_seal: u64,
+    floor: u64, target: u64, at: u64,
+) {
+    let same = same_authority(Authority::Scoped { checked_epoch: checked, writer_epoch: writer });
+    let parked = direct_park(was_hot, image_through, observed, last_seal);
+    let found = Found { floor, ended: false, same_authority: same, directly_parked: parked, image_through };
+    let verdict = judge(found, target, at);
+    let satisfied = reached(floor, target);
+    assert(verdict is Reached <==> satisfied);
+    assert(checked != writer && verdict is Open ==> was_hot && observed + 1 == last_seal
+        && (image_through matches Some(through) && at <= through));
+}
+
+/// A trim can land at a stationary floor but never over another annex or a pending append.
+fn trim_needs_its_idle_annex(
+    floor: u64, target: u64, at: u64, reserved: Option<u64>, version: u64, prepared: u64, pending: bool,
+) {
+    let ready = trim_ready(version, prepared, pending);
+    let edit = judge_hot(floor, target, reserved, at, Some(ready));
+    assert(edit is Write <==> version == prepared && !pending
+        && (target <= floor || (reserved matches Some(group) ==> at < group)));
+    assert(edit matches HotEdit::Write { raises } ==> raises == (floor < target));
+}
+
 /// A head that was sealed over once more is not the observed one, so its holds are read again.
 fn a_second_seal_is_no_direct_park(observed: u64)
     requires
