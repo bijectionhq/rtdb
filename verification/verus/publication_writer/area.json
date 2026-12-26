@@ -17,7 +17,9 @@
     "proof::publication_step::asks_at": "rust/crates/adapter-server/src/data/publication_step.rs",
     "proof::publication_step::is_asked": "rust/crates/adapter-server/src/data/publication_step.rs",
     "proof::laws::a_named_writer_alone_stages": "verification/verus/publication_writer/laws.rs",
-    "proof::laws::no_epoch_hides_the_receipt_of_a_publish": "verification/verus/publication_writer/laws.rs"
+    "proof::laws::no_epoch_hides_the_receipt_of_a_publish": "verification/verus/publication_writer/laws.rs",
+    "proof::laws::a_successor_cannot_settle_unknown_use": "verification/verus/publication_writer/laws.rs",
+    "proof::publication_step::missing_receipt": "rust/crates/adapter-server/src/data/publication_step.rs"
   },
   "controls": {
     "a_page_skips_the_remainder": {
@@ -118,6 +120,40 @@
         {
           "file": "rust/crates/adapter-server/src/data/publication_step.rs",
           "function": "is_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retired_cut_settles_unknown_use": {
+      "defect": "A retired cut settles a publication despite unknown prior use.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "find": "    prior_use_unknown && cut_retired",
+          "replace": "    prior_use_unknown && !cut_retired"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "function": "missing_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_known_use_loses_its_answer": {
+      "defect": "A retired cut suppresses the writer answer even for known prior use.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "find": "    prior_use_unknown && cut_retired",
+          "replace": "    cut_retired"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "function": "missing_receipt",
           "category": "postcondition not satisfied"
         }
       ]

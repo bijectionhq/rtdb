@@ -2698,10 +2698,10 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "staged-publication", "paged Publish routes by the serving writer and leaves its key unsettled on early failures",
-            "self.writer(&admitted, &target.name, None, WriterVerb::PublishPages).await.map_err(before)?",
+            "self.writer(&admitted, &target.name, epoch, WriterVerb::PublishPages).await.map_err(before)?",
             (
                 "self.writer(&admitted, &target.name, target.writer_epoch, WriterVerb::PublishPages).await.map_err(before)?",
-                "self.writer(&admitted, &target.name, None, WriterVerb::PublishPages).await?",
+                "self.writer(&admitted, &target.name, epoch, WriterVerb::PublishPages).await?",
             ),
         )
 

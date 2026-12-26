@@ -86,8 +86,9 @@ impl DataService {
         let target = publication_target(&body.target).map_err(before)?;
         let effect = relay_effect(Verb::PublishPages);
         let deadline = controls.deadline;
+        let epoch = asks_at(Step::Publish, target.writer_epoch);
         let pages: Replies<proto::PublicationReplyPage> =
-            match self.writer(&admitted, &target.name, None, WriterVerb::PublishPages).await.map_err(before)? {
+            match self.writer(&admitted, &target.name, epoch, WriterVerb::PublishPages).await.map_err(before)? {
                 Placed::Here(mut call, held) => {
                     let digest = rtdb_adapter_api::evidence::member_read::message_digest(&body);
                     call.descendant_reader = self.family_subjects()

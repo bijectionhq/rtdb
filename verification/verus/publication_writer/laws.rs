@@ -4,6 +4,16 @@ use crate::publication_step::{asks_at, is_asked, Step};
 
 verus! {
 
+/// Neither a change of writer nor a retired cut can turn unknown prior use into a settled refusal.
+pub(crate) fn a_successor_cannot_settle_unknown_use(named: u64, successor: u64)
+    requires named != successor,
+{
+    let asked = asks_at(Step::Publish, Some(named));
+    let routed = is_asked(asked, successor);
+    let unsettled = crate::publication_step::missing_receipt(true, true);
+    assert(routed && unsettled);
+}
+
 /// A short page ends the reply, and no empty page follows it.
 pub(crate) fn a_short_page_is_last(offset: usize, length: usize, limit: usize)
     requires offset < length, length - offset < limit,

@@ -1617,6 +1617,7 @@
         "rtdb_adapter_server::data::adapter_step::read_cut_refusal_kind": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::adapter_step::should_collect_read_witnesses": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::adapter_step::speculative_cursor_refused": "rust/crates/adapter-server/src/data/adapter_step.rs",
+        "rtdb_adapter_server::data::publication_step::missing_receipt": "rust/crates/adapter-server/src/data/publication_step.rs",
         "rtdb_adapter_server::data::publication_step::asks_at": "rust/crates/adapter-server/src/data/publication_step.rs",
         "rtdb_adapter_server::data::publication_step::page_end": "rust/crates/adapter-server/src/data/publication_step.rs",
         "rtdb_adapter_server::data::publication_step::terminal_update": "rust/crates/adapter-server/src/data/publication_step.rs",
@@ -1966,6 +1967,18 @@
         "rtdb_adapter_server::verbs::watch_step::watch_command": "rust/crates/adapter-server/src/verbs/watch_step.rs"
       },
       "controls": {
+        "a_retired_cut_settles_unknown_use": {
+          "function": "rtdb_adapter_server::data::publication_step::missing_receipt",
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "find": "    prior_use_unknown && cut_retired",
+          "replace": "    prior_use_unknown && !cut_retired"
+        },
+        "a_known_use_loses_its_answer": {
+          "function": "rtdb_adapter_server::data::publication_step::missing_receipt",
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "find": "    prior_use_unknown && cut_retired",
+          "replace": "    cut_retired"
+        },
         "a_delegation_replaces_the_client": {
           "function": "rtdb_adapter_server::protocol::verb::ingress_step::client_member",
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",

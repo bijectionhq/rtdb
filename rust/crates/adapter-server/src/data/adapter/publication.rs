@@ -18,7 +18,7 @@ use sha2::{Digest as _, Sha256};
 use tonic::Status;
 
 use crate::verbs::submitted::{Ordered, submit_reply};
-use crate::data::publication_step::{Step, asks_at, is_asked, page_end, terminal_update};
+use crate::data::publication_step::{Step, asks_at, is_asked, missing_receipt, page_end, terminal_update};
 use super::{WriteCall, authority_step::Change, change_port::append_as, refusal_of, submit_grant, unsettled_write_reason};
 use crate::protocol::decode::data::database;
 use crate::protocol::{
@@ -294,7 +294,7 @@ impl WriteCall {
         let (receipt, exact) = match published {
             Ok(published) => published,
             Err(error) => {
-                if error.prior_use_unknown() && error.is(&Kind::NotFound(NotFoundKind::CutRetired)) {
+                if missing_receipt(error.prior_use_unknown(), error.is(&Kind::NotFound(NotFoundKind::CutRetired))) {
                     return Err(left_open(unsettled_write_reason(writer.database, &error)));
                 }
                 let ended = WriteStatus::answered(Verb::Publish, error);

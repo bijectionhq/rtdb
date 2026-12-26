@@ -43,6 +43,14 @@ pub(super) fn is_asked(asked: Option<u64>, serving: u64) -> bool {
     }
 }
 
+/// A retired cut cannot settle a publication whose earlier use of the key is unknown.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (cut_retired && prior_use_unknown),
+))]
+pub(super) fn missing_receipt(prior_use_unknown: bool, cut_retired: bool) -> bool {
+    prior_use_unknown && cut_retired
+}
+
 /// End of the next nonempty page, capped before adding so even the final short page fits.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -81,6 +89,14 @@ pub(super) fn terminal_update(existing: u64, globals: u64, incarnation: bool) ->
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_retired_cut_with_unknown_use_bypasses_the_writer_answer() {
+        assert!(missing_receipt(true, true));
+        assert!(!missing_receipt(false, true));
+        assert!(!missing_receipt(true, false));
+        assert!(!missing_receipt(false, false));
+    }
 
     #[test]
     fn a_final_short_page_stops_at_the_commitment_length() {
