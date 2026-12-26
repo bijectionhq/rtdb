@@ -37175,6 +37175,18 @@
         "rtdb_keys::pool_lineage::envelope::read": "rust/crates/keys/src/pool_lineage/envelope.rs"
       },
       "controls": {
+        "recovery_exhaustion_as_mismatch": {
+          "function": "rtdb_keys::family_head::recovery::bucket_step::generations_match",
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "find": "None => return GenerationCheck::Exhausted",
+          "replace": "None => return GenerationCheck::Mismatch"
+        },
+        "recovery_wrong_epoch": {
+          "function": "rtdb_keys::family_head::recovery::bucket_step::generations_match",
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "find": "let expected = match generation_numbers(epoch)",
+          "replace": "let expected = match generation_numbers(1)"
+        },
         "tenure_ignores_database": {
           "function": "rtdb_keys::family_head::recovery::witness::record_step::tenure_named",
           "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",

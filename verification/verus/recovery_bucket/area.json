@@ -22,6 +22,40 @@
     "proof::laws::an_expired_bucket_stays_expired": "verification/verus/recovery_bucket/laws.rs"
   },
   "controls": {
+    "recovery_exhaustion_as_mismatch": {
+      "defect": "Generation exhaustion is reported as a mismatch in a representable triple.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "find": "None => return GenerationCheck::Exhausted",
+          "replace": "None => return GenerationCheck::Mismatch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "function": "generations_match",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_wrong_epoch": {
+      "defect": "A later bucket accepts the first epoch\u2019s generations.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "find": "let expected = match generation_numbers(epoch)",
+          "replace": "let expected = match generation_numbers(1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "function": "generations_match",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "recovery_generations_match_defect": {
       "defect": "An escrow of another database discharges the bucket.",
       "mutate": [

@@ -15920,7 +15920,13 @@ rust/crates/keys/src/family_head/recovery.rs	verify	shell	Async regional recover
 rust/crates/keys/src/family_head/recovery.rs	verify_certificate_read	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/keys/src/family_head/recovery.rs	verify_issuer_interval	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/keys/src/family_head/recovery.rs	verify_shipment_inventory	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/keys/src/family_head/recovery/buckets.rs	at_epoch	shell	Wraps epoch_term and epoch_generations in the scheduled domain, class and region names.
+rust/crates/keys/src/family_head/recovery/buckets.rs	checked_generations	shell	Projects the two regions and escrow, then maps each generations_match verdict to the original triple or its fault.
+rust/crates/keys/src/family_head/recovery/buckets.rs	covering	shell	Converts epoch_at to a nonzero epoch for at_epoch or reports time before the schedule.
+rust/crates/keys/src/family_head/recovery/buckets.rs	create	shell	After require_domain and checked_generations, submits each returned key name in sequence and propagates errors.
 rust/crates/keys/src/family_head/recovery/buckets.rs	destroy	shell	passes the expired bucket on after require_domain; open callees: require_domain (this file), destroy (keys/src/family_head/recovery/destroyed.rs)
+rust/crates/keys/src/family_head/recovery/buckets.rs	epoch_generations	shell	Attaches the database to the three generation_numbers or reports exhaustion.
+rust/crates/keys/src/family_head/recovery/buckets.rs	new	shell	BucketSchedule orders the two names after schedule_allowed accepts them. BucketGenerations stores its two inputs.
 rust/crates/keys/src/family_head/recovery/cell.rs	admit	shell	writer_serves decides, from the generation of a serving Cell
 rust/crates/keys/src/family_head/recovery/cell.rs	admit_reader	shell	passes the expiry and the time to reader_live, which decides; open callees: reader_live (this file)
 rust/crates/keys/src/family_head/recovery/cell.rs	admits_database	shell	gathers what is known of the cut; image_admitted decides

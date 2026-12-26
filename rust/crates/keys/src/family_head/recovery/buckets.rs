@@ -41,17 +41,15 @@ impl Bucket {
     /// Creation, shipment, restore and destruction must all open the same three key-home names.
     pub(super) fn checked_generations(&self) -> Result<[Generation; 3]> {
         let [first, second] = &self.regional_keys;
-        let expected = epoch_generations(self.database, self.epoch)?;
-        let [left, right, escrow] = expected.map(|generation| generation.number);
         let coordinates = |generation: Generation| (generation.database.as_u128(), generation.number);
-        if !bucket_step::generations_match(
-            self.database.as_u128(), first.region.len(), first.region < second.region,
-            (left, right, escrow),
+        match bucket_step::generations_match(
+            self.database.as_u128(), first.region.len(), first.region < second.region, self.epoch.get(),
             coordinates(first.generation), coordinates(second.generation), coordinates(self.escrow),
         ) {
-            return Err(fault("Recovery bucket generations disagree with the database and epoch"));
+            bucket_step::GenerationCheck::Exhausted => Err(fault("Recovery bucket generations exhausted")),
+            bucket_step::GenerationCheck::Mismatch => Err(fault("Recovery bucket generations disagree with the database and epoch")),
+            bucket_step::GenerationCheck::Matched => Ok([first.generation, second.generation, self.escrow]),
         }
-        Ok(expected)
     }
 }
 
@@ -209,6 +207,18 @@ mod tests {
         repeated.regional_keys[1].generation = first.regional_keys[0].generation;
         assert!(repeated.checked_generations().is_err());
         assert!(Bucket { epoch: NonZeroU64::new(2).unwrap(), ..first }.checked_generations().is_err());
+    }
+
+    #[test]
+    fn the_last_generation_triple_is_complete_and_the_next_cannot_wrap() {
+        use bucket_step::{GenerationCheck, generations_match};
+        let last = u64::MAX / 3;
+        let check = |epoch| generations_match(
+            1, 1, true, epoch, (1, u64::MAX - 2), (1, u64::MAX - 1), (1, u64::MAX),
+        );
+        assert_eq!(check(last), GenerationCheck::Matched);
+        assert_eq!(check(last - 1), GenerationCheck::Mismatch);
+        assert_eq!(check(last + 1), GenerationCheck::Exhausted);
     }
 
     #[test]

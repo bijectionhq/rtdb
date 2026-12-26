@@ -112,20 +112,42 @@ pub(super) fn generation_numbers(epoch: u64) -> Option<(u64, u64, u64)> {
     Some((last - 2, last - 1, last))
 }
 
-/// Every position in the ordered regional pair and escrow belongs to this database and epoch.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (database != 0 && first_len > 0 && ordered
-        && first.0 == database && second.0 == database && escrow.0 == database
-        && first.1 == expected.0 && second.1 == expected.1 && escrow.1 == expected.2),
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum GenerationCheck {
+    Exhausted,
+    Mismatch,
+    Matched,
+}
+
+/// Check the regional pair and escrow against the epoch itself, including the last complete triple.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires epoch > 0,
+    ensures
+        out is Exhausted <==> 3 * epoch > u64::MAX,
+        out is Matched <==> (3 * epoch <= u64::MAX
+            && database != 0 && first_len > 0 && ordered
+            && first.0 == database && second.0 == database && escrow.0 == database
+            && first.1 == 3 * epoch - 2 && second.1 == 3 * epoch - 1 && escrow.1 == 3 * epoch),
 ))]
 pub(super) fn generations_match(
-    database: u128, first_len: usize, ordered: bool, expected: (u64, u64, u64),
+    database: u128, first_len: usize, ordered: bool, epoch: u64,
     first: (u128, u64), second: (u128, u64), escrow: (u128, u64),
-) -> bool {
-    database != 0 && first_len != 0 && ordered
+) -> GenerationCheck {
+    let expected = match generation_numbers(epoch) {
+        Some(numbers) => numbers,
+        None => return GenerationCheck::Exhausted,
+    };
+    if database != 0 && first_len != 0 && ordered
         && first.0 == database && first.1 == expected.0
         && second.0 == database && second.1 == expected.1
         && escrow.0 == database && escrow.1 == expected.2
+    {
+        GenerationCheck::Matched
+    } else {
+        GenerationCheck::Mismatch
+    }
 }
 
 /// The entire interval of an epoch must fit, including its exclusive expiry.
