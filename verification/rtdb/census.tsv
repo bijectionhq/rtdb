@@ -3011,10 +3011,10 @@ rust/crates/log/src/append_capacity_step.rs	rust/crates/log	kernel	8	8	0	0	0	0	0
 rust/crates/log/src/authority.rs	rust/crates/log	kernel+test	4	0	0	3	0	0	0	0	1	0	0	0	-
 rust/crates/log/src/clock_envelope.rs	rust/crates/log	kernel	6	6	0	0	0	0	0	0	0	0	6	0	packet_cover
 rust/crates/log/src/contract.rs	rust/crates/log	kernel+test	3	0	0	0	0	1	0	0	2	0	0	0	-
-rust/crates/log/src/database_scope.rs	rust/crates/log	kernel+test	264	0	0	43	0	9	0	187	12	13	0	0	-
+rust/crates/log/src/database_scope.rs	rust/crates/log	kernel+test	264	0	0	43	0	8	0	188	12	13	0	0	-
 rust/crates/log/src/database_scope/change_step.rs	rust/crates/log	kernel	8	6	0	0	0	0	0	0	0	2	6	0	moved_head
 rust/crates/log/src/database_scope/dead_keys.rs	rust/crates/log	kernel	4	0	0	0	0	1	0	3	0	0	0	0	-
-rust/crates/log/src/database_scope/end_step.rs	rust/crates/log	kernel	17	9	0	0	0	0	0	0	0	8	9	0	head_gives_way
+rust/crates/log/src/database_scope/end_step.rs	rust/crates/log	kernel	17	8	1	0	0	0	0	0	0	8	9	0	head_gives_way
 rust/crates/log/src/database_scope/head_acts.rs	rust/crates/log	kernel+test	11	0	0	2	0	3	0	4	1	1	0	0	-
 rust/crates/log/src/database_scope/history_step.rs	rust/crates/log	kernel	9	5	0	0	0	0	0	0	0	4	5	0	refused_read
 rust/crates/log/src/database_scope/keeper_release.rs	rust/crates/log	kernel+test	21	0	0	2	0	1	0	13	4	1	0	0	-
@@ -3096,7 +3096,7 @@ rust/crates/log/src/restorable_floor/release.rs	rust/crates/log	kernel	1	1	0	0	0
 rust/crates/log/src/restorable_floor_step.rs	rust/crates/log	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w25_c20_steps
 rust/crates/log/src/retry.rs	rust/crates/log	kernel+test	3	0	0	0	0	0	0	2	1	0	0	0	-
 rust/crates/log/src/scope_step.rs	rust/crates/log	kernel	25	16	0	0	0	0	0	0	0	9	16	0	log_engine_steps
-rust/crates/log/src/scoped_head.rs	rust/crates/log	kernel+test	226	0	0	12	0	12	7	119	70	6	0	0	-
+rust/crates/log/src/scoped_head.rs	rust/crates/log	kernel+test	226	0	0	12	0	11	7	120	70	6	0	0	-
 rust/crates/log/src/scoped_head/annex_records.rs	rust/crates/log	kernel+test	40	0	0	0	0	0	1	32	7	0	0	0	-
 rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs	rust/crates/log	kernel	7	6	0	0	0	0	0	0	0	1	6	0	w14_c08_steps
 rust/crates/log/src/scoped_head/annex_step.rs	rust/crates/log	kernel	13	12	0	0	0	0	0	0	0	1	12	0	segment_collection
@@ -3109,7 +3109,7 @@ rust/crates/log/src/scoped_head/installed_keepers.rs	rust/crates/log	kernel+test
 rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs	rust/crates/log	kernel	8	5	1	0	0	0	0	0	0	2	6	0	w22_c02_steps
 rust/crates/log/src/scoped_head/marks.rs	rust/crates/log	kernel	11	10	0	0	0	0	0	0	0	1	10	0	restore_spans
 rust/crates/log/src/scoped_head/own_log.rs	rust/crates/log	kernel	5	3	0	0	0	0	0	0	0	2	3	0	own_log
-rust/crates/log/src/scoped_head/ownership.rs	rust/crates/log	kernel+test	25	9	7	0	0	0	0	0	6	3	16	0	seat_ownership
+rust/crates/log/src/scoped_head/ownership.rs	rust/crates/log	kernel+test	28	8	10	0	0	0	0	0	7	3	18	0	seat_ownership
 rust/crates/log/src/scoped_head/replaced.rs	rust/crates/log	kernel	13	0	0	7	0	0	2	4	0	0	0	0	-
 rust/crates/log/src/scoped_head/replaced_members.rs	rust/crates/log	kernel+test	5	0	0	0	0	0	0	4	1	0	0	0	-
 rust/crates/log/src/scoped_head/replaced_members_step.rs	rust/crates/log	kernel	8	7	1	0	0	0	0	0	0	0	8	0	w25_c18_steps

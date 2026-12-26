@@ -63770,6 +63770,8 @@
         "rtdb_log::scoped_head::ownership::leave": "rust/crates/log/src/scoped_head/ownership.rs",
         "rtdb_log::scoped_head::ownership::may_end": "rust/crates/log/src/scoped_head/ownership.rs",
         "rtdb_log::scoped_head::ownership::names_its_order": "rust/crates/log/src/scoped_head/ownership.rs",
+        "rtdb_log::scoped_head::ownership::prepares_resume": "rust/crates/log/src/scoped_head/ownership.rs",
+        "rtdb_log::scoped_head::ownership::resume_basis": "rust/crates/log/src/scoped_head/ownership.rs",
         "rtdb_log::scoped_head::ownership::same_key": "rust/crates/log/src/scoped_head/ownership.rs",
         "rtdb_log::scoped_head::ownership::sealed_epoch": "rust/crates/log/src/scoped_head/ownership.rs",
         "rtdb_log::scoped_head::ownership::selects_held": "rust/crates/log/src/scoped_head/ownership.rs",
@@ -64867,6 +64869,18 @@
           "file": "rust/crates/log/src/segment_log/frame_step.rs",
           "find": "start == base && page == segment",
           "replace": "start == base"
+        },
+        "log_incomplete_resume_basis": {
+          "function": "rtdb_log::scoped_head::ownership::resume_basis",
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "    cold && same_pool\n}",
+          "replace": "    same_pool\n}"
+        },
+        "log_incomplete_prepares_resume": {
+          "function": "rtdb_log::scoped_head::ownership::prepares_resume",
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "resume_basis(cold, same_pool) && plain && explicit_annex",
+          "replace": "resume_basis(cold, same_pool) && explicit_annex"
         },
         "log_packet_declines_exact_fence": {
           "function": "rtdb_log::segment_log::packet::within_fence",

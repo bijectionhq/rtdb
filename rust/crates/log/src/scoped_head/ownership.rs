@@ -345,9 +345,28 @@ pub(super) fn adopts(seal: MoveSeal, destination: bool, unchanged: Unchanged) ->
     if destination && unchanged.feed_key && unchanged.annex && unchanged.image { Adoption::Adopted } else { Adoption::Malformed }
 }
 
+/// Both the seat request and the register admission must select a parked head in this pool.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (cold && same_pool),
+))]
+// lean-link: seat_ownership = RTDB.Log.RecordedEpochs.resumeBasis
+pub(crate) fn resume_basis(cold: bool, same_pool: bool) -> bool {
+    cold && same_pool
+}
+
+/// Keeping the existing bytes implicitly does not select the prepared Resume.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (cold && same_pool && plain && explicit_annex),
+))]
+// lean-link: seat_ownership = RTDB.Log.RecordedEpochs.prepareResume
+pub(super) fn prepares_resume(cold: bool, same_pool: bool, plain: bool, explicit_annex: bool) -> bool {
+    resume_basis(cold, same_pool) && plain && explicit_annex
+}
+
 /// Whether a seal over a parked head that selects a Resume is the wake which that Resume prepared. It opens the same database,
 /// and it takes over the annex that the parked head has. `plain` says that the wake names no checkpoint and no limit of its own.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_database && same_annex && plain && sets_annex)))]
+// lean-link: seat_ownership = RTDB.Log.RecordedEpochs.installResume
 pub(super) fn wakes(same_database: bool, same_annex: bool, plain: bool, sets_annex: bool) -> bool {
     same_database && same_annex && plain && sets_annex
 }
@@ -355,6 +374,17 @@ pub(super) fn wakes(same_database: bool, same_annex: bool, plain: bool, sets_ann
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_plain_wake_selects_the_parked_pools_explicit_resume() {
+        assert!(prepares_resume(true, true, true, true));
+        assert!(!prepares_resume(false, true, true, true));
+        assert!(!prepares_resume(true, false, true, true));
+        assert!(!prepares_resume(true, true, false, true));
+        assert!(!prepares_resume(true, true, true, false));
+        assert!(!wakes(true, false, true, true));
+        assert!(!wakes(false, true, true, true));
+    }
 
     #[test]
     fn a_marked_head_passes_only_its_resolution() {

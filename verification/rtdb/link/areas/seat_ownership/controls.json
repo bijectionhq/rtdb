@@ -1,5 +1,33 @@
 [
   {
+    "name": "incomplete_resume_basis",
+    "file": "rust/crates/log/src/scoped_head/ownership.rs",
+    "find": "ensures out == (cold && same_pool)",
+    "replace": "ensures out == (cold || same_pool)",
+    "theorem": "link_resume_basis"
+  },
+  {
+    "name": "incomplete_prepares_resume",
+    "file": "rust/crates/log/src/scoped_head/ownership.rs",
+    "find": "ensures out == (cold && same_pool && plain && explicit_annex)",
+    "replace": "ensures out == (cold && same_pool && plain)",
+    "theorem": "link_prepares_resume"
+  },
+  {
+    "name": "incomplete_wakes",
+    "file": "rust/crates/log/src/scoped_head/ownership.rs",
+    "find": "ensures out == (same_database && same_annex && plain && sets_annex)",
+    "replace": "ensures out == (same_database && plain && sets_annex)",
+    "theorem": "link_wakes"
+  },
+  {
+    "name": "incomplete_is_this_wake",
+    "file": "rust/crates/log/src/database_scope/end_step.rs",
+    "find": "ensures out == (epoch == installed && same_pool && landed)",
+    "replace": "ensures out == (same_pool && landed)",
+    "theorem": "link_is_this_wake"
+  },
+  {
     "name": "a_resolution_hides_a_missing_control",
     "file": "rust/crates/log/src/scoped_head/ownership.rs",
     "find": "if controlled && !selects { Leave::Refused }",

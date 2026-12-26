@@ -58,6 +58,31 @@ theorem sealCheck_asks (controlled selects ending recovers : Bool) :
       controlled = false ∧ ending = false ∧ recovers = false := by
   cases controlled <;> cases selects <;> cases ending <;> cases recovers <;> decide
 
+/-- A selected Resume starts at the parked head of its own pool. -/
+def resumeBasis (cold samePool : Bool) : Prop := cold = true ∧ samePool = true
+
+def prepareResume (cold samePool plain explicitAnnex : Bool) : Prop :=
+  resumeBasis cold samePool ∧ plain = true ∧ explicitAnnex = true
+
+def installResume (sameDatabase sameAnnex plain setsAnnex : Bool) : Prop :=
+  sameDatabase = true ∧ sameAnnex = true ∧ plain = true ∧ setsAnnex = true
+
+def replayWake (epoch installed : Nat) (samePool landed : Bool) : Prop :=
+  epoch = installed ∧ samePool = true ∧ landed = true
+
+/-- An installation and its readback both preserve the explicit selection.
+A different writer epoch cannot stand for this installation even in the same pool. -/
+theorem resumed_writer (cold localPool plain explicitAnnex sameDatabase sameAnnex setsAnnex : Bool)
+    (epoch installed : Nat) (readPool landed : Bool)
+    (prepared : prepareResume cold localPool plain explicitAnnex)
+    (accepted : installResume sameDatabase sameAnnex plain setsAnnex)
+    (read : replayWake epoch installed readPool landed) :
+    cold = true ∧ localPool = true ∧ explicitAnnex = true ∧ sameDatabase = true ∧
+      sameAnnex = true ∧ setsAnnex = true ∧ epoch = installed ∧ readPool = true ∧ landed = true :=
+  ⟨prepared.1.1, prepared.1.2, prepared.2.2, accepted.1, accepted.2.1, accepted.2.2.2, read⟩
+
+#print axioms resumed_writer
+
 /-- The epoch that a seal records. `rolls` is `none` for a seal that opens a tenure, and otherwise says whether the head it
 replaces is the Hot head of the same writer on the segment that the roll names. -/
 def sealedEpoch (rolls : Option Bool) (held opened : Nat) : Option Nat :=

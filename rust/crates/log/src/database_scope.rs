@@ -2070,7 +2070,7 @@ impl DatabaseLog {
         }
         let annex = HeadAnnex::decode(&predecessor.annex).ok_or(Refusal::Corrupted)?;
         let control = annex.selected_control(ControlKind::Resume).ok_or(Refusal::InvalidBasis)?;
-        if !matches!(&predecessor.value, Head::Cold(_)) || predecessor.pool != self.db.pool {
+        if !crate::scoped_head::resume_basis(matches!(&predecessor.value, Head::Cold(_)), predecessor.pool == self.db.pool) {
             return Err(Refusal::InvalidBasis.into());
         }
         let next = Next::Hot { checkpoint: None, last_allowed: None };

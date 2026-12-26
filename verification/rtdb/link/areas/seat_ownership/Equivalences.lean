@@ -61,6 +61,29 @@ theorem link_held_back (marked ending recovers : Bool) :
     held_back marked ending recovers <-> Succession.refusedByQuarantine marked ending recovers = true := by
   cases marked <;> cases ending <;> cases recovers <;> simp [held_back, Succession.refusedByQuarantine]
 
+theorem link_resume_basis (cold samePool : Bool) :
+    resume_basis cold samePool ↔ RTDB.Log.RecordedEpochs.resumeBasis cold samePool := by
+  rfl
+
+theorem link_prepares_resume (cold samePool plain explicitAnnex : Bool) :
+    prepares_resume cold samePool plain explicitAnnex ↔
+      RTDB.Log.RecordedEpochs.prepareResume cold samePool plain explicitAnnex := by
+  simp [prepares_resume, RTDB.Log.RecordedEpochs.prepareResume, RTDB.Log.RecordedEpochs.resumeBasis, and_assoc]
+
+theorem link_wakes (sameDatabase sameAnnex plain setsAnnex : Bool) :
+    wakes sameDatabase sameAnnex plain setsAnnex ↔
+      RTDB.Log.RecordedEpochs.installResume sameDatabase sameAnnex plain setsAnnex := by
+  simp [wakes, RTDB.Log.RecordedEpochs.installResume, and_assoc]
+
+theorem link_is_this_wake (epoch installed : Nat) (samePool landed : Bool) :
+    is_this_wake epoch installed samePool landed ↔ RTDB.Log.RecordedEpochs.replayWake epoch installed samePool landed := by
+  simp [is_this_wake, RTDB.Log.RecordedEpochs.replayWake, and_assoc]
+
+#print axioms link_resume_basis
+#print axioms link_prepares_resume
+#print axioms link_wakes
+#print axioms link_is_this_wake
+
 theorem link_sealed_epoch (rolls : Option Bool) (held opened : Nat) :
     sealed_epoch rolls held opened = RTDB.Log.RecordedEpochs.sealedEpoch rolls held opened := by
   cases rolls with

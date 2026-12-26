@@ -70,6 +70,7 @@ pub(super) fn parks(standing: Option<bool>, restoring: bool) -> Park {
 /// Whether the head that stands is the one that this Resume wanted to install, by an earlier send. `landed` is Logkeeper's
 /// judgment of the seal. Another epoch or pool is another writer's head.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (epoch == installed && same_pool && landed)))]
+// lean-link: seat_ownership = RTDB.Log.RecordedEpochs.replayWake
 pub(super) fn is_this_wake(epoch: u64, installed: u64, same_pool: bool, landed: bool) -> bool {
     epoch == installed && same_pool && landed
 }

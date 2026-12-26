@@ -47,6 +47,7 @@ pub(crate) use annex_step::ControlBasis;
 pub use annex_records::{checked_control_body, control_record_key};
 pub use cut::RecordedCut;
 pub use marks::RestoreShown;
+pub(crate) use ownership::resume_basis;
 pub use ownership::{HeldTenure, Named};
 pub use restore_debt::{RestoreDebt, restore_debt};
 
@@ -887,10 +888,11 @@ impl ScopedHeadRegisters {
         if let Some(control) = HeadAnnex::decode(&current.annex)
             .and_then(|annex| annex.selected_control(ControlKind::Resume))
         {
-            if current.pool != db.pool || !matches!(&current.value, Head::Cold(_))
-                || !matches!(envelope.next(), Next::Hot { checkpoint: None, last_allowed: None })
-                || !matches!(envelope.annex(), SealAnnex::Set(prepared) if *prepared == current.annex)
-            {
+            if !ownership::prepares_resume(
+                matches!(&current.value, Head::Cold(_)), current.pool == db.pool,
+                matches!(envelope.next(), Next::Hot { checkpoint: None, last_allowed: None }),
+                matches!(envelope.annex(), SealAnnex::Set(prepared) if *prepared == current.annex),
+            ) {
                 return Err(resume_refusal());
             }
             self.prepare_resume_seal(envelope, control).await.map_err(read_error)?;

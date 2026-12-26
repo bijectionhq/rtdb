@@ -1,6 +1,8 @@
 {
   "summary": "Seat ownership: a sealed epoch opens a tenure only above the retired floor and at a resume's selection; a writer is installed only at that epoch, at the seal's own revision, while the head names it; a scoped roll keeps its epoch; controlled parks and pre-warmed cutovers act only on the tenure they were decided for; an absence never covers a lease live at read start or another predecessor; a seat seals over another node's writer only with evidence for that writer at the version it replaces; a serving head parks before it ends; a pool move is adopted only by the seal after its cut, an applied adoption is never answered as lost, and a move is refused only over an End or its own mark, never over a quarantine alone; a fenced head is taken back only by the write that marks the move, and an adopted one never; no seal but a resolution passes a quarantined head, serving or parked; a write that judged no mark changes no public tenure; a seal keeps the recorded epoch only for a roll of the serving writer; a head names a seat only in its pool, on its segment and at the epoch the seat holds, and only that evidence serves, seats or parks; an End shows exactly the order in the record it selects, and no second order changes it.",
   "caller_sources": [
+    "rust/crates/log/src/database_scope.rs",
+    "rust/crates/log/src/scoped_head.rs",
     "rust/crates/log/src/scoped_head/replaced.rs",
     "rust/crates/cell/src/decide/quiet_window.rs"
   ],
@@ -113,6 +115,9 @@
     "proof::laws::an_end_names_exactly_the_order_that_made_it": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_second_order_never_changes_what_an_end_names": "verification/verus/seat_ownership/laws.rs",
     "proof::ownership::adopts": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::ownership::resume_basis": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::ownership::prepares_resume": "rust/crates/log/src/scoped_head/ownership.rs",
+    "proof::laws::a_resume_requires_its_annex_twice": "verification/verus/seat_ownership/laws.rs",
     "proof::ownership::wakes": "rust/crates/log/src/scoped_head/ownership.rs"
   },
   "controls": {
@@ -241,6 +246,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "incomplete_resume_basis": {
+      "defect": "A parked head in a different pool is accepted.",
+      "mutate": [{"file": "rust/crates/log/src/scoped_head/ownership.rs", "find": "    cold && same_pool\n}", "replace": "    cold\n}"}],
+      "expect": [{"file": "rust/crates/log/src/scoped_head/ownership.rs", "function": "resume_basis", "category": "postcondition not satisfied"}]
+    },
+    "incomplete_prepares_resume": {
+      "defect": "A wake that only inherits the annex selects a prepared Resume.",
+      "mutate": [{"file": "rust/crates/log/src/scoped_head/ownership.rs", "find": "resume_basis(cold, same_pool) && plain && explicit_annex", "replace": "resume_basis(cold, same_pool) && plain"}],
+      "expect": [{"file": "rust/crates/log/src/scoped_head/ownership.rs", "function": "prepares_resume", "category": "postcondition not satisfied"}]
+    },
+    "install_reuses_the_original_annex_decision": {
+      "defect": "The installation ignores an annex changed between admission and the head write.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "wakes(same_database, same_annex, plain, set)", "replace": "wakes(same_database, selected, plain, set)"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "a_resume_requires_its_annex_twice", "category": "assertion failed"}]
     },
     "resume_ignores_its_selection": {
       "defect": "A resume is seated at an epoch its selection did not record.",

@@ -26,6 +26,14 @@ pub fn an_installed_wake_serves_above_every_retired_epoch(
     }
 }
 
+pub fn a_resume_requires_its_annex_twice(
+    cold: bool, same_pool: bool, plain: bool, selected: bool, same_database: bool, same_annex: bool, set: bool,
+) {
+    let prepared = crate::ownership::prepares_resume(cold, same_pool, plain, selected);
+    let installed = crate::ownership::wakes(same_database, same_annex, plain, set);
+    assert((prepared && installed) <==> (cold && same_pool && plain && selected && same_database && same_annex && set));
+}
+
 pub fn a_resume_is_installed_only_at_its_selected_epoch(
     selected_epoch: u64, sealed: u64, opened: u64, observed: u64, serving: Option<Serving>,
 ) {

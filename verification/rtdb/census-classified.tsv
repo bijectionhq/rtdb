@@ -20726,6 +20726,7 @@ rust/crates/log/src/database_scope.rs	restore_end	shell	thin async I/O shell del
 rust/crates/log/src/database_scope.rs	restore_fence_refused	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/database_scope.rs	restore_owner	shell	thin predicate/accessor over log state
 rust/crates/log/src/database_scope.rs	restore_segment	shell	refusal::unread_evidence decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	resume_seat_at	shell	resume_basis selects the predecessor. is_this_wake and prepared_resume bind the replay to the installed epoch, pool, seal and annex under seal-evidence
 rust/crates/log/src/database_scope.rs	retire_pre_barrier_keys	shell	scope_step::pre_barrier_gate, key_step::resumes_after, key_step::left decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	retire_remaining_keys	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	retire_remaining_keys_page	shell	scope_step::terminal_sweep_gate, scope_step::sweep_limits, scope_step::terminal_page_action decides; thin async I/O shell over log ports
@@ -20982,6 +20983,7 @@ rust/crates/log/src/restorable_floor.rs	record_release	shell	release::advance ju
 rust/crates/log/src/restorable_floor.rs	recorded_lsn	shell	projects the archive position from HeadAnnex::decode or reports Corrupted
 rust/crates/log/src/retry.rs	new	shell	initializes an empty last pause and the configured Fuel budget
 rust/crates/log/src/retry.rs	pause	shell	delegates exhaustion to Fuel::burn and duration to next_pause then records the completed sleep
+rust/crates/log/src/scoped_head.rs	admit_resume_seal	shell	checks the seal predecessor and prepares the selected control only when ownership::prepares_resume admits the requested wake
 rust/crates/log/src/scoped_head.rs	after_seal	shell	head_step::held_predecessor, refusal::unread_evidence, refusal::read_elsewhere decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	base	shell	head_step::seal_over decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	base_of	shell	thin structural dispatch over log state and verified helpers
