@@ -18,6 +18,20 @@ theorem link_tick_window (regressed reversed due : Bool) :
     tick_window regressed reversed due ↔ orderedSample regressed reversed due := by
   cases regressed <;> cases reversed <;> cases due <;> simp [tick_window, orderedSample]
 
+theorem link_stands_at (usable : Bool) (reading endpoint : Int) :
+    stands_at usable reading endpoint ↔ admissibleEnd usable reading endpoint := by
+  simp [stands_at, admissibleEnd]
+
+/-- Admission itself precedes the true end even before the stream has a monotonic timer. -/
+theorem admission_precedes_end {reading time notAfter behind : Nat} {usable : Bool}
+    (skew : time ≤ reading + behind)
+    (accepted : stands_at usable (Int.ofNat reading) (Int.ofNat (notAfter - behind))) :
+    usable = true ∧ time < notAfter := by
+  obtain ⟨wall, valid⟩ := (link_stands_at _ _ _).mp accepted
+  refine ⟨valid, no_use_follows_the_end skew ?_⟩
+  unfold Live
+  omega
+
 theorem link_peer_window (elapsed lifetime : Nat) (usable : Bool) (wall endpoint : Int) :
     peer_window elapsed lifetime usable wall endpoint ↔ beforeExpiry elapsed lifetime usable wall endpoint := by
   simp [peer_window, stands, beforeExpiry]
@@ -50,6 +64,8 @@ theorem poll_has_time_at_every_clock
 #print axioms link_can_bind
 #print axioms binding_is_final
 #print axioms link_tick_window
+#print axioms link_stands_at
+#print axioms admission_precedes_end
 #print axioms link_peer_window
 #print axioms poll_precedes_end
 

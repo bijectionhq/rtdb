@@ -1,5 +1,12 @@
 [
   {
+    "name": "handshake_ignores_invalid_endpoint",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "ensures out == (now < end && usable),",
+    "replace": "ensures out == (now < end),",
+    "theorem": "link_stands_at"
+  },
+  {
     "name": "allows_reversed_wall_bracket",
     "file": "rust/crates/net/src/net_step.rs",
     "find": "ensures out == (!(regressed || reversed || due)),",

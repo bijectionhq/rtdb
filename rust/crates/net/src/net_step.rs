@@ -47,8 +47,9 @@ pub(crate) fn can_bind(tls: bool, bound: bool, backwards: bool) -> bool {
 
 /// Whether a certificate that ends at `end` still stands at `now`. `usable` says whether `end` is a time at all.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> stands(usable, now, end),
+    ensures out == (now < end && usable),
 ))]
+// lean-link: peer_expiry = RTDB.Trust.CertificateEnd.admissibleEnd
 pub(crate) fn stands_at(usable: bool, now: i64, end: i64) -> bool {
     usable && now < end
 }

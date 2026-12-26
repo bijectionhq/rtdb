@@ -35,6 +35,10 @@ def initialBinding (tls bound backwards : Bool) : Prop :=
 def orderedSample (regressed reversed due : Bool) : Prop :=
   regressed = false ∧ reversed = false ∧ due = false
 
+/-- At the handshake the adjusted end must be usable and strictly after the signed wall reading. -/
+def admissibleEnd (usable : Bool) (reading endpoint : Int) : Prop :=
+  reading < endpoint ∧ usable = true
+
 /-- Elapsed time includes suspension. The signed wall reading must independently precede the cutoff. -/
 def beforeExpiry (elapsed lifetime : Nat) (usable : Bool) (wall endpoint : Int) : Prop :=
   elapsed < lifetime ∧ wall < endpoint ∧ usable = true
