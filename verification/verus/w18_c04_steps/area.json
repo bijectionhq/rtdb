@@ -32,6 +32,7 @@
     "proof::text_step::entry_charge": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
     "proof::text_step::beside": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
     "proof::revocation_step::news": "rust/crates/domain/src/principal_revocation/revocation_step.rs",
+    "proof::laws::repeating_a_revocation_cannot_add_a_second_receipt": "verification/verus/w18_c04_steps/laws.rs",
     "proof::page_step::is_whole_block": "rust/crates/maintenance/src/page_values/page_step.rs",
     "proof::page_step::patched_as": "rust/crates/maintenance/src/page_values/page_step.rs",
     "proof::page_step::kept_evidence": "rust/crates/maintenance/src/page_values/page_step.rs",
@@ -329,6 +330,23 @@
           "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
           "function": "beside",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c04_revocation_replay": {
+      "defect": "The second observation still consults the snapshot from before the receipt.",
+      "mutate": [
+        {
+          "file": "verification/verus/w18_c04_steps/laws.rs",
+          "find": "let again = news(after);",
+          "replace": "let again = news(known);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w18_c04_steps/laws.rs",
+          "function": "repeating_a_revocation_cannot_add_a_second_receipt",
+          "category": "assertion failed"
         }
       ]
     },

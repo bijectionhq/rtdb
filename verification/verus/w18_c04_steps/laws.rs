@@ -1,9 +1,26 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{facts_step, overlay_step, page_step, text_step};
+use crate::{facts_step, overlay_step, page_step, revocation_step::news, text_step};
 use vstd::prelude::*;
 
 verus! {
+
+/// A fresh receipt makes the next observation of the same row a replay.
+/// A conflict never gets a receipt and remains a conflict on retry.
+fn repeating_a_revocation_cannot_add_a_second_receipt(known: Option<bool>) {
+    let first = news(known);
+    assert(first is New <==> known is None);
+    assert(first is Known <==> known == Some(true));
+    assert(first is Conflicting <==> known == Some(false));
+    let after = match known {
+        None => Some(true),
+        Some(same) => Some(same),
+    };
+    let again = news(after);
+    assert(again is Known <==> !(first is Conflicting));
+    assert(again is Conflicting <==> first is Conflicting);
+    assert(!(again is New));
+}
 
 /// A document that leaves the corpus and comes back with the same length leaves the count of tokens as it was.
 proof fn a_document_that_comes_back_changes_no_length(total: i128, length: u32, without: i128)

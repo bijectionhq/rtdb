@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_fresh_principal_gets_no_receipt",
+    "file": "rust/crates/domain/src/principal_revocation/revocation_step.rs",
+    "find": "else { News::New },",
+    "replace": "else { News::Known },",
+    "theorem": "link_news"
+  },
+  {
+    "name": "a_different_row_is_an_addition",
+    "file": "rust/crates/domain/src/principal_revocation/revocation_step.rs",
+    "find": "if known == Some(false) { News::Conflicting }",
+    "replace": "if known == Some(false) { News::New }",
+    "theorem": "link_news"
+  },
+  {
     "name": "a_contradictory_observation_preserves_the_order",
     "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
     "find": "out == (observed == Some(true))",

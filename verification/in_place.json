@@ -27648,6 +27648,18 @@
           "find": "return if held.0.same(&row) { Taken::Held } else { Taken::Conflicting };",
           "replace": "if held.0.same(&row) { return Taken::Held; }"
         },
+        "a_revocation_delta_uses_presence_in_place_of_row_equality": {
+          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::delta",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "Some(known) => Some(known.same(row)),",
+          "replace": "Some(_) => Some(true),"
+        },
+        "a_revocation_delta_suppresses_a_fresh_principal": {
+          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::delta",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "Some(known) => Some(known.same(row)),\n                None => None,",
+          "replace": "Some(known) => Some(known.same(row)),\n                None => Some(true),"
+        },
         "a_replayed_revocation_restamps_its_first_receipt": {
           "function": "rtdb_domain::principal_revocation::RevocationRows::take",
           "file": "rust/crates/domain/src/principal_revocation.rs",

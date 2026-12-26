@@ -10,6 +10,7 @@ use vstd::prelude::*;
 
 /// An observed row beside the known rows.
 #[derive(Clone, Copy)]
+// lean-link: revocation_delta
 pub(super) enum News {
     /// Its principal has no row yet.
     New,
@@ -20,11 +21,11 @@ pub(super) enum News {
 
 /// What an observed row is, where `known` says whether the row that its principal has is the same one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is New <==> known is None,
-        out is Known <==> known == Some(true),
-        out is Conflicting <==> known == Some(false),
+    ensures out == if known == Some(false) { News::Conflicting }
+        else if known == Some(true) { News::Known }
+        else { News::New },
 ))]
+// lean-link: revocation_delta = RTDB.Read.RevocationDelta.addition
 pub(super) fn news(known: Option<bool>) -> News {
     match known {
         None => News::New,
