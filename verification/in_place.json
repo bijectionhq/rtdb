@@ -51056,6 +51056,10 @@
     },
     "rust/crates/typed": {
       "required": {
+        "rtdb_typed::held_losses::loss_bounds::room_for_omissions": "rust/crates/typed/src/held_losses/loss_bounds.rs",
+        "rtdb_typed::held_losses::loss_bounds::valid_unfound": "rust/crates/typed/src/held_losses/loss_bounds.rs",
+        "rtdb_typed::held_losses::loss_bounds::valid_line": "rust/crates/typed/src/held_losses/loss_bounds.rs",
+        "rtdb_typed::held_losses::loss_bounds::without_hold": "rust/crates/typed/src/held_losses/loss_bounds.rs",
         "rtdb_typed::algebra::algebra_step::clock_bound": "rust/crates/typed/src/algebra/algebra_step.rs",
         "rtdb_typed::algebra::algebra_step::ends_at_depth": "rust/crates/typed/src/algebra/algebra_step.rs",
         "rtdb_typed::algebra::algebra_step::grouped_rows": "rust/crates/typed/src/algebra/algebra_step.rs",
@@ -52836,6 +52840,30 @@
         "rust/crates/typed/src/submit/erase_only.rs"
       ],
       "controls": {
+        "loss_bounds_room_for_omissions": {
+          "function": "rtdb_typed::held_losses::loss_bounds::room_for_omissions",
+          "file": "rust/crates/typed/src/held_losses/loss_bounds.rs",
+          "find": "    omitted <= remaining\n}",
+          "replace": "    omitted < remaining\n}"
+        },
+        "loss_bounds_valid_unfound": {
+          "function": "rtdb_typed::held_losses::loss_bounds::valid_unfound",
+          "file": "rust/crates/typed/src/held_losses/loss_bounds.rs",
+          "find": "    shown <= capacity && (omitted == 0 || shown == capacity)\n}",
+          "replace": "    shown <= capacity\n}"
+        },
+        "loss_bounds_valid_line": {
+          "function": "rtdb_typed::held_losses::loss_bounds::valid_line",
+          "file": "rust/crates/typed/src/held_losses/loss_bounds.rs",
+          "find": "    versions > 0 && counted && bytes != 0 && bytes <= maximum && (!digested || bytes == 32)\n}",
+          "replace": "    versions > 0 && counted && bytes != 0 && bytes <= maximum\n}"
+        },
+        "loss_bounds_without_hold": {
+          "function": "rtdb_typed::held_losses::loss_bounds::without_hold",
+          "file": "rust/crates/typed/src/held_losses/loss_bounds.rs",
+          "find": "    missing == 0 && copies == 0 && outside == 0 && unfound == 0\n}",
+          "replace": "    missing == 0 && copies == 0 && unfound == 0\n}"
+        },
         "submit_scoped_address_allows_non_sys": {
           "function": "rtdb_typed::submit::submit_step::valid_scoped_address",
           "file": "rust/crates/typed/src/submit/submit_step.rs",

@@ -4,6 +4,9 @@
 //! The numbers are fixed at the erase's own decision and stored with it. Only the erase's status answers them, for the
 //! service that erases. A hold's id is never for the caller of a commit nor for an app, so no commit answer carries it.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod loss_bounds;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -135,13 +138,13 @@ impl HeldLosses {
     pub fn fits(&self, hold: Option<&Hold>) -> bool {
         let copied_or_not = self.lines.iter().filter(|line| line.kind == LossKind::NotCopied);
         match hold {
-            None => copied_or_not.count() == 0 && self.copies == 0 && self.outside == 0 && self.unfound.is_empty(),
+            None => loss_bounds::without_hold(copied_or_not.count(), self.copies, self.outside, self.unfound.len()),
             Some(hold) => {
                 // Both run ascending. An erase that did not find a unit which has to stand was refused.
                 let mut may_be_gone = hold.on.values().zip(0_u32..).filter(|(unit, _)| **unit == HeldUnit::MayBeGone).map(|(_, place)| place);
                 copied_or_not.map(|line| &line.hold.0).all(|id| *id == hold.id)
                     && self.unfound.iter().all(|unfound| may_be_gone.any(|place| place == *unfound))
-                    && self.unfound_omitted <= may_be_gone.count() as u64
+                    && loss_bounds::room_for_omissions(self.unfound_omitted, may_be_gone.count() as u64)
             }
         }
     }
@@ -170,12 +173,11 @@ impl TryFrom<LossRecord> for HeldLosses {
         let valid = counted.is_sorted_by(|a, b| a < b)
             && lines.is_sorted_by(|a, b| (a.kind, &a.hold) < (b.kind, &b.hold))
             && lines.iter().all(|line| {
-                line.versions > 0 && counted.contains(&line.kind) && !line.hold.0.is_empty() && line.hold.0.len() <= MAX_KEY_BYTES
-                    && (!record.digested || line.hold.0.len() == 32)
+                loss_bounds::valid_line(line.versions, counted.contains(&line.kind), line.hold.0.len(), MAX_KEY_BYTES, record.digested)
             })
             && lines.len() <= MAX_LINES && lines.iter().map(|line| line.hold.0.len()).sum::<usize>() <= MAX_HOLD_BYTES
-            && record.unfound.is_sorted_by(|a, b| a < b) && record.unfound.len() <= MAX_UNFOUND
-            && (record.unfound_omitted == 0 || record.unfound.len() == MAX_UNFOUND);
+            && record.unfound.is_sorted_by(|a, b| a < b)
+            && loss_bounds::valid_unfound(record.unfound.len(), record.unfound_omitted, MAX_UNFOUND);
         if !valid { return Err(INVALID); }
         Ok(Self {
             counted: counted.into_iter().collect(), lines, omitted: record.omitted, copies: record.copies,

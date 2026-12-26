@@ -1,0 +1,85 @@
+{
+  "summary": "Canonical held-loss records bound identifiers, counted versions and omitted places.",
+  "caller_sources": [
+    "rust/crates/typed/src/held_losses.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::loss_bounds::without_hold": "rust/crates/typed/src/held_losses/loss_bounds.rs",
+    "proof::loss_bounds::valid_line": "rust/crates/typed/src/held_losses/loss_bounds.rs",
+    "proof::loss_bounds::valid_unfound": "rust/crates/typed/src/held_losses/loss_bounds.rs",
+    "proof::loss_bounds::room_for_omissions": "rust/crates/typed/src/held_losses/loss_bounds.rs"
+  },
+  "controls": {
+    "loss_bounds_without_hold": {
+      "defect": "Accept outside versions without a hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/held_losses/loss_bounds.rs",
+          "find": "    missing == 0 && copies == 0 && outside == 0 && unfound == 0\n}",
+          "replace": "    missing == 0 && copies == 0 && unfound == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/held_losses/loss_bounds.rs",
+          "function": "without_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_bounds_valid_line": {
+      "defect": "Accept a partial hold digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/held_losses/loss_bounds.rs",
+          "find": "    versions > 0 && counted && bytes != 0 && bytes <= maximum && (!digested || bytes == 32)\n}",
+          "replace": "    versions > 0 && counted && bytes != 0 && bytes <= maximum\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/held_losses/loss_bounds.rs",
+          "function": "valid_line",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_bounds_valid_unfound": {
+      "defect": "Allow omissions before the list fills.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/held_losses/loss_bounds.rs",
+          "find": "    shown <= capacity && (omitted == 0 || shown == capacity)\n}",
+          "replace": "    shown <= capacity\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/held_losses/loss_bounds.rs",
+          "function": "valid_unfound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_bounds_room_for_omissions": {
+      "defect": "Reject an exact fit for omitted places.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/held_losses/loss_bounds.rs",
+          "find": "    omitted <= remaining\n}",
+          "replace": "    omitted < remaining\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/held_losses/loss_bounds.rs",
+          "function": "room_for_omissions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
