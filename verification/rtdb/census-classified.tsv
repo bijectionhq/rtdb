@@ -30749,7 +30749,6 @@ rust/crates/tx/src/text_erase.rs	retire_through	shell	collects the sources of ea
 rust/crates/tx/src/text_erase.rs	select	shell	adds the versions that the effect names, or the erase mark of the row
 rust/crates/tx/src/text_erase.rs	selected_places	shell	resolves the row and the places of each effect and adds it to their selections
 rust/crates/tx/src/text_erase.rs	whole_erases	shell	indexes the staged erases by row, with the version of mark_version
-rust/crates/tx/src/text_room.rs	bytes	shell	Passes row and term counts with their record widths to index_bytes.
 rust/crates/tx/src/text_room.rs	counted_places	shell	Collects the union of typed and SQL projection places touched by the transaction.
 rust/crates/tx/src/text_room.rs	outgrown	shell	Groups charges by table and place and retains the largest excess per table.
 rust/crates/tx/src/time_window.rs	check_not_before	shell	asks opening_wait about the two times
