@@ -1,9 +1,40 @@
 //! What the steps of the six production callers give together.
 
-use crate::{equality_step, footprint_step, reply_step, visibility_step};
+use crate::{candidate, equality_step, footprint_step, reply_step, selection::Head, visibility_step};
 use vstd::prelude::*;
 
 verus! {
+
+/// Equal positions from distinct ranges still advance their own sources.
+fn a_seat_is_read_back<'a>(suffix: &'a [u8], place: &'a [u8], range: usize, other: usize) {
+    let first = candidate::head_seat(suffix, place, range);
+    let second = candidate::head_seat(suffix, place, other);
+    let at = candidate::position_of(Some(first));
+    let tied = candidate::position_of(Some(second));
+    let source = candidate::range_of(Some(first));
+    let peer = candidate::range_of(Some(second));
+    assert(at == Some((suffix, place)) && tied == at);
+    assert(source == Some(range) && peer == Some(other));
+    assert((source == peer) == (range == other));
+}
+
+fn a_candidate_and_its_source_exist_together(head: Option<Head<'_>>) {
+    let position = candidate::position_of(head);
+    let range = candidate::range_of(head);
+    assert((position is Some) == (head is Some));
+    assert((range is Some) == (position is Some));
+}
+
+fn an_ended_range_offers_no_candidate(prefix: usize, key: &[u8]) {
+    let ended = candidate::offered(None, prefix);
+    let exact = candidate::offered(Some(key), key.len());
+    assert(ended == Ok(None));
+    assert(exact is Ok);
+    if let Ok(offered) = exact {
+        assert(offered is Some);
+        if let Some(suffix) = offered { assert(suffix@.len() == 0); }
+    }
+}
 
 /// An unsigned erased answer can carry neither half of a signed frame nor ancillary commit evidence.
 fn an_unsigned_answer_lost_nothing<S, F>(

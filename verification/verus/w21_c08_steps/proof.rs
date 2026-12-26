@@ -2,6 +2,21 @@
 
 extern crate self as rtdb_value;
 
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
+#[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
+pub mod byte_order_keys;
+#[path = "../../../rust/crates/value/src/lex_native.rs"]
+pub mod lex_native;
+#[path = "../../../rust/crates/value/src/algebra/heap.rs"]
+pub mod algebra_heap;
+pub mod algebra { pub use crate::algebra_heap as heap; }
+
+#[path = "../../../rust/crates/typed/src/ordered_merge/selection.rs"]
+mod selection;
+#[path = "../../../rust/crates/typed/src/ordered_merge/candidate.rs"]
+mod candidate;
+
 #[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
 pub mod time_unit;
 #[path = "../../../rust/crates/value/src/logical/scalar_type.rs"]

@@ -47,7 +47,7 @@ impl<'a, T> Candidate<'a, T> {
 
     pub fn entries(&self) -> impl Iterator<Item = &T> { std::iter::once(&self.first).chain(&self.ties).map(|(_, entry)| entry) }
 
-    pub fn count(&self) -> usize { 1 + self.ties.len() }
+    pub fn count(&self) -> usize { candidate::entry_count(self.ties.len()) }
 
     /// Its logical keys, each once. Slices of one version timeline share a key and arrive together.
     pub fn keys(&self) -> impl Iterator<Item = &'a [u8]> {
@@ -79,8 +79,8 @@ impl<'a, I: Iterator<Item = (&'a [u8], T)>, T> OrderedMerge<'a, I, T> {
         let mut runs = Vec::new();
         for (range, (bound, mut entries)) in ranges.into_iter().enumerate() {
             let head = entries.next();
-            if let Some(&(key, _)) = head.as_ref() {
-                heads.push((suffix_of(key, bound.suffix_start)?, bound.place, range));
+            if let Some(suffix) = offered_suffix(head.as_ref().map(|entry| entry.0), bound.suffix_start)? {
+                heads.push(candidate::head_seat(suffix, bound.place, range));
             }
             runs.push(Run { entries, head, suffix_start: bound.suffix_start });
         }
@@ -89,17 +89,17 @@ impl<'a, I: Iterator<Item = (&'a [u8], T)>, T> OrderedMerge<'a, I, T> {
     }
 
     /// Whether a candidate remains, without reading another entry.
-    pub fn has_more(&self) -> bool { !self.heads.is_empty() }
+    pub fn has_more(&self) -> bool { candidate::position_of(self.heads.first().copied()).is_some() }
 
     /// Whether a page stops here on its work allowance with candidates left for a continuation.
     pub fn stops_short(&self, examined: usize, work: usize) -> bool { page::stops_short(examined, work, self.heads.len()) }
 
     /// The next candidate in page order with every entry tied at its position, so no page or work limit splits a tie.
     pub fn next_candidate(&mut self) -> Result<Option<Candidate<'a, T>>> {
-        let Some(&(suffix, place, _)) = self.heads.first() else { return Ok(None) };
+        let Some((suffix, place)) = candidate::position_of(self.heads.first().copied()) else { return Ok(None) };
         let first = self.advance()?;
         let mut ties = Vec::new();
-        while candidate::tied(self.reverse, suffix, place, self.heads.first().map(|next| (next.0, next.1))) {
+        while candidate::tied(self.reverse, suffix, place, candidate::position_of(self.heads.first().copied())) {
             ties.push(self.advance()?);
         }
         Ok(Some(Candidate { suffix, place, first, ties }))
@@ -107,13 +107,10 @@ impl<'a, I: Iterator<Item = (&'a [u8], T)>, T> OrderedMerge<'a, I, T> {
 
     /// Takes the least head's entry and offers the step the next entry of the same range.
     fn advance(&mut self) -> Result<(&'a [u8], T)> {
-        let &(_, _, range) = self.heads.first().ok_or_else(disordered)?;
+        let range = candidate::range_of(self.heads.first().copied()).ok_or_else(disordered)?;
         let run = self.runs.get_mut(range).ok_or_else(disordered)?;
         let next = run.entries.next();
-        let suffix = match next.as_ref() {
-            Some(&(key, _)) => Some(suffix_of(key, run.suffix_start)?),
-            None => None,
-        };
+        let suffix = offered_suffix(next.as_ref().map(|entry| entry.0), run.suffix_start)?;
         selection::advance(self.reverse, &mut self.heads, suffix).ok_or_else(disordered)?;
         std::mem::replace(&mut run.head, next).ok_or_else(disordered)
     }
@@ -123,7 +120,9 @@ impl<'a, I: Iterator<Item = (&'a [u8], T)>, T> OrderedMerge<'a, I, T> {
 /// The sort is stable, and the slices of one row are disjoint.
 pub fn order_slices<T>(slices: &mut [T], valid_from: impl FnMut(&T) -> i64) { slices.sort_by_key(valid_from); }
 
-fn suffix_of(key: &[u8], start: usize) -> Result<&[u8]> { candidate::suffix(key, start).ok_or_else(disordered) }
+fn offered_suffix(key: Option<&[u8]>, start: usize) -> Result<Option<&[u8]>> {
+    candidate::offered(key, start).map_err(|_| disordered())
+}
 
 fn disordered() -> Anomaly { Anomaly::from_code(CORRUPT_SECTION, "An ordered index range is not in key order") }
 
@@ -201,6 +200,20 @@ mod tests {
             assert_eq!(drain(false, &turned).unwrap(), expected);
             turned.reverse();
             assert_eq!(drain(false, &turned).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn exhausted_ranges_leave_the_seats_of_later_ranges_intact() {
+        for reverse in [false, true] {
+            let ranges = [range(b"a", vec![]), range(b"b", vec![entry(b"x", 1), entry(b"x", 2)]), range(b"c", vec![])];
+            let mut merged = merge(reverse, &ranges).unwrap();
+            assert!(merged.has_more());
+            let row = merged.next_candidate().unwrap().unwrap();
+            assert_eq!((row.suffix, row.place, row.count()), (&b""[..], &b"b"[..], 2));
+            assert_eq!(row.entries().copied().collect::<Vec<_>>(), [1, 2]);
+            assert!(!merged.has_more());
+            assert!(merged.next_candidate().unwrap().is_none());
         }
     }
 

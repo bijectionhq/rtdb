@@ -71819,6 +71819,11 @@
         "rtdb_typed::ordered_merge::page::stops_short": "rust/crates/typed/src/ordered_merge/page.rs",
         "rtdb_typed::ordered_merge::page::suffix_decides": "rust/crates/typed/src/ordered_merge/page.rs",
         "rtdb_typed::ordered_merge::page::through": "rust/crates/typed/src/ordered_merge/page.rs",
+        "rtdb_typed::ordered_merge::candidate::entry_count": "rust/crates/typed/src/ordered_merge/candidate.rs",
+        "rtdb_typed::ordered_merge::candidate::head_seat": "rust/crates/typed/src/ordered_merge/candidate.rs",
+        "rtdb_typed::ordered_merge::candidate::offered": "rust/crates/typed/src/ordered_merge/candidate.rs",
+        "rtdb_typed::ordered_merge::candidate::position_of": "rust/crates/typed/src/ordered_merge/candidate.rs",
+        "rtdb_typed::ordered_merge::candidate::range_of": "rust/crates/typed/src/ordered_merge/candidate.rs",
         "rtdb_typed::ordered_merge::candidate::first_of_key": "rust/crates/typed/src/ordered_merge/candidate.rs",
         "rtdb_typed::ordered_merge::candidate::suffix": "rust/crates/typed/src/ordered_merge/candidate.rs",
         "rtdb_typed::ordered_merge::candidate::tied": "rust/crates/typed/src/ordered_merge/candidate.rs",
@@ -73766,6 +73771,36 @@
           "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
           "find": "{ fronts == runs }",
           "replace": "{ fronts >= runs }"
+        },
+        "ordered_range_ends_in_corruption": {
+          "function": "rtdb_typed::ordered_merge::candidate::offered",
+          "file": "rust/crates/typed/src/ordered_merge/candidate.rs",
+          "find": "None => Ok(None),",
+          "replace": "None => Err(ShortKey),"
+        },
+        "ordered_head_exchanges_bytes": {
+          "function": "rtdb_typed::ordered_merge::candidate::head_seat",
+          "file": "rust/crates/typed/src/ordered_merge/candidate.rs",
+          "find": "    (suffix, place, range)\n",
+          "replace": "    (place, suffix, range)\n"
+        },
+        "ordered_head_projects_place_first": {
+          "function": "rtdb_typed::ordered_merge::candidate::position_of",
+          "file": "rust/crates/typed/src/ordered_merge/candidate.rs",
+          "find": "Some((suffix, place, _)) => Some((suffix, place))",
+          "replace": "Some((suffix, place, _)) => Some((place, suffix))"
+        },
+        "ordered_head_advances_range_zero": {
+          "function": "rtdb_typed::ordered_merge::candidate::range_of",
+          "file": "rust/crates/typed/src/ordered_merge/candidate.rs",
+          "find": "Some((_, _, range)) => Some(range)",
+          "replace": "Some((_, _, range)) => Some(0)"
+        },
+        "ordered_row_drops_first_entry": {
+          "function": "rtdb_typed::ordered_merge::candidate::entry_count",
+          "file": "rust/crates/typed/src/ordered_merge/candidate.rs",
+          "find": "{ 1 + ties }",
+          "replace": "{ ties }"
         },
         "a_whole_prefix_loses_its_empty_suffix": {
           "function": "rtdb_typed::ordered_merge::candidate::suffix",

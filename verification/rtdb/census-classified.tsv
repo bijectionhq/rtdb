@@ -29499,13 +29499,14 @@ rust/crates/typed/src/model.rs	validate_vector_index	shell	thin typed-model shel
 rust/crates/typed/src/model.rs	vector_options_valid	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/model.rs	visibility_label	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/ordered_merge.rs	advance	shell	Pulls the next entry from the selected range and replaces its head only after selection::advance accepts the suffix.
+rust/crates/typed/src/ordered_merge.rs	count	shell	Forwards the length of the nonzero-sized tie vector to entry_count, which includes the first entry.
 rust/crates/typed/src/ordered_merge.rs	disordered	shell	Constructs the typed section-corruption anomaly.
 rust/crates/typed/src/ordered_merge.rs	entries	shell	Projects entries from the first head followed by every tied head.
-rust/crates/typed/src/ordered_merge.rs	has_more	shell	Reads whether the head heap is nonempty.
+rust/crates/typed/src/ordered_merge.rs	has_more	shell	Reports whether the first heap seat supplies a candidate position.
 rust/crates/typed/src/ordered_merge.rs	keys	shell	Streams logical keys through the first_of_key transition.
 rust/crates/typed/src/ordered_merge.rs	new	shell	Pulls each initial head, checks its suffix and passes the populated heads to selection::arrange.
 rust/crates/typed/src/ordered_merge.rs	next_candidate	shell	Pulls the first entry and drains the following heads while candidate::tied holds.
-rust/crates/typed/src/ordered_merge.rs	suffix_of	shell	Maps a missing candidate suffix to the section-corruption anomaly.
+rust/crates/typed/src/ordered_merge.rs	offered_suffix	shell	Maps a short key to the section-corruption anomaly and preserves exhaustion.
 rust/crates/typed/src/ordered_merge/steps.rs	new	shell	Copies each range and its fixed prefix and delegates the initial key count to initial_keys.
 rust/crates/typed/src/ordered_merge/steps.rs	ranges	shell	Clones each remaining key range in order.
 rust/crates/typed/src/ordered_merge/steps.rs	reading	shell	Maps the requested direction to ScanDirection and obtains the per-range key budget from share.

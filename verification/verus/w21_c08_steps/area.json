@@ -42,14 +42,15 @@
     "proof::footprint_step::still_fits": "rust/crates/index-witness/src/footprint/footprint_step.rs",
     "proof::footprint_step::left_band": "rust/crates/index-witness/src/footprint/footprint_step.rs",
     "proof::footprint_step::rechecks": "rust/crates/index-witness/src/footprint/footprint_step.rs",
-    "proof::merge_step::suffix_from": "rust/crates/typed/src/ordered_merge/merge_step.rs",
-    "proof::merge_step::offered": "rust/crates/typed/src/ordered_merge/merge_step.rs",
-    "proof::merge_step::head_seat": "rust/crates/typed/src/ordered_merge/merge_step.rs",
-    "proof::merge_step::position_of": "rust/crates/typed/src/ordered_merge/merge_step.rs",
-    "proof::merge_step::range_of": "rust/crates/typed/src/ordered_merge/merge_step.rs",
-    "proof::merge_step::has_candidate": "rust/crates/typed/src/ordered_merge/merge_step.rs",
-    "proof::merge_step::entry_count": "rust/crates/typed/src/ordered_merge/merge_step.rs",
-    "proof::merge_step::is_new_key": "rust/crates/typed/src/ordered_merge/merge_step.rs",
+    "proof::candidate::entry_count": "rust/crates/typed/src/ordered_merge/candidate.rs",
+    "proof::candidate::head_seat": "rust/crates/typed/src/ordered_merge/candidate.rs",
+    "proof::candidate::offered": "rust/crates/typed/src/ordered_merge/candidate.rs",
+    "proof::candidate::position_of": "rust/crates/typed/src/ordered_merge/candidate.rs",
+    "proof::candidate::range_of": "rust/crates/typed/src/ordered_merge/candidate.rs",
+    "proof::candidate::suffix": "rust/crates/typed/src/ordered_merge/candidate.rs",
+    "proof::candidate::first_of_key": "rust/crates/typed/src/ordered_merge/candidate.rs",
+    "proof::candidate::tied": "rust/crates/typed/src/ordered_merge/candidate.rs",
+    "proof::laws::a_candidate_and_its_source_exist_together": "verification/verus/w21_c08_steps/laws.rs",
     "proof::release_step::holds_any": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
     "proof::release_step::covering_statement": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
     "proof::equality_step::exact_scalar": "rust/crates/plan/src/rules/equalities/equality_step.rs",
@@ -74,6 +75,31 @@
     "proof::laws::an_equation_names_both_columns": "verification/verus/w21_c08_steps/laws.rs"
   },
   "controls": {
+    "ordered_range_ends_in_corruption": {
+      "defect": "An exhausted range is mistaken for a short index key.",
+      "mutate": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "find": "None => Ok(None),", "replace": "None => Err(ShortKey),"}],
+      "expect": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "function": "offered", "category": "postcondition not satisfied"}]
+    },
+    "ordered_head_exchanges_bytes": {
+      "defect": "The heap stores the place as the ordered suffix.",
+      "mutate": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "find": "    (suffix, place, range)\n", "replace": "    (place, suffix, range)\n"}],
+      "expect": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "function": "head_seat", "category": "postcondition not satisfied"}]
+    },
+    "ordered_head_projects_place_first": {
+      "defect": "The emitted position reverses its place and suffix.",
+      "mutate": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "find": "Some((suffix, place, _)) => Some((suffix, place))", "replace": "Some((suffix, place, _)) => Some((place, suffix))"}],
+      "expect": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "function": "position_of", "category": "postcondition not satisfied"}]
+    },
+    "ordered_head_advances_range_zero": {
+      "defect": "Each tie advances range zero instead of the range that supplied the entry.",
+      "mutate": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "find": "Some((_, _, range)) => Some(range)", "replace": "Some((_, _, range)) => Some(0)"}],
+      "expect": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "function": "range_of", "category": "postcondition not satisfied"}]
+    },
+    "ordered_row_drops_first_entry": {
+      "defect": "The row count omits the first entry.",
+      "mutate": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "find": "{ 1 + ties }", "replace": "{ ties }"}],
+      "expect": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "function": "entry_count", "category": "postcondition not satisfied"}]
+    },
     "w21_reply_unsigned_time": {
       "defect": "Unsigned evidence admits a timestamp with no sealed frame.",
       "mutate": [{"file": "rust/crates/adapter-api/src/evidence/reply_step.rs", "find": "(None, None) if !commit && !timed =>", "replace": "(None, None) if !commit =>"}],
