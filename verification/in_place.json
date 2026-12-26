@@ -86441,6 +86441,8 @@
         "rtdb_sql::control::control_step::starts_transaction": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::value_admitted": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::zone_of": "rust/crates/sql/src/control_step.rs",
+        "rtdb_sql::expression::call_step::builtin_form": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::expression::call_step::range_arguments": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::scalar_inputs": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::bind_argument": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::default_space": "rust/crates/sql/src/expression/call_step.rs",
@@ -87253,6 +87255,18 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "if aggregate { WindowModifiers::UnsupportedCall }",
           "replace": "if !aggregate { WindowModifiers::UnsupportedCall }"
+        },
+        "sql_setting_skips_builtin": {
+          "function": "rtdb_sql::expression::call_step::builtin_form",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "B::Coalesce => BuiltinForm::Coalesce,",
+          "replace": "B::Coalesce => BuiltinForm::Setting,"
+        },
+        "sql_reverses_range_bounds": {
+          "function": "rtdb_sql::expression::call_step::range_arguments",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "    args.push(lower);\n    args.push(upper);",
+          "replace": "    args.push(upper);\n    args.push(lower);"
         },
         "sql_allows_untyped_bins": {
           "function": "rtdb_sql::expression::call_step::scalar_inputs",

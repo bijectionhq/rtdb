@@ -28436,6 +28436,7 @@ rust/crates/sql/src/expression.rs	between	shell	thin SQL planner/AST shell deleg
 rust/crates/sql/src/expression.rs	binary_operator	shell	Converts the absence of a direct plan_operator into the binder's grammar diagnostic.
 rust/crates/sql/src/expression.rs	bind_subquery	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	builtin	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	builtin_value	shell	Dispatches builtin_form to plan constructors and validated calls. Maps SQL string coercion over CONCAT parts, passes MOD operands through arithmetic_operands and supplies the period accessors to range_arguments before the optional origin.
 rust/crates/sql/src/expression.rs	call	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	cast_comparison_literal	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	cast_target	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step

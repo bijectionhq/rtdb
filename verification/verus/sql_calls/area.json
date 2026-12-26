@@ -16,6 +16,8 @@
   ],
   "required_functions": {
     "proof::call_id::window_signatures": "rust/crates/lang/src/call_id.rs",
+    "proof::call_step::builtin_form": "rust/crates/sql/src/expression/call_step.rs",
+    "proof::call_step::range_arguments": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::scalar_inputs": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::bind_argument": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::default_space": "rust/crates/sql/src/expression/call_step.rs",
@@ -34,6 +36,16 @@
     "proof::scalar_id::ScalarId::is_bitwise": "rust/crates/lang/src/scalar_id.rs"
   },
   "controls": {
+    "sql_setting_skips_builtin": {
+      "defect": "A setting bypasses special COALESCE binding.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/call_step.rs","find":"B::Coalesce => BuiltinForm::Coalesce,","replace":"B::Coalesce => BuiltinForm::Setting,"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/call_step.rs","function":"builtin_form","category":"postcondition not satisfied"}]
+    },
+    "sql_reverses_range_bounds": {
+      "defect": "The upper period bound becomes the lower RANGE_BINS operand.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/call_step.rs","find":"    args.push(lower);\n    args.push(upper);","replace":"    args.push(upper);\n    args.push(lower);"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/call_step.rs","function":"range_arguments","category":"postcondition not satisfied"}]
+    },
     "sql_allows_untyped_bins": {
       "defect": "An invalid temporal stride reaches argument binding.",
       "mutate": [{"file":"rust/crates/sql/src/expression/call_step.rs","find":"if !interval && matches!(id, Some(B::DateBin | B::RangeBins))","replace":"if !interval && matches!(id, Some(B::DateBin))"}],

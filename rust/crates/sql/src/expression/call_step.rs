@@ -94,6 +94,59 @@ pub(super) enum ScalarInputs {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum BindArgument { RegexpLiteral, TruncationField, Expression }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum BuiltinForm { Concat, Coalesce, Mod, Nullif, Overlaps, RangeBins, Setting, Function }
+
+/// Special SQL forms take precedence even when a setting is collecting effect metadata.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Concat <==> id is Concat,
+    out is Coalesce <==> id is Coalesce,
+    out is Mod <==> id is Mod,
+    out is Nullif <==> id is Nullif,
+    out is Overlaps <==> id is PeriodOverlaps,
+    out is RangeBins <==> id is RangeBins,
+    out is Setting ==> metadata,
+    out is Function ==> !metadata,
+))]
+pub(super) fn builtin_form(id: B, metadata: bool) -> BuiltinForm {
+    match id {
+        B::Concat => BuiltinForm::Concat,
+        B::Coalesce => BuiltinForm::Coalesce,
+        B::Mod => BuiltinForm::Mod,
+        B::Nullif => BuiltinForm::Nullif,
+        B::PeriodOverlaps => BuiltinForm::Overlaps,
+        B::RangeBins => BuiltinForm::RangeBins,
+        _ if metadata => BuiltinForm::Setting,
+        _ => BuiltinForm::Function,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@.len() >= 3 && out@[0] == stride && out@[1] == lower && out@[2] == upper,
+    origin is None ==> out@.len() == 3,
+    origin matches Some(start) ==> out@.len() == 4 && out@[3] == start,
+))]
+pub(super) fn range_arguments<T>(stride: T, lower: T, upper: T, origin: Option<T>) -> Vec<T> {
+    let mut args = Vec::new();
+    args.push(stride);
+    args.push(lower);
+    args.push(upper);
+    if let Some(start) = origin { args.push(start); }
+    args
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn special_calls_precede_settings_and_range_origins_follow_both_bounds() {
+    assert_eq!(builtin_form(B::Coalesce, true), BuiltinForm::Coalesce);
+    assert_eq!(builtin_form(B::PeriodOverlaps, true), BuiltinForm::Overlaps);
+    assert_eq!(builtin_form(B::Format, true), BuiltinForm::Setting);
+    assert_eq!(builtin_form(B::Format, false), BuiltinForm::Function);
+    assert_eq!(range_arguments(7, 4, 8, None), [7, 4, 8]);
+    assert_eq!(range_arguments(7, 4, 8, Some(1)), [7, 4, 8, 1]);
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 

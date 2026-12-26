@@ -605,47 +605,7 @@ impl ExpressionBinder<'_, '_> {
                         }
                     }
                     ScalarName::Series(series) => self.series(series, bound_args)?,
-                    ScalarName::Builtin(id) => match id {
-                        B::Concat => {
-                            let parts = bound_args
-                                .into_iter()
-                                .map(|arg| {
-                                    Ok(Expr::Coalesce(vec![
-                                        call(B::SqlStr, vec![arg])?,
-                                        Expr::Literal(Value::Utf8(String::new())),
-                                    ]))
-                                })
-                                .collect::<Result<Vec<_>>>()?;
-                            match <[Expr; 1]>::try_from(parts) {
-                                Ok([only]) => only,
-                                Err(parts) => call(id, parts)?,
-                            }
-                        }
-                        B::Coalesce => Expr::Coalesce(bound_args),
-                        B::Mod => match <[Expr; 2]>::try_from(bound_args) {
-                            Ok([left, right]) => { let (left, right) = arithmetic_operands(left, right)?; call(id, vec![left, right])? }
-                            Err(args) => call(id, args)?,
-                        },
-                        B::Nullif => nullif(bound_args)?,
-                        B::PeriodOverlaps => crate::period::overlaps(bound_args)?,
-                        B::RangeBins => {
-                            let mut iter = bound_args.into_iter();
-                            let (Some(stride), Some(period)) = (iter.next(), iter.next()) else {
-                                return Err(error("RANGE_BINS requires a stride and a period"));
-                            };
-                            let mut lowered = vec![
-                                stride,
-                                call(B::Lower, vec![period.clone()])?,
-                                call(B::Upper, vec![period])?,
-                            ];
-                            if let Some(origin) = iter.next() {
-                                lowered.push(origin);
-                            }
-                            call(id, lowered)?
-                        }
-                        _ if self.setting_metadata => setting_call(sql_rule(id), bound_args)?,
-                        _ => call(sql_rule(id), bound_args)?,
-                    },
+                    ScalarName::Builtin(id) => self.builtin_value(id, bound_args)?,
                 }
             }
             ast::ExprKind::Extract { field, expr } => {
@@ -748,6 +708,45 @@ impl ExpressionBinder<'_, '_> {
             ast::ExprKind::Tuple(_) => return Err(grammar_rejected("Row tuple expression")),
         };
         rtdb_plan::bind_clock_timezone(bound, self.state.cast_timezone)
+    }
+
+    fn builtin_value(&self, id: B, args: Vec<Expr>) -> Result<Expr> {
+        use call_step::BuiltinForm;
+        match call_step::builtin_form(id, self.setting_metadata) {
+            BuiltinForm::Concat => {
+                let parts = args.into_iter().map(|arg| {
+                    Ok(Expr::Coalesce(vec![
+                        call(B::SqlStr, vec![arg])?,
+                        Expr::Literal(Value::Utf8(String::new())),
+                    ]))
+                }).collect::<Result<Vec<_>>>()?;
+                match <[Expr; 1]>::try_from(parts) {
+                    Ok([only]) => Ok(only),
+                    Err(parts) => call(id, parts),
+                }
+            }
+            BuiltinForm::Coalesce => Ok(Expr::Coalesce(args)),
+            BuiltinForm::Mod => match <[Expr; 2]>::try_from(args) {
+                Ok([left, right]) => {
+                    let (left, right) = arithmetic_operands(left, right)?;
+                    call(id, vec![left, right])
+                }
+                Err(args) => call(id, args),
+            },
+            BuiltinForm::Nullif => nullif(args),
+            BuiltinForm::Overlaps => crate::period::overlaps(args),
+            BuiltinForm::RangeBins => {
+                let mut args = args.into_iter();
+                let (Some(stride), Some(period)) = (args.next(), args.next()) else {
+                    return Err(error("RANGE_BINS requires a stride and a period"));
+                };
+                let lower = call(B::Lower, vec![period.clone()])?;
+                let upper = call(B::Upper, vec![period])?;
+                call(id, call_step::range_arguments(stride, lower, upper, args.next()))
+            }
+            BuiltinForm::Setting => setting_call(sql_rule(id), args),
+            BuiltinForm::Function => call(sql_rule(id), args),
+        }
     }
 
     fn series(&self, series: Series, mut args: Vec<Expr>) -> Result<Expr> {
