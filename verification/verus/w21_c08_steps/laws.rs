@@ -1,11 +1,36 @@
 //! What the steps of the six production callers give together.
 
-use crate::{equality_step, footprint_step, visibility_step};
+use crate::{equality_step, footprint_step, reply_step, visibility_step};
 use vstd::prelude::*;
 
 verus! {
 
+/// An unsigned erased answer can carry neither half of a signed frame nor ancillary commit evidence.
+fn an_unsigned_answer_lost_nothing<S, F>(
+    position: u64, seal: Option<S>, frame: Option<F>, committed: bool, timed: bool,
+) -> (out: reply_step::ErasedForm<S, F>)
+    ensures
+        out is Unsigned <==> (position > 0 && seal is None && frame is None && !committed && !timed),
+        out is Malformed <==> (position == 0 || (
+            (seal is None || frame is None) && (seal is Some || frame is Some || committed || timed)
+        )),
+        out matches reply_step::ErasedForm::Open(s, f) ==> seal == Some(s) && frame == Some(f),
+{
+    reply_step::erased_form(position, seal, frame, committed, timed)
+}
 
+/// A claim of no append can never turn an uncertain refusal into a definite one.
+fn a_settled_refusal_does_not_speak_of_appends(
+    recorded: bool, reason: bool, effect: i32, nothing: bool,
+) -> (out: reply_step::Refusal)
+    ensures
+        out is NotApplied <==> (!recorded && reason && effect == 1 && !nothing),
+        out is NothingAppended <==> (!recorded && reason && effect == 2 && nothing),
+        out is MayHaveApplied <==> (!recorded && reason && effect == 2 && !nothing),
+        nothing && effect == 1 ==> out is Malformed,
+{
+    reply_step::unrecorded_refusal(recorded, reason, effect, nothing)
+}
 
 /// A cut that misses no floor misses none that is lower, and neither does a later cut.
 proof fn a_held_floor_stays_held<F>(position: u64, later: u64, least: u64, lower: u64, at: F)

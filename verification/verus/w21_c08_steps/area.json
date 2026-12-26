@@ -16,16 +16,16 @@
     "silent"
   ],
   "required_functions": {
-    "proof::reply_step::in_scope": "rust/crates/adapter-api/src/evidence/reply/reply_step.rs",
-    "proof::reply_step::class_agrees": "rust/crates/adapter-api/src/evidence/reply/reply_step.rs",
-    "proof::reply_step::seal_is_whole": "rust/crates/adapter-api/src/evidence/reply/reply_step.rs",
-    "proof::reply_step::birth_form_agrees": "rust/crates/adapter-api/src/evidence/reply/reply_step.rs",
-    "proof::reply_step::names_erasure": "rust/crates/adapter-api/src/evidence/reply/reply_step.rs",
-    "proof::reply_step::is_decided_at": "rust/crates/adapter-api/src/evidence/reply/reply_step.rs",
-    "proof::reply_step::erased_form": "rust/crates/adapter-api/src/evidence/reply/reply_step.rs",
-    "proof::reply_step::claims_no_record": "rust/crates/adapter-api/src/evidence/reply/reply_step.rs",
-    "proof::reply_step::told_effect": "rust/crates/adapter-api/src/evidence/reply/reply_step.rs",
-    "proof::reply_step::is_fence_answer": "rust/crates/adapter-api/src/evidence/reply/reply_step.rs",
+    "proof::reply_step::is_in_scope": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::class_matches": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::seal_is_whole": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::birth_form_matches": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::names_any": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::is_decided_at": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::erased_form": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::is_unrecorded": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::unrecorded_refusal": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::is_fence_answer": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "proof::visibility_step::missed_floor": "rust/crates/database/src/visibility/visibility_step.rs",
     "proof::visibility_step::undone_floor": "rust/crates/database/src/visibility/visibility_step.rs",
     "proof::visibility_step::reply_basis": "rust/crates/database/src/visibility/visibility_step.rs",
@@ -74,6 +74,16 @@
     "proof::laws::an_equation_names_both_columns": "verification/verus/w21_c08_steps/laws.rs"
   },
   "controls": {
+    "w21_reply_unsigned_time": {
+      "defect": "Unsigned evidence admits a timestamp with no sealed frame.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/reply_step.rs", "find": "(None, None) if !commit && !timed =>", "replace": "(None, None) if !commit =>"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/reply_step.rs", "function": "erased_form", "category": "postcondition not satisfied"}]
+    },
+    "w21_reply_effect_tags": {
+      "defect": "The reader and its local specification both decode tag three as a definite refusal.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/reply_step.rs", "find": "const NOT_APPLIED: i32 = 1;", "replace": "const NOT_APPLIED: i32 = 3;"}],
+      "expect": [{"file": "verification/verus/w21_c08_steps/laws.rs", "function": "a_settled_refusal_does_not_speak_of_appends", "category": "postcondition not satisfied"}]
+    },
     "w21_c08_visibility_missed_floor": {
       "defect": "Refuses the cut that stands at its floor.",
       "mutate": [
