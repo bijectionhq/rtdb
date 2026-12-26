@@ -32360,9 +32360,9 @@ rust/crates/typed/src/judge.rs	select_maintenance_writes	shell	thin judge shell 
 rust/crates/typed/src/judge.rs	selected	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed/src/judge.rs	slice	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed/src/judge.rs	slices	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed/src/judge.rs	stage	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed/src/judge.rs	stage_begun_records	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed/src/judge.rs	stage_stop_refusal	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	stage	shell	Deduplicates projected and bound index names in first occurrence order, passes lease ownership and liveness to renewal and applies its ordered fates, seeds and additions.
+rust/crates/typed/src/judge.rs	stage_begun_records	shell	Projects the first live matching stage or the first expired match, missing bound columns and any committed seed for each named index.
+rust/crates/typed/src/judge.rs	stage_stop_refusal	shell	Maps the stopping stage to its owner's refusal or the missing column to an incompatible definition at the submitted mutation.
 rust/crates/typed/src/judge.rs	stated_label	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed/src/judge.rs	stated_unique_label	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed/src/judge.rs	stored	shell	thin judge shell over verified decision_step and judge submodules

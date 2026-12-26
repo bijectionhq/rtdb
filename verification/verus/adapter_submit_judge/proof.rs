@@ -3,6 +3,9 @@
 #[path = "../../../rust/crates/typed/src/judge/judge_step.rs"]
 mod production;
 
+#[path = "../../../rust/crates/typed/src/judge/staging.rs"]
+mod staging;
+
 #[path = "../../../rust/crates/typed/src/filter/instants.rs"]
 mod instants;
 

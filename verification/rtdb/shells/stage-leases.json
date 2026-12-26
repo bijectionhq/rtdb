@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/typed/src/judge.rs"],
+      "require": {
+        "index preparation prefers the live holder and reads the seed for that bound": "let named = \\|live: bool\\| committed\\.staged\\.iter\\(\\)\\s*\\.position\\(\\|held\\| held\\.index\\.name == index\\.name && \\(!live \\|\\| stage_live_at\\(time, held\\.expires_at_micros\\)\\)\\);\\s*staging::Begun \\{\\s*stage: named\\(true\\)\\.or_else\\(\\|\\| named\\(false\\)\\),[\\s\\S]*?seeded: committed\\.seeded\\(&index\\.name, bound\\),",
+        "renewal sees lease ownership and liveness at this preparation and the actual committed definition": "let held: Vec<_> = committed\\.staged\\.iter\\(\\)\\.map\\(\\|held\\| staging::HeldStage \\{\\s*own: held\\.owner == lease\\.owner, live: stage_live_at\\(time, held\\.expires_at_micros\\),\\s*\\}\\)\\.collect\\(\\);\\s*let records = stage_begun_records\\(committed, target, &indexes, time\\);[\\s\\S]*?let plan = staging::renewal\\(target == &committed\\.def, &held, &records, position\\.0\\)\\s*\\.map_err\\(\\|\\(_, stop\\)\\| stage_stop_refusal\\(committed, target, mutation, stop\\)\\)\\?;",
+        "held index stages keep their order and new stages follow with their own seeds": "for \\(held, fate\\) in committed\\.staged\\.iter\\(\\)\\.zip\\(&plan\\.fates\\) \\{\\s*match fate \\{\\s*staging::Fate::Stays => staged\\.push\\(held\\.clone\\(\\)\\),\\s*staging::Fate::Withdrawn => \\{\\}\\s*staging::Fate::Renewed\\(at\\) => staged\\.push\\(renew_staged_index\\(committed, target, lease, &indexes, &plan\\.seeds, \\*at\\)\\?\\),\\s*\\}\\s*\\}\\s*for at in &plan\\.added \\{ staged\\.push\\(renew_staged_index\\(committed, target, lease, &indexes, &plan\\.seeds, \\*at\\)\\?\\); \\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/writer/src/pipeline/writer.rs",
         "rust/crates/writer/src/pipeline/writer/publication.rs"

@@ -4838,6 +4838,21 @@ class TransactionShellTests(ShellCase):
         self.check_rejected_replacements(shell, law, " || !row.units.iter().all(|unit| key(unit))", ("",))
         self.check_rejected_replacements(shell, law, " || held_image(&row) != image", ("",))
 
+    def test_index_preparation_honors_the_selected_stage_and_every_ordered_fate(self):
+        holder = "index preparation prefers the live holder and reads the seed for that bound"
+        request = "renewal sees lease ownership and liveness at this preparation and the actual committed definition"
+        apply = "held index stages keep their order and new stages follow with their own seeds"
+        for law, original, mutant in (
+            (holder, "named(true).or_else(|| named(false))", "named(false)"),
+            (holder, "seeded: committed.seeded(&index.name, bound)", "seeded: None"),
+            (request, "own: held.owner == lease.owner", "own: true"),
+            (request, "live: stage_live_at(time, held.expires_at_micros)", "live: false"),
+            (request, "staging::renewal(target == &committed.def,", "staging::renewal(true,"),
+            (apply, "staging::Fate::Stays => staged.push(held.clone()),", "staging::Fate::Stays => {}"),
+            (apply, "for at in &plan.added", "for at in plan.added.iter().rev()"),
+        ):
+            self.check_rejected_replacements("stage-leases", law, original, (mutant,))
+
     def test_the_sweep_keeps_every_entry_of_each_table_and_key_run(self):
         law = "each table and key run selects its complete original range for the sweep"
         for original, mutant in (

@@ -30,6 +30,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::staging::stop": "rust/crates/typed/src/judge/staging.rs",
+    "proof::staging::renewal": "rust/crates/typed/src/judge/staging.rs",
     "proof::production::counter_expiry": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::laws::condition_expiry_uses_the_opening": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::production::image_in_window": "rust/crates/typed/src/judge/judge_step.rs",
@@ -217,6 +219,32 @@
     "proof::laws::copies_agree": "verification/verus/adapter_submit_judge/laws.rs"
   },
   "controls": {
+    "a_lapsed_stage_blocks_renewal": {
+      "defect": "A foreign stage still vetoes a new index after its lease ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/staging.rs",
+          "find": "if found.live && !found.own {",
+          "replace": "if !found.own {"
+        }
+      ],
+      "expect": [
+        { "file": "rust/crates/typed/src/judge/staging.rs", "function": "stop", "category": "postcondition not satisfied" }
+      ]
+    },
+    "a_renewal_discards_the_seed_plan": {
+      "defect": "The caller gets the stage fates but loses the initial count position for every index.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/staging.rs",
+          "find": "Ok(Renewal { fates, seeds, added })",
+          "replace": "Ok(Renewal { fates, seeds: Vec::new(), added })"
+        }
+      ],
+      "expect": [
+        { "file": "rust/crates/typed/src/judge/staging.rs", "function": "renewal", "category": "postcondition not satisfied" }
+      ]
+    },
     "registry_forgets_the_basis": {
       "defect": "The registry is read at the predecessor for an unchanged guard.",
       "mutate": [{"file": "rust/crates/typed/src/judge/guard_reads.rs", "find": "Claim::Unchanged { since } => Some(since),\n    }\n}\n\n/// `present`", "replace": "Claim::Unchanged { since: _ } => None,\n    }\n}\n\n/// `present`"}],

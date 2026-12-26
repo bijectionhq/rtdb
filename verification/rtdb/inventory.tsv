@@ -7614,6 +7614,7 @@ rust/crates/typed/src/judge/removals.rs	w25_c01_steps	verus	keep	r-w1-core	W25-C
 rust/crates/typed/src/judge/replaced.rs	valid_selection	verus	keep	r-w1-core	Every overlapping version needs a writable label for a delete and only live overlapping versions for a put or retract	design	active
 rust/crates/typed/src/judge/row_history.rs	change_images	verus	keep	r-w4-query	CHANGE-IMAGES-5: of the versions read of a row, every slice that the basis and the head do not share is handed over with its own version's payload: RTDB.Transaction.StoredHistory	design	active
 rust/crates/typed/src/judge/stage_rights.rs	valid_selection	verus	keep	r-w1-core	Staging asks about every version when the edit has no valid interval	inferred	active
+rust/crates/typed/src/judge/staging.rs	adapter_submit_judge	verus	keep	r-w1-core	Index preparation respects foreign leases, reports the first refusal and preserves seed and insertion order when renewing stages	design	active
 rust/crates/typed/src/judge/sweep_page.rs	ranked_window	verus	keep	r-w1-core	The three-key order law keeps every run nonempty and the starts distinct on an ordered sweep page	design	active
 rust/crates/typed/src/judge/told.rs	named_keys	verus	keep	r-w1-core	A batch remembers each deadline end under its table, row and role and agrees with the write history	design	active
 rust/crates/typed/src/judge/unchanged.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge the verdict of an unchanged guard, which asks each version its own question: RTDB.Transaction.GuardAnswers.Judged	design	active

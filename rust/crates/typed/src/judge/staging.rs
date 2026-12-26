@@ -101,7 +101,8 @@ pub(super) open spec fn seed_of(begun: Begun, position: u64) -> Option<u64> {
 /// What becomes of a stage, given the first `n` begun indexes.
 pub(super) open spec fn is_fate(withdraws: bool, held: Seq<HeldStage>, begun: Seq<Begun>, n: int, stage: int, fate: Fate) -> bool {
     match fate {
-        Fate::Renewed(by) => by < n && names(begun[by as int], stage),
+        Fate::Renewed(by) => by < n && names(begun[by as int], stage)
+            && forall|later: int| by < later < n ==> !#[trigger] names(begun[later], stage),
         Fate::Withdrawn => withdraws && held[stage].own && forall|i: int| 0 <= i < n ==> !#[trigger] names(begun[i], stage),
         Fate::Stays => !(withdraws && held[stage].own) && forall|i: int| 0 <= i < n ==> !#[trigger] names(begun[i], stage),
     }
@@ -227,7 +228,6 @@ mod tests {
     const OTHER: HeldStage = HeldStage { own: false, live: true };
     const LAPSED: HeldStage = HeldStage { own: false, live: false };
 
-    /// Unrun.
     #[test]
     fn a_stage_is_renewed_by_its_owner_or_after_its_lease_and_every_other_stays() {
         let begun = |stage| Begun { stage, count: None };
@@ -236,13 +236,19 @@ mod tests {
         assert_eq!((plan.added, plan.seeds), (vec![1], vec![None, None, None]));
         assert_eq!(renewal(false, &[OWN, OTHER], &[begun(Some(0)), begun(Some(1))], 7), Err((1, StageStop::Held { stage: 1 })));
         assert_eq!(renewal(true, &[OTHER, OWN], &[], 7).unwrap().fates, [Fate::Stays, Fate::Withdrawn]);
+        let repeated = renewal(true, &[OWN], &[begun(Some(0)), begun(None), begun(Some(0))], 7).unwrap();
+        assert_eq!(repeated.fates, [Fate::Renewed(2)]);
+        assert_eq!(repeated.added, [1]);
     }
 
-    /// Unrun.
     #[test]
     fn a_bound_counts_on_from_its_seed_and_not_before_its_columns_stand() {
         let count = |lacks_column, seeded| Begun { stage: None, count: Some(Count { lacks_column, seeded }) };
         assert_eq!(renewal(false, &[], &[count(false, Some(3)), count(false, None)], 7).unwrap().seeds, [Some(3), Some(7)]);
         assert_eq!(renewal(false, &[], &[count(true, Some(3))], 7), Err((0, StageStop::LacksColumn)));
+        let blocked = Begun { stage: Some(0), ..count(true, None) };
+        assert_eq!(renewal(true, &[OTHER], &[blocked], 7), Err((0, StageStop::Held { stage: 0 })));
+        assert_eq!(renewal(true, &[LAPSED], &[blocked], 7), Err((0, StageStop::LacksColumn)));
+        assert_eq!(renewal(false, &[OTHER], &[count(true, None), blocked], 7), Err((0, StageStop::LacksColumn)));
     }
 }
