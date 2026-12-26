@@ -101457,6 +101457,7 @@
         "rtdb_typed_memory::memory::family_step::fresh_member": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::head_edit": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::increasing_heads": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::last_visible": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::live_ancestor": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::observed_at": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::restore_target": "rust/crates/typed-memory/src/memory/family_step.rs",
@@ -101471,6 +101472,7 @@
         "rtdb_typed_memory::memory::family_step::split_shape": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::successor": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::terminal_hold": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::visible_turn": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::memory_step::admits_feed_transition": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::before_drop_first_version": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::check_series_feed": "rust/crates/typed-memory/src/memory/memory_step.rs",
@@ -101898,6 +101900,18 @@
           "file": "rust/crates/typed-memory/src/memory/family_step.rs",
           "find": "Some(last + 1)",
           "replace": "Some(last)"
+        },
+        "family_excludes_intake_turn": {
+          "function": "rtdb_typed_memory::memory::family_step::visible_turn",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "    intake >= observed\n}",
+          "replace": "    intake > observed\n}"
+        },
+        "family_returns_future_turn": {
+          "function": "rtdb_typed_memory::memory::family_step::last_visible",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "Some(visible - 1)",
+          "replace": "Some(visible)"
         },
         "family_forgets_terminal_hold": {
           "function": "rtdb_typed_memory::memory::family_step::retirement_base",

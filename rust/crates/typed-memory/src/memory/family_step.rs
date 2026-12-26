@@ -126,6 +126,7 @@ pub(super) fn head_edit(last: u64, previous: u64, epoch: u64, head: u64, floor: 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (earlier < later && old_head < new_head),
 ))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.headEdge
 pub(super) fn increasing_heads(earlier: u64, old_head: u64, later: u64, new_head: u64) -> bool {
     earlier < later && old_head < new_head
 }
@@ -133,8 +134,24 @@ pub(super) fn increasing_heads(earlier: u64, old_head: u64, later: u64, new_head
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (position < floor),
 ))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.expiredHead
 pub(super) fn retired_head(position: u64, floor: u64) -> bool {
     position < floor
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (observed <= intake)))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.visibleTurn
+pub(super) fn visible_turn(observed: u64, intake: u64) -> bool {
+    intake >= observed
+}
+
+/// The partition point is the first later turn, possibly past the last entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == (visible > 0),
+    out matches Some(index) ==> index as int + 1 == visible && index < visible,
+))]
+pub(super) fn last_visible(visible: usize) -> Option<usize> {
+    if visible == 0 { None } else { Some(visible - 1) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

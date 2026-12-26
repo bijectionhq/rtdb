@@ -3,6 +3,23 @@ import RTDB.Read.FamilyIntake
 
 namespace RTDB.Link.family_member
 
+theorem link_increasing_heads (earlier first later second : Nat) :
+    increasing_heads earlier first later second ↔ RTDB.Read.FamilyIntake.headEdge earlier first later second := by
+  rfl
+
+theorem link_retired_head (position floor : Nat) :
+    retired_head position floor ↔ RTDB.Read.FamilyIntake.expiredHead position floor := by
+  rfl
+
+theorem link_visible_turn (observed intake : Nat) :
+    visible_turn observed intake ↔ RTDB.Read.FamilyIntake.visibleTurn observed intake := by
+  rfl
+
+#print axioms link_increasing_heads
+#print axioms link_retired_head
+#print axioms link_visible_turn
+#print axioms RTDB.Read.FamilyIntake.intake_and_trim_are_prefixes
+
 theorem link_retirement_base (dropped : Int) (hold : Option Int) :
     retirement_base dropped hold = RTDB.Read.FamilyIntake.retirementBase dropped hold := by
   cases hold with

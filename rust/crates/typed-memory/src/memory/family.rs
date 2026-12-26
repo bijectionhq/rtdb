@@ -102,8 +102,8 @@ impl Families {
 
     pub fn head_at(&self, id: Id, intake: u64) -> Option<u64> {
         let member = self.members.get(&id)?;
-        let index = member.heads.partition_point(|(epoch, _)| *epoch <= intake).checked_sub(1)?;
-        Some(member.heads.get(index)?.1)
+        let visible = member.heads.partition_point(|(epoch, _)| family_step::visible_turn(*epoch, intake));
+        Some(member.heads.get(family_step::last_visible(visible)?)?.1)
     }
 
     /// Check capacity before any irreversible mutation (including child registration).
@@ -472,6 +472,25 @@ impl Families {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn intake_includes_its_own_turn_and_trimming_keeps_the_floor() {
+        let (root, peer) = ([1; 16], [2; 16]);
+        let mut directory = Families::default();
+        directory.begin().unwrap().birth(root, None, 2).unwrap();
+        directory.begin().unwrap().birth(peer, Some(root), 3).unwrap();
+        directory.begin().unwrap().observe(root, 4, 0).unwrap();
+        directory.begin().unwrap().observe(root, 9, 0).unwrap();
+        assert_eq!(directory.head_at(root, 0), None);
+        assert_eq!(directory.head_at(root, 1), Some(2));
+        assert_eq!(directory.head_at(root, 2), Some(2));
+        assert_eq!(directory.head_at(root, 3), Some(4));
+        directory.trim(root, 4).unwrap();
+        assert_eq!(directory.head_at(root, 2), None);
+        assert_eq!(directory.head_at(root, 3), Some(4));
+        assert_eq!(directory.head_at(root, 4), Some(9));
+        assert_eq!(directory.head_at(root, u64::MAX), Some(9));
+    }
 
     #[test]
     fn terminal_retention_preserves_submicrosecond_holds_and_checks_both_ranges() {

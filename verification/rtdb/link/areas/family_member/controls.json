@@ -1,5 +1,26 @@
 [
   {
+    "name": "repeated_epoch_on_reopen",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "out == (earlier < later && old_head < new_head)",
+    "replace": "out == (earlier <= later && old_head < new_head)",
+    "theorem": "link_increasing_heads"
+  },
+  {
+    "name": "expire_exact_floor",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "out == (position < floor)",
+    "replace": "out == (position <= floor)",
+    "theorem": "link_retired_head"
+  },
+  {
+    "name": "hide_exact_intake",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "out == (observed <= intake)",
+    "replace": "out == (observed < intake)",
+    "theorem": "link_visible_turn"
+  },
+  {
     "name": "erase_at_earlier_stamp",
     "file": "rust/crates/typed-memory/src/memory/family_step.rs",
     "find": "Some(bound) => if bound > dropped { bound } else { dropped }",

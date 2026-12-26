@@ -2,6 +2,24 @@ import Std
 
 namespace RTDB.Read.FamilyIntake
 
+def headEdge (earlier first later second : Nat) : Prop := earlier < later ∧ first < second
+
+def expiredHead (position floor : Nat) : Prop := position < floor
+
+def visibleTurn (observed intake : Nat) : Prop := observed ≤ intake
+
+/-- Increasing histories admit two prefix searches.
+The selected turn can be trimmed only by a floor strictly above its own position. -/
+theorem intake_and_trim_are_prefixes {earlier first later second : Nat}
+    (ordered : headEdge earlier first later second) (intake floor : Nat) :
+    (visibleTurn later intake → visibleTurn earlier intake) ∧
+      (expiredHead second floor → expiredHead first floor) ∧
+      ((visibleTurn earlier intake ∧ ¬visibleTurn later intake ∧ ¬expiredHead first floor) ↔
+        earlier ≤ intake ∧ intake < later ∧ floor ≤ first) := by
+  unfold headEdge at ordered
+  unfold visibleTurn expiredHead
+  omega
+
 def retirementBase (dropped : Int) (hold : Option Int) : Int :=
   max dropped (hold.getD dropped)
 

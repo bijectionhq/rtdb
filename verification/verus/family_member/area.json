@@ -13,6 +13,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::family_step::visible_turn": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::last_visible": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::laws::intake_and_trim_are_prefixes": "verification/verus/family_member/laws.rs",
     "proof::family_step::terminal_hold": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::drop_tick": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::retirement_base": "rust/crates/typed-memory/src/memory/family_step.rs",
@@ -83,6 +86,21 @@
     "proof::member_step::phase_tag": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs"
   },
   "controls": {
+    "exclude_intake_turn": {
+      "defect": "The last observation made at intake disappears.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "    intake >= observed\n}", "replace": "    intake > observed\n}"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "visible_turn", "category": "postcondition not satisfied"}]
+    },
+    "choose_first_later_turn": {
+      "defect": "The partition point itself is used as the retained ceiling.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "Some(visible - 1)", "replace": "Some(visible)"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "last_visible", "category": "postcondition not satisfied"}]
+    },
+    "trim_against_next_position": {
+      "defect": "A selection between turns checks the next position instead of its own floor coverage.",
+      "mutate": [{"file": "verification/verus/family_member/laws.rs", "find": "let old_expired = crate::family_step::retired_head(first, floor);", "replace": "let old_expired = crate::family_step::retired_head(second, floor);"}],
+      "expect": [{"file": "verification/verus/family_member/laws.rs", "function": "intake_and_trim_are_prefixes", "category": "assertion failed"}]
+    },
     "round_submicrosecond_hold_to_absent": {
       "defect": "A positive hold shorter than a microsecond loses its endpoint.",
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "if nanos == 0 { return TerminalHold::Absent; }", "replace": "if nanos < 1000 { return TerminalHold::Absent; }"}],

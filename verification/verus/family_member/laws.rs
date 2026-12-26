@@ -6,6 +6,20 @@ use crate::member_step::{probe_basis, probe_results, probe_shape, read_probe_poi
 
 verus! {
 
+/// Each increasing edge preserves both prefix predicates used by the directory.
+fn intake_and_trim_are_prefixes(earlier: u64, first: u64, later: u64, second: u64, intake: u64, floor: u64) {
+    if crate::family_step::increasing_heads(earlier, first, later, second) {
+        let old_visible = crate::family_step::visible_turn(earlier, intake);
+        let new_visible = crate::family_step::visible_turn(later, intake);
+        let old_expired = crate::family_step::retired_head(first, floor);
+        let new_expired = crate::family_step::retired_head(second, floor);
+        assert(new_visible ==> old_visible);
+        assert(new_expired ==> old_expired);
+        assert((old_visible && !new_visible && !old_expired) ==
+            (earlier <= intake && intake < later && floor <= first));
+    }
+}
+
 /// Retirement itself advances one tick even if a later hold delays erasure.
 fn held_retirement(last: i64, nanos: u128, cap: u64) {
     let hold = crate::family_step::terminal_hold(last, nanos, cap);
