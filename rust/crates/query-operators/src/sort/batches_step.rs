@@ -71,16 +71,17 @@ pub(crate) fn top_k_retained_rows(
 }
 
 /// Whether the direct `TopKHeap` fast path may be constructed for this sort.
+/// Even `Some(0)` requests page preservation before the first batch is counted.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
-        ok <==> (!has_semantic_pages && has_retained_rows && consistent),
+        ok <==> (semantic_page_rows is None && retained_rows is Some && consistent),
 ))]
 pub(crate) fn top_k_heap_eligible(
-    has_semantic_pages: bool,
-    has_retained_rows: bool,
+    semantic_page_rows: Option<usize>,
+    retained_rows: Option<usize>,
     consistent: bool,
 ) -> bool {
-    !has_semantic_pages && has_retained_rows && consistent
+    semantic_page_rows.is_none() && retained_rows.is_some() && consistent
 }
 
 /// Whether the current in-memory sort block must spill before appending the next batch.

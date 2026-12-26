@@ -51,7 +51,11 @@ fn mark_step_invariants_hold(index: usize, probe_width: usize, left: usize, righ
 /// advance ready spill runs without skipping rows, and slice semantic spans within batch bounds.
 fn batches_step_invariants_hold(offset: u64, batch_len: usize, row: usize, rows: usize, limit: usize) {
     let no_top_k = batches_step::top_k_retained_rows(0usize, 100usize, 64usize);
-    let no_heap = batches_step::top_k_heap_eligible(true, true, true);
+    let retained = batches_step::top_k_retained_rows(3usize, 100usize, 64usize);
+    let no_heap = batches_step::top_k_heap_eligible(Some(0usize), retained, true);
+    let ordinary_heap = batches_step::top_k_heap_eligible(None, retained, true);
+    let preserving = batches_step::top_k_heap_eligible(Some(rows), retained, true);
+    assert(ordinary_heap && !preserving);
     let no_spill_mem = batches_step::should_spill_block(true, true, 1000usize, 10usize, false, false, 1000usize, 10usize);
     let no_tail_mem = batches_step::should_spill_tail(true, true, 1000usize, 10usize);
     assert((no_top_k is None) && !no_heap && !no_spill_mem && !no_tail_mem);

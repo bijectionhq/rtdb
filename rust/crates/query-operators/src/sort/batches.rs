@@ -352,8 +352,8 @@ impl BatchSort {
 
     fn init_top_k(&self, limit: usize, retained_rows: Option<usize>, key_types: &KeyTypes) -> Result<Option<TopKHeap>> {
         let eligible = batches_step::top_k_heap_eligible(
-            self.semantic_page_rows.is_none(),
-            retained_rows.is_some(),
+            self.semantic_page_rows,
+            retained_rows,
             orders_consistently(&key_types.values),
         );
         if eligible {
@@ -1535,15 +1535,22 @@ mod bound_tests {
         let schema = Schema::new(vec![key.clone()]).unwrap();
         let order = vec![SortExpr { expr: key.expression(), descending: false, nulls_first: false }];
         let bound = |key| Some(OrderBound::new(OrderKey::Int(key), None, Direction::ASC_NULLS_LAST));
-        for (remaining, expected_polls) in [(None, 3), (bound(3), 3), (bound(4), 1)] {
+        for (remaining, preserve, expected_polls) in [
+            (None, false, 3), (bound(3), false, 3), (bound(4), false, 1), (bound(4), true, 3),
+        ] {
             let polls = Arc::new(AtomicUsize::new(0));
             let pages = Pages {
                 pages: VecDeque::from([(page(&[3, 1, 2], &memory), remaining), (page(&[4, 5], &memory), None)]),
                 remaining: None,
                 polls: Arc::clone(&polls),
             };
-            let mut sort = BatchSort::new(BatchInput::native(Box::new(pages)), schema.clone(), order.clone(), Arc::new(TestWork(Arc::clone(&memory), "UTC")), 1, 3).unwrap();
+            let sort = BatchSort::new(BatchInput::native(Box::new(pages)), schema.clone(), order.clone(), Arc::new(TestWork(Arc::clone(&memory), "UTC")), 1, 3).unwrap();
+            let mut sort = if preserve { sort.preserving_pages() } else { sort };
+            let types = KeyTypes::declared(&sort.plan).unwrap();
+            assert_eq!(sort.init_top_k(3, Some(100), &types).unwrap().is_some(), !preserve);
+            drop(types);
             let result = sort.next_batch().await.unwrap().unwrap();
+            assert_eq!(sort.semantic_page_rows, preserve.then_some(5));
             assert_eq!(result.len, 2);
             assert_eq!(result.columns[0].value(0).unwrap(), Value::I64(2));
             assert_eq!(result.columns[0].value(1).unwrap(), Value::I64(3));

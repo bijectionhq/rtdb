@@ -81059,8 +81059,14 @@
         "w11_batches_top_k_heap_ignores_semantic": {
           "function": "rtdb_query_operators::sort::batches_step::top_k_heap_eligible",
           "file": "rust/crates/query-operators/src/sort/batches_step.rs",
-          "find": "    !has_semantic_pages && has_retained_rows && consistent\n}",
-          "replace": "    has_retained_rows && consistent\n}"
+          "find": "    semantic_page_rows.is_none() && retained_rows.is_some() && consistent\n}",
+          "replace": "    retained_rows.is_some() && consistent\n}"
+        },
+        "w11_batches_top_k_heap_reverses_page_policy": {
+          "function": "rtdb_query_operators::sort::batches_step::top_k_heap_eligible",
+          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "find": "    semantic_page_rows.is_none() && retained_rows.is_some() && consistent\n}",
+          "replace": "    semantic_page_rows.is_some() && retained_rows.is_some() && consistent\n}"
         },
         "w11_mark_batch_reserve_drops_256": {
           "function": "rtdb_query_operators::mark_step::mark_batch_reservation_bytes",

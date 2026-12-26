@@ -17,6 +17,7 @@
 -- Row and Arrow execution resolve statement settings from the bound plan and argument row before constructing the execution context.
 -- Splitting an ordered input into Arrow batches preserves the arrival order of tied Top-K survivors and the multiplicity and order of primitive join matches.
 -- Top-K reuses vacated source slots and charges survivor gathering during compaction and fallback.
+-- A sort that preserves semantic page boundaries reads to the end of its input before emitting its limited prefix, even when a remaining-order bound would let an ordinary Top-K heap stop early.
 -- Primitive joins link null build rows in the reserved ordinal array and follow them only under the join's null equality rule.
 -- SQL execution uses the bound query's settings for that statement, including its clock and system-time cap.
 -- A read that finds a file or a unit of its root gone starts again on the newest root, a bounded number of times, on every protocol, only while none of its answer has been delivered.
