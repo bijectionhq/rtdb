@@ -68617,6 +68617,7 @@
         "rtdb_log::deadline::step::Step::same": "rust/crates/log/src/deadline/step.rs",
         "rtdb_log::deadline::step::Step::to": "rust/crates/log/src/deadline/step.rs",
         "rtdb_log::deadline::step::fires": "rust/crates/log/src/deadline/step.rs",
+        "rtdb_log::end_order::choice::source": "rust/crates/log/src/end_order/choice.rs",
         "rtdb_log::ended::drop_read::DropRead::step": "rust/crates/log/src/ended/drop_read.rs",
         "rtdb_log::ended::drop_read::begin": "rust/crates/log/src/ended/drop_read.rs",
         "rtdb_log::ended::drop_read::judged": "rust/crates/log/src/ended/drop_read.rs",
@@ -69823,6 +69824,12 @@
           "file": "rust/crates/log/src/recovery_history/ship_step.rs",
           "find": "    same_database && id == named && base == named_base && same_members\n",
           "replace": "    same_database && id == named && same_members\n"
+        },
+        "release_references_transposed": {
+          "function": "rtdb_log::end_order::choice::source",
+          "file": "rust/crates/log/src/end_order/choice.rs",
+          "find": "Source::Release { statement, restore, quarantine }",
+          "replace": "Source::Release { statement, restore: quarantine, quarantine: restore }"
         },
         "released_record_at_returns_zero": {
           "function": "rtdb_log::released_record::ReleasedRecord::at",

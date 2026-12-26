@@ -10,6 +10,10 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use crate::head_annex::HeadAnnex;
+use choice::{Holds, Scope, Source};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod choice;
 
 #[derive(Deserialize)]
 struct Selected {
@@ -34,48 +38,17 @@ struct Record {
     holds: Holds,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Holds {
-    Ordered(Statement),
-    Unbound,
-}
-
-#[derive(Deserialize)]
-enum Scope {
-    Ordinary,
-    Quarantined { evidence_digest: [u8; 32] },
-}
-
-#[derive(Deserialize)]
-struct Statement {
-    restore: Option<[u8; 32]>,
-    decision: Decision,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Decision {
-    NoneStands {},
-    Released { statement: [u8; 32] },
-    TargetOnly,
-    ParentEnd {},
-}
-
 /// The order in the `record` that an End selects. `None` for an End that no drop order made.
 pub fn stated_order(record: &[u8]) -> Result<Option<EndOrder>, Refusal> {
     let selected: Selected = serde_json::from_slice(record).map_err(|_| Refusal::Corrupted)?;
     let Some(kept) = selected.evidence.and_then(|evidence| evidence.named) else { return Ok(None) };
     let Named { record, scope } = serde_json::from_str(kept.get()).map_err(|_| Refusal::Corrupted)?;
-    let Holds::Ordered(Statement { restore, decision }) = record.holds else { return Ok(None) };
-    let quarantine = match scope {
-        Scope::Quarantined { evidence_digest } => Some(evidence_digest),
-        Scope::Ordinary => None,
-    };
-    Ok(Some(match decision {
-        Decision::Released { statement } => EndOrder::on_release(&statement, restore.as_ref(), quarantine.as_ref()),
-        Decision::NoneStands {} | Decision::TargetOnly | Decision::ParentEnd {} => EndOrder::recorded(kept.get().as_bytes()),
-    }))
+    Ok(match choice::source(record.holds, scope) {
+        Source::Unordered => None,
+        Source::Recorded => Some(EndOrder::recorded(kept.get().as_bytes())),
+        Source::Release { statement, restore, quarantine } =>
+            Some(EndOrder::on_release(&statement, restore.as_ref(), quarantine.as_ref())),
+    })
 }
 
 /// The order of an End whose head has `annex` and selects `record`. `Corrupted` where the head shows another one.
@@ -123,6 +96,18 @@ mod tests {
         ] {
             assert_eq!(stated_order(unordered.to_string().as_bytes()), Ok(None));
         }
+    }
+
+    #[test]
+    fn release_evidence_preserves_the_two_optional_fields_independently() {
+        let released = json!({ "released": { "statement": vec![5u8; 32] } });
+        let quarantined = json!({ "Quarantined": { "evidence_digest": vec![6u8; 32] } });
+        let restore_only = record(json!(vec![4u8; 32]), released.clone(), json!("Ordinary"));
+        let quarantine_only = record(Value::Null, released, quarantined);
+        assert_eq!(stated_order(&restore_only), Ok(Some(EndOrder::on_release(&[5; 32], Some(&[4; 32]), None))));
+        assert_eq!(stated_order(&quarantine_only), Ok(Some(EndOrder::on_release(&[5; 32], None, Some(&[6; 32])))));
+        let unbound = json!({ "evidence": { "Named": { "record": { "holds": "unbound" }, "scope": "Ordinary" } } });
+        assert_eq!(stated_order(unbound.to_string().as_bytes()), Ok(None));
     }
 
     #[test]
