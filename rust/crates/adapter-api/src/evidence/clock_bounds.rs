@@ -134,16 +134,20 @@ pub fn seal(
         return Err(invalid("Cannot seal invalid X-7 clock bounds"));
     }
     let cut = cut.told().map_err(|refused| invalid(&format!("Clock bounds cut: {refused}")))?;
+    let (cut_position, cut_time_micros, max_behind_us, max_ahead_us, max_rate_ppm) = super::pool_step::write_clock(
+        (cut.position, cut.time_micros),
+        (bounds.max_behind_us, bounds.max_ahead_us, bounds.max_rate_ppm),
+    );
     let statement = ClockBoundsSeal {
         activation: signer.version(),
         cell: cell.to_owned(),
         pool: pool.to_owned(),
         database_id: cut.database,
-        cut_position: cut.position,
-        cut_time_micros: cut.time_micros,
-        max_behind_us: bounds.max_behind_us,
-        max_ahead_us: bounds.max_ahead_us,
-        max_rate_ppm: bounds.max_rate_ppm,
+        cut_position,
+        cut_time_micros,
+        max_behind_us,
+        max_ahead_us,
+        max_rate_ppm,
     };
     let seal = Bytes::from(Signed::sign(&statement, signer)?.into_bytes());
     Ok(proto::ClockBoundsEvidence {
@@ -167,12 +171,13 @@ pub fn verify(
     let cut = cut.told().map_err(|refused| invalid(&format!("Clock bounds cut: {refused}")))?;
     let statement = Signed::<ClockBoundsSeal>::from_bytes(&evidence.seal)?.verify(slot.key())?;
     if !super::pool_step::in_scope(statement.cell == cell, statement.pool == pool, statement.activation, slot.version())
-        || statement.database_id != cut.database
-        || statement.cut_position != cut.position
-        || statement.cut_time_micros != cut.time_micros
-        || statement.max_behind_us != bounds.max_behind_us
-        || statement.max_ahead_us != bounds.max_ahead_us
-        || statement.max_rate_ppm != bounds.max_rate_ppm
+        || !super::pool_step::binds_clock(
+            statement.database_id == cut.database,
+            (statement.cut_position, statement.cut_time_micros, statement.max_behind_us,
+             statement.max_ahead_us, statement.max_rate_ppm),
+            (cut.position, cut.time_micros),
+            (bounds.max_behind_us, bounds.max_ahead_us, bounds.max_rate_ppm),
+        )
     {
         return Err(invalid("The clock bounds seal does not bind the reply cut and bounds"));
     }
@@ -205,7 +210,7 @@ mod tests {
         let signer = PoolSigner::new(3, &[9; 32]);
         let wide = ClockBounds::new(500_000, 10_000_000, 3_000).unwrap();
 
-        for sample_cut in [cut(0, None), cut(42, Some(1_700_000_000_000_000))] {
+        for sample_cut in [cut(0, None), cut(1, Some(0)), cut(42, Some(1_700_000_000_000_000))] {
             let evidence = seal(wide, &sample_cut, "cell-a", "pool-a", &signer).unwrap();
             let (verified_bounds, statement) = verify(&evidence, &sample_cut, &signer.slot(), "cell-a", "pool-a").unwrap();
             assert_eq!(verified_bounds, wide);

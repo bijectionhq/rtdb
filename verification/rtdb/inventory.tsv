@@ -10314,6 +10314,8 @@ verification/verus/adapter_pin_counts/proof.rs	-	verus	keep	r-w11-adapter	Pin re
 verification/verus/adapter_pin_counts/proof.rs	adapter_pin_counts	verus	keep	r-w11-adapter	Pin register class order, named holdings and saturating wire counts (adapter_pin_counts)	design	active
 verification/verus/adapter_pool_evidence/area.json	-	verus	keep	r-w11-adapter	Pool signer scope, member delegation and inclusive skew bounds (adapter_pool_evidence)	design	active
 verification/verus/adapter_pool_evidence/area.json	adapter_pool_evidence	verus	keep	r-w11-adapter	Pool signer scope, member delegation and inclusive skew bounds (adapter_pool_evidence)	design	active
+verification/verus/adapter_pool_evidence/laws.rs	-	verus	keep	r-w11-adapter	Pool seal binds exactly the signed cut and clock bounds (adapter_pool_evidence)	design	active
+verification/verus/adapter_pool_evidence/laws.rs	adapter_pool_evidence	verus	keep	r-w11-adapter	Pool seal binds exactly the signed cut and clock bounds (adapter_pool_evidence)	design	active
 verification/verus/adapter_pool_evidence/proof.rs	-	verus	keep	r-w11-adapter	Pool signer scope, member delegation and inclusive skew bounds (adapter_pool_evidence)	design	active
 verification/verus/adapter_pool_evidence/proof.rs	adapter_pool_evidence	verus	keep	r-w11-adapter	Pool signer scope, member delegation and inclusive skew bounds (adapter_pool_evidence)	design	active
 verification/verus/adapter_reply_room/area.json	-	verus	keep	r-w11-adapter	Charging and reserving the replacement buffer while retaining the old reply (adapter_reply_room)	design	active
