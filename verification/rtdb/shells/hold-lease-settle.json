@@ -28,7 +28,7 @@
       ],
       "require": {
         "HG3\u2032 the generation moves only when the instance set changes, and the slot is never deleted (\u00a72.10-H.19.0, G1)": "if after != before \\{\\s*slot\\.gating_gen = rtdb_value::counter::next_u64\\(slot\\.gating_gen, malformed\\)\\?;\\s*for instance in &mut slot\\.instances \\{\\s*if !before\\.contains\\(&instance\\.identity\\) \\{\\s*instance\\.added_at = slot\\.gating_gen;",
-        "HC2 every instance has a fresh nonce compared in full (\u00a72.10-H.12)": "fn bind\\(&self, entropy: &dyn logkeeper_contract::effects::Entropy\\) -> Result<FenceIdentity> \\{\\s*if self\\.nonce\\.get\\(\\)\\.is_none\\(\\) \\{\\s*let nonce = super::fresh_uuid\\(entropy\\)\\?\\.into_bytes\\(\\);\\s*self\\.nonce\\.get_or_init\\(\\|\\| nonce\\);[\\s\\S]*?Ok\\(FenceIdentity \\{ issuer: self\\.issuer, request_id: self\\.request_id, attempt: self\\.attempt, instance \\}\\)"
+        "HC2 every instance has a fresh nonce compared in full (\u00a72.10-H.12)": "fn bind\\(&self, entropy: &dyn bijection_effects::Entropy\\) -> Result<FenceIdentity> \\{\\s*if self\\.nonce\\.get\\(\\)\\.is_none\\(\\) \\{\\s*let nonce = super::fresh_uuid\\(entropy\\)\\?\\.into_bytes\\(\\);\\s*self\\.nonce\\.get_or_init\\(\\|\\| nonce\\);\\s*\\}\\s*self\\.identity\\(\\)\\s*\\}\\s*fn identity\\(&self\\) -> Result<FenceIdentity> \\{\\s*let instance = \\*self\\.nonce\\.get\\(\\)\\.ok_or_else\\(fenced\\)\\?;\\s*Ok\\(FenceIdentity \\{ issuer: self\\.issuer, request_id: self\\.request_id, attempt: self\\.attempt, instance \\}\\)\\s*\\}"
       }
     },
     {

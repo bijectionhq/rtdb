@@ -9,7 +9,7 @@
         "a restore folded above a watermark's cut is reported, not resumed over (R78)": "if let Some\\(resumed_cut\\) = resumed_cut && let Some\\(undone\\) = head\\.state\\(\\)\\.meta\\.undone_restore\\(resumed_cut\\) \\{[\\s\\S]*?return Err\\(PendingRowDuesError::Restored\\(raw_progress\\.then_some\\(mark\\)\\)\\);",
         "a page's cut is opened by its own frame or the birth record, never by a bare seal": "let opening = read\\.view\\.handle\\(\\)\\.read_parked_cut_opening\\(cut, \\&read\\.log\\)\\.await\\?;",
         "a watermark advances only to the last disclosed row": "let watermark = rows\\.last\\(\\)\\.map\\(\\|last\\| PendingWatermark \\{ cut: progress, after: last\\.row\\.key\\(\\) \\}\\);",
-        "paging context binds scope and masks independently of raw progress": "digest\\.update\\(self\\.scope\\.reader\\.read_fingerprint\\(\\)\\);\\s*digest\\.update\\(self\\.head\\.erasure_fingerprint\\(\\)\\);"
+        "paging context binds scope and masks independently of raw progress": "pub use rtdb_typed::pending::PendingScope;[\\s\\S]*?fn paging_context\\(&self\\) -> \\[u8; 32\\] \\{\\s*self\\.scope\\.paging_context\\(self\\.head\\.erasure_fingerprint\\(\\)\\)\\s*\\}"
       }
     },
     {
@@ -51,9 +51,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/head_access/row_deadlines.rs"
+        "rust/crates/typed/src/pending.rs"
       ],
       "require": {
+        "paging hashes only the versioned domain, reader and erasure mask": "fn paging_context\\(&self, erasures: \\[u8; 32\\]\\) -> \\[u8; 32\\] \\{\\s*Sha256::new_with_prefix\\(b\"rtdb\\.cell/pending-dues-context/v1\\\\0\"\\)\\s*\\.chain_update\\(self\\.reader\\.read_fingerprint\\(\\)\\)\\.chain_update\\(erasures\\)\\.finalize\\(\\)\\.into\\(\\)\\s*\\}",
         "a pending read reads only the owner its scope names, so one owner's pass neither waits for nor expires on another's (R78)": "fn admits_home\\(&self\\) -> bool \\{ self\\.owner\\.is_none_or\\(\\|owner\\| owner == HOME_OWNER\\) \\}"
       }
     },

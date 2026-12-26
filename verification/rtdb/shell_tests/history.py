@@ -3659,8 +3659,14 @@ class HistoryShellTests(ShellCase):
             "span_deadline(recorded, *span).map(Some)",
             ("recorded.get(&span.1).copied().map(Some).ok_or(Unrecorded)",),
         )
+        self.check_rejected_replacements(
+            shell, "a committed position is past capture exactly when present and strictly newer",
+            "(Some(next), Some(at)) => at < next,", ("(Some(next), Some(at)) => at <= next,",),
+        )
         for original, mutants in (
             ("let deadline = self.inflight()?.deadline(self.t_e);", ("let deadline = Timestamp::MAX;",)),
+            ("limits::past_capture(mark.erase, *newest)", ("false",)),
+            ("limits::past_capture(Some(*position), *newest)", ("true", "false")),
             ("erased.close_units(self.units.iter().copied(), deadline);\n        erased.close_generations(&self.purged_generations);", ("erased.close_generations(&self.purged_generations);",)),
             ("entry.read_into(&mut delta, db, position, &subjects)?;", ("",)),
         ):
