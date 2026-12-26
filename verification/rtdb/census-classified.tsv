@@ -8765,11 +8765,13 @@ rust/crates/database/src/visibility.rs	scoped_floor	shell	visibility_step::undon
 rust/crates/database/src/visibility.rs	scoped_hold_publication	shell	finds the table and its label, and makes one point read; scoped_publication_version picks the version
 rust/crates/database/src/visibility.rs	scoped_selector	shell	refuse_before_floor decides; translates an exact point after its floor
 rust/crates/database/src/visibility.rs	visibility_at	shell	one lookup in the fold
-rust/crates/database/src/writes.rs	transact	shell	passes the call to transact_via without a route; open callees: transact_via (this file)
-rust/crates/database/src/writes.rs	transact_at_epoch	shell	require_unrestricted_decision decides; then the writer transacts; open callees: require_unrestricted_decision (database/src/transaction.rs)
+rust/crates/database/src/writes.rs	require_recorded	shell	requests one anchored writer receipt by exact namespace and fingerprint and propagates refusal
+rust/crates/database/src/writes.rs	transact	shell	uses local_admission to select the writer entry point and preserves both the namespace and visibility through receipt projection
+rust/crates/database/src/writes.rs	transact_at_epoch	shell	calls require_unrestricted_decision before submitting the anchored request with its epoch and expiry
+rust/crates/database/src/writes.rs	transact_scoped	shell	takes the admitted value or derives it from the exact label set selected by scoped_visibility before submitting
 rust/crates/database/src/writes.rs	tx_status	shell	takes the answer of the writer's receipt
-rust/crates/database/src/writes.rs	tx_status_anchored	shell	passes the call to tx_status_anchored_via without a route
-rust/crates/database/src/writes.rs	tx_status_at	shell	passes the call to tx_status_at_via without a route; open callees: tx_status_at_via (this file)
+rust/crates/database/src/writes.rs	tx_status_anchored	shell	looks up the receipt at the anchor mapped by this database's lineage keys
+rust/crates/database/src/writes.rs	tx_status_at	shell	asks the writer for its anchored receipt by key and projects the answer
 rust/crates/database/src/writes.rs	tx_status_scoped	shell	takes the answer of the writer's receipt
 rust/crates/delivery/src/delivery.rs	answer_window	shell	samples monotonic and wall clocks for one GRANT_WINDOW
 rust/crates/delivery/src/delivery.rs	check	shell	checks lease and deadline liveness via verified delivery_step::delivery_check_ok and handoff_check_ok
@@ -26258,7 +26260,6 @@ rust/crates/session/src/serving/multi.rs	changes	shell	passes the call on with i
 rust/crates/session/src/serving/multi.rs	changes_with_delivery	shell	reads one page under the read context of the statement and grants its delivery before it answers
 rust/crates/session/src/serving/multi.rs	interrupted	shell	constructs REQUEST_CANCELLED with fixed wording
 rust/crates/session/src/serving/multi.rs	native_tx_status	shell	asks for one status, with the anchor if there is one, until it is cancelled
-rust/crates/session/src/serving/multi.rs	place_of	shell	passes the call on with its own arguments
 rust/crates/session/src/serving/multi.rs	require_recorded	shell	runs the call of the handle under the caller's cancellation
 rust/crates/session/src/serving/multi.rs	transact	shell	runs the call of the hosted database under the caller's cancellation
 rust/crates/session/src/serving/multi.rs	transact_at_epoch	shell	require_writable decides; then the call of the handle runs under the caller's cancellation; open callees: require_writable (session/src/node_runtime.rs or session/src/node_runtime/database.rs)

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_request_needs_both_a_namespace_and_visibility",
+    "file": "rust/crates/database/src/transaction_step.rs",
+    "find": "namespaced || supplied",
+    "replace": "namespaced && supplied",
+    "theorem": "link_needs_admission"
+  },
+  {
+    "name": "a_blind_write_depends_on_hidden_rows",
+    "file": "rust/crates/database/src/transaction_step.rs",
+    "find": "!all_rows && reads_rows",
+    "replace": "!all_rows || reads_rows",
+    "theorem": "link_hidden_decision"
+  }
+]

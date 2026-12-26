@@ -62,6 +62,20 @@ proof fn no_visibility_is_an_unrestricted_one()
 {
 }
 
+/// Changing a receipt namespace cannot alter the explicit visibility that governs a decision.
+fn receipt_names_do_not_change_visibility(first: u64, second: u64, explicit: u64, unrestricted: u64) {
+    let a = transaction_step::local_admission(Some(first), Some(explicit), unrestricted);
+    let b = transaction_step::local_admission(Some(second), Some(explicit), unrestricted);
+    assert(a == Some((Some(first), explicit)));
+    assert(b == Some((Some(second), explicit)));
+}
+
+/// A scoped write without explicit authority must use the scope it was given.
+fn absent_visibility_inherits_the_exact_scope(labels: u64) {
+    let fallback = transaction_step::scoped_visibility(None::<u64>, labels);
+    assert(fallback == transaction_step::ScopedVisibility::<u64, u64>::FromScope(labels));
+}
+
 /// Every place comes first in some turn, so none is always behind one that fails.
 proof fn every_place_comes_first(place: int, places: int)
     requires 0 <= place < places,

@@ -16,6 +16,7 @@ use {
     rtdb_keys::claims::Claim,
 };
 use transaction_step::Forward;
+pub(super) use transaction_step::{ScopedVisibility, anchor_place, local_admission, scoped_visibility};
 
 pub fn native_receipt(receipt: Receipt) -> NativeReceipt {
     let outcome = match receipt.outcome {

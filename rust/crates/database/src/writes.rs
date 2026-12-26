@@ -1,8 +1,8 @@
 use rtdb_tx::transact::Receipt;
-use rtdb_value::{labels::{LabelScope, ReaderScope}, error::Result, id::Place, timestamp::Timestamp};
+use rtdb_value::{labels::{DecisionVisibility, LabelScope, ReaderScope}, error::Result, id::Place, timestamp::Timestamp};
 
 use super::DatabaseHandle;
-use super::transaction::OrderedTransaction;
+use super::transaction::{OrderedTransaction, ScopedVisibility, anchor_place, local_admission, scoped_visibility};
 
 impl DatabaseHandle {
     /// `request` as the writer takes it, anchored at the place its client's anchor names in this database's lineage.
@@ -16,20 +16,19 @@ impl DatabaseHandle {
         let visibility = request.take_visibility();
         let namespace = request.receipt_namespace();
         let request = self.kernel_request(request);
-        match (namespace, visibility) {
-            (Some(namespace), visibility) => {
-                let visibility = visibility.unwrap_or_else(rtdb_value::labels::DecisionVisibility::unrestricted);
-                self.writes.transact_admitted(request, visibility, Some(namespace)).await
-            }
-            (None, Some(visibility)) => self.writes.transact_admitted(request, visibility, None).await,
-            (None, None) => self.writes.transact(request).await,
+        match local_admission(namespace, visibility, DecisionVisibility::unrestricted()) {
+            Some((namespace, visibility)) => self.writes.transact_admitted(request, visibility, namespace).await,
+            None => self.writes.transact(request).await,
         }.map(Receipt::into_answer)
     }
 
     pub async fn transact_scoped(
         &self, mut request: OrderedTransaction, labels: LabelScope, receipt_namespace: [u8; 32],
     ) -> Result<Receipt> {
-        let visibility = request.take_visibility().unwrap_or_else(|| ReaderScope::scoped(labels.clone()).for_decision());
+        let visibility = match scoped_visibility(request.take_visibility(), &labels) {
+            ScopedVisibility::Admitted(value) => value,
+            ScopedVisibility::FromScope(scope) => ReaderScope::scoped(scope.clone()).for_decision(),
+        };
         self.writes.transact_scoped(self.kernel_request(request), labels, receipt_namespace, visibility)
             .await.map(Receipt::into_answer)
     }
@@ -61,7 +60,7 @@ impl DatabaseHandle {
 
     /// The place that a client's `anchor` names in this database's lineage, `Home` where it names none.
     pub fn place_of(&self, anchor: Option<&rtdb_tx::transaction_api::request::Anchor>) -> Place {
-        anchor.map_or(Place::Home, |anchor| anchor.place(&self.lineage_keys))
+        anchor_place(anchor.map(|anchor| anchor.place(&self.lineage_keys)), Place::Home)
     }
 
     /// Refuses unless this database's log holds the receipt that the request with `fingerprint` got under `key`.

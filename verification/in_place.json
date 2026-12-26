@@ -22775,6 +22775,8 @@
         "rtdb_database::transaction::transaction_step::decides_restricted": "rust/crates/database/src/transaction_step.rs",
         "rtdb_database::transaction::transaction_step::forward": "rust/crates/database/src/transaction_step.rs",
         "rtdb_database::transaction::transaction_step::is_restricted": "rust/crates/database/src/transaction_step.rs",
+        "rtdb_database::transaction::transaction_step::local_admission": "rust/crates/database/src/transaction_step.rs",
+        "rtdb_database::transaction::transaction_step::scoped_visibility": "rust/crates/database/src/transaction_step.rs",
         "rtdb_database::view_cache::turns::Turns::drop_unheard": "rust/crates/database/src/view_cache/turns.rs",
         "rtdb_database::view_cache::turns::Turns::enter": "rust/crates/database/src/view_cache/turns.rs",
         "rtdb_database::view_cache::turns::Turns::idle": "rust/crates/database/src/view_cache/turns.rs",
@@ -23955,6 +23957,24 @@
           "file": "rust/crates/database/src/delivery/egress_step.rs",
           "find": "    if !live { return None; }\n    Some(value)\n",
           "replace": "    Some(value)\n"
+        },
+        "write_omits_receipt_namespace": {
+          "function": "rtdb_database::transaction::transaction_step::local_admission",
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "find": "(key, Some(visibility)) => Some((key, visibility)),",
+          "replace": "(_, Some(visibility)) => Some((None, visibility)),"
+        },
+        "write_defaults_a_bound_visibility": {
+          "function": "rtdb_database::transaction::transaction_step::local_admission",
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "find": "(key, Some(visibility)) => Some((key, visibility)),",
+          "replace": "(key, Some(_)) => Some((key, unrestricted)),"
+        },
+        "write_inherits_over_explicit": {
+          "function": "rtdb_database::transaction::transaction_step::scoped_visibility",
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "find": "Some(value) => ScopedVisibility::Admitted(value),",
+          "replace": "Some(_) => ScopedVisibility::FromScope(scope),"
         },
         "w22_c07_transaction_anchor_place": {
           "function": "rtdb_database::transaction::transaction_step::anchor_place",

@@ -85,4 +85,19 @@ theorem a_single_arm_never_defers {ops guards cancelled : Nat}
   have absent : alternative = false := single.elim (fun h => h.2.2.1) (fun h => h.2.1)
   exact Bool.false_ne_true (absent.symm.trans deferred.2.1)
 
+def requiresAdmission (namespaced supplied : Bool) : Prop :=
+  namespaced = true ∨ supplied = true
+
+def hiddenDecision (unrestricted : Option Bool) (readsRows : Bool) : Prop :=
+  unrestricted = some false ∧ readsRows = true
+
+theorem plain_submission_iff (namespaced supplied : Bool) :
+    ¬ requiresAdmission namespaced supplied ↔ namespaced = false ∧ supplied = false := by
+  cases namespaced <;> cases supplied <;> simp [requiresAdmission]
+
+theorem hidden_decisions_require_admission (namespaced readsRows : Bool) (unrestricted : Option Bool)
+    (hidden : hiddenDecision unrestricted readsRows) :
+    requiresAdmission namespaced unrestricted.isSome := by
+  simp [requiresAdmission, hidden.1]
+
 end RTDB.Transaction.Submission
