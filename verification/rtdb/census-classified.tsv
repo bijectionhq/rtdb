@@ -5755,14 +5755,10 @@ rust/crates/cell/src/head_access/owner_archive.rs	live_owner	shell	reads a check
 rust/crates/cell/src/head_access/owner_archive.rs	live_owner_head	shell	passes the observed ordinal and database to current_counter_owner
 rust/crates/cell/src/head_access/owner_archive.rs	owner_database	shell	projects the certificate's database only when archive_owner accepts the ordinal
 rust/crates/cell/src/head_access/owner_archive.rs	owner_head	shell	admits the retained Home head for the ordinal authorized by archive_owner
-rust/crates/cell/src/head_access/remote_idle_beacon.rs	call_error	shell	call_step::call_fault decides; gives each fault its code
-rust/crates/cell/src/head_access/remote_idle_beacon.rs	call_error	shell	translates gRPC permission, protocol and transport statuses to typed anomalies under n1-idle-floor
-rust/crates/cell/src/head_access/remote_idle_beacon.rs	channel	shell	resolves each connection through peer_of and dials the live Home with the same database and budget
-rust/crates/cell/src/head_access/remote_idle_beacon.rs	channel	shell	resolves the Home route and dials the member that it names; no live member is an error
-rust/crates/cell/src/head_access/remote_idle_beacon.rs	idle_owner_time	shell	carries the requested version and returns the decoded in-band error or the result of mark_of
-rust/crates/cell/src/head_access/remote_idle_beacon.rs	idle_owner_time	shell	sends one request and decodes its reply or the error that it holds
-rust/crates/cell/src/head_access/remote_idle_beacon.rs	mark_of	shell	maps the complete idle_reply decision to its typed mark or missing-field anomaly
-rust/crates/cell/src/head_access/remote_idle_beacon.rs	mark_of	shell	maps the two fields of a mark; one without the other is refused
+rust/crates/cell/src/head_access/remote_idle_beacon.rs	call_error	shell	maps each call_step::call_fault result to its typed anomaly and retains the status detail
+rust/crates/cell/src/head_access/remote_idle_beacon.rs	channel	shell	resolves peer_of on each connection and dials only the live Home with the same database and dispatch budget
+rust/crates/cell/src/head_access/remote_idle_beacon.rs	idle_owner_time	shell	sends the requested version and returns the transport anomaly, decoded in-band error or mark_of result
+rust/crates/cell/src/head_access/remote_idle_beacon.rs	mark_of	shell	projects both idle_reply fields into a mark, absence or the specific missing-field anomaly
 rust/crates/cell/src/head_access/remote_idle_beacon.rs	request	shell	runs the same RPC under the common deadline and waits only on the next attempt authorized by idle_retry
 rust/crates/cell/src/head_access/route_view.rs	answer	shell	projects page_part entries at held_offset or the original refusal when held_refusal permits it
 rust/crates/cell/src/head_access/route_view.rs	default	shell	constructs the empty pool monitor and its bounded semaphore
