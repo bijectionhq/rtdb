@@ -19401,7 +19401,10 @@ rust/crates/keys/src/bucket/memory.rs	new	shell	constructs a memory bucket with 
 rust/crates/keys/src/bucket/memory.rs	pair	shell	constructs regional replicas with common key material and initial posture
 rust/crates/keys/src/bucket/memory.rs	replace	shell	performs the replacement between the simulated contention and reply loss points
 rust/crates/keys/src/bucket/memory.rs	require_enabled	shell	maps a disabled key to the unavailable anomaly
+rust/crates/keys/src/claims.rs	invalid	shell	Forwards the token rejection to invalid_claim, which constructs the typed INVALID_CLAIM anomaly.
 rust/crates/keys/src/claims.rs	invalid_claim	shell	constructs INVALID_CLAIM with fixed wording
+rust/crates/keys/src/compartment.rs	cold_object_scope	shell	Supplies the cold-object domain, unit bytes and full immutable key to the digest in that order.
+rust/crates/keys/src/compartment.rs	compartment_keyring_id	shell	Passes the domain, complete lineage and compartment unit to the digest and copies its first 16 bytes into the lineage-scoped identifier.
 rust/crates/keys/src/database_keys.rs	answer	shell	dispatch selects the service read, create or authorized destruction, preserving the generation and any failure
 rust/crates/keys/src/database_keys.rs	create	shell	drives mint without a retirement capability and maps its typed refusal, preserving the failed service call
 rust/crates/keys/src/database_keys.rs	destroy_series	shell	passes the space of the grant to destroy_series_in for checking against this service and series
@@ -19830,6 +19833,7 @@ rust/crates/keys/src/keyrings.rs	successors	shell	thin keyring orchestration she
 rust/crates/keys/src/keyrings.rs	swap_closed_through	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	with_clock	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	withdraw	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings/custody.rs	context	shell	Concatenates the custody domain and the fixed-width lineage, origin and group identifiers without branching.
 rust/crates/keys/src/keyrings/ggm.rs	cached_prefix	shell	looks up the selected bucket only for a cache_root cover
 rust/crates/keys/src/keyrings/ggm.rs	child	shell	passes the direction label and domain to the existing HMAC implementation
 rust/crates/keys/src/keyrings/ggm.rs	descend	shell	follows the remaining path from a covering seed using turn
@@ -19943,7 +19947,9 @@ rust/crates/keys/src/keyrings/lineage_secrets.rs	unordered	shell	names the refus
 rust/crates/keys/src/keyrings/lineage_secrets.rs	with_clock	shell	makes a keyring with a given clock
 rust/crates/keys/src/keyrings/lineage_secrets.rs	wrapped	shell	wraps a key for its family
 rust/crates/keys/src/keyrings/page.rs	chunk_key	shell	passes the page key and the column to expand
+rust/crates/keys/src/keyrings/page.rs	derive	shell	Passes the seed and both big-endian leaf coordinates to expand under the page domain. The expansion remains a library boundary.
 rust/crates/keys/src/keyrings/page.rs	expand	shell	one HKDF call; open callees: hkdf_sha256 (crypto/src/symmetric.rs)
+rust/crates/keys/src/keyrings/page.rs	seal_key	shell	Supplies the page key and complete 16-byte salt to expand under the sealing domain. Salt freshness belongs to the caller.
 rust/crates/keys/src/lineage.rs	batch_label	shell	signs the batch label with its dedicated key
 rust/crates/keys/src/lineage.rs	derive	shell	derives each subkey through lineage_subkey
 rust/crates/keys/src/lineage.rs	derive_stats_seed	shell	passes one subkey to StatsSeed::from_subkey; open callees: from_subkey (value/src/id.rs)

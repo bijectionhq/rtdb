@@ -4,6 +4,28 @@ from shell_tests.base import ShellCase
 
 
 class StorageShellTests(ShellCase):
+    def test_key_scope_arguments_and_claim_refusal(self):
+        ring = "a dedicated keyring uses the domain, full lineage and compartment in order"
+        cold = "a cold object binds its immutable name after its unit"
+        custody = "custody context keeps the lineage, originating database and group distinct"
+        page = "page derivation passes the object before the page under the page domain"
+        seal = "an individual seal binds the full supplied salt under the seal domain"
+        claim = "a refused claim reports the typed invalid claim anomaly"
+        for law, original, mutant in (
+            (ring, "hasher.update(lineage.0);", ""),
+            (ring, "hasher.update(compartment_unit.0);", ""),
+            (ring, "keyring.copy_from_slice(&digest[..16]);", "keyring.copy_from_slice(&digest[16..]);"),
+            (cold, "hash.update(unit.0);", ""),
+            (cold, "hash.update(key.as_bytes());", ""),
+            (custody, "&lineage, &origin, &group", "&lineage, &group, &origin"),
+            (page, "&leaf.object.to_be_bytes()[..]", "&leaf.page.to_be_bytes()[..]"),
+            (page, "&leaf.page.to_be_bytes()[..]", "&leaf.object.to_be_bytes()[..]"),
+            (seal, 'b"rtdb/keyhome/page-seal/v1"', 'b"rtdb/keyhome/page/v1"'),
+            (seal, "&[&salt[..]]", "&[&salt[..8]]"),
+            (claim, "crate::errors::INVALID_CLAIM", "crate::errors::INVALID_ENVELOPE"),
+        ):
+            self.check_rejected_replacements("keyring-lease", law, original, (mutant,))
+
     def test_erased_evidence_uses_the_requested_table_and_lineage(self):
         for law, original, mutant in (
             ("the place inventory indexes all supplied places by table",

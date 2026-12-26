@@ -1,6 +1,32 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/keys/src/compartment.rs"],
+      "require": {
+        "a dedicated keyring uses the domain, full lineage and compartment in order": "(?s)const COMPARTMENT_KEYRING_DOMAIN: &\\[u8\\] = b\"rtdb/keys/compartment-keyring/v1\\\\0\";.*?pub fn compartment_keyring_id\\([^)]*\\) -> KeyringId \\{\\s*let mut hasher = Sha256::new\\(\\);\\s*hasher\\.update\\(COMPARTMENT_KEYRING_DOMAIN\\);\\s*hasher\\.update\\(lineage\\.0\\);\\s*hasher\\.update\\(compartment_unit\\.0\\);\\s*let digest: \\[u8; 32\\] = hasher\\.finalize\\(\\)\\.into\\(\\);\\s*let mut keyring = \\[0u8; 16\\];\\s*keyring\\.copy_from_slice\\(&digest\\[\\.\\.16\\]\\);\\s*KeyringId \\{ lineage, keyring \\}\\s*\\}",
+        "a cold object binds its immutable name after its unit": "pub fn cold_object_scope\\([^)]*\\) -> UnitDigest \\{\\s*let mut hash = Sha256::new\\(\\);\\s*hash\\.update\\(b\"rtdb/cold-object/v1\\\\0\"\\);\\s*hash\\.update\\(unit\\.0\\);\\s*hash\\.update\\(key\\.as_bytes\\(\\)\\);\\s*UnitDigest\\(hash\\.finalize\\(\\)\\.into\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/keys/src/keyrings/custody.rs"],
+      "require": {
+        "custody context keeps the lineage, originating database and group distinct": "fn context\\(lineage: \\[u8; 16\\], origin: \\[u8; 16\\], group: \\[u8; 16\\]\\) -> Vec<u8> \\{\\s*\\[&b\"rtdb/keyhome/custody/v1/\"\\[\\.\\.\\], &lineage, &origin, &group\\]\\.concat\\(\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/keys/src/keyrings/page.rs"],
+      "require": {
+        "page derivation passes the object before the page under the page domain": "fn derive\\(seed: &Key32, leaf: Leaf\\) -> Self \\{\\s*Self\\(expand\\(\\s*b\"rtdb/keyhome/page/v1\",\\s*seed\\.as_bytes\\(\\),\\s*&\\[&leaf\\.object\\.to_be_bytes\\(\\)\\[\\.\\.\\], &leaf\\.page\\.to_be_bytes\\(\\)\\[\\.\\.\\]\\],\\s*\\)\\)\\s*\\}",
+        "an individual seal binds the full supplied salt under the seal domain": "fn seal_key\\(&self, salt: &\\[u8; 16\\]\\) -> Key32 \\{\\s*expand\\(\\s*b\"rtdb/keyhome/page-seal/v1\",\\s*self\\.0\\.as_bytes\\(\\),\\s*&\\[&salt\\[\\.\\.\\]\\],\\s*\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/keys/src/claims.rs"],
+      "require": {
+        "a refused claim reports the typed invalid claim anomaly": "(?s)impl rtdb_index::read_token::TokenPayload for Claim \\{\\s*const PURPOSE: &'static str = \"rtdb\\.read/claim\";\\s*const MAX_BYTES: usize = MAX_CLAIM_PAYLOAD_BYTES;\\s*fn invalid\\(\\) -> Anomaly \\{\\s*invalid_claim\\(\\)\\s*\\}.*?fn invalid_claim\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::INVALID_CLAIM, \"Invalid query claim\"\\)\\s*\\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/keys/src/database_keys.rs"
       ],
