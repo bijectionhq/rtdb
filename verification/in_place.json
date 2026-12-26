@@ -84850,7 +84850,7 @@
           "function": "rtdb_tx::transact::answer_replay::comparison::same_round",
           "file": "rust/crates/tx/src/transact/answer_replay/comparison.rs",
           "find": "pinned == applied && assigned == time && same_meta",
-          "replace": "pinned == applied && meta"
+          "replace": "pinned == applied && same_meta"
         },
         "w20_c03_replay_generation_of": {
           "function": "rtdb_tx::transact::answer_replay::ranked::replay_step::generation_of",
