@@ -75,9 +75,10 @@ impl StreamEgress {
     /// Admits one answer page's grant, consuming the `release` authority for it, under the cutoff relayed with the
     /// request when there is one and the release's own window when it has one.
     pub fn admit(&self, grant: DeliveryGrant, release: AnswerRelease, relay: Option<DeliveryCutoff>) -> Result<()> {
-        let relay = match (relay, grant.release_cutoff(release)?) {
-            (Some(relay), Some(release)) => Some(relay.earlier(&release)),
-            (relay, release) => egress_step::either(relay, release),
+        let relay = match egress_step::meeting(relay, grant.release_cutoff(release)?) {
+            Meet::Unbounded => None,
+            Meet::One(cutoff) => Some(cutoff),
+            Meet::Both(relay, release) => Some(relay.earlier(&release)),
         };
         grant.check()?;
         let custody = grant.transport_deadline();
@@ -105,10 +106,8 @@ impl StreamEgress {
     /// Consumes a bounded release when custody stays with the serving process.
     /// The announced cutoff can only shorten the authority's own windows.
     pub fn admit_relay(&self, release: AnswerRelease, cutoff: DeliveryCutoff) -> Result<DeliveryCutoff> {
-        if release.windows().is_empty() {
-            return Err(transport(expired()));
-        }
-        let cutoff = cutoff.bounded_by(&release).ok_or_else(|| transport(expired()))?;
+        let cutoff = gate::bounded_relay(release.windows().len(), cutoff.bounded_by(&release))
+            .ok_or_else(|| transport(expired()))?;
         let admitted = self.state().install(cutoff).map_err(transport)?;
         self.body.wake();
         Ok(admitted)
@@ -149,10 +148,7 @@ impl EgressState {
         }
         let earliest = self.cutoff.take().map_or_else(|| cutoff.clone(), |prior| prior.earlier(&cutoff));
         self.cutoff = Some(earliest.clone());
-        if !earliest.is_live() {
-            return Err(expired());
-        }
-        Ok(earliest)
+        egress_step::while_live(earliest.is_live(), earliest).ok_or_else(expired)
     }
 }
 
@@ -216,6 +212,17 @@ mod tests {
 
     fn checked(gate: &mut EgressGate) -> io::Result<()> {
         gate.check(&mut Context::from_waker(futures::task::noop_waker_ref()))
+    }
+
+    #[test]
+    fn a_relay_requires_both_authority_and_a_successful_intersection() {
+        assert_eq!(gate::bounded_relay(0, Some(12)), None);
+        assert_eq!(gate::bounded_relay(1, None::<u64>), None);
+        assert_eq!(gate::bounded_relay(2, Some(7)), Some(7));
+        assert!(!gate::admits_cutoff(false, true, false));
+        assert!(!gate::admits_cutoff(false, false, true));
+        assert!(!gate::admits_egress(true, true, true));
+        assert!(!gate::admits_egress(false, true, false));
     }
 
     #[test]

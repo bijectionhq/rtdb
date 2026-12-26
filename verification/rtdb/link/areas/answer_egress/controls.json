@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_live_cutoff_replaces_a_lapsed_grant",
+    "file": "rust/crates/database/src/delivery/egress/gate.rs",
+    "find": "cutoff_live && grants_live && !closed",
+    "replace": "cutoff_live && !closed",
+    "theorem": "link_admits_egress_spec"
+  },
+  {
+    "name": "an_incoming_cutoff_reopens_the_stream",
+    "file": "rust/crates/database/src/delivery/egress/gate.rs",
+    "find": "new_live && prior_live && !closed",
+    "replace": "new_live && !closed",
+    "theorem": "link_admits_cutoff_spec"
+  },
+  {
+    "name": "an_empty_release_authorizes_a_relay",
+    "file": "rust/crates/database/src/delivery/egress/gate.rs",
+    "find": "windows > 0 && limited",
+    "replace": "limited",
+    "theorem": "link_relay_allowed"
+  }
+]

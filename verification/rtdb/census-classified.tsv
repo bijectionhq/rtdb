@@ -8373,12 +8373,15 @@ rust/crates/database/src/delivery.rs	unjudged_fixture	shell	wraps the answer gra
 rust/crates/database/src/delivery/cleared.rs	clear	shell	takes one grant and keeps it with the value
 rust/crates/database/src/delivery/cleared.rs	render	shell	passes the value to the caller's renderer and keeps the delivery
 rust/crates/database/src/delivery/cleared.rs	under_recorded_masks	shell	confirm_recorded_masks decides; its region clears the value; open callees: confirm_recorded_masks (writer/src/pipeline/lineage_masks.rs)
+rust/crates/database/src/delivery/egress.rs	admit	shell	Consumes the page release, takes the earlier bound for Meet::Both and holds the grant only after the custody comparison passes falls_short.
+rust/crates/database/src/delivery/egress.rs	admit_relay	shell	Passes the release window count and its intersection to bounded_relay, installs the resulting cutoff and wakes the body.
 rust/crates/database/src/delivery/egress.rs	close	shell	marks the stream closed and drops its grants outside the lock
 rust/crates/database/src/delivery/egress.rs	cutoff	shell	while_live decides; registers the waker before it reads the state
 rust/crates/database/src/delivery/egress.rs	drop	shell	closes the egress of its stream
 rust/crates/database/src/delivery/egress.rs	expired	shell	constructs the fixed TimedOut delivery error
 rust/crates/database/src/delivery/egress.rs	has_lapsed	shell	admits_egress decides through is_live
 rust/crates/database/src/delivery/egress.rs	hold	shell	installs the cutoff and keeps the grant under one lock
+rust/crates/database/src/delivery/egress.rs	install	shell	After admits_cutoff, stores the earlier deadline and projects the fresh liveness observation through while_live.
 rust/crates/database/src/delivery/egress.rs	is_live	shell	stands and admits_egress decide; asks each cutoff and grant
 rust/crates/database/src/delivery/egress.rs	routed_answer_cutoff	shell	meeting decides which cutoffs hold; opens the window and joins two
 rust/crates/database/src/delivery/egress.rs	transport	shell	formats the supplied transport error as ANSWER_EGRESS

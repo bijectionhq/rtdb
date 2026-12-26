@@ -1,5 +1,8 @@
 {
   "summary": "Fences stream answer-egress admission and deadline tightening on open streams with live deadlines and grants.",
+  "caller_sources": [
+    "rust/crates/database/src/delivery/egress.rs"
+  ],
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -7,12 +10,30 @@
     "--crate-type=lib"
   ],
   "required_functions": {
+    "proof::egress_gate::bounded_relay": "rust/crates/database/src/delivery/egress/gate.rs",
     "proof::egress_gate::admits_egress": "rust/crates/database/src/delivery/egress/gate.rs",
     "proof::egress_gate::admits_cutoff": "rust/crates/database/src/delivery/egress/gate.rs",
     "proof::egress_requires_open_socket_live_cutoff_and_grants": "verification/verus/retained_store_delivery/proof.rs",
     "proof::cutoff_requires_open_stream_and_live_deadlines": "verification/verus/retained_store_delivery/proof.rs"
   },
   "controls": {
+    "relay_reuses_an_unbounded_release": {
+      "defect": "The empty intersection is treated as authority to forward a remote cutoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery/egress/gate.rs",
+          "find": "if windows == 0 { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery/egress/gate.rs",
+          "function": "bounded_relay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_egress_ignores_the_grants": {
       "defect": "a delivery leaves although its grants have ended",
       "mutate": [

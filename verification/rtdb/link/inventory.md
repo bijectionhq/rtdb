@@ -12,6 +12,7 @@ Area owners can register additional links as the source definitions and projecti
 
 | Verus area | Lean reference and spec surface | Emitter fit and mappings | Foreign contracts or differential |
 | --- | --- | --- | --- |
+| `answer_egress` | `Read.Changes.{heldAdmits,egressAllowed,boundedRelay}` over `database/src/delivery/egress/gate.rs` | The prior cutoff is the earliest of all installed deadlines. Incoming deadlines and live grants use the same observation. | `authz-read-release` checks the windows of the consumed release, the installed minimum and the subsequent liveness check. |
 | `session_admission` | `Query.ExplicitSession.{missingPermit,settingValue,settingAgrees,definitionBytes,withSchema,commitAccepted}` over `scoped_writer/admission_step.rs`, `settings/known_step.rs`, `sql_preparation/charge_step.rs` and `session/commit_result.rs` | The caller supplies tag and permit presence, the two spelling matches or the name length and retained capacities. | A tagged write requires provenance. An unrecognized word cannot satisfy a fixed setting. `link_definition_bytes` and `link_schema_bytes` cover the mathematical costs. The Verus ByteSum contracts reject unaddressable totals. `link_commit_accepted` maps an idle commit to no decision and both submission modes to the writer decision. |
 | `loss_told` | `Query.ExplicitSession.{fileAtRoot, fileEvidence, fileReport}` over `session/src/restart/told_step.rs` | The two database identifiers map to naturals. `newestOf` and `toldOf` map the head evidence and diagnosis. | The session-state gate checks head confirmation, both identifier conversions, the named table and file, guard dispatch and the cause of the reply. |
 | `read_restarts` | `Query.ExplicitSession.{codedLoss, examinesFile, readSnapshot, needsTransaction}` over `session/src/restart/step.rs` | `lossOf` distinguishes a stale mask and a lost key through the payload of `Erased`. `snapshotOf` maps renewable and pinned reads. | The session-state gate binds typed errors, the watch stop and the file lookup. Verus separately bounds the retries before delivery. |
@@ -323,6 +324,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`after_erase`](areas/after_erase/Equivalences.lean) | `link_after_erase` |
 | [`aligned_frame`](areas/aligned_frame/Equivalences.lean) | `link_aligned_spec`, `link_payload_spec`, `link_epoch_end_spec` |
 | [`anchored_request`](areas/anchored_request/Equivalences.lean) | `link_can_spend`, `link_layout`, `link_occupied_spec`, `link_selected_body_spec`, `link_split` |
+| [`answer_egress`](areas/answer_egress/Equivalences.lean) | `link_admits_egress_spec`, `link_admits_cutoff_spec`, `link_relay_allowed` |
 | [`append_settlement`](areas/append_settlement/Equivalences.lean) | `link_judge_spec` |
 | [`apply_before_observe`](areas/apply_before_observe/Equivalences.lean) | `link_may_observe` |
 | [`apply_push`](areas/apply_push/Equivalences.lean) | `link_selection_moves` |

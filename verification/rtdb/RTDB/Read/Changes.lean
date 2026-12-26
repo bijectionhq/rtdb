@@ -521,6 +521,16 @@ def heldAdmits (closed : Bool) (held : Option Nat) (grantsLive : Bool) (now : Na
 def egressAllowed (closed : Bool) (cutoffs : List Nat) (grantsLive : Bool) (now : Nat) : Prop :=
   closed = false ∧ (∀ cutoff ∈ cutoffs, now < cutoff) ∧ grantsLive = true
 
+/-- A forwarded release needs at least one authority window and a successful intersection. -/
+def boundedRelay (windows : List Nat) (limited : Bool) : Prop :=
+  windows ≠ [] ∧ limited = true
+
+theorem a_relay_has_a_limiting_window (windows : List Nat) (limited : Bool) :
+    boundedRelay windows limited ↔ (∃ limit, heldCutoff windows = some limit) ∧ limited = true := by
+  cases windows <;> simp [boundedRelay, heldCutoff]
+
+#print axioms a_relay_has_a_limiting_window
+
 theorem before_earliest_iff (now : Nat) (rest : List Nat) :
     ∀ first, now < rest.foldl min first ↔ now < first ∧ ∀ cutoff ∈ rest, now < cutoff := by
   induction rest with

@@ -24979,6 +24979,7 @@
         "rtdb_database::delivery::egress::egress_step::while_live": "rust/crates/database/src/delivery/egress_step.rs",
         "rtdb_database::delivery::egress::gate::admits_cutoff": "rust/crates/database/src/delivery/egress/gate.rs",
         "rtdb_database::delivery::egress::gate::admits_egress": "rust/crates/database/src/delivery/egress/gate.rs",
+        "rtdb_database::delivery::egress::gate::bounded_relay": "rust/crates/database/src/delivery/egress/gate.rs",
         "rtdb_database::feeds::adapter_changes_step::batch_time_source": "rust/crates/database/src/feeds/adapter_changes_step.rs",
         "rtdb_database::feeds::adapter_changes_step::erased_label_reader_may_have_read": "rust/crates/database/src/feeds/adapter_changes_step.rs",
         "rtdb_database::feeds::adapter_changes_step::keyed_receipt_within_window": "rust/crates/database/src/feeds/adapter_changes_step.rs",
@@ -26448,6 +26449,24 @@
           "file": "rust/crates/database/src/visibility/visibility_step.rs",
           "find": "    if undone { Some(floor) } else { None }\n",
           "replace": "    Some(floor)\n"
+        },
+        "egress_lapsed_custody_is_ignored": {
+          "function": "rtdb_database::delivery::egress::gate::admits_egress",
+          "file": "rust/crates/database/src/delivery/egress/gate.rs",
+          "find": "    !closed && cutoff_live && grants_live",
+          "replace": "    !closed && cutoff_live"
+        },
+        "egress_a_dead_incoming_cutoff_is_admitted": {
+          "function": "rtdb_database::delivery::egress::gate::admits_cutoff",
+          "file": "rust/crates/database/src/delivery/egress/gate.rs",
+          "find": "    !closed && new_live && prior_live",
+          "replace": "    !closed && prior_live"
+        },
+        "egress_a_single_window_is_insufficient": {
+          "function": "rtdb_database::delivery::egress::gate::bounded_relay",
+          "file": "rust/crates/database/src/delivery/egress/gate.rs",
+          "find": "if windows == 0 { return None; }",
+          "replace": "if windows <= 1 { return None; }"
         },
         "w21_c09_egress_either": {
           "function": "rtdb_database::delivery::egress::egress_step::either",
