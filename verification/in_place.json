@@ -86552,6 +86552,7 @@
         "rtdb_sql::expression::call_step::sql_rule": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::uri_component": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::visibility": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::expression::expression_step::scalar_syntax": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::name_binding": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::quantified_test": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::predicate": "rust/crates/sql/src/expression/expression_step.rs",
@@ -86832,6 +86833,12 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "    (left_real && right_int) || (left_int && right_real)\n}",
           "replace": "    left_real && right_int\n}"
+        },
+        "sql_scalar_modifier_masks_aggregate": {
+          "function": "rtdb_sql::expression::expression_step::scalar_syntax",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if aggregate { return Err(ScalarRefusal::Aggregate); }",
+          "replace": "if aggregate && !modified { return Err(ScalarRefusal::Aggregate); }"
         },
         "sql_lookup_past_catalog": {
           "function": "rtdb_sql::expression::expression_step::name_binding",

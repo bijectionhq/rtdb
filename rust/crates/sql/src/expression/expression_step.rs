@@ -465,6 +465,47 @@ pub(super) fn is_modified(over: bool, filter: bool, within_group: bool, quantifi
     over || filter || within_group || quantified || ordered
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ScalarRefusal { Aggregate, Modifier }
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum LengthUnit<T> { Default, Written(T), InvalidTreatment }
+
+/// Name and modifier refusals precede argument binding.
+/// A written unit suppresses constant lookup, but its treatment is checked after the arguments.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out matches Err(ScalarRefusal::Aggregate)) <==> aggregate,
+    (out matches Err(ScalarRefusal::Modifier)) <==> (!aggregate && modified),
+    (out matches Ok(LengthUnit::Default)) <==> (!aggregate && !modified && units is None),
+    (out matches Ok(LengthUnit::InvalidTreatment)) <==> (!aggregate && !modified && units is Some && treatment),
+    out matches Ok(LengthUnit::Written(unit)) ==> units == Some(unit) && !treatment,
+))]
+pub(super) fn scalar_syntax<T>(
+    aggregate: bool, modified: bool, units: Option<T>, treatment: bool,
+) -> Result<LengthUnit<T>, ScalarRefusal> {
+    if aggregate { return Err(ScalarRefusal::Aggregate); }
+    if modified { return Err(ScalarRefusal::Modifier); }
+    match units {
+        None => Ok(LengthUnit::Default),
+        Some(_) if treatment => Ok(LengthUnit::InvalidTreatment),
+        Some(unit) => Ok(LengthUnit::Written(unit)),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn scalar_syntax_preserves_refusal_order_and_the_written_unit() {
+    use LengthUnit::{Default, InvalidTreatment, Written};
+    use ScalarRefusal::{Aggregate, Modifier};
+    assert_eq!(scalar_syntax(true, true, Some(7), true), Err(Aggregate));
+    assert_eq!(scalar_syntax(false, true, Some(7), true), Err(Modifier));
+    assert_eq!(scalar_syntax(false, false, Some(7), true), Ok(InvalidTreatment));
+    assert_eq!(scalar_syntax(false, false, Some(7), false), Ok(Written(7)));
+    assert_eq!(scalar_syntax(false, false, None::<u8>, true), Ok(Default));
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn catalog_constants_distinguish_bare_references_empty_calls_and_wildcards() {

@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::expression_step::scalar_syntax": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::name_binding": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::quantified_test": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::predicate": "rust/crates/sql/src/expression/expression_step.rs",
@@ -88,6 +89,11 @@
     "proof::laws::a_keyed_enrollment_takes_no_bare_consume": "verification/verus/w20_c04_steps/laws.rs"
   },
   "controls": {
+    "sql_scalar_modifier_masks_aggregate": {
+      "defect": "An aggregate with a modifier is misreported as an ordinary scalar syntax error.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"if aggregate { return Err(ScalarRefusal::Aggregate); }","replace":"if aggregate && !modified { return Err(ScalarRefusal::Aggregate); }"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"scalar_syntax","category":"postcondition not satisfied"}]
+    },
     "sql_lookup_past_catalog": {
       "defect": "A catalog hit still resolves a column and can allocate identities or report a missing name.",
       "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"Some(constant) => constant,","replace":"Some(constant) => column(),"}],

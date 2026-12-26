@@ -428,30 +428,31 @@ impl ExpressionBinder<'_, '_> {
                 operand.as_deref(), branches, otherwise.as_deref(), input, replacements, demand,
             )?,
             ast::ExprKind::Call { name: fn_name, distinct, args, units, order_by, within_group, filter, null_treatment, over } => {
+                use step::{LengthUnit, ScalarRefusal};
                 let raw_name = object_name_str(fn_name);
-                if aggregate_function(&raw_name).is_some() || percentile_kind(&raw_name).is_some() {
-                    return Err(error("Aggregates are not allowed in this context"));
-                }
-                if step::is_modified(over.is_some(), filter.is_some(), !within_group.is_empty(), distinct.is_some(), !order_by.is_empty()) {
-                    return Err(grammar_rejected("A scalar function modifier"));
-                }
-                if units.is_none()
+                let aggregate = aggregate_function(&raw_name).is_some() || percentile_kind(&raw_name).is_some();
+                let modified = step::is_modified(
+                    over.is_some(), filter.is_some(), !within_group.is_empty(), distinct.is_some(), !order_by.is_empty(),
+                );
+                let unit = match step::scalar_syntax(aggregate, modified, units.as_ref(), null_treatment.is_some()) {
+                    Err(ScalarRefusal::Aggregate) => return Err(error("Aggregates are not allowed in this context")),
+                    Err(ScalarRefusal::Modifier) => return Err(grammar_rejected("A scalar function modifier")),
+                    Ok(unit) => unit,
+                };
+                let explicit = !matches!(unit, LengthUnit::Default);
+                if !explicit
                     && let Some(constant) = catalog_constant(&identifiers(fn_name), Some(args))?
                 {
                     return Ok(constant);
                 }
                 let scalar = scalar_name(fn_name, args)?;
                 let mut bound_args = self.scalar_arguments(
-                    &scalar, args, units.is_some(), input, replacements, demand,
+                    &scalar, args, explicit, input, replacements, demand,
                 )?;
-                let scalar = match units {
-                    Some(unit_ident) => {
-                        if null_treatment.is_some() {
-                            return Err(grammar_rejected("USING CHARACTERS/OCTETS with null treatment"));
-                        }
-                        ScalarName::Builtin(character_length_function(unit_ident)?)
-                    }
-                    None => scalar,
+                let scalar = match unit {
+                    LengthUnit::Default => scalar,
+                    LengthUnit::Written(name) => ScalarName::Builtin(character_length_function(name)?),
+                    LengthUnit::InvalidTreatment => return Err(grammar_rejected("USING CHARACTERS/OCTETS with null treatment")),
                 };
                 if call_step::default_space(scalar.builtin(), bound_args.len()) {
                     bound_args.push(Expr::Literal(Value::Utf8(" ".into())));
