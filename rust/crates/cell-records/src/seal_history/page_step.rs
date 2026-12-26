@@ -119,3 +119,100 @@ pub(super) fn opens_at(base: u64, first: u64, same_segment: bool, starts_chain: 
 pub(super) fn same_history(same_database: bool, well_formed: bool, same_feed: bool) -> bool {
     same_database && well_formed && same_feed
 }
+
+/// The first position after a seal, if the log has not exhausted its position space.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> previous < u64::MAX,
+    out matches Some(first) ==> first == previous + 1,
+))]
+pub(super) fn next_position(previous: u64) -> Option<u64> {
+    if previous == u64::MAX { None } else { Some(previous + 1) }
+}
+
+/// A batch covers positions strictly after its predecessor and through its own end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (previous < last)))]
+pub(super) fn nonempty(previous: u64, last: u64) -> bool {
+    last > previous
+}
+
+/// An anchor at the requested end is valid even though the page is empty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (at <= through)))]
+pub(super) fn anchor(at: u64, through: u64) -> bool {
+    at <= through
+}
+
+/// Both the next segment and its first batch must continue the same predecessor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> predecessor == prior && previous == prior && initial_chain,
+))]
+pub(super) fn starts_at(prior: u64, predecessor: u64, previous: u64, initial_chain: bool) -> bool {
+    predecessor == prior && previous == prior && initial_chain
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_genesis && resealed)))]
+pub(super) fn held_anchor(same_genesis: bool, resealed: bool) -> bool {
+    same_genesis && resealed
+}
+
+/// A missing witness and a conflicting witness both break the live chain.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (resealed == Some(true))))]
+pub(super) fn live_batch(resealed: Option<bool>) -> bool {
+    matches!(resealed, Some(true))
+}
+
+/// A history boundary from either source must open at the requested database position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (position == boundary && same_database)))]
+pub(super) fn archived_frame(position: u64, boundary: u64, same_database: bool) -> bool {
+    position == boundary && same_database
+}
+
+/// Keep the verified birth itself, without treating a creation as a fork.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if forked { Some(birth) } else { None }))]
+pub(super) fn fork_birth<T>(birth: T, forked: bool) -> Option<T> {
+    if forked { Some(birth) } else { None }
+}
+
+/// Both attempts to find a genesis ask for exactly one seal through the first position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> position < u64::MAX,
+    out matches Some(bounds) ==> bounds.0 == position + 1 && bounds.1 == 1,
+))]
+pub(super) fn genesis_limit(position: u64) -> Option<(u64, usize)> {
+    match next_position(position) {
+        Some(first) => Some((first, 1)),
+        None => None,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_final_singleton_batch_has_one_opening_without_wrapping() {
+        let last = u64::MAX;
+        assert!(nonempty(last - 1, last));
+        assert!(!nonempty(last, last));
+        assert_eq!(genesis_limit(last - 1), Some((last, 1)));
+        assert_eq!(genesis_limit(last), None);
+        assert!(anchor(last, last));
+        assert!(!anchor(last, last - 1));
+    }
+
+    #[test]
+    fn a_roll_needs_both_predecessors_and_the_new_chain() {
+        assert!(starts_at(5, 5, 5, true));
+        assert!(!starts_at(5, 4, 5, true));
+        assert!(!starts_at(5, 5, 4, true));
+        assert!(!starts_at(5, 5, 5, false));
+        assert!(!held_anchor(false, true));
+        assert!(!held_anchor(true, false));
+        assert!(!live_batch(None));
+        assert!(!live_batch(Some(false)));
+        assert!(live_batch(Some(true)));
+        assert!(!archived_frame(6, 5, true));
+        assert!(!archived_frame(5, 5, false));
+        assert_eq!(fork_birth(7, true), Some(7));
+        assert_eq!(fork_birth(7, false), None);
+    }
+}

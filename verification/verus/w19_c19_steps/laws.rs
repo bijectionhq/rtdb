@@ -1,6 +1,6 @@
 //! Consequences of combining the production decisions.
 
-use crate::{handoff_step, keeper_release_step, lost_end_step, status_step};
+use crate::{handoff_step, keeper_release_step, lost_end_step, seal_history_step, status_step};
 use vstd::prelude::*;
 
 verus! {
@@ -74,6 +74,14 @@ proof fn an_unknown_completion_never_becomes_a_conflict()
 }
 
 
+
+fn every_nonempty_batch_has_a_first_position(previous: u64, last: u64) {
+    let has_frames = seal_history_step::nonempty(previous, last);
+    let first = seal_history_step::next_position(previous);
+    let limit = seal_history_step::genesis_limit(previous);
+    assert(has_frames <==> (first matches Some(at) && at <= last));
+    assert(has_frames ==> (limit matches Some(bounds) && bounds.0 == previous + 1 && bounds.0 <= last && bounds.1 == 1));
+}
 
 proof fn a_caught_up_follower_meets_every_lag_limit(head: u64, through: u64, limit: u64)
     requires head <= through,

@@ -63,16 +63,16 @@
     "proof::status_step::unmapped": "rust/crates/grpc/src/status_step.rs",
     "proof::status_step::page_context": "rust/crates/grpc/src/status_step.rs",
     "proof::status_step::write_action": "rust/crates/grpc/src/status_step.rs",
-    "proof::seal_history_step::next_position": "rust/crates/cell-records/src/seal_history_step.rs",
-    "proof::seal_history_step::nonempty": "rust/crates/cell-records/src/seal_history_step.rs",
-    "proof::seal_history_step::anchor": "rust/crates/cell-records/src/seal_history_step.rs",
-    "proof::seal_history_step::starts_at": "rust/crates/cell-records/src/seal_history_step.rs",
-    "proof::seal_history_step::opens": "rust/crates/cell-records/src/seal_history_step.rs",
-    "proof::seal_history_step::held_anchor": "rust/crates/cell-records/src/seal_history_step.rs",
-    "proof::seal_history_step::live_batch": "rust/crates/cell-records/src/seal_history_step.rs",
-    "proof::seal_history_step::archived_frame": "rust/crates/cell-records/src/seal_history_step.rs",
-    "proof::seal_history_step::fork_birth": "rust/crates/cell-records/src/seal_history_step.rs",
-    "proof::seal_history_step::genesis_limit": "rust/crates/cell-records/src/seal_history_step.rs",
+    "proof::seal_history_step::next_position": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "proof::seal_history_step::nonempty": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "proof::seal_history_step::anchor": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "proof::seal_history_step::starts_at": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "proof::seal_history_step::opens": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "proof::seal_history_step::held_anchor": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "proof::seal_history_step::live_batch": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "proof::seal_history_step::archived_frame": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "proof::seal_history_step::fork_birth": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "proof::seal_history_step::genesis_limit": "rust/crates/cell-records/src/seal_history/page_step.rs",
     "proof::handoff_step::same_head": "rust/crates/cell/src/handoff_step.rs",
     "proof::handoff_step::same_log": "rust/crates/cell/src/handoff_step.rs",
     "proof::handoff_step::origin": "rust/crates/cell/src/handoff_step.rs",
@@ -96,6 +96,96 @@
     "proof::laws::a_moved_writer_cannot_claim_a_seat": "verification/verus/w19_c19_steps/laws.rs"
   },
   "controls": {
+    "history_reuses_predecessor": {
+      "defect": "The first frame repeats the previous end.",
+      "mutate": [{
+        "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "find": "if previous == u64::MAX { None } else { Some(previous + 1) }",
+        "replace": "if previous == u64::MAX { None } else { Some(previous) }"
+      }],
+      "expect": [{"file": "rust/crates/cell-records/src/seal_history/page_step.rs", "function": "next_position", "category": "postcondition not satisfied"}]
+    },
+    "history_empty_batch": {
+      "defect": "A seal with no frames passes batch validation.",
+      "mutate": [{
+        "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "find": "    last > previous\n",
+        "replace": "    last >= previous\n"
+      }],
+      "expect": [{"file": "rust/crates/cell-records/src/seal_history/page_step.rs", "function": "nonempty", "category": "postcondition not satisfied"}]
+    },
+    "history_refuses_exact_end": {
+      "defect": "A valid anchor at the requested end is refused.",
+      "mutate": [{
+        "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "find": "    at <= through\n",
+        "replace": "    at < through\n"
+      }],
+      "expect": [{"file": "rust/crates/cell-records/src/seal_history/page_step.rs", "function": "anchor", "category": "postcondition not satisfied"}]
+    },
+    "history_skips_previous_end": {
+      "defect": "The new segment starts from a batch other than its claimed predecessor.",
+      "mutate": [{
+        "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "find": "    predecessor == prior && previous == prior && initial_chain\n",
+        "replace": "    predecessor == prior && initial_chain\n"
+      }],
+      "expect": [{"file": "rust/crates/cell-records/src/seal_history/page_step.rs", "function": "starts_at", "category": "postcondition not satisfied"}]
+    },
+    "history_wrong_segment_opens": {
+      "defect": "The starting chain suffices without the requested segment.",
+      "mutate": [{
+        "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "find": "    same_segment && starts_chain\n",
+        "replace": "    starts_chain\n"
+      }],
+      "expect": [{"file": "rust/crates/cell-records/src/seal_history/page_step.rs", "function": "opens", "category": "postcondition not satisfied"}]
+    },
+    "history_ignores_reseal": {
+      "defect": "Any batch of the same genesis is accepted as the anchor.",
+      "mutate": [{
+        "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "find": "    same_genesis && resealed\n",
+        "replace": "    same_genesis\n"
+      }],
+      "expect": [{"file": "rust/crates/cell-records/src/seal_history/page_step.rs", "function": "held_anchor", "category": "postcondition not satisfied"}]
+    },
+    "history_accepts_conflicting_batch": {
+      "defect": "A live witness counts even though it contradicts the seal.",
+      "mutate": [{
+        "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "find": "matches!(resealed, Some(true))",
+        "replace": "matches!(resealed, Some(_))"
+      }],
+      "expect": [{"file": "rust/crates/cell-records/src/seal_history/page_step.rs", "function": "live_batch", "category": "postcondition not satisfied"}]
+    },
+    "history_foreign_boundary": {
+      "defect": "A frame from another database stands at the same position.",
+      "mutate": [{
+        "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "find": "    position == boundary && same_database\n",
+        "replace": "    position == boundary\n"
+      }],
+      "expect": [{"file": "rust/crates/cell-records/src/seal_history/page_step.rs", "function": "archived_frame", "category": "postcondition not satisfied"}]
+    },
+    "history_creation_as_fork": {
+      "defect": "A verified creation is returned as a fork.",
+      "mutate": [{
+        "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "find": "    if forked { Some(birth) } else { None }\n",
+        "replace": "    Some(birth)\n"
+      }],
+      "expect": [{"file": "rust/crates/cell-records/src/seal_history/page_step.rs", "function": "fork_birth", "category": "postcondition not satisfied"}]
+    },
+    "history_two_genesis_seals": {
+      "defect": "The archive can supply a second seal when the caller must select only the first.",
+      "mutate": [{
+        "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "find": "Some(first) => Some((first, 1)),",
+        "replace": "Some(first) => Some((first, 2)),"
+      }],
+      "expect": [{"file": "rust/crates/cell-records/src/seal_history/page_step.rs", "function": "genesis_limit", "category": "postcondition not satisfied"}]
+    },
     "keeper_release_uses_another_retirement": {
       "defect": "Check the duty segment against itself instead of the retirement receipt.",
       "mutate": [{"file": "verification/verus/w19_c19_steps/laws.rs", "find": "in_scope(duty_here, drop_here, kept, erased)", "replace": "in_scope(duty_here, drop_here, kept, kept)"}],

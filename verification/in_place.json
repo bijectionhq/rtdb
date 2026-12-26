@@ -12258,13 +12258,22 @@
         "rtdb_cell_records::records::witness_step::resume_covers": "rust/crates/cell-records/src/records/witness_step.rs",
         "rtdb_cell_records::records::witness_step::suspension_holds": "rust/crates/cell-records/src/records/witness_step.rs",
         "rtdb_cell_records::registers_step::registers_next": "rust/crates/cell-records/src/registers_step.rs",
+        "rtdb_cell_records::seal_history::page_step::anchor": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "rtdb_cell_records::seal_history::page_step::archived_frame": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::begin": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::ends": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::follows": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "rtdb_cell_records::seal_history::page_step::fork_birth": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "rtdb_cell_records::seal_history::page_step::genesis_limit": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "rtdb_cell_records::seal_history::page_step::held_anchor": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "rtdb_cell_records::seal_history::page_step::live_batch": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "rtdb_cell_records::seal_history::page_step::next_position": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "rtdb_cell_records::seal_history::page_step::nonempty": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::opens": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::opens_at": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::remaining": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::same_history": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "rtdb_cell_records::seal_history::page_step::starts_at": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::usable_genesis": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::restore_walk::RestoreWalk::from": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
         "rtdb_cell_records::seal_history::restore_walk::RestoreWalk::next": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
@@ -12582,6 +12591,60 @@
           "file": "rust/crates/cell-records/src/records/roster_step.rs",
           "find": "Some(seat) => seat.expires_at_millis <= now_millis,",
           "replace": "Some(seat) => seat.expires_at_millis < now_millis,"
+        },
+        "history_reuses_predecessor": {
+          "function": "rtdb_cell_records::seal_history::page_step::next_position",
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "if previous == u64::MAX { None } else { Some(previous + 1) }",
+          "replace": "if previous == u64::MAX { None } else { Some(previous) }"
+        },
+        "history_empty_batch": {
+          "function": "rtdb_cell_records::seal_history::page_step::nonempty",
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "    last > previous\n",
+          "replace": "    last >= previous\n"
+        },
+        "history_refuses_exact_end": {
+          "function": "rtdb_cell_records::seal_history::page_step::anchor",
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "    at <= through\n",
+          "replace": "    at < through\n"
+        },
+        "history_skips_previous_end": {
+          "function": "rtdb_cell_records::seal_history::page_step::starts_at",
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "    predecessor == prior && previous == prior && initial_chain\n",
+          "replace": "    predecessor == prior && initial_chain\n"
+        },
+        "history_ignores_reseal": {
+          "function": "rtdb_cell_records::seal_history::page_step::held_anchor",
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "    same_genesis && resealed\n",
+          "replace": "    same_genesis\n"
+        },
+        "history_accepts_conflicting_batch": {
+          "function": "rtdb_cell_records::seal_history::page_step::live_batch",
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "matches!(resealed, Some(true))",
+          "replace": "matches!(resealed, Some(_))"
+        },
+        "history_foreign_boundary": {
+          "function": "rtdb_cell_records::seal_history::page_step::archived_frame",
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "    position == boundary && same_database\n",
+          "replace": "    position == boundary\n"
+        },
+        "history_creation_as_fork": {
+          "function": "rtdb_cell_records::seal_history::page_step::fork_birth",
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "    if forked { Some(birth) } else { None }\n",
+          "replace": "    Some(birth)\n"
+        },
+        "history_two_genesis_seals": {
+          "function": "rtdb_cell_records::seal_history::page_step::genesis_limit",
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "Some(first) => Some((first, 1)),",
+          "replace": "Some(first) => Some((first, 2)),"
         },
         "history_accepts_foreign_genesis": {
           "function": "rtdb_cell_records::seal_history::page_step::usable_genesis",

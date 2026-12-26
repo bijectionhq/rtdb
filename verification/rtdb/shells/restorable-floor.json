@@ -5,7 +5,7 @@
         "rust/crates/cell-records/src/seal_history.rs"
       ],
       "require": {
-        "the signed version of every history boundary is checked for undo": "if frame\\.position\\(\\)\\? != boundary \\|\\| !frame\\.witness\\.genesis\\.db\\.same_database\\(&log\\.db\\) \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+if first == Some\\(boundary\\) && let Some\\(\\(segment, chain\\)\\) = genesis \\{\\s+let opened = &frame\\.witness\\.genesis;\\s+if opened\\.base != boundary \\|\\| opened\\.id\\(\\) != segment \\|\\| chain_base\\(segment\\) != chain \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+\\}\\s+let version = frame\\.checked_home_version\\(log\\.database\\(\\)\\.into\\(\\), boundary, log\\.facts\\(\\)\\)\\?;\\s+if let Some\\(mark\\) = observed\\.undone_restore\\(&log\\.db, version\\)\\? \\{\\s*return Err\\(HistoryError::Undone\\(mark\\)\\);\\s*\\}"
+        "the signed version of every history boundary is checked for undo": "if !page_step::archived_frame\\(frame\\.position\\(\\)\\?\\.0, boundary\\.0, frame\\.witness\\.genesis\\.db\\.same_database\\(&log\\.db\\)\\) \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+if first == Some\\(boundary\\) && let Some\\(\\(segment, chain\\)\\) = genesis \\{\\s+let opened = &frame\\.witness\\.genesis;\\s+if opened\\.base != boundary \\|\\| opened\\.id\\(\\) != segment \\|\\| chain_base\\(segment\\) != chain \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+\\}\\s+let version = frame\\.checked_home_version\\(log\\.database\\(\\)\\.into\\(\\), boundary, log\\.facts\\(\\)\\)\\?;\\s+if let Some\\(mark\\) = observed\\.undone_restore\\(&log\\.db, version\\)\\? \\{\\s*return Err\\(HistoryError::Undone\\(mark\\)\\);\\s*\\}"
       }
     },
     {

@@ -255,7 +255,7 @@
         "rust/crates/cell-records/src/seal_history.rs"
       ],
       "require": {
-        "history links the next batch from the certified predecessor and held seal": "if\\s+genesis\\.predecessor_end\\(\\)\\s+!=\\s+before\\.last\\s+\\|\\|\\s+seal\\.previous_last\\s+!=\\s+before\\.last\\s+\\|\\|\\s+seal\\.previous\\s+!=\\s+chain_base\\(genesis\\.id\\(\\)\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}\\s+Ok\\(genesis\\.continuation_of\\(\\&prior\\.genesis,\\s+Some\\(before\\),\\s+Some\\(log\\.verifier\\.as_ref\\(\\)\\)\\)\\.is_ok\\(\\)\\)"
+        "history links the next batch from the certified predecessor and held seal": "if !page_step::starts_at\\(before\\.last\\.0, genesis\\.predecessor_end\\(\\)\\.0, seal\\.previous_last\\.0, seal\\.previous == chain_base\\(genesis\\.id\\(\\)\\)\\) \\{\\s+return\\s+Ok\\(false\\);\\s+\\}\\s+Ok\\(genesis\\.continuation_of\\(\\&prior\\.genesis,\\s+Some\\(before\\),\\s+Some\\(log\\.verifier\\.as_ref\\(\\)\\)\\)\\.is_ok\\(\\)\\)"
       }
     },
     {
