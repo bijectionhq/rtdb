@@ -70,4 +70,24 @@ theorem stable_intake {sameRequest positioned : Bool} {issued revision intake ep
   · intro born after resumed
     exact Nat.not_lt_of_ge (Nat.le_trans resumed.2.2.1 taken) after
 
+/-- A candidate discloses at most one hit. Normalization can only
+reduce what the application funded, even if its output budget is larger. -/
+def grant (visits rows hits visitCap rowCap hitCap : Nat) : Nat × Nat × Nat :=
+  (min visits visitCap, min rows rowCap, min (min rows rowCap) (min hits hitCap))
+
+theorem granted_hits {visits rows hits visitCap rowCap hitCap returned : Nat}
+    (admitted : returned ≤ (grant visits rows hits visitCap rowCap hitCap).2.2) :
+    returned ≤ rows ∧ returned ≤ rowCap ∧ returned ≤ hits ∧ returned ≤ hitCap := by
+  simp only [grant] at admitted
+  omega
+
+theorem grant_idempotent (v r h vc rc hc : Nat) :
+    let a := grant v r h vc rc hc
+    grant a.1 a.2.1 a.2.2 vc rc hc = a := by
+  simp only [grant, Prod.mk.injEq]
+  omega
+
+#print axioms granted_hits
+#print axioms grant_idempotent
+
 end RTDB.Read.FamilyIntake

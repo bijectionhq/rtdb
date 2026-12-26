@@ -1483,7 +1483,9 @@ The carrier share records the exact binding point and create or existing verdict
 ### Retained family subject scans
 
 The root scan resumes bounded roster discovery and records each logical member's intake ceiling under its verified delegated or client grant.
-The query's work budget counts directory steps and member exchanges separately from binding candidates, and the hit limit bounds only returned hits.
+The query's work budget counts directory steps and member exchanges separately from binding candidates.
+[SubjectGrant](../../rust/crates/typed/src/erase/binding.rs) caps visits at 256, examined candidates at the section work bound, and returned hits at the lesser of the effective page size and candidate allowance.
+The receiving adapter retains that grant independently of the untrusted reply.
 Both profiles cap a page at the lesser of the caller's grant and 256 visits or 4096 candidates respectively.
 The typed engine charges candidates before filtering and carries the unspent grant across member exchanges.
 The embedded directory fixes the roster at an epoch in one step and looks up each member's ceiling at that epoch when visited.

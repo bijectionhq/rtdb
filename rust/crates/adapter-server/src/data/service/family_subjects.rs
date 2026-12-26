@@ -54,7 +54,8 @@ mod family_subjects_step;
 mod member_step;
 use family_subjects_step::{self as step, Failure, RootNamed, Told};
 use member_step::{ActorKey, ClientClaim, Seat, Stands, Work, admits_client, admits_delegate, position_fits, reads_at, stands, work};
-use rtdb_typed::erase::member_reply::{Next, Reply, completes, page_budget, routed, rows_left};
+use rtdb_typed::erase::binding::SubjectGrant;
+use rtdb_typed::erase::member_reply::{Next, Reply, completes, routed, rows_left};
 use cursor::{Cursor, MAX_MEMBERS, Progress};
 use super::FamilyRelay;
 use crate::data::{adapter::right_of, writer_step::read_needs};
@@ -94,8 +95,7 @@ fn scoped(request: &proto::ReadRequest, query: &proto::Query) -> step::Scoped {
 pub(super) struct Selection {
     routes: Predicate,
     subject: [u8; 32],
-    limit: u32,
-    work: proto::WorkBudget,
+    grant: SubjectGrant,
 }
 
 impl Selection {
@@ -132,8 +132,8 @@ impl Selection {
             Self {
                 routes,
                 subject,
-                limit: scan.limit,
-                work,
+                grant: SubjectGrant::new(work.member_visits, work.rows_scanned, effective_limit(scan.limit) as u32)
+                    .ok_or_else(|| invalid_request_status("Empty family subject grant"))?,
             },
             &scan.after,
         ))
@@ -164,7 +164,7 @@ impl Selection {
                     && BoundUnit::from_bytes(&hit.unit).is_some()
             }),
         };
-        if !routed(judged, ceiling, reply.rows_scanned, rows, effective_limit(self.limit)) {
+        if !routed(judged, ceiling, reply.rows_scanned, rows, self.grant.hits() as usize) {
             return Err(incomplete());
         }
         Ok(())
@@ -528,8 +528,8 @@ impl FamilySubjects {
         };
 
         let mut selected = None;
-        let mut visits = page_budget(selection.work.member_visits, 256);
-        let mut rows = page_budget(selection.work.rows_scanned, rtdb_typed::read::SECTION_PAGE_WORK as u32);
+        let mut visits = selection.grant.visits();
+        let mut rows = selection.grant.rows();
         let mut progress = if after.is_empty() {
             Progress::Discover(FamilyRoster::new(root))
         } else {
@@ -697,7 +697,7 @@ impl FamilySubjects {
         let (target, authority) = self.authorized_member(routing, member, authority, origin).await?;
         let rows_scanned = request.rows_scanned;
         let position = request.position.clone();
-        let work = match (work(request.ceiling, rows_scanned, position.is_some(), selection.work.rows_scanned), NonZeroU32::new(rows_scanned)) {
+        let work = match (work(request.ceiling, rows_scanned, position.is_some(), selection.grant.rows()), NonZeroU32::new(rows_scanned)) {
             (Work::Intake, _) => MemberSubjectWork::Intake,
             (Work::Scan { ceiling }, Some(rows)) => MemberSubjectWork::Scan {
                 ceiling, rows, position: position.clone().map(member_position).transpose()?.unwrap_or_default(),
@@ -841,7 +841,7 @@ impl FamilySubjects {
                 &selection.routes,
                 selection.subject,
                 work,
-                selection.limit,
+                selection.grant.hits(),
                 cancellation,
             )
             .await
@@ -920,8 +920,7 @@ mod tests {
                 filter: None,
             },
             subject: [3; 32],
-            limit: 1,
-            work: proto::WorkBudget { member_visits: 1, rows_scanned: 1 },
+            grant: SubjectGrant::new(1, 1, 1).unwrap(),
         };
         let member = DatabaseId([4; 16]);
         let place = Bytes::from_static(b"family\0member");

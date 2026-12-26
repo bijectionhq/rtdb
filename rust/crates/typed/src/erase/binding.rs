@@ -18,6 +18,38 @@ use crate::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod binding_step;
 
+/// A scan spends one candidate or more per hit. Keep the cap that was
+/// sent with the request through decoding, including for an empty page.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SubjectGrant {
+    visits: u32,
+    rows: u32,
+    hits: u32,
+}
+
+impl SubjectGrant {
+    pub fn new(visits: u32, rows: u32, hits: u32) -> Option<Self> {
+        use super::member_reply::page_budget;
+        if visits == 0 || rows == 0 || hits == 0 { return None; }
+        let visits = page_budget(visits, 256);
+        let rows = page_budget(rows, crate::read::SECTION_PAGE_WORK as u32);
+        let hits = page_budget(rows, crate::query::effective_limit(hits) as u32);
+        Some(Self { visits, rows, hits })
+    }
+
+    pub fn visits(self) -> u32 { self.visits }
+    pub fn rows(self) -> u32 { self.rows }
+    pub fn hits(self) -> u32 { self.hits }
+}
+
+#[test]
+fn one_examined_row_can_disclose_at_most_one_binding() {
+    assert_eq!(SubjectGrant::new(1, 0, 8), None);
+    assert_eq!(SubjectGrant::new(16, 1, 8).unwrap().hits(), 1);
+    let work = SubjectGrant::new(u32::MAX, u32::MAX, 2).unwrap();
+    assert_eq!((work.visits(), work.rows(), work.hits()), (256, crate::read::SECTION_PAGE_WORK as u32, 2));
+}
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod probe;
 mod stored;

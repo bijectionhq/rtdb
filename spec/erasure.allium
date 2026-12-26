@@ -1811,7 +1811,9 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Data Read accepts Query.family_subjects alone at a database with no open ancestor.
 -- The public caller requires typed.family-subject-hits so a unit-only client cannot treat unrecognized hits as an empty page.
 -- The predicate selects sys.unit_bindings and explicit places or families.
--- The hit limit bounds output and WorkBudget independently bounds member visits and binding candidates examined per request.
+-- WorkBudget bounds member visits and binding candidates examined per request.
+-- A grant caps output at both the admitted hit limit and the funded candidate count.
+-- Relays and readers retain the same grant through page admission.
 -- Intake fixes the root and the recursive children, disposing children until their disposal receipt settles, and declared-loss successors.
 -- Ancestor and child directory pages and the capture of each member ceiling spend member visits before the scan returns hits.
 -- Each fixed member has its own issuance ceiling at its settled intake cut.
