@@ -1,5 +1,5 @@
 //! The first order to replace a key-encryption key stands, and so does the first word that it was carried out. Verus area
-//! `control_words`.
+//! `control_words` and `w25_c04_steps`.
 
 #![allow(unexpected_cfgs)]
 
@@ -48,5 +48,40 @@ pub(super) fn telling<T, R>(held: Option<(T, bool)>) -> Ruling<T, R> {
     match held {
         Some((order, told)) => if told { Ruling::Keep } else { Ruling::Write(order) },
         None => Ruling::Keep,
+    }
+}
+
+/// What the bounded exchange reported, with the register tag removed.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Exchange<T> {
+    Applied(T),
+    Kept(Option<T>),
+    Contended,
+}
+
+/// A settlement can find that no order stands.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    result matches Exchange::Applied(row) ==> out == Ok::<Option<T>, ()>(Some(row)),
+    result matches Exchange::Kept(held) ==> out == Ok::<Option<T>, ()>(held),
+    out is Err <==> result is Contended,
+))]
+pub(super) fn settled<T>(result: Exchange<T>) -> Result<Option<T>, ()> {
+    match result {
+        Exchange::Applied(row) => Ok(Some(row)),
+        Exchange::Kept(held) => Ok(held),
+        Exchange::Contended => Err(()),
+    }
+}
+
+/// An order requires a witness, even if the register reports that nothing changed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    result matches Exchange::Applied(row) ==> out == Ok::<T, ()>(row),
+    result matches Exchange::Kept(Some(row)) ==> out == Ok::<T, ()>(row),
+    out is Err <==> result is Contended || result == Exchange::<T>::Kept(None),
+))]
+pub(super) fn ordered<T>(result: Exchange<T>) -> Result<T, ()> {
+    match settled(result) {
+        Ok(Some(row)) => Ok(row),
+        Ok(None) | Err(()) => Err(()),
     }
 }

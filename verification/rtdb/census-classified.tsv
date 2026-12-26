@@ -4474,6 +4474,7 @@ rust/crates/cell-records/src/records/names.rs	succeed_route	shell	passes the cal
 rust/crates/cell-records/src/records/names.rs	under_way	shell	thin names wrapper delegating pure generation, bind-conflict, replacement, and move decisions to names_step
 rust/crates/cell-records/src/records/names.rs	unserved	shell	thin names wrapper delegating pure generation, bind-conflict, replacement, and move decisions to names_step
 rust/crates/cell-records/src/records/pool_kek.rs	contended	shell	constructs CONTENDED for the pool KEK order
+rust/crates/cell-records/src/records/pool_kek.rs	exchange_result	shell	removes register tags while preserving the applied, unchanged or contended exchange result
 rust/crates/cell-records/src/records/pool_kek.rs	key	shell	builds the cell key from the pool and decimal generation to replace
 rust/crates/cell-records/src/records/pool_kek.rs	order_pool_kek	shell	successor checks generation capacity and ordering judges each exchange before the stored order is returned
 rust/crates/cell-records/src/records/pool_kek.rs	pool_kek_order	shell	one read of the order

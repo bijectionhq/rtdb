@@ -37,10 +37,11 @@
     "proof::first_expiry_step::confirmed": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
     "proof::first_expiry_step::sooner": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
     "proof::first_expiry_step::read_charge": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-    "proof::pool_kek_step::successor": "rust/crates/cell-records/src/records/pool_kek/pool_kek_step.rs",
-    "proof::pool_kek_step::told_before": "rust/crates/cell-records/src/records/pool_kek/pool_kek_step.rs",
-    "proof::pool_kek_step::ordered": "rust/crates/cell-records/src/records/pool_kek/pool_kek_step.rs",
-    "proof::pool_kek_step::settled": "rust/crates/cell-records/src/records/pool_kek/pool_kek_step.rs",
+    "proof::kek_order_step::successor": "rust/crates/cell-records/src/records/kek_order_step.rs",
+    "proof::kek_order_step::ordering": "rust/crates/cell-records/src/records/kek_order_step.rs",
+    "proof::kek_order_step::telling": "rust/crates/cell-records/src/records/kek_order_step.rs",
+    "proof::kek_order_step::ordered": "rust/crates/cell-records/src/records/kek_order_step.rs",
+    "proof::kek_order_step::settled": "rust/crates/cell-records/src/records/kek_order_step.rs",
     "proof::laws::a_later_weight_replaces_the_earlier": "verification/verus/w25_c04_steps/laws.rs",
     "proof::laws::a_child_with_its_own_root_protects_none": "verification/verus/w25_c04_steps/laws.rs",
     "proof::laws::only_a_lost_child_is_kept_by_an_orphaned_reference": "verification/verus/w25_c04_steps/laws.rs",
@@ -56,6 +57,91 @@
     "proof::laws::a_settled_exchange_tells_the_order_that_stands": "verification/verus/w25_c04_steps/laws.rs"
   },
   "controls": {
+    "w25_c04_pool_kek_successor": {
+      "defect": "Reuses the generation that the order replaces.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "find": "else { Some(replaced + 1) }",
+          "replace": "else { Some(replaced) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_pool_kek_ordering": {
+      "defect": "A repeated request replaces the first operator.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "find": "if stands { Ruling::Keep } else { Ruling::Write(()) }",
+          "replace": "Ruling::Write(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "function": "ordering",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_pool_kek_telling": {
+      "defect": "A second confirmation takes the place of the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "find": "if told { Ruling::Keep } else { Ruling::Write(order) }",
+          "replace": "Ruling::Write(order)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "function": "telling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_pool_kek_ordered": {
+      "defect": "Refuses the order that stands after an exchange.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "find": "Ok(Some(row)) => Ok(row),",
+          "replace": "Ok(Some(_)) => Err(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "function": "ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c04_pool_kek_settled": {
+      "defect": "Reports contention as an absent order.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "find": "Exchange::Contended => Err(()),",
+          "replace": "Exchange::Contended => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w25_c04_operand_weigh_operand": {
       "defect": "Leaves a scored term without its weight.",
       "mutate": [

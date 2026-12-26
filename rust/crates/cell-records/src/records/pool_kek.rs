@@ -1,6 +1,6 @@
 //! Who ordered each rotation of a pool's key-encryption key (KEK), and when it was seen to stand.
 
-use super::{*, kek_order_step::{ordering, successor, telling}};
+use super::{*, kek_order_step::{Exchange, ordered, ordering, settled, successor, telling}};
 
 /// An operator and the time of the request. The time decides nothing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,10 +49,7 @@ impl ControlRecords {
         let outcome = self.pool_kek_orders().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
             ordering(held.is_some()).map(|()| order.clone())
         }).await?.into_update(&key)?;
-        match outcome {
-            UpdateOutcome::Applied(record) | UpdateOutcome::Unchanged(Some(record)) => Ok(record.value),
-            UpdateOutcome::Unchanged(None) | UpdateOutcome::Contended => Err(contended()),
-        }
+        ordered(exchange_result(outcome)).map_err(|()| contended())
     }
 
     /// Records that `by` was told that the successor of generation `replaced` stands, unless somebody was told before.
@@ -66,11 +63,15 @@ impl ControlRecords {
                 settled: Some(OperatorRequest { by: by.to_owned(), at }), ..order.clone()
             })
         }).await?.into_update(&key)?;
-        match outcome {
-            UpdateOutcome::Applied(record) => Ok(Some(record.value)),
-            UpdateOutcome::Unchanged(current) => Ok(current.map(|record| record.value)),
-            UpdateOutcome::Contended => Err(contended()),
-        }
+        settled(exchange_result(outcome)).map_err(|()| contended())
+    }
+}
+
+fn exchange_result(outcome: UpdateOutcome<PoolKekOrder>) -> Exchange<PoolKekOrder> {
+    match outcome {
+        UpdateOutcome::Applied(record) => Exchange::Applied(record.value),
+        UpdateOutcome::Unchanged(current) => Exchange::Kept(current.map(|record| record.value)),
+        UpdateOutcome::Contended => Exchange::Contended,
     }
 }
 
@@ -85,6 +86,16 @@ fn key(cell: &Cell, pool: &Pool, replaced: u32) -> Result<RegisterKey> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_settlement_can_answer_without_an_order() {
+        assert_eq!(ordered::<u8>(Exchange::Kept(None)), Err(()));
+        assert_eq!(settled::<u8>(Exchange::Kept(None)), Ok(None));
+        assert_eq!(ordered::<u8>(Exchange::Contended), Err(()));
+        assert_eq!(settled::<u8>(Exchange::Contended), Err(()));
+        assert_eq!(ordered(Exchange::Applied(7)), Ok(7));
+        assert_eq!(settled(Exchange::Kept(Some(8))), Ok(Some(8)));
+    }
 
     #[tokio::test]
     async fn the_last_pool_generation_can_be_settled_but_never_replaced() {

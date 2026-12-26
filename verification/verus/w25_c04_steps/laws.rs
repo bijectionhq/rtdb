@@ -2,6 +2,7 @@
 
 use crate::{
     first_expiry_step, operand_step, placement_step, refusal_step, root_objects_step,
+    kek_order_step::{Exchange, ordered, ordering, settled, successor, telling}, register::Ruling,
 };
 use vstd::prelude::*;
 
@@ -96,6 +97,31 @@ proof fn no_key_lies_between_the_last_and_the_next(last: Seq<u8>, key: Seq<u8>)
     }
 }
 
+fn a_generation_follows_only_one(first: u32, other: u32) {
+    let a = successor(first);
+    let b = successor(other);
+    assert(a is None <==> first == u32::MAX);
+    if let Some(next) = a {
+        assert(next > first && next == first + 1);
+        assert(b == Some(next) ==> first == other);
+    }
+}
 
+fn a_settled_exchange_tells_the_order_that_stands(row: u64, confirmed: bool) {
+    let repeat: Ruling<(), ()> = ordering(true);
+    let confirmation: Ruling<u64, ()> = telling(Some((row, confirmed)));
+    assert(repeat is Keep);
+    assert(confirmed ==> confirmation is Keep);
+    assert(!confirmed ==> confirmation == Ruling::Write(row));
+    let written = settled(Exchange::Applied(row));
+    let kept = settled(Exchange::Kept(Some(row)));
+    let again = ordered(Exchange::Kept(Some(row)));
+    assert(written == Ok::<Option<u64>, ()>(Some(row)));
+    assert(kept == written && again == Ok::<u64, ()>(row));
+    let absent = settled::<u64>(Exchange::Kept(None));
+    let no_order = ordered::<u64>(Exchange::Kept(None));
+    let contended = settled::<u64>(Exchange::Contended);
+    assert(absent == Ok::<Option<u64>, ()>(None) && no_order is Err && contended is Err);
+}
 
 }

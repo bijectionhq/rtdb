@@ -1,5 +1,16 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_store;
+
+#[path = "../../../rust/crates/store/src/register/exchange.rs"]
+mod exchange;
+pub mod register {
+    pub use crate::exchange::Ruling;
+}
+
+#[path = "../../../rust/crates/cell-records/src/records/kek_order_step.rs"]
+mod kek_order_step;
+
 #[path = "../../../rust/crates/text/src/score/operand_step.rs"]
 mod operand_step;
 #[path = "../../../rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs"]

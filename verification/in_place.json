@@ -18615,7 +18615,9 @@
         "rtdb_cell_records::records::history_window::window_admitted": "rust/crates/cell-records/src/records/history_window.rs",
         "rtdb_cell_records::records::keeper_release::release_step::covering_statement": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
         "rtdb_cell_records::records::keeper_release::release_step::holds_any": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
+        "rtdb_cell_records::records::kek_order_step::ordered": "rust/crates/cell-records/src/records/kek_order_step.rs",
         "rtdb_cell_records::records::kek_order_step::ordering": "rust/crates/cell-records/src/records/kek_order_step.rs",
+        "rtdb_cell_records::records::kek_order_step::settled": "rust/crates/cell-records/src/records/kek_order_step.rs",
         "rtdb_cell_records::records::kek_order_step::successor": "rust/crates/cell-records/src/records/kek_order_step.rs",
         "rtdb_cell_records::records::kek_order_step::telling": "rust/crates/cell-records/src/records/kek_order_step.rs",
         "rtdb_cell_records::records::key_page::KeyPage::asks": "rust/crates/cell-records/src/records/key_page.rs",
@@ -19160,6 +19162,18 @@
           "file": "rust/crates/cell-records/src/records/move_claim.rs",
           "find": "        Place::At { generation, here } => {\n            if generation < named { return Claim::Wait; }\n",
           "replace": "        Place::At { generation, here } => {\n            if generation < named { return Claim::Lost; }\n"
+        },
+        "w25_c04_pool_kek_ordered": {
+          "function": "rtdb_cell_records::records::kek_order_step::ordered",
+          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "find": "Ok(Some(row)) => Ok(row),",
+          "replace": "Ok(Some(_)) => Err(()),"
+        },
+        "w25_c04_pool_kek_settled": {
+          "function": "rtdb_cell_records::records::kek_order_step::settled",
+          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "find": "Exchange::Contended => Err(()),",
+          "replace": "Exchange::Contended => Ok(None),"
         },
         "pool_rotation_reuses_the_generation": {
           "function": "rtdb_cell_records::records::kek_order_step::successor",
