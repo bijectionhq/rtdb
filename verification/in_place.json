@@ -29521,6 +29521,11 @@
         "rtdb_format::metadata::metadata_step::sketch_entry_bytes": "rust/crates/format/src/metadata/metadata_step.rs",
         "rtdb_format::metadata::metadata_step::statistics_assembly_mode": "rust/crates/format/src/metadata/metadata_step.rs",
         "rtdb_format::metadata::metadata_step::valid_time_grain_positive": "rust/crates/format/src/metadata/metadata_step.rs",
+        "rtdb_format::ordered_index_key::atom::Scalar::family": "rust/crates/format/src/ordered_atom_step.rs",
+        "rtdb_format::ordered_index_key::atom::Scalar::is_bound": "rust/crates/format/src/ordered_atom_step.rs",
+        "rtdb_format::ordered_index_key::atom::Scalar::scalar": "rust/crates/format/src/ordered_atom_step.rs",
+        "rtdb_format::ordered_index_key::atom::decimal": "rust/crates/format/src/ordered_atom_step.rs",
+        "rtdb_format::ordered_index_key::atom::sql_scale": "rust/crates/format/src/ordered_atom_step.rs",
         "rtdb_format::ordered_index_key::family::Family::code": "rust/crates/format/src/ordered_index_key/family.rs",
         "rtdb_format::ordered_index_key::family::Family::of_code": "rust/crates/format/src/ordered_index_key/family.rs",
         "rtdb_format::ordered_index_key::family::canonical": "rust/crates/format/src/ordered_index_key/family.rs",
@@ -30516,6 +30521,36 @@
           "file": "rust/crates/format/src/ordered_index_key_step.rs",
           "find": "(bytes[0], bytes[1], bytes[2])",
           "replace": "(bytes[0], bytes[2], bytes[1])"
+        },
+        "ordered_atom_collapses_scales": {
+          "function": "rtdb_format::ordered_index_key::atom::Scalar::family",
+          "file": "rust/crates/format/src/ordered_atom_step.rs",
+          "find": "Family::Decimal128(*precision, *scale)",
+          "replace": "Family::Decimal128(*precision, 0)"
+        },
+        "ordered_atom_drops_float_word": {
+          "function": "rtdb_format::ordered_index_key::atom::Scalar::is_bound",
+          "file": "rust/crates/format/src/ordered_atom_step.rs",
+          "find": "Self::FloatOrder(word) => Some(word)",
+          "replace": "Self::FloatOrder(_) => None"
+        },
+        "ordered_atom_loses_minimum_scale": {
+          "function": "rtdb_format::ordered_index_key::atom::sql_scale",
+          "file": "rust/crates/format/src/ordered_atom_step.rs",
+          "find": "scale < i8::MIN as i32",
+          "replace": "scale <= i8::MIN as i32"
+        },
+        "ordered_atom_uses_raw_scale": {
+          "function": "rtdb_format::ordered_index_key::atom::Scalar::scalar",
+          "file": "rust/crates/format/src/ordered_atom_step.rs",
+          "find": "step::encode_scale(scale)",
+          "replace": "scale as u8"
+        },
+        "ordered_atom_wrong_width": {
+          "function": "rtdb_format::ordered_index_key::atom::decimal",
+          "file": "rust/crates/format/src/ordered_atom_step.rs",
+          "find": "width != 128 || precision < 0",
+          "replace": "precision < 0"
         },
         "ordered_decimal_extra_digit": {
           "function": "rtdb_format::ordered_index_key::step::fits_precision",

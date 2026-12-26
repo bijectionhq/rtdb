@@ -1,9 +1,35 @@
 //! Laws for composing the decisions made at the six call sites.
 
+use crate::{dml_step, family::Family, field::Scalar as KeyScalar, ordered_atom_step, pg_catalog_step, resources_step,
+    runtime_step, scan_parts_step, step};
 use vstd::prelude::*;
 
 verus! {
 
+/// A smaller magnitude fits the same precision, even across a sign change.
+fn smaller_coefficients_keep_fitting(precision: u8, smaller: i128, larger: i128)
+    requires if larger < 0 { larger <= smaller <= -larger } else { -larger <= smaller <= larger },
+{
+    let fits = step::fits_precision(precision, larger);
+    let still_fits = step::fits_precision(precision, smaller);
+    assert(fits ==> still_fits);
+}
+
+/// Every admitted decimal keeps its exact family, scale and coefficient in the shared key codec.
+fn admitted_decimal_fields_round_trip(width: u16, precision: i32, scale: i32, coefficient: i128) {
+    if let Some(atom) = ordered_atom_step::decimal(width, precision, scale, coefficient) {
+        let family = atom.family();
+        assert(family == Some(Family::Decimal128(precision as u8, scale as i8)));
+        match atom.scalar() {
+            KeyScalar::Decimal(p, byte, value) => {
+                let read = step::decode_scale(byte);
+                proof { step::scale_in_order(scale as i8, read); }
+                assert(p == precision && read == scale && value == coefficient);
+            },
+            _ => { assert(false); },
+        }
+    }
+}
 
 proof fn taking_a_resolved_batch_cannot_emit_twice<T>(rows: T)
     ensures scan_parts_step::emitted(Some(rows)),

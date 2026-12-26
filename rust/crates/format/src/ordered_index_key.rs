@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use rtdb_value::{
     error::{Anomaly, Result},
-    index_key::{OrderedField, Scalar as KeyScalar, WideField, append_scalar, split_ordered_field, split_wide_field},
+    index_key::{OrderedField, WideField, append_scalar, split_ordered_field, split_wide_field},
     logical::{LogicalType, ScalarType, TimeUnit},
     order::{DecimalCoeff, OrderKey, OwnedOrderKey, TotalF64},
     timestamp::Timestamp,
@@ -18,23 +18,10 @@ fn format_error(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::ORDERED_INDEX_KEY, error.to_string())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Scalar<Text, Binary> {
-    Bool(bool),
-    Integer(i128),
-    Text(Text),
-    Binary(Binary),
-    Uuid([u8; 16]),
-    Day(i64),
-    InstantMicros(i64),
-    FloatOrder(u64),
-    Decimal128(u8, i8, i128),
-    Unordered,
-    Null,
-}
-
-pub type Atom = Scalar<String, Vec<u8>>;
-pub type AtomRef<'a> = Scalar<&'a str, &'a [u8]>;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[path = "ordered_atom_step.rs"]
+mod atom;
+pub use atom::{Atom, AtomRef, Scalar};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family;
@@ -107,15 +94,9 @@ impl<'a> AtomRef<'a> {
             Value::Utf8(value) => Self::Text(value),
             Value::Binary(value) => Self::Binary(value),
             Value::Uuid(value) => Self::Uuid(*value),
-            Value::Decimal(value) if value.bit_width == 128 => {
-                let precision = value.precision.try_into().ok()?;
-                let scale = value.scale.try_into().ok()?;
-                let coefficient =
-                    i128::from_be_bytes(value.unscaled.as_slice().try_into().ok()?);
-                if !step::fits_precision(precision, coefficient) {
-                    return None;
-                }
-                Self::Decimal128(precision, scale, coefficient)
+            Value::Decimal(value) => {
+                let coefficient = i128::from_be_bytes(value.unscaled.as_slice().try_into().ok()?);
+                atom::decimal(value.bit_width, value.precision, value.scale, coefficient)?
             }
             Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => {
                 Self::Day(value.date_days()?)
@@ -126,32 +107,6 @@ impl<'a> AtomRef<'a> {
                 timezone: Some(_), ..
             } => Self::InstantMicros(*value),
             _ => return None,
-        })
-    }
-
-    /// The value as the shared key encoder writes it.
-    pub fn scalar(&self) -> KeyScalar<'_> {
-        match *self {
-            Self::Bool(value) => KeyScalar::Bool(value),
-            Self::Integer(value) => KeyScalar::Int128(value),
-            Self::Text(value) => KeyScalar::Utf8(value.as_bytes()),
-            Self::Binary(value) => KeyScalar::Binary(value),
-            Self::Uuid(ref value) => KeyScalar::Id(value),
-            Self::Day(value) => KeyScalar::Day(value),
-            Self::InstantMicros(value) => KeyScalar::Timestamp(value),
-            Self::FloatOrder(value) => KeyScalar::Float64(value),
-            Self::Decimal128(precision, scale, value) => KeyScalar::Decimal(precision, step::encode_scale(scale), value),
-            Self::Unordered => KeyScalar::Unordered,
-            Self::Null => KeyScalar::Null,
-        }
-    }
-
-    /// Whether the key range of a comparison with this value answers it (`verification/verus/sql_key_order`).
-    pub fn is_bound(self) -> bool {
-        step::range_bound(match self {
-            Self::FloatOrder(word) => Some(word),
-            Self::Bool(_) | Self::Integer(_) | Self::Text(_) | Self::Binary(_) | Self::Uuid(_)
-            | Self::Day(_) | Self::InstantMicros(_) | Self::Decimal128(..) | Self::Unordered | Self::Null => None,
         })
     }
 
@@ -175,23 +130,6 @@ impl<'a> AtomRef<'a> {
 }
 
 pub use rtdb_value::float_order::{f64_from_key as float_from_order, f64_key as float_order};
-
-impl<Text, Binary> Scalar<Text, Binary> {
-    pub fn family(&self) -> Option<Family> {
-        Some(match self {
-            Self::Null | Self::Unordered => return None,
-            Self::Bool(_) => Family::Bool,
-            Self::Integer(_) => Family::Integer,
-            Self::Text(_) => Family::Text,
-            Self::Binary(_) => Family::Binary,
-            Self::Uuid(_) => Family::Uuid,
-            Self::Day(_) => Family::Day,
-            Self::InstantMicros(_) => Family::InstantMicros,
-            Self::FloatOrder(_) => Family::Float,
-            Self::Decimal128(precision, scale, _) => Family::Decimal128(*precision, *scale),
-        })
-    }
-}
 
 pub fn family(logical: &LogicalType) -> Option<Family> {
     use ScalarType as S;

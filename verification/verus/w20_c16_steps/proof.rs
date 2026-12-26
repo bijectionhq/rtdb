@@ -1,5 +1,30 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/truth.rs"]
+pub mod truth;
+#[path = "../../../rust/crates/value/src/float_bits.rs"]
+pub mod float_bits;
+#[path = "../../../rust/crates/value/src/scalar_order.rs"]
+pub mod scalar_order;
+#[path = "../../../rust/crates/value/src/decimal_order.rs"]
+pub mod decimal_order;
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+pub mod big_endian;
+#[path = "../../../rust/crates/value/src/index_key/ordered.rs"]
+mod ordered;
+#[path = "../../../rust/crates/value/src/index_key/field.rs"]
+mod field;
+pub mod index_key { pub use crate::field::Scalar; }
+#[path = "../../../rust/crates/format/src/ordered_index_key/family.rs"]
+mod family;
+#[path = "../../../rust/crates/format/src/ordered_index_key_step.rs"]
+mod step;
+#[path = "../../../rust/crates/format/src/ordered_atom_step.rs"]
+mod ordered_atom_step;
 #[path = "../../../rust/crates/query-scan/src/scan_parts_step.rs"]
 mod scan_parts_step;
 #[path = "../../../rust/crates/host/src/resources_step.rs"]

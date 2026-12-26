@@ -16,15 +16,21 @@
     "silent"
   ],
   "required_functions": {
-    "proof::ordered_atom_step::parts": "rust/crates/format/src/ordered_atom_step.rs",
-    "proof::ordered_atom_step::scalar": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::family::Family::code": "rust/crates/format/src/ordered_index_key/family.rs",
+    "proof::family::reads_back": "rust/crates/format/src/ordered_index_key/family.rs",
+    "proof::step::parts": "rust/crates/format/src/ordered_index_key_step.rs",
+    "proof::ordered_atom_step::Scalar::scalar": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::Scalar::family": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::decimal": "rust/crates/format/src/ordered_atom_step.rs",
     "proof::ordered_atom_step::sql_scale": "rust/crates/format/src/ordered_atom_step.rs",
-    "proof::ordered_atom_step::encode_scale": "rust/crates/format/src/ordered_atom_step.rs",
-    "proof::ordered_atom_step::decode_scale": "rust/crates/format/src/ordered_atom_step.rs",
-    "proof::ordered_atom_step::valid_precision": "rust/crates/format/src/ordered_atom_step.rs",
-    "proof::ordered_atom_step::fits": "rust/crates/format/src/ordered_atom_step.rs",
-    "proof::ordered_atom_step::is_bound": "rust/crates/format/src/ordered_atom_step.rs",
-    "proof::ordered_atom_step::compatible": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::step::encode_scale": "rust/crates/format/src/ordered_index_key_step.rs",
+    "proof::step::decode_scale": "rust/crates/format/src/ordered_index_key_step.rs",
+    "proof::step::scale_in_order": "rust/crates/format/src/ordered_index_key_step.rs",
+    "proof::step::valid_precision": "rust/crates/format/src/ordered_index_key_step.rs",
+    "proof::step::fits_precision": "rust/crates/format/src/ordered_index_key_step.rs",
+    "proof::ordered_atom_step::Scalar::is_bound": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::step::range_bound": "rust/crates/format/src/ordered_index_key_step.rs",
+    "proof::step::agrees": "rust/crates/format/src/ordered_index_key_step.rs",
     "proof::scan_parts_step::resolved": "rust/crates/query-scan/src/scan_parts_step.rs",
     "proof::scan_parts_step::fragment": "rust/crates/query-scan/src/scan_parts_step.rs",
     "proof::scan_parts_step::definite": "rust/crates/query-scan/src/scan_parts_step.rs",
@@ -66,6 +72,7 @@
     "proof::pg_catalog_step::procedure_known": "rust/crates/lang/src/pg_catalog_step.rs",
     "proof::pg_catalog_step::path_hit": "rust/crates/lang/src/pg_catalog_step.rs",
     "proof::laws::smaller_coefficients_keep_fitting": "verification/verus/w20_c16_steps/laws.rs",
+    "proof::laws::admitted_decimal_fields_round_trip": "verification/verus/w20_c16_steps/laws.rs",
     "proof::laws::taking_a_resolved_batch_cannot_emit_twice": "verification/verus/w20_c16_steps/laws.rs",
     "proof::laws::one_more_part_prevents_exhaustion": "verification/verus/w20_c16_steps/laws.rs",
     "proof::laws::a_larger_cache_preserves_headroom": "verification/verus/w20_c16_steps/laws.rs",
@@ -78,6 +85,41 @@
     "proof::laws::a_visible_system_relation_wins": "verification/verus/w20_c16_steps/laws.rs"
   },
   "controls": {
+    "a_smaller_coefficient_loses_its_precision": {
+      "defect": "Check the smaller coefficient against a precision of zero.",
+      "mutate": [{"file": "verification/verus/w20_c16_steps/laws.rs", "find": "step::fits_precision(precision, smaller)", "replace": "step::fits_precision(0, smaller)"}],
+      "expect": [{"file": "verification/verus/w20_c16_steps/laws.rs", "function": "smaller_coefficients_keep_fitting", "category": "assertion failed"}]
+    },
+    "a_decimal_round_trip_reads_another_scale": {
+      "defect": "Read the constant scale byte zero in place of the emitted byte.",
+      "mutate": [{"file": "verification/verus/w20_c16_steps/laws.rs", "find": "let read = step::decode_scale(byte);", "replace": "let read = step::decode_scale(0);"}],
+      "expect": [{"file": "verification/verus/w20_c16_steps/laws.rs", "function": "admitted_decimal_fields_round_trip", "category": "assertion failed"}]
+    },
+    "w20_c16_decimal_width": {
+      "defect": "A decimal of the wrong physical width is admitted.",
+      "mutate": [{"file": "rust/crates/format/src/ordered_atom_step.rs", "find": "width != 128 || precision < 0", "replace": "precision < 0"}],
+      "expect": [{"file": "rust/crates/format/src/ordered_atom_step.rs", "function": "decimal", "category": "postcondition not satisfied"}]
+    },
+    "w20_c16_sql_scale": {
+      "defect": "The smallest signed scale is rejected.",
+      "mutate": [{"file": "rust/crates/format/src/ordered_atom_step.rs", "find": "scale < i8::MIN as i32", "replace": "scale <= i8::MIN as i32"}],
+      "expect": [{"file": "rust/crates/format/src/ordered_atom_step.rs", "function": "sql_scale", "category": "postcondition not satisfied"}]
+    },
+    "w20_c16_decimal_scalar": {
+      "defect": "A raw signed scale replaces the biased scale in an ordered scalar.",
+      "mutate": [{"file": "rust/crates/format/src/ordered_atom_step.rs", "find": "step::encode_scale(scale)", "replace": "scale as u8"}],
+      "expect": [{"file": "rust/crates/format/src/ordered_atom_step.rs", "function": "scalar", "category": "postcondition not satisfied"}]
+    },
+    "w20_c16_decimal_family": {
+      "defect": "Different scales collapse into one comparison family.",
+      "mutate": [{"file": "rust/crates/format/src/ordered_atom_step.rs", "find": "Family::Decimal128(*precision, *scale)", "replace": "Family::Decimal128(*precision, 0)"}],
+      "expect": [{"file": "rust/crates/format/src/ordered_atom_step.rs", "function": "family", "category": "postcondition not satisfied"}]
+    },
+    "w20_c16_float_bound": {
+      "defect": "The range check drops the float word before excluding zero and NaN.",
+      "mutate": [{"file": "rust/crates/format/src/ordered_atom_step.rs", "find": "Self::FloatOrder(word) => Some(word)", "replace": "Self::FloatOrder(_) => None"}],
+      "expect": [{"file": "rust/crates/format/src/ordered_atom_step.rs", "function": "is_bound", "category": "postcondition not satisfied"}]
+    },
     "w20_c16_scan_parts_resolved": {
       "defect": "Starts a resolved source already exhausted.",
       "mutate": [
