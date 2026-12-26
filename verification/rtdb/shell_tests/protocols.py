@@ -2831,6 +2831,7 @@ class ProtocolsShellTests(ShellCase):
         for original in (
             "            Some(answer.admit(egress).ok_or_else(relay_read_deadline)?)",
             "                    Err(relay_read_deadline())?;",
+            "service_step::relay_witness_forwards(routed, wire_witness.is_some())",
         ):
             self.check_rejected_replacements("certified-read-index", law, original, ("",))
 
@@ -2862,8 +2863,12 @@ class ProtocolsShellTests(ShellCase):
     def test_a_pool_head_read_obtains_a_peer_certificate_and_stays_within_its_placement(self):
         for law, original, replacements in (
             ("a hosted head read certifies before using a placed follower",
-             "                    let (index, fanout) = self.obtain_read_index(admitted, ask, metadata, routing).await?;\n                    if matches!(at, ReadCut::Exact(position) if position > index.basis.position()) {",
-             ("                    let (index, fanout) = cached_head();\n                    if matches!(at, ReadCut::Exact(position) if position > index.basis.position()) {",)),
+             "let (index, fanout) = self.obtain_read_index(admitted, ask, metadata, routing).await?;",
+             ("let (index, fanout) = cached_head();",)),
+            ("a hosted head read certifies before using a placed follower",
+             "index_step::follower_index(exact, index.basis.position(), (index, fanout))",
+             ("index_step::follower_index(None, index.basis.position(), (index, fanout))",
+              "index_step::follower_index(exact, u64::MAX, (index, fanout))")),
             ("a hosted head read certifies before using a placed follower",
              "return self.relay_read(admitted, &egress, peer, request_metadata, body, request.at.into(), index, report.clone(), deadline).await,",
              ("return self.relay_read(admitted, &egress, peer, request_metadata, body, request.at.into(), Option::<CertifiedCut>::None, report.clone(), deadline).await,",)),
@@ -2880,6 +2885,11 @@ class ProtocolsShellTests(ShellCase):
             ("only a follower-eligible head can carry a peer read index",
              "ReadAt::AtLeast(_) | ReadAt::Speculative => Asked::Uncertified,",
              ("ReadAt::AtLeast(_) | ReadAt::Speculative => Asked::Head,",)),
+            ("only a follower-eligible head can carry a peer read index",
+             "request.database.map(|id| u128::from_be_bytes(id.0)), u128::from_be_bytes(basis.database_id()),",
+             ("None, u128::from_be_bytes(basis.database_id()),",)),
+            ("a relay checks the cut of a peer's plan and pages against the read and its certificate",
+             "observe_refusal_edep_and_owners(&report, refusal)?;", ("",)),
             ("a relay checks the cut of a peer's plan and pages against the read and its certificate",
              "check_relayed_page(asked, certified.as_ref(), page.cut.as_ref(), verbs::data::page_cut(page)?)?;", ("",)),
             ("the follower relay carries the certified basis separately from the query",

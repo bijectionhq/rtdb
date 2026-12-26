@@ -3917,6 +3917,8 @@
         "rtdb_adapter_server::data::service::globals::globals_step::keys_are_distinct": "rust/crates/adapter-server/src/data/service/globals_step.rs",
         "rtdb_adapter_server::data::service::globals::globals_step::page_leaves": "rust/crates/adapter-server/src/data/service/globals_step.rs",
         "rtdb_adapter_server::data::service::globals::globals_step::sent_witness": "rust/crates/adapter-server/src/data/service/globals_step.rs",
+        "rtdb_adapter_server::data::service::index_step::follower_index": "rust/crates/adapter-server/src/data/service/index_step.rs",
+        "rtdb_adapter_server::data::service::index_step::named_database": "rust/crates/adapter-server/src/data/service/index_step.rs",
         "rtdb_adapter_server::data::service::index_step::serve": "rust/crates/adapter-server/src/data/service/index_step.rs",
         "rtdb_adapter_server::data::service::service_step::capability_holds_right": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::capability_matches_pool": "rust/crates/adapter-server/src/data/service/service_step.rs",
@@ -4640,6 +4642,18 @@
           "file": "rust/crates/adapter-server/src/protocol/renewal_step.rs",
           "find": "{ AfterAsking::AskAgain } else",
           "replace": "{ AfterAsking::Release } else"
+        },
+        "follower_rejects_the_tip": {
+          "function": "rtdb_adapter_server::data::service::index_step::follower_index",
+          "file": "rust/crates/adapter-server/src/data/service/index_step.rs",
+          "find": "Some(at) if at > tip => None,",
+          "replace": "Some(at) if at >= tip => None,"
+        },
+        "follower_allows_a_foreign_database": {
+          "function": "rtdb_adapter_server::data::service::index_step::named_database",
+          "file": "rust/crates/adapter-server/src/data/service/index_step.rs",
+          "find": "Some(id) if id == certified => Named::Certified,",
+          "replace": "Some(id) if id != certified => Named::Certified,"
         },
         "a_position_above_the_tip": {
           "function": "rtdb_adapter_server::data::service::index_step::serve",

@@ -837,11 +837,9 @@ fn peer_read_index(relayed: bool, metadata: &MetadataMap, request: &DecodedRead)
         ReadAt::Exact(position) => Asked::Exact(position),
         ReadAt::AtLeast(_) | ReadAt::Speculative => Asked::Uncertified,
     };
-    let named = match request.database {
-        None => Named::Nothing,
-        Some(id) if id == DatabaseId(basis.database_id()) => Named::Certified,
-        Some(_) => Named::Another,
-    };
+    let named = index_step::named_database(
+        request.database.map(|id| u128::from_be_bytes(id.0)), u128::from_be_bytes(basis.database_id()),
+    );
     let basis = match serve(asked, named, request.writer_epoch.is_some(), basis.position()) {
         Served::At(position) => Cut::new(basis.database_id(), position),
         Served::AnotherHead => return Err(invalid_request_status("The requested head belongs to another database")),
@@ -1128,9 +1126,13 @@ impl DataService {
                 Some(routing) => {
                     let ask = DecodedReadIndex { name: name.to_owned(), database, writer_epoch, want_signed_cut };
                     let (index, fanout) = self.obtain_read_index(admitted, ask, metadata, routing).await?;
-                    if matches!(at, ReadCut::Exact(position) if position > index.basis.position()) {
+                    let exact = match at {
+                        ReadCut::Exact(position) => Some(position),
+                        ReadCut::Head | ReadCut::AtLeast(_) | ReadCut::Speculative => None,
+                    };
+                    let Some((index, fanout)) = index_step::follower_index(exact, index.basis.position(), (index, fanout)) else {
                         return Err(unavailable_status("The writer has not certified the requested position", RefusalEffect::NotApplied));
-                    }
+                    };
                     let follower = routing.certified_follower(DatabaseId(index.basis.database_id()), fanout, admitted.origin()).await.map_err(pre)?;
                     return Ok(ReadPlaced::Peer(follower, Some(index)));
                 }
@@ -1931,12 +1933,7 @@ impl DataService {
                         check_relayed_page(asked, certified.as_ref(), page.cut.as_ref(), verbs::data::page_cut(page)?)?;
                     }
                     Some(proto::read_reply::Outcome::Refusal(refusal)) => {
-                        observe_wire_edep(&report, refusal.admitted_edep())?;
-                        for owner in &refusal.registry_owners {
-                            let version = owner.admitted_edep()
-                                .map_err(pre)?.map(|(_, version)| version);
-                            report.observe_registry_cover(owner.told_owner().map_err(pre)?, version).map_err(pre)?;
-                        }
+                        observe_refusal_edep_and_owners(&report, refusal)?;
                     }
                     None => Err(internal_status("Missing read reply outcome", RefusalEffect::NotApplied))?,
                 }
@@ -2703,6 +2700,17 @@ mod tests {
     use rtdb_adapter_api::requirement::{Requirement, SERVED_REVISION_FEATURE, ServedRevisions};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_grpc::deadline::GRPC_TIMEOUT_HEADER;
+
+    #[test]
+    fn a_follower_keeps_the_obtained_fanout_and_requires_the_entire_database_identity() {
+        let certified = 1u128 << 127;
+        assert_eq!(index_step::named_database(Some(0), certified), Named::Another);
+        assert_eq!(index_step::named_database(None, certified), Named::Nothing);
+        assert_eq!(index_step::named_database(Some(certified), certified), Named::Certified);
+        assert_eq!(index_step::follower_index(Some(7), 7, (7, 3)), Some((7, 3)));
+        assert_eq!(index_step::follower_index(Some(8), 7, (7, 3)), None);
+        assert_eq!(index_step::follower_index(None, 0, (0, 4)), Some((0, 4)));
+    }
 
     #[test]
     fn a_relay_refuses_a_page_below_its_certificate_or_of_another_database() {

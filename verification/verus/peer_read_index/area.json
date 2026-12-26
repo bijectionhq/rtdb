@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::index_step::named_database": "rust/crates/adapter-server/src/data/service/index_step.rs",
+    "proof::index_step::follower_index": "rust/crates/adapter-server/src/data/service/index_step.rs",
+    "proof::laws::an_exact_read_crosses_both_checks": "verification/verus/peer_read_index/laws.rs",
     "proof::index_step::serve": "rust/crates/adapter-server/src/data/service/index_step.rs",
     "proof::laws::nothing_is_read_above_the_certificate": "verification/verus/peer_read_index/laws.rs",
     "proof::laws::an_older_cut_names_its_writer_and_database": "verification/verus/peer_read_index/laws.rs",
@@ -14,6 +17,16 @@
     "proof::laws::only_a_head_or_an_exact_read_is_certified": "verification/verus/peer_read_index/laws.rs"
   },
   "controls": {
+    "unscoped_exact_read": {
+      "defect": "An absent identity is treated as the certified database.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/index_step.rs","find":"None => Named::Nothing,","replace":"None => Named::Certified,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/index_step.rs","function":"named_database","category":"postcondition not satisfied"}]
+    },
+    "follower_above_the_tip": {
+      "defect": "A follower is selected before its writer has certified the requested cut.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/index_step.rs","find":"Some(at) if at > tip => None,","replace":"Some(at) if at > tip => Some(obtained),"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/index_step.rs","function":"follower_index","category":"postcondition not satisfied"}]
+    },
     "a_position_above_the_tip": {
       "defect": "An exact read above the certified tip is served.",
       "mutate": [
