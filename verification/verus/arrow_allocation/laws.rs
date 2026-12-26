@@ -1,11 +1,30 @@
 // What is reserved covers what decoding allocates, however it holds the bytes.
 
 use crate::allocation::{block_total, copies, copy_metadata, copy_summed, rounded, summed, CopyCost, BLOCK_ALIGNMENT};
+use crate::allocation::{copy_descriptors, copy_retained};
 use crate::message_frame::least_multiple;
 use crate::validity::{decoded_exact, flags, in_inventory, null_rows, observe, omitted, patch_end, patch_offset, probe_limit};
 use vstd::prelude::*;
 
 verus! {
+
+/// A dictionary and a record share the descriptor charge, and neither payload replaces the other.
+fn copy_page_retains_both_messages(
+    slots: usize, stride: usize, grant: usize, word: usize,
+    dictionary_header: usize, dictionary_body: usize, record_header: usize, record_body: usize,
+) {
+    let page = match copy_descriptors(slots, stride, grant, word) {
+        Some(base) => match copy_retained(base, dictionary_header, dictionary_body) {
+            Some(held) => copy_retained(held, record_header, record_body),
+            None => None,
+        },
+        None => None,
+    };
+    let ghost total = slots * stride + grant + 2 * word
+        + dictionary_header + dictionary_body + record_header + record_body;
+    assert(page is Some <==> total <= usize::MAX);
+    assert(page matches Some(bytes) ==> bytes == total);
+}
 
 /// Counting in either order gives the same refusal or the same need for a bitmap.
 fn count_order_does_not_hide_a_bad_node(first: i64, second: i64) {

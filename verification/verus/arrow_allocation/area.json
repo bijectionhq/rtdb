@@ -4,6 +4,7 @@
     "rust/crates/format/src/ipc.rs",
     "rust/crates/format/src/ipc/admission.rs",
     "rust/crates/format/src/ipc/copy_input.rs",
+    "rust/crates/format/src/ipc/copy_stream.rs",
     "rust/crates/format/src/ipc/nulls.rs",
     "rust/crates/format/src/ipc/projection.rs",
     "rust/crates/format/src/ipc/read.rs"
@@ -14,6 +15,10 @@
   "required_functions": {
     "proof::allocation::addressed": "rust/crates/format/src/ipc/allocation.rs",
     "proof::allocation::buffer_allocation": "rust/crates/format/src/ipc/allocation.rs",
+    "proof::allocation::copy_aligned": "rust/crates/format/src/ipc/allocation.rs",
+    "proof::allocation::copy_descriptors": "rust/crates/format/src/ipc/allocation.rs",
+    "proof::allocation::copy_retained": "rust/crates/format/src/ipc/allocation.rs",
+    "proof::laws::copy_page_retains_both_messages": "verification/verus/arrow_allocation/laws.rs",
     "proof::allocation::copy_body_end": "rust/crates/format/src/ipc/allocation.rs",
     "proof::allocation::copy_metadata": "rust/crates/format/src/ipc/allocation.rs",
     "proof::laws::footer_is_paid_once": "verification/verus/arrow_allocation/laws.rs",
@@ -99,6 +104,21 @@
       "defect": "Short decoded output can still reach row counting.",
       "mutate": [{"file": "rust/crates/format/src/ipc/validity.rs", "find": "{ decoded == expected }", "replace": "{ decoded <= expected }"}],
       "expect": [{"file": "rust/crates/format/src/ipc/validity.rs", "function": "decoded_exact", "category": "postcondition not satisfied"}]
+    },
+    "copy_short_block": {
+      "defect": "A half block can be emitted as an aligned COPY message.",
+      "mutate": [{"file":"rust/crates/format/src/ipc/allocation.rs","find":"length % BLOCK_ALIGNMENT == 0","replace":"length % 32 == 0"}],
+      "expect": [{"file":"rust/crates/format/src/ipc/allocation.rs","function":"copy_aligned","category":"postcondition not satisfied"}]
+    },
+    "copy_omits_grant": {
+      "defect": "The grant backing a retained COPY page goes uncharged.",
+      "mutate": [{"file":"rust/crates/format/src/ipc/allocation.rs","find":"messages as u128 + grant as u128 + 2","replace":"messages as u128 + 2"}],
+      "expect": [{"file":"rust/crates/format/src/ipc/allocation.rs","function":"copy_descriptors","category":"postcondition not satisfied"}]
+    },
+    "copy_replaces_dictionary": {
+      "defect": "Settling the record drops every earlier dictionary from the retained charge.",
+      "mutate": [{"file":"rust/crates/format/src/ipc/allocation.rs","find":"addressed(retained as u128 + metadata as u128 + body as u128)","replace":"addressed(metadata as u128 + body as u128)"}],
+      "expect": [{"file":"rust/crates/format/src/ipc/allocation.rs","function":"copy_retained","category":"postcondition not satisfied"}]
     },
     "copy_loses_decoder_base": {
       "defect": "The metadata charge loses the temporary decoder base.",

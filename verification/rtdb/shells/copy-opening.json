@@ -14,6 +14,16 @@
     },
     {
       "paths": [
+        "rust/crates/format/src/ipc/copy_stream.rs"
+      ],
+      "require": {
+        "COPY output checks every body and emits the prefix for its own metadata": "if !copy_aligned\\(data.arrow_data.len\\(\\)\\) \\{\\s*return Err\\(arrow_error[\\s\\S]*?let \\(prefix, padding\\) = MessagePrefix::padded\\(data.ipc_message.len\\(\\), true, BLOCK_ALIGNMENT\\)[\\s\\S]*?Ok\\(Self \\{ data, prefix, padding \\}\\)",
+        "COPY schema and pages share the V5 dictionary tracker": "IpcWriteOptions::try_new\\(BLOCK_ALIGNMENT, false, MetadataVersion::V5\\)[\\s\\S]*?let mut tracker = DictionaryTracker::new\\(false\\);\\s*let header = encode_schema_message\\(schema, &mut tracker, &options\\)\\?;\\s*let header = CopyStreamMessage::new\\(header, size_error, arrow_error\\)\\?;\\s*Ok\\(\\(Self \\{ options, tracker, size_error, arrow_error \\}, header\\)\\)[\\s\\S]*?encode_tracked_stream_batch\\(\\s*batch, &mut self.tracker, &self.options,",
+        "COPY retains the capacities of every dictionary and the final record before settling": "for data in dictionaries.into_iter\\(\\).chain\\(\\[record\\]\\) \\{\\s*messages.push\\(CopyStreamMessage::new\\(data, self.size_error, self.arrow_error\\)\\?\\);\\s*\\}\\s*let descriptor_bytes = copy_descriptors\\(\\s*messages.capacity\\(\\), size_of::<CopyStreamMessage>\\(\\), size_of::<MemoryReservation>\\(\\), size_of::<usize>\\(\\),\\s*\\).ok_or_else\\(self.size_error\\)\\?;\\s*let retained = messages.iter\\(\\).try_fold\\(descriptor_bytes, \\|bytes, message\\| \\{\\s*copy_retained\\(bytes, message.data.ipc_message.capacity\\(\\), message.data.arrow_data.capacity\\(\\)\\)\\s*\\}\\).ok_or_else\\(self.size_error\\)\\?;\\s*sole_grant\\(&mut reservation\\)\\?.settle_to\\(retained\\)\\?;\\s*Ok\\(CopyStreamPage \\{ messages, _reservation: reservation \\}\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/pgwire/src/copy.rs"
       ],
       "require": {

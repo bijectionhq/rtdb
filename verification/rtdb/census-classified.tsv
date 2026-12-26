@@ -14795,7 +14795,9 @@ rust/crates/format/src/ipc/copy_input.rs	add	shell	Maps the checked allocation s
 rust/crates/format/src/ipc/copy_input.rs	read_error	shell	Renders an I/O or metadata error in the COPY read variant.
 rust/crates/format/src/ipc/copy_input.rs	stream_decoder_bound	shell	Seeks to the start, forwards each header to the cache and passes each message charge and record flag to CopyCost until message_allocation signals completion.
 rust/crates/format/src/ipc/copy_input.rs	summed	shell	Maps a missing checked bound to the COPY allocation refusal.
+rust/crates/format/src/ipc/copy_stream.rs	new	shell	The encoder opens a V5 tracker and emits its schema through the same message constructor that checks copy_aligned and delegates prefix sizing to MessagePrefix.
 rust/crates/format/src/ipc/copy_stream.rs	parts	shell	Borrows the encoded prefix, metadata, padding and data of the already framed message.
+rust/crates/format/src/ipc/copy_stream.rs	write	shell	Encodes the dictionaries and record with the shared tracker, folds both capacities into copy_retained over copy_descriptors and settles the sole grant.
 rust/crates/format/src/ipc/decoded_schema.rs	adapt	shell	enters schema adaptation with zones retained
 rust/crates/format/src/ipc/decoded_schema.rs	adapt_batch	shell	rebuilds the batch only when schema adaptation returned a new schema
 rust/crates/format/src/ipc/decoded_schema.rs	adapt_container	shell	rebuilds list, map and run containers with adapted children

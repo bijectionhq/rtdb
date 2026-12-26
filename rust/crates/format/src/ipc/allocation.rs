@@ -184,6 +184,29 @@ pub(super) fn copy_body_end(body: u64, length: u64, end: u64) -> Option<u64> {
     if next <= end { Some(next) } else { None }
 }
 
+/// COPY TO emits whole Arrow blocks, including the empty schema body.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> length % 64 == 0))]
+pub(super) fn copy_aligned(length: usize) -> bool { length % BLOCK_ALIGNMENT == 0 }
+
+/// Each allocated message slot stays with the page, as do the grant and both Arc counters.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> slots * stride + grant + 2 * word <= usize::MAX,
+    out matches Some(total) ==> total == slots * stride + grant + 2 * word,
+))]
+pub(super) fn copy_descriptors(slots: usize, stride: usize, grant: usize, word: usize) -> Option<usize> {
+    let messages = slots.checked_mul(stride)?;
+    addressed(messages as u128 + grant as u128 + 2 * word as u128)
+}
+
+/// Both allocations stay live even when their written lengths are smaller.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> retained + metadata + body <= usize::MAX,
+    out matches Some(total) ==> total == retained + metadata + body,
+))]
+pub(super) fn copy_retained(retained: usize, metadata: usize, body: usize) -> Option<usize> {
+    addressed(retained as u128 + metadata as u128 + body as u128)
+}
+
 /// What an Arrow buffer of `length` bytes allocates.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
     Some(bytes) => bytes == rounded(length as int),
@@ -534,6 +557,20 @@ mod tests {
         assert_eq!(copy_metadata(last, 63), Some(usize::MAX));
         assert_eq!(copy_metadata(last, 64), None);
         assert_eq!(copy_metadata(last + 1, 0), None);
+    }
+
+    #[test]
+    fn copy_output_counts_all_slots_and_both_allocations_per_message() {
+        assert!([0, 64, 128].into_iter().all(copy_aligned));
+        assert!([1, 63, 65].into_iter().all(|length| !copy_aligned(length)));
+        let base = copy_descriptors(4, 10, 7, 8).unwrap();
+        assert_eq!(base, 63);
+        assert_eq!(copy_descriptors(usize::MAX, 2, 0, 0), None);
+        assert_eq!(copy_descriptors(1, usize::MAX - 2, 1, 1), None);
+        let dictionary = copy_retained(base, 12, 64).unwrap();
+        assert_eq!(copy_retained(dictionary, 9, 128), Some(276));
+        assert_eq!(copy_retained(dictionary, usize::MAX - 139, 0), Some(usize::MAX));
+        assert_eq!(copy_retained(dictionary, usize::MAX - 139, 1), None);
     }
 
     #[test]

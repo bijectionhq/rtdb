@@ -3356,6 +3356,7 @@ rust/crates/format/src/ipc/copy_input.rs	buffer_layout	verus	keep	r-w1-core	Arro
 rust/crates/format/src/ipc/copy_input.rs	file_block	verus	keep	r-w1-core	Arrow file block (no Lean rule): a block that a footer states has its metadata and then its body inside the region kept for blocks (file_block)	inferred	active
 rust/crates/format/src/ipc/copy_input.rs	w22_c10_steps	verus	keep	r-w1-core	W22-C10: Pure decisions for epoch codecs, gathered document layouts, COPY reservations, index-only plans and typed row keys. (w22_c10_steps)	inferred	active
 rust/crates/format/src/ipc/copy_input_step.rs	w22_c10_steps	verus	keep	r-w1-core	W22-C10: Pure decisions for epoch codecs, gathered document layouts, COPY reservations, index-only plans and typed row keys. (w22_c10_steps)	design	active
+rust/crates/format/src/ipc/copy_stream.rs	arrow_allocation	verus	keep	r-w1-core	COPY pages retain every dictionary, the record and their descriptors through settlement (arrow_allocation)	design	active
 rust/crates/format/src/ipc/decoded_schema.rs	arrow_slice_rules	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
 rust/crates/format/src/ipc/decoded_schema.rs	run_slice	verus	keep	r-w1-core	the runs of a slice of a run-end encoded column	design	active
 rust/crates/format/src/ipc/decoded_schema.rs	w19_c12_steps	verus	keep	r-w1-core	W19-C12: Arrow slice bounds, filter operands, request admission, reaction checkpoints, ranked framing and parent root reads. (w19_c12_steps)	inferred	active

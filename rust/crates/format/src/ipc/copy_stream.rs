@@ -11,10 +11,9 @@ use arrow_schema::{ArrowError, Schema};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{funded::sole_grant, zeros};
+use super::{allocation::{BLOCK_ALIGNMENT, copy_aligned, copy_descriptors, copy_retained}, funded::sole_grant, zeros};
 use super::write::{encode_schema_message, encode_tracked_stream_batch};
 
-const ALIGNMENT: usize = 64;
 pub use rtdb_columnar::ipc::framing::END_OF_STREAM as COPY_STREAM_END;
 use rtdb_columnar::ipc::framing::MessagePrefix;
 
@@ -30,11 +29,11 @@ impl CopyStreamMessage {
         size_error: fn() -> Anomaly,
         arrow_error: fn(ArrowError) -> Anomaly,
     ) -> Result<Self> {
-        if !data.arrow_data.len().is_multiple_of(ALIGNMENT) {
+        if !copy_aligned(data.arrow_data.len()) {
             return Err(arrow_error(ArrowError::MemoryError("Arrow data not aligned".into())));
         }
 
-        let (prefix, padding) = MessagePrefix::padded(data.ipc_message.len(), true, ALIGNMENT)
+        let (prefix, padding) = MessagePrefix::padded(data.ipc_message.len(), true, BLOCK_ALIGNMENT)
             .map_err(|_| size_error())?;
         Ok(Self { data, prefix, padding })
     }
@@ -67,7 +66,7 @@ impl CopyStreamEncoder {
         size_error: fn() -> Anomaly,
         arrow_error: fn(ArrowError) -> Anomaly,
     ) -> Result<(Self, CopyStreamMessage)> {
-        let options = IpcWriteOptions::try_new(ALIGNMENT, false, MetadataVersion::V5)
+        let options = IpcWriteOptions::try_new(BLOCK_ALIGNMENT, false, MetadataVersion::V5)
             .map_err(arrow_error)?;
         let mut tracker = DictionaryTracker::new(false);
         let header = encode_schema_message(schema, &mut tracker, &options)?;
@@ -88,13 +87,12 @@ impl CopyStreamEncoder {
         for data in dictionaries.into_iter().chain([record]) {
             messages.push(CopyStreamMessage::new(data, self.size_error, self.arrow_error)?);
         }
-        let descriptor_bytes = messages.capacity() * size_of::<CopyStreamMessage>()
-            + size_of::<MemoryReservation>() + 2 * size_of::<usize>();
+        let descriptor_bytes = copy_descriptors(
+            messages.capacity(), size_of::<CopyStreamMessage>(), size_of::<MemoryReservation>(), size_of::<usize>(),
+        ).ok_or_else(self.size_error)?;
         let retained = messages.iter().try_fold(descriptor_bytes, |bytes, message| {
-            bytes.checked_add(message.data.ipc_message.capacity())
-                .and_then(|bytes| bytes.checked_add(message.data.arrow_data.capacity()))
-                .ok_or_else(self.size_error)
-        })?;
+            copy_retained(bytes, message.data.ipc_message.capacity(), message.data.arrow_data.capacity())
+        }).ok_or_else(self.size_error)?;
         sole_grant(&mut reservation)?.settle_to(retained)?;
         Ok(CopyStreamPage { messages, _reservation: reservation })
     }

@@ -166,6 +166,16 @@ class HistoryShellTests(ShellCase):
 
     def test_copy_opening_mutants(self):
         for law, original, mutant in (
+            ("COPY output checks every body and emits the prefix for its own metadata",
+             "copy_aligned(data.arrow_data.len())", "copy_aligned(data.ipc_message.len())"),
+            ("COPY schema and pages share the V5 dictionary tracker",
+             "&mut self.tracker, &self.options", "&mut DictionaryTracker::new(false), &self.options"),
+            ("COPY retains the capacities of every dictionary and the final record before settling",
+             "message.data.ipc_message.capacity()", "message.data.ipc_message.len()"),
+            ("COPY retains the capacities of every dictionary and the final record before settling",
+             "messages.iter().try_fold(descriptor_bytes", "messages.iter().skip(1).try_fold(descriptor_bytes"),
+            ("COPY retains the capacities of every dictionary and the final record before settling",
+             "settle_to(retained)", "settle_to(descriptor_bytes)"),
             ("COPY file reserves before refusing footer disagreement",
              'sole_grant(&mut decoder)?.cover(summed(bound.total())?)?;\n    let layout = layout?;',
              'let layout = layout?;\n    sole_grant(&mut decoder)?.cover(summed(bound.total())?)?;'),

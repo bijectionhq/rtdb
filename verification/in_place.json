@@ -39934,6 +39934,9 @@
         "rtdb_format::ipc::allocation::addressed": "rust/crates/format/src/ipc/allocation.rs",
         "rtdb_format::ipc::allocation::arrow_descriptors": "rust/crates/format/src/ipc/allocation.rs",
         "rtdb_format::ipc::allocation::buffer_allocation": "rust/crates/format/src/ipc/allocation.rs",
+        "rtdb_format::ipc::allocation::copy_aligned": "rust/crates/format/src/ipc/allocation.rs",
+        "rtdb_format::ipc::allocation::copy_descriptors": "rust/crates/format/src/ipc/allocation.rs",
+        "rtdb_format::ipc::allocation::copy_retained": "rust/crates/format/src/ipc/allocation.rs",
         "rtdb_format::ipc::allocation::copy_body_end": "rust/crates/format/src/ipc/allocation.rs",
         "rtdb_format::ipc::allocation::copy_metadata": "rust/crates/format/src/ipc/allocation.rs",
         "rtdb_format::ipc::allocation::decoded_buffer_bound": "rust/crates/format/src/ipc/allocation.rs",
@@ -41111,6 +41114,27 @@
           "find": "    record && !compressed\n}",
           "replace": "    !compressed\n}",
           "defect": "An uncompressed dictionary uses the record descriptor bound."
+        },
+        "copy_short_block": {
+          "function": "rtdb_format::ipc::allocation::copy_aligned",
+          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "find": "length % BLOCK_ALIGNMENT == 0",
+          "replace": "length % 32 == 0",
+          "defect": "A half block can be emitted as an aligned COPY message."
+        },
+        "copy_omits_grant": {
+          "function": "rtdb_format::ipc::allocation::copy_descriptors",
+          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "find": "messages as u128 + grant as u128 + 2",
+          "replace": "messages as u128 + 2",
+          "defect": "The grant backing a retained COPY page goes uncharged."
+        },
+        "copy_replaces_dictionary": {
+          "function": "rtdb_format::ipc::allocation::copy_retained",
+          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "find": "addressed(retained as u128 + metadata as u128 + body as u128)",
+          "replace": "addressed(metadata as u128 + body as u128)",
+          "defect": "Settling the record drops every earlier dictionary from the retained charge."
         },
         "copy_loses_decoder_base": {
           "function": "rtdb_format::ipc::allocation::copy_metadata",
