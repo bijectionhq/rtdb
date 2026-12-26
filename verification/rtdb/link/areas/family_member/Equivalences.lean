@@ -24,8 +24,8 @@ theorem link_journal_roster (supplied distinct : Nat) (sameIds : Bool) :
     journal_roster supplied distinct sameIds ↔ RTDB.Read.FamilyIntake.journalRoster supplied distinct sameIds := by
   simp [journal_roster, RTDB.Read.FamilyIntake.journalRoster]
 
-theorem link_record_named (given expected : Nat) :
-    record_named given expected ↔ RTDB.Read.FamilyIntake.recordNamed given expected := by
+theorem link_record_named (actual expected : Nat) :
+    record_named actual expected ↔ RTDB.Read.FamilyIntake.recordNamed actual expected := by
   simp [record_named, RTDB.Read.FamilyIntake.recordNamed]
 
 theorem link_image_consumed (bytes records : Nat) :

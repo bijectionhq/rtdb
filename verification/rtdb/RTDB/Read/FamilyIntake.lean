@@ -281,16 +281,16 @@ def fullRoster (count : Nat) (sameIds : Bool) : Prop := 0 < count ∧ sameIds = 
 def journalRoster (supplied distinct : Nat) (sameIds : Bool) : Prop :=
   supplied = distinct ∧ sameIds = true
 
-def recordNamed (given expected : Nat) : Prop := given = expected
+def recordNamed (actual expected : Nat) : Prop := actual = expected
 
 def imageConsumed (bytes records : Nat) : Prop := bytes = 0 ∧ records = 0
 
 /-- Neither duplicate inputs nor trailing data can be hidden behind a matching key set. -/
-theorem exact_directory {supplied distinct given expected bytes records : Nat} {sameIds : Bool}
-    (roster : journalRoster supplied distinct sameIds) (owner : recordNamed given expected)
+theorem exact_directory {supplied distinct actual expected bytes records : Nat} {sameIds : Bool}
+    (roster : journalRoster supplied distinct sameIds) (owner : recordNamed actual expected)
     (done_ : imageConsumed bytes records) :
     sameIds = true ∧ bytes + records = 0 ∧ ¬ journalRoster (supplied + 1) distinct sameIds ∧
-      (∀ other, recordNamed given other → other = expected) ∧
+      (∀ other, recordNamed actual other → other = expected) ∧
       ¬ imageConsumed (bytes + 1) records ∧ ¬ imageConsumed bytes (records + 1) := by
   unfold recordNamed at owner ⊢
   unfold journalRoster at roster

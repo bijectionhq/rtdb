@@ -113,7 +113,8 @@ theorem held_image_provenance {B K : Type} {hold system bound : Bool}
       | false =>
         have same : n = g := by simpa [generationOf] using selected
         exact ⟨false, by rw [same], rfl⟩
-  · cases basis <;> cases key <;> simpa [imageSource] using read
+  · cases basis <;> cases key <;> simp [imageSource] at read ⊢
+    exact read
 
 theorem inherited_sample_keeps_its_writer {Db : Type} {ancestor head : Db}
     (foreign : ancestor ≠ head) : sampleWriter (some ancestor) head ≠ head := foreign

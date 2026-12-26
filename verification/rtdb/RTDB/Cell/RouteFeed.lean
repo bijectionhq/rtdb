@@ -69,7 +69,7 @@ theorem first_read_continues (cursor floor tip limit : Nat)
   · unfold expired
     omega
   · have later : ¬ cursor + 1 ≤ cursor := by omega
-    rw [delivery, if_neg later, if_pos rfl, Nat.zero_add]
+    rw [delivery, ite_eq_right later, ite_eq_left rfl, Nat.zero_add]
     unfold isArchived
     split
     · constructor

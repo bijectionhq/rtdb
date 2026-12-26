@@ -25,7 +25,7 @@ theorem measured_group_preserves_margin {budget used each slots : Nat} (measured
     count ≤ slots ∧ used + count * each + margin budget each ≤ budget := by
   let room := free budget used each
   have within : window room each slots ≤ room / each := by
-    simp only [window, if_neg (Nat.ne_of_gt measured)]
+    simp only [window, ite_eq_right (Nat.ne_of_gt measured)]
     exact Nat.min_le_right _ _
   have bound := Nat.le_trans (Nat.mul_le_mul_right each within) (Nat.div_mul_le_self room each)
   change window room each slots ≤ slots ∧ used + window room each slots * each + margin budget each ≤ budget
@@ -47,7 +47,7 @@ theorem no_room_no_group (budget used each slots : Nat)
 
 theorem bootstrap_makes_progress {room slots : Nat} (space : 0 < room) (ready : 0 < slots) :
     0 < window room 0 slots ∧ window room 0 slots ≤ 32 := by
-  simp only [window, bootstrap, if_pos rfl, if_neg (Nat.ne_of_gt space)]
+  rw [window, ite_eq_left rfl, bootstrap, ite_eq_right (Nat.ne_of_gt space)]
   omega
 
 theorem more_arrivals_advance_the_cut {normal before after : Nat} (growth : before ≤ after) :

@@ -252,9 +252,9 @@ theorem trajectory_cutoff (runs : List Nat) (above interior limit : Nat)
     | none => mandatory + above ≤ limit
     | some rank => mandatory + rank = limit ∧ rank < above ∧ rank < interior := by
   by_cases enough : above ≤ limit - (runs.map trajectoryEndpoints).sum
-  · simp only [toleranceRank, if_pos enough]
+  · simp only [toleranceRank, ite_eq_left enough]
     omega
-  · simp only [toleranceRank, if_neg enough]
+  · simp only [toleranceRank, ite_eq_right enough]
     omega
 
 /-- Fixed-latitude separation also limits the absolute reference latitude to 90 degrees. -/

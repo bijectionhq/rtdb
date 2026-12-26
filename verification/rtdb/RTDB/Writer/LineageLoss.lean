@@ -13,19 +13,19 @@ def resolved {T : Type} : Option (T × Bool) → Option T
   | some (_, true) => none
   | none => none
 
-def afterModels {T E : Type} (prefix : T) : Except E Bool → Except E (Option T)
+def afterModels {T E : Type} (pre : T) : Except E Bool → Except E (Option T)
   | .error reason => .error reason
   | .ok true => .ok none
-  | .ok false => .ok (some prefix)
+  | .ok false => .ok (some pre)
 
 /-- The prefix passed to the mask writer still belongs to the resolved reading.
 An erase of a model invalidates the prefix even when its own ledger write succeeded. -/
 theorem record_requires_same_resolved_capture {M T E : Type}
     {reading : Option (M × Bool)} {mark : M} (pending : M → T)
-    {changed : Except E Bool} {prefix : T}
+    {changed : Except E Bool} {pre : T}
     (caught : resolved reading = some mark)
-    (record : afterModels (pending mark) changed = .ok (some prefix)) :
-    reading = some (mark, false) ∧ changed = .ok false ∧ prefix = pending mark := by
+    (record : afterModels (pending mark) changed = .ok (some pre)) :
+    reading = some (mark, false) ∧ changed = .ok false ∧ pre = pending mark := by
   constructor
   · cases reading with
     | none => simp [resolved] at caught
@@ -39,8 +39,8 @@ theorem record_requires_same_resolved_capture {M T E : Type}
       cases wrote <;> simp [afterModels] at record
       exact ⟨rfl, record.symm⟩
 
-theorem failed_model_erase_refuses_record {T E : Type} (prefix : T) (failure : E) :
-    afterModels prefix (.error failure) = .error failure := rfl
+theorem failed_model_erase_refuses_record {T E : Type} (pre : T) (failure : E) :
+    afterModels pre (.error failure) = .error failure := rfl
 
 def deadline (held : Option Int) (next : Int) : Int :=
   match held with
@@ -85,8 +85,8 @@ theorem covers_every_inherited_deadline (held : Int) (later : List Int) :
 #print axioms failed_model_erase_refuses_record
 #print axioms covers_every_inherited_deadline
 
-theorem retry_keeps_exact_prefix {T : Type} (shorter : Option T) (unread : Nat) (prefix : T) :
-    retry shorter unread = some prefix ↔ overflow unread ∧ shorter = some prefix := by
+theorem retry_keeps_exact_prefix {T : Type} (shorter : Option T) (unread : Nat) (pre : T) :
+    retry shorter unread = some pre ↔ overflow unread ∧ shorter = some pre := by
   by_cases empty : unread = 0 <;> simp [retry, overflow, empty]
 
 theorem settled_loss {T : Type} {shorter : Option T} {gone unread : Nat}

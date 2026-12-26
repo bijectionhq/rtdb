@@ -52,7 +52,7 @@ theorem fence_and_window_both_hold (cursor : Option Nat) (fence version : Nat)
     ∃ v, lower (fenced cursor fence raised expired) (some version) = some v ∧
       v ≤ fence ∧ v ≤ version := by
   unfold stands at live
-  rw [fenced, if_pos live]
+  rw [fenced, ite_eq_left live]
   cases cursor with
   | none => exact ⟨_, rfl, Nat.min_le_left .., Nat.min_le_right ..⟩
   | some v =>

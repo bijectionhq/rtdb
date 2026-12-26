@@ -54,7 +54,7 @@ theorem nested_iff (parent next : Level) (floor rhs : Nat) :
     (operandFloor parent floor).bind (operandFloor next) = some rhs ↔
       binds parent floor = true ∧ parent.rank < next.rank ∧ power next + 1 = rhs := by
   by_cases admitted : binds parent floor = true
-  · rw [operandFloor, if_pos admitted]
+  · rw [operandFloor, ite_eq_left admitted]
     change operandFloor next (power parent + 1) = some rhs ↔ _
     by_cases tighter : parent.rank < next.rank
     · simp [operandFloor, admitted, tighter, (binds_right_iff next parent).mpr tighter]

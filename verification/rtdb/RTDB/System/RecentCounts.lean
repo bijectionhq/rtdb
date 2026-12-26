@@ -32,7 +32,10 @@ theorem contributes_iff (stamp now previous demand sum : Int) :
     contribute stamp now previous demand = some sum ↔
       live stamp now ∧ total previous demand = sum := by
   unfold contribute live
-  split <;> simp_all
+  split
+  · simp_all
+  · simp_all
+    omega
 
 theorem retained_rank (rank size : Nat) :
     rank < retained size ↔ rank < size ∧ rank < 64 := by
@@ -93,7 +96,8 @@ theorem two_contributions {a b now previous first second : Int}
     (contribute a now previous first).bind (fun sum => contribute b now sum second) =
       some (total previous (total first second)) := by
   unfold live at ha hb
-  simp [contribute, ha, hb, group_seconds (b := first) hp hs]
+  rw [contribute, ite_eq_left ha, Option.bind_some, contribute, ite_eq_left hb,
+    group_seconds (b := first) hp hs]
 
 /-- Read the physical buckets in their storage order, skipping each absent contribution. -/
 def observe (now : Int) : Int → List (Int × Nat) → Int
@@ -122,11 +126,11 @@ theorem observe_exact (now previous : Int) (buckets : List (Int × Nat))
     · have capped : total previous demand ≤ 18446744073709551615 := by
         unfold total
         omega
-      simp only [observe, liveDemand, contribute, if_pos active, Option.getD_some]
+      simp only [observe, liveDemand, contribute, ite_eq_left active, Option.getD_some]
       rw [ih _ capped]
       unfold total
       omega
-    · simp only [observe, liveDemand, contribute, if_neg active, Option.getD_none]
+    · simp only [observe, liveDemand, contribute, ite_eq_right active, Option.getD_none]
       exact ih previous bounded
 
 /-- Inserting a missing key after making room retains exactly the smaller of the new size and the bound. -/

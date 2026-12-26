@@ -55,7 +55,7 @@ theorem an_absence_cannot_change_the_guard_basis {since through head : Nat} {eli
     (accepted : absencePrefix through head eligible defined restored) (ordered : since ≤ through) :
     prefixSpan since through head eligible = some (since, through) ∧ restored = false := by
   unfold prefixSpan
-  exact ⟨if_pos ⟨accepted.2.1, ordered, accepted.1⟩, accepted.2.2.2⟩
+  exact ⟨ite_eq_left ⟨accepted.2.1, ordered, accepted.1⟩, accepted.2.2.2⟩
 
 #print axioms an_absence_cannot_change_the_guard_basis
 

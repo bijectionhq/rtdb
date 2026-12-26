@@ -106,7 +106,7 @@ theorem receipt_at_head {sameLog : Bool} {pos head : Nat} {time stamp : Int}
     (origin : receiptOrigin sameLog pos time head stamp) : pos = head ↔ time = stamp := by
   rcases origin.2.2 with ⟨h, t⟩ | ⟨h, t⟩
   · simp [h, t]
-  · simp [Nat.ne_of_lt h, ne_of_lt t]
+  · simp [Nat.ne_of_lt h, Int.ne_of_lt t]
 
 def familySuccessor (stopped : Bool) (current next : Nat) : Prop :=
   stopped = false ∧ next = current + 1
@@ -658,7 +658,7 @@ theorem barrier_prefix {checkpoint through number : Nat} {last : Option Nat} {fr
   · exact .inl captured
   · have live := Nat.lt_of_not_ge captured
     exact .inr (List.mem_filter.mpr ⟨prefix_contains scan
-      (by simpa [head] using live) (synced.trans survived), decide_eq_true live⟩)
+      (by simpa [head] using live) (Nat.le_trans synced survived), decide_eq_true live⟩)
 
 theorem collection_across_rotation {old new through number : Nat}
     {left right : Option Nat} {original mirror : List Nat}
@@ -764,8 +764,7 @@ theorem sparse_changes_exact {prior intended : Manifest} {edit : Nat → Edit}
   by_cases changed : k ∈ reported
   · exact decoded k changed
   · rw [intact_record (untouched k changed)]
-    by_contra differs
-    exact changed (coverage k differs)
+    exact Classical.byContradiction fun differs => changed (coverage k differs)
 
 structure Image where
   sequence : Nat

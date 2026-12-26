@@ -276,13 +276,15 @@ theorem cursor_fields (arity : Nat) (key : Option (List UInt8)) (tail : Option (
       | none => simp [cursorPosition] at opened
       | some stamp =>
         simp only [cursorPosition] at opened
-        split at opened
-        · cases opened
-          exact ⟨rfl, rfl, by unfold cursorShape; assumption⟩
-        · contradiction
+        by_cases h : 0 < received.length ∧ arity = (if stamp.isSome then 2 else 1)
+        · rw [ite_eq_left h] at opened
+          cases opened
+          exact ⟨rfl, rfl, h⟩
+        · rw [ite_eq_right h] at opened
+          cases opened
   · rintro ⟨rfl, rfl, shape⟩
     unfold cursorShape at shape
-    simp only [cursorPosition, if_pos shape]
+    simp only [cursorPosition, ite_eq_left shape]
 
 #print axioms cursor_fields
 

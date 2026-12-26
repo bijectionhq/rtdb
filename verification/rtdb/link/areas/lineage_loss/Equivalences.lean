@@ -14,8 +14,8 @@ theorem link_resolved_mark_spec {T : Type} [Nonempty T] (reading : Option (T × 
     cases owes <;> rfl
 
 theorem link_after_models_spec {T E : Type} [Nonempty T] [Nonempty E]
-    (prefix : T) (changed : Except E Bool) :
-    after_models_spec prefix changed = LineageLoss.afterModels prefix changed := by
+    (pre : T) (changed : Except E Bool) :
+    after_models_spec pre changed = LineageLoss.afterModels pre changed := by
   cases changed with
   | error => rfl
   | ok wrote => cases wrote <;> rfl

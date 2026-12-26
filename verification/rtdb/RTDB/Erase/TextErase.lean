@@ -48,7 +48,7 @@ theorem fold_history (history : List Bool) (before : Bool) :
     history.foldl (· && ·) before = true ↔ before = true ∧ everyLive history := by
   induction history generalizing before with
   | nil => simp [everyLive]
-  | cons live rest ih => cases live <;> simp [ih, everyLive, and_assoc]
+  | cons live rest ih => cases live <;> simp [ih, everyLive]
 
 theorem lost_history_refuses (earlier later : List Bool) :
     (earlier ++ false :: later).foldl (· && ·) true ≠ true := by

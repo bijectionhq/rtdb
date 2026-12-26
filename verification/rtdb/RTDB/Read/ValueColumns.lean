@@ -87,7 +87,7 @@ def signedCell (bits sign : Int) : Int :=
   if sign ≤ bits then (bits - sign) - sign else bits
 
 /-- Zero extension before opening preserves the value only below the original sign bit. -/
-theorem wider_signed_cell {bits sign wider : Int} (lo : 0 ≤ bits) (hi : bits < 2 * sign)
+theorem wider_signed_cell {bits sign wider : Int} (_lo : 0 ≤ bits) (hi : bits < 2 * sign)
     (width : 2 * sign ≤ wider) :
     signedCell bits sign = signedCell bits wider ↔ bits < sign := by
   have small : ¬ wider ≤ bits := by omega
@@ -188,8 +188,9 @@ theorem missing_requires_permission (nullable nothing : Bool) (nulls : Nat) :
   have empty : noSelection nulls ↔ nulls = 0 := by
     constructor
     · intro h
-      by_contra positive
-      exact h ⟨0, by omega⟩
+      cases nulls with
+      | zero => rfl
+      | succ n => exact False.elim (h ⟨0, Nat.zero_lt_succ n⟩)
     · rintro rfl ⟨i, hi⟩
       omega
   cases nullable <;> cases nothing <;> simp [allowsAbsent, empty]

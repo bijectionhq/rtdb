@@ -119,8 +119,11 @@ theorem only_zero_disables_a_timeout (seconds nanos : Nat) :
 
 theorem a_whole_microsecond_limit_survives_conversion (seconds micros : Nat) :
     sqlTimeout (seconds * 1000000 + micros) ≠ none ↔ timeoutEnabled seconds (micros * 1000) := by
+  have factor : seconds * 1000000000 + micros * 1000 = (seconds * 1000000 + micros) * 1000 := by
+    rw [Nat.add_mul, Nat.mul_assoc]
   unfold timeoutEnabled
-  cases h : seconds * 1000000 + micros <;> simp [sqlTimeout] <;> omega
+  rw [factor]
+  cases seconds * 1000000 + micros <;> simp [sqlTimeout]
 
 #print axioms a_wire_duration_needs_no_carry
 #print axioms only_zero_disables_a_timeout

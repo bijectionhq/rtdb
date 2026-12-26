@@ -38,7 +38,7 @@ theorem points_required {placed legalHold closed rows points : Bool} {narrowed :
 
 inductive VectorRequest where
   | exactSearch
-  | approximate (recall : Nat)
+  | approximate (target : Nat)
 
 /-- The default may choose a recall target. An explicit request fixes the mode and its recall word. -/
 def vectorMode (asked : Option VectorRequest) (served : VectorRequest) : Prop :=
