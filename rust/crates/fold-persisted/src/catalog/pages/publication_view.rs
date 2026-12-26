@@ -2,7 +2,7 @@ use rtdb_catalog::{Decision, PublicationRequest, PublishRecord, account::Grants}
 use rtdb_fold_core::{erasure::LedgerMark, temporal::time_map::is_receipts_table};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use crate::{catalog::BoundedCatalog, history::DbHead};
-use super::publication_step::{Bounds, bounds};
+use super::publication_step::{Bounds, bounds, permits_drop, permits_reclaim};
 
 /// The catalog and the limits that must hold at the ordering point.
 pub struct PublicationView<'a> {
@@ -47,14 +47,15 @@ fn granted(table: &TableRef, capped: bool, recorded: bool, planned: &LedgerMark)
 /// Whether every receipt `record` leaves out had a horizon that `retry_floor`, the bound a head folded, already passed.
 /// A head below it would report such a key absent and could decide it again, so replay asks this of each record it reads.
 pub fn reclaims_below(record: &PublishRecord, retry_floor: Option<Timestamp>) -> bool {
-    record.retry_floor().is_none_or(|floor| retry_floor.is_some_and(|witnessed| floor.0 <= witnessed))
+    permits_reclaim(record.retry_floor().map(|floor| (floor.0).0), retry_floor.map(|time| time.0))
 }
 
 /// Whether every row that `record` leaves out as hidden by a drop is below what the definitions of `meta` hide from each
 /// read at or after `horizon`. A bound that no head gives any more only refuses the record. Replay asks this again.
 pub fn drops_only_dead(catalog: &BoundedCatalog, meta: &DbHead, record: &PublishRecord, horizon: Timestamp) -> bool {
     let Some(below) = record.dropped_below() else { return true };
-    catalog.published_table(record).ok().and_then(|table| meta.dead_below(table, horizon)).is_some_and(|dead| below.0 <= dead)
+    let dead = catalog.published_table(record).ok().and_then(|table| meta.dead_below(table, horizon));
+    permits_drop((below.0).0, dead.map(|at| at.0))
 }
 
 fn check_bounds(
@@ -106,6 +107,17 @@ mod tests {
         );
         assert!(check_bounds(&rewrite, Timestamp(10), Some(Version(4)), None).is_ok());
         assert!(check_bounds(&record(Vec::new(), None), Timestamp(9), Some(Version(5)), None).is_ok());
+    }
+
+    #[test]
+    fn a_rewrite_needs_evidence_for_each_bound_it_uses() {
+        assert!(permits_reclaim(None, None));
+        assert!(!permits_reclaim(Some(i64::MIN), None));
+        assert!(permits_reclaim(Some(-1), Some(-1)));
+        assert!(!permits_reclaim(Some(0), Some(-1)));
+        assert!(!permits_drop(0, None));
+        assert!(!permits_drop(u64::MAX, Some(u64::MAX - 1)));
+        assert!(permits_drop(u64::MAX, Some(u64::MAX)));
     }
 
     #[test]

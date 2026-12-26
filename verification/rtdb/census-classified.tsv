@@ -37480,9 +37480,9 @@ rust/crates/eval/src/run/column/drawn.rs	open	shell	Resets each volatile slot at
 rust/crates/eval/src/run/column/drawn.rs	pieced	shell	Picks projected positions from a common piece or reads the selected rows across pieces.
 rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	check_bounds	shell	maps publication bounds and the witnessed retry check to catalog anomalies
 rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	decide	shell	orders bound, catalog, drop and grant checks and propagates publication refusals
-rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	drops_only_dead	shell	looks up the published table and requires its dead bound to cover the drop
+rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	drops_only_dead	shell	looks up the published table only for a claimed drop and passes its horizon evidence to permits_drop
 rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	granted	shell	projects ledger and input erase evidence into catalog grants and restricts receipts
-rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	reclaims_below	shell	compares the optional reclaim floor with the witnessed retry floor
+rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	reclaims_below	shell	projects the recorded and witnessed timestamps into permits_reclaim
 rust/crates/fold-persisted/src/history/edits.rs	encode	shell	Projects definition and hold fields in stored order and serializes the corresponding protobuf message.
 rust/crates/fold-persisted/src/history/edits.rs	resolve	shell	Resolves retain addresses through the carrying catalog and copies release identities.
 rust/crates/fold-persisted/src/history/edits.rs	try_decode	shell	Decodes the section, validates required fields and reconstructs the ordered definitions or scoped hold.

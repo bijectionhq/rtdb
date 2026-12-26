@@ -1575,8 +1575,8 @@ rust/crates/fold-persisted/src/catalog/pages/head_memory.rs	rust/crates/fold-per
 rust/crates/fold-persisted/src/catalog/pages/kept_page.rs	rust/crates/fold-persisted	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	kept_page
 rust/crates/fold-persisted/src/catalog/pages/page_age.rs	rust/crates/fold-persisted	kernel	1	1	0	0	0	0	0	0	0	0	1	0	page_age
 rust/crates/fold-persisted/src/catalog/pages/pages_step.rs	rust/crates/fold-persisted	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w11_fccfv_steps
-rust/crates/fold-persisted/src/catalog/pages/publication_step.rs	rust/crates/fold-persisted	kernel	2	0	1	0	0	0	0	0	0	1	1	0	-
-rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	rust/crates/fold-persisted	kernel+test	9	0	0	0	0	5	0	0	4	0	0	0	-
+rust/crates/fold-persisted/src/catalog/pages/publication_step.rs	rust/crates/fold-persisted	kernel	4	0	3	0	0	0	0	0	0	1	3	0	-
+rust/crates/fold-persisted/src/catalog/pages/publication_view.rs	rust/crates/fold-persisted	kernel+test	10	0	0	0	0	0	0	5	5	0	0	0	-
 rust/crates/fold-persisted/src/catalog/pages/read.rs	rust/crates/fold-persisted	kernel	28	0	0	2	0	0	1	24	0	1	0	0	-
 rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs	rust/crates/fold-persisted	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w18_c08_steps
 rust/crates/fold-persisted/src/catalog/pages/root.rs	rust/crates/fold-persisted	kernel+test	66	0	0	2	0	1	0	62	1	0	0	0	-

@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_missing_witness_permits_receipt_reclamation",
+    "file": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
+    "find": "Some(time) => floor <= time, None => false",
+    "replace": "Some(time) => floor <= time, None => true",
+    "theorem": "link_receipts_covered"
+  },
+  {
+    "name": "the_drop_cut_must_be_strictly_older",
+    "file": "rust/crates/fold-persisted/src/catalog/pages/publication_step.rs",
+    "find": "Some(stop) => below <= stop",
+    "replace": "Some(stop) => below < stop",
+    "theorem": "link_drop_covered"
+  },
+  {
     "name": "expires_unbounded_system_time",
     "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
     "find": "system_to < 9_223_372_036_854_775_807",

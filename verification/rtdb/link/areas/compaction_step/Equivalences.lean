@@ -7,6 +7,17 @@ import RTDB.Repr.Merge
 
 namespace RTDB.Link.compaction_step
 
+theorem link_receipts_covered (required witnessed : Option Int) :
+    receipts_covered required witnessed ↔ RTDB.Read.MaintenanceStep.receiptsCovered required witnessed := by
+  cases required <;> cases witnessed <;> simp [receipts_covered, RTDB.Read.MaintenanceStep.receiptsCovered]
+
+theorem link_drop_covered (below : Nat) (dead : Option Nat) :
+    drop_covered below dead ↔ RTDB.Read.MaintenanceStep.dropCovered below dead := by
+  cases dead <;> simp [drop_covered, RTDB.Read.MaintenanceStep.dropCovered]
+
+#print axioms link_receipts_covered
+#print axioms link_drop_covered
+
 theorem link_earlier (oldTime : Int) (oldOrdinal : Nat) (newTime : Int) (newOrdinal : Nat) :
     earlier oldTime oldOrdinal newTime newOrdinal ↔
       (RTDB.Repr.Prec.mk oldTime oldOrdinal).before ⟨newTime, newOrdinal⟩ := by

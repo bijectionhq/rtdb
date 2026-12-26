@@ -33,6 +33,28 @@ namespace RTDB.Read.MaintenanceStep
 
 open RTDB.Read.VisibleWindow
 
+/-- Every receipt left out must be covered by the retry floor of this head. -/
+def receiptsCovered (required witnessed : Option Int) : Prop :=
+  ∀ floor, required = some floor → ∃ time, witnessed = some time ∧ floor ≤ time
+
+def dropCovered (below : Nat) (dead : Option Nat) : Prop :=
+  ∃ stop, dead = some stop ∧ below ≤ stop
+
+theorem reclaimed_before_witness (floor retry : Int) (witnessed : Option Int)
+    (covered : receiptsCovered (some floor) witnessed) (reclaimed : retry < floor) :
+    ∃ time, witnessed = some time ∧ retry < time := by
+  obtain ⟨time, seen, bound⟩ := covered floor rfl
+  exact ⟨time, seen, Int.lt_of_lt_of_le reclaimed bound⟩
+
+theorem omitted_before_drop (below position : Nat) (dead : Option Nat)
+    (covered : dropCovered below dead) (omitted : position < below) :
+    ∃ stop, dead = some stop ∧ position < stop := by
+  obtain ⟨stop, seen, bound⟩ := covered
+  exact ⟨stop, seen, Nat.lt_of_lt_of_le omitted bound⟩
+
+#print axioms reclaimed_before_witness
+#print axioms omitted_before_drop
+
 /-- Whether a publication may take its place: it drops nothing a read may still ask for, and it rewrites no file that a
 later restore capped. -/
 def admits (horizon : Option Int) (kept : Int) (rewrites : Bool) (base : Nat) (restore : Option Nat) : Bool :=

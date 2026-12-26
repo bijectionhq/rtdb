@@ -28,6 +28,32 @@ pub open spec fn bounds_hold(horizon: Option<i64>, kept: i64, rewrites: bool, ba
         && (!rewrites || match restore { Some(at) => at <= base, None => true })
 }
 
+// lean-link: compaction_step = RTDB.Read.MaintenanceStep.receiptsCovered
+pub open spec fn receipts_covered(required: Option<i64>, witnessed: Option<i64>) -> bool {
+    match required {
+        None => true,
+        Some(floor) => match witnessed { Some(time) => floor <= time, None => false },
+    }
+}
+
+// lean-link: compaction_step = RTDB.Read.MaintenanceStep.dropCovered
+pub open spec fn drop_covered(below: u64, dead: Option<u64>) -> bool {
+    match dead { Some(stop) => below <= stop, None => false }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == receipts_covered(required, witnessed)))]
+pub(crate) fn permits_reclaim(required: Option<i64>, witnessed: Option<i64>) -> bool {
+    match required {
+        None => true,
+        Some(floor) => match witnessed { Some(seen) => seen >= floor, None => false },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == drop_covered(below, dead)))]
+pub(crate) fn permits_drop(below: u64, dead: Option<u64>) -> bool {
+    match dead { Some(limit) => limit >= below, None => false }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
