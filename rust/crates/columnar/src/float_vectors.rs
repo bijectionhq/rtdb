@@ -7,7 +7,7 @@ use arrow_schema::{DataType, UnionFields};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, list_value::{FloatComponent, ListView}, logical::{ListKind, LogicalType, ScalarType}, value::Value};
 
-use crate::{size_error, values::layout_error};
+use crate::{charge_step, size_error, values::layout_error};
 
 pub struct PackedFloatColumn {
     pub array: ArrayRef,
@@ -62,11 +62,8 @@ pub fn pack_float_vectors(
         DataType::Union(fields, _) => Some(fields),
         _ => return Ok(None),
     };
-    let union_overhead = if union.is_some() { 5 } else { 0 };
-    let bound = count.checked_mul(16 + union_overhead)
-        .and_then(|bytes| bytes.checked_add(values.len().checked_mul(8)?))
-        .and_then(|bytes| bytes.checked_add(field.size().checked_mul(4)?))
-        .and_then(|bytes| bytes.checked_add(8192)).ok_or_else(size_error)?;
+    let (bound, offset_count) = charge_step::packed_floats(count, values.len(), field.size(), union.is_some())
+        .ok_or_else(size_error)?;
     let mut reservation = memory.reserve(bound)?;
 
     let components = cells.clone().flat_map(|value| {
@@ -114,7 +111,7 @@ pub fn pack_float_vectors(
     let array: ArrayRef = if let Some(width) = width {
         Arc::new(FixedSizeListArray::try_new_with_length(construction_item, width, child, nulls, values.len()).map_err(arrow_error)?)
     } else {
-        let mut offsets = Vec::with_capacity(values.len() + 1);
+        let mut offsets = Vec::with_capacity(offset_count);
         offsets.push(0);
         let (mut end, mut children) = (0, 0usize);
         for value in cells {
@@ -131,7 +128,7 @@ pub fn pack_float_vectors(
         let data = array.to_data().into_builder().data_type(field.data_type().clone()).build().map_err(arrow_error)?;
         arrow_array::make_array(data)
     };
-    let retained = array.get_array_memory_size().checked_add(field.size()).ok_or_else(size_error)?;
+    let retained = charge_step::retained_column(array.get_array_memory_size(), field.size()).ok_or_else(size_error)?;
     let custody = crate::memory::sole_charge(&mut reservation)?;
     custody.settle_to(retained)?;
     Ok(Some(PackedFloatColumn { array, field, logical, reservation }))

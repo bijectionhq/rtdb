@@ -451,7 +451,8 @@ impl SelectedColumn {
         let target = crate::to_field(field.name(), &logical.unencoded())?;
         let _relayout = memory.reserve(crate::arrow_relayout_bound(array.as_ref(), &field, &target)?)?;
         let (field, array) = crate::relayout_arrow_column(array, &field, &target)?;
-        let retained = memory.reserve(array.get_array_memory_size().checked_add(field.size()).ok_or_else(size_error)?)?;
+        let bytes = crate::charge_step::retained_column(array.get_array_memory_size(), field.size()).ok_or_else(size_error)?;
+        let retained = memory.reserve(bytes)?;
         Ok((array, Arc::new(field), retained))
     }
 
@@ -2196,7 +2197,7 @@ fn union_list_value_legs(name: &str, mut legs: Vec<ListValueLeg>, memory: &Arc<M
     if legs.len() == 1 && let Some(leg) = legs.pop() { return Ok(leg); }
     let rows = legs.iter().try_fold(0usize, |rows, (array, _, _)| rows.checked_add(array.len()).ok_or_else(size_error))?;
     let metadata = legs.iter().try_fold(rows.checked_mul(16).ok_or_else(size_error)?, |bytes, (_, field, _)| {
-        bytes.checked_add(field.size().checked_mul(4).ok_or_else(size_error)?).ok_or_else(size_error)
+        crate::charge_step::add_field_copies(bytes, field.size()).ok_or_else(size_error)
     })?;
     let mut reservation = memory.reserve(metadata.checked_add(4096).ok_or_else(size_error)?)?;
     let (mut tags, mut offsets, mut fields, mut children) = (
@@ -2213,7 +2214,7 @@ fn union_list_value_legs(name: &str, mut legs: Vec<ListValueLeg>, memory: &Arc<M
     let array: ArrayRef = Arc::new(UnionArray::try_new(fields, ScalarBuffer::from(tags), Some(ScalarBuffer::from(offsets)), children)
         .map_err(|error| invalid(crate::errors::COLUMN_LIST, error.to_string()))?);
     let field = Arc::new(ArrowField::new(name, array.data_type().clone(), array.is_nullable()));
-    let retained = array.get_array_memory_size().checked_add(field.size()).ok_or_else(size_error)?;
+    let retained = crate::charge_step::retained_column(array.get_array_memory_size(), field.size()).ok_or_else(size_error)?;
     let lease = sole_charge(&mut reservation)?;
     for (_, _, charge) in &mut legs { lease.absorb(sole_charge(charge)?)?; }
     lease.settle_to(retained)?;

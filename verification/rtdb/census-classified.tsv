@@ -7053,6 +7053,7 @@ rust/crates/columnar/src/float_vector.rs	value_component	shell	Arrow vector conv
 rust/crates/columnar/src/float_vector.rs	vector_components	shell	Arrow vector conversion and builder dispatch around float_vector_step
 rust/crates/columnar/src/float_vector.rs	vector_masks	shell	Arrow vector conversion and builder dispatch around float_vector_step
 rust/crates/columnar/src/float_vector.rs	vector_width	shell	Arrow vector conversion and builder dispatch around float_vector_step
+rust/crates/columnar/src/float_vectors.rs	arrow_error	shell	translates the Arrow error into the typed invalid Arrow anomaly
 rust/crates/columnar/src/funded.rs	admit_raw	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	admit_relayout	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	admit_transport	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks

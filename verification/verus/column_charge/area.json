@@ -1,6 +1,8 @@
 {
   "summary": "A decoded buffer has blocks enough and one keeper of its charge, a view lies in the bytes that its owner holds, and an owner that several columns share is counted once.",
   "caller_sources": [
+    "rust/crates/columnar/src/batch.rs",
+    "rust/crates/columnar/src/float_vectors.rs",
     "rust/crates/columnar/src/funded.rs",
     "rust/crates/columnar/src/gather.rs",
     "rust/crates/columnar/src/ipc.rs",
@@ -21,12 +23,36 @@
     "proof::charge_step::is_new": "rust/crates/columnar/src/charge_step.rs",
     "proof::charge_step::settled": "rust/crates/columnar/src/charge_step.rs",
     "proof::charge_step::single_span_charge": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::retained_column": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::add_field_copies": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::packed_floats": "rust/crates/columnar/src/charge_step.rs",
+    "proof::laws::dense_floats_cover_their_ordinary_layout": "verification/verus/column_charge/laws.rs",
     "proof::charge_step::starts_span_run": "rust/crates/columnar/src/charge_step.rs",
     "proof::charge_step::span_charges": "rust/crates/columnar/src/charge_step.rs",
     "proof::laws::a_view_of_a_view_is_covered": "verification/verus/column_charge/laws.rs",
     "proof::laws::blocks_never_run_short": "verification/verus/column_charge/laws.rs"
   },
   "controls": {
+    "settlement_forgets_field": {
+      "defect": "Retains the array without its field descriptor.",
+      "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "array.checked_add(field)", "replace": "array.checked_add(0)"}],
+      "expect": [{"file": "rust/crates/columnar/src/charge_step.rs", "function": "retained_column", "category": "postcondition not satisfied"}]
+    },
+    "third_field_copy_is_last": {
+      "defect": "Reserves space for only three field copies.",
+      "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "field.checked_mul(4)", "replace": "field.checked_mul(3)"}],
+      "expect": [{"file": "rust/crates/columnar/src/charge_step.rs", "function": "add_field_copies", "category": "postcondition not satisfied"}]
+    },
+    "packed_floats_omit_union_tag": {
+      "defect": "Dense components reserve a child offset but omit the tag byte.",
+      "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "count.checked_mul(21)", "replace": "count.checked_mul(20)"}],
+      "expect": [{"file": "rust/crates/columnar/src/charge_step.rs", "function": "packed_floats", "category": "postcondition not satisfied"}]
+    },
+    "packed_floats_omit_final_offset": {
+      "defect": "Allocates only one offset per row without a terminal boundary.",
+      "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "Some((total, rows + 1))", "replace": "Some((total, rows))"}],
+      "expect": [{"file": "rust/crates/columnar/src/charge_step.rs", "function": "packed_floats", "category": "postcondition not satisfied"}]
+    },
     "compact_without_excess_backing": {
       "defect": "Compacts a view that fits its allowance exactly.",
       "mutate": [

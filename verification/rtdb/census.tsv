@@ -950,7 +950,7 @@ rust/crates/columnar/src/cell_ranges.rs	rust/crates/columnar	kernel+test	7	5	0	0
 rust/crates/columnar/src/cell_step.rs	rust/crates/columnar	kernel	13	10	3	0	0	0	0	0	0	0	13	0	w12_fcfvi_steps
 rust/crates/columnar/src/cells.rs	rust/crates/columnar	kernel	10	0	0	0	0	0	0	10	0	0	0	0	-
 rust/crates/columnar/src/cells_step.rs	rust/crates/columnar	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w22_c20_steps
-rust/crates/columnar/src/charge_step.rs	rust/crates/columnar	kernel+test	18	7	5	0	0	0	0	0	5	1	12	0	column_charge
+rust/crates/columnar/src/charge_step.rs	rust/crates/columnar	kernel+test	22	9	6	0	0	0	0	0	6	1	15	0	column_charge
 rust/crates/columnar/src/client_input.rs	rust/crates/columnar	kernel+test	14	0	0	1	0	0	0	9	4	0	0	0	-
 rust/crates/columnar/src/client_input_step.rs	rust/crates/columnar	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c19_steps
 rust/crates/columnar/src/column_presence.rs	rust/crates/columnar	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	column_presence
@@ -979,7 +979,7 @@ rust/crates/columnar/src/entity_id/id_step.rs	rust/crates/columnar	kernel	11	7	0
 rust/crates/columnar/src/execution.rs	rust/crates/columnar	kernel+test	6	0	0	0	0	2	0	3	1	0	0	0	-
 rust/crates/columnar/src/float_vector.rs	rust/crates/columnar	kernel	65	0	0	0	0	0	0	61	0	4	0	0	-
 rust/crates/columnar/src/float_vector/float_vector_step.rs	rust/crates/columnar	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w13_c04_steps
-rust/crates/columnar/src/float_vectors.rs	rust/crates/columnar	kernel	4	0	0	0	0	4	0	0	0	0	0	0	-
+rust/crates/columnar/src/float_vectors.rs	rust/crates/columnar	kernel	4	0	0	0	0	3	0	1	0	0	0	0	-
 rust/crates/columnar/src/frame_digest.rs	rust/crates/columnar	kernel+test	2	0	0	0	0	1	0	0	1	0	0	0	-
 rust/crates/columnar/src/funded.rs	rust/crates/columnar	kernel	77	0	0	15	0	0	0	61	0	1	0	0	-
 rust/crates/columnar/src/funded_step.rs	rust/crates/columnar	kernel	15	14	0	0	0	0	0	0	0	1	14	0	w9_ffcb_steps

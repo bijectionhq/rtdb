@@ -5,6 +5,10 @@ namespace RTDB.Link.column_charge
 
 open RTDB.Read.ColumnCharge
 
+theorem link_packed_floats_spec (count rows field : Nat) (dense : Bool) :
+    packed_floats_spec count rows field dense = packedFloats count rows field dense := by
+  cases dense <;> simp [packed_floats_spec, packedFloats] <;> omega
+
 theorem link_covers (base size start width : Nat) :
     covers base size start width ↔ within base size start width := by
   unfold covers within
@@ -15,6 +19,11 @@ theorem link_covers (base size start width : Nat) :
     have left := h 0 (Nat.zero_le width)
     have right := h width (Nat.le_refl width)
     omega
+
+theorem last_offset_covered (count rows field : Nat) (dense : Bool) :
+    covers 0 (packed_floats_spec count rows field dense) (4 * rows) 4 := by
+  rw [link_covers, link_packed_floats_spec]
+  exact packed_boundary_funded (Nat.le_refl rows)
 
 theorem link_reservation_fits (bytes reserved : Nat) :
     reservation_fits bytes reserved ↔ funded bytes reserved := by
@@ -53,6 +62,8 @@ theorem borrowed_slice_funded {bytes reserved start width : Nat}
   view_funded ((link_reservation_fits _ _).mp paid) ((link_covers _ _ _ _).mp view)
 
 #print axioms link_covers
+#print axioms link_packed_floats_spec
+#print axioms last_offset_covered
 #print axioms link_reservation_fits
 #print axioms link_new_backing
 #print axioms link_compact_backing

@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_dense_float_has_no_child_offset",
+    "file": "rust/crates/columnar/src/charge_step.rs",
+    "find": "if dense { 21 * count } else { 16 * count }",
+    "replace": "if dense { 17 * count } else { 16 * count }",
+    "theorem": "link_packed_floats_spec"
+  },
+  {
     "name": "a_view_cannot_end_at_the_owner_boundary",
     "file": "rust/crates/columnar/src/charge_step.rs",
     "find": "held_at <= view_at && view_at + view_len <= held_at + held_len",

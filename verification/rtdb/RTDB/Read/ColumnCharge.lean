@@ -13,6 +13,21 @@ def within (base size start width : Nat) : Prop :=
 def funded (bytes reserved : Nat) : Prop :=
   ∀ index < bytes, index < reserved
 
+/-- Packed components, optional dense tags and offsets, row storage, field copies and scratch. -/
+def packedFloats (count rows field : Nat) (dense : Bool) : Nat :=
+  16 * count + (if dense then count + 4 * count else 0) + 8 * rows + 4 * field + 8192
+
+theorem packed_boundary_funded {count rows field i : Nat} {dense : Bool} (inside : i ≤ rows) :
+    within 0 (packedFloats count rows field dense) (4 * i) 4 := by
+  intro j hj
+  unfold packedFloats
+  omega
+
+theorem dense_surcharge (count rows field : Nat) :
+    packedFloats count rows field true = packedFloats count rows field false + 5 * count := by
+  simp [packedFloats]
+  omega
+
 /-- A buffer contributes a new charge if some byte of its backing is outside the source set.
 The caller tests source membership at allocation granularity. -/
 def owes (capacity : Nat) (lent : Bool) : Prop :=

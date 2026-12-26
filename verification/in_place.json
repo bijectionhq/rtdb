@@ -16693,6 +16693,7 @@
         "rtdb_columnar::cells::cells_step::timestamp_cell": "rust/crates/columnar/src/cells_step.rs",
         "rtdb_columnar::cells::cells_step::timestamp_field": "rust/crates/columnar/src/cells_step.rs",
         "rtdb_columnar::cells::cells_step::zoned_micros": "rust/crates/columnar/src/cells_step.rs",
+        "rtdb_columnar::charge_step::add_field_copies": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::aligned": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::blocks_for": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::compact_backing": "rust/crates/columnar/src/charge_step.rs",
@@ -16700,7 +16701,9 @@
         "rtdb_columnar::charge_step::is_new": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::keeper": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::new_backing": "rust/crates/columnar/src/charge_step.rs",
+        "rtdb_columnar::charge_step::packed_floats": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::reservation_fits": "rust/crates/columnar/src/charge_step.rs",
+        "rtdb_columnar::charge_step::retained_column": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::settled": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::single_span_charge": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::span_charges": "rust/crates/columnar/src/charge_step.rs",
@@ -17411,6 +17414,18 @@
           "find": "count.checked_mul(slot_size)",
           "replace": "vectors.checked_mul(slot_size)"
         },
+        "packed_floats_omit_final_offset": {
+          "function": "rtdb_columnar::charge_step::packed_floats",
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "Some((total, rows + 1))",
+          "replace": "Some((total, rows))"
+        },
+        "packed_floats_omit_union_tag": {
+          "function": "rtdb_columnar::charge_step::packed_floats",
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "count.checked_mul(21)",
+          "replace": "count.checked_mul(20)"
+        },
         "padding_is_not_written": {
           "function": "rtdb_columnar::ipc::message_place::MessagePrefix::aligned_prefix",
           "file": "rust/crates/columnar/src/ipc/message_place.rs",
@@ -17441,6 +17456,12 @@
           "find": "    selected == 0\n}",
           "replace": "    selected <= 1\n}"
         },
+        "settlement_forgets_field": {
+          "function": "rtdb_columnar::charge_step::retained_column",
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "array.checked_add(field)",
+          "replace": "array.checked_add(0)"
+        },
         "span_omits_selection_charge": {
           "function": "rtdb_columnar::charge_step::single_span_charge",
           "file": "rust/crates/columnar/src/charge_step.rs",
@@ -17452,6 +17473,12 @@
           "file": "rust/crates/columnar/src/charge_step.rs",
           "find": "covers(0, reserved, 0, bytes)",
           "replace": "covers(0, reserved, 0, reserved)"
+        },
+        "third_field_copy_is_last": {
+          "function": "rtdb_columnar::charge_step::add_field_copies",
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "field.checked_mul(4)",
+          "replace": "field.checked_mul(3)"
         },
         "vector_family_count": {
           "function": "rtdb_columnar::hash::family::Family::count",

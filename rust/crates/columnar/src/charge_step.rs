@@ -121,6 +121,52 @@ pub fn single_span_charge(logical: usize) -> Option<usize> {
     logical.checked_add(512)
 }
 
+/// An owned array and its field remain charged together after construction.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> array + field <= usize::MAX,
+    out matches Some(total) ==> total == array + field,
+))]
+pub fn retained_column(array: usize, field: usize) -> Option<usize> {
+    array.checked_add(field)
+}
+
+/// During construction the field can occur in four descriptors.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> bytes + 4 * field <= usize::MAX,
+    out matches Some(total) ==> total == bytes + 4 * field,
+))]
+pub fn add_field_copies(bytes: usize, field: usize) -> Option<usize> {
+    let Some(copies) = field.checked_mul(4) else { return None };
+    bytes.checked_add(copies)
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: column_charge = RTDB.Read.ColumnCharge.packedFloats
+pub open spec fn packed_floats_spec(count: nat, rows: nat, field: nat, dense: bool) -> nat {
+    (if dense { 21 * count } else { 16 * count }) + 8 * rows + 4 * field + 8192
+}
+}
+
+/// The reservation and the capacity for list offsets, including the final boundary.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> packed_floats_spec(count as nat, rows as nat, field as nat, dense) <= usize::MAX,
+    out matches Some((total, offsets)) ==> {
+        &&& total == packed_floats_spec(count as nat, rows as nat, field as nat, dense)
+        &&& offsets == rows + 1
+        &&& 4 * offsets <= total
+    },
+))]
+pub fn packed_floats(count: usize, rows: usize, field: usize, dense: bool) -> Option<(usize, usize)> {
+    let components = if dense { count.checked_mul(21) } else { count.checked_mul(16) };
+    let Some(components) = components else { return None };
+    let Some(row_bytes) = rows.checked_mul(8) else { return None };
+    let Some(data) = components.checked_add(row_bytes) else { return None };
+    let Some(bytes) = add_field_copies(data, field) else { return None };
+    let Some(total) = bytes.checked_add(8192) else { return None };
+    Some((total, rows + 1))
+}
+
 /// Both the sizing and writing passes allocate a slot at each source and the first null of a run.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(after_null && is_null)))]
 // lean-link: column_charge = RTDB.Read.ColumnCharge.needsSlot
@@ -180,6 +226,22 @@ pub fn span_charges(count: usize, vectors: usize, run_size: usize, slot_size: us
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dense_floats_pay_for_tags_and_offsets_even_at_the_reservation_limit() {
+        assert_eq!(packed_floats(0, 0, 0, false), Some((8192, 1)));
+        assert_eq!(packed_floats(3, 2, 5, false), Some((8276, 3)));
+        assert_eq!(packed_floats(3, 2, 5, true), Some((8291, 3)));
+        let last = (usize::MAX - 8192) / 21;
+        assert!(packed_floats(last, 0, 0, true).is_some());
+        assert_eq!(packed_floats(last + 1, 0, 0, true), None);
+        assert_eq!(packed_floats(0, usize::MAX, 0, false), None);
+        assert_eq!(packed_floats(0, 0, usize::MAX, false), None);
+        assert_eq!(add_field_copies(usize::MAX - 4, 1), Some(usize::MAX));
+        assert_eq!(add_field_copies(usize::MAX - 3, 1), None);
+        assert_eq!(retained_column(usize::MAX - 1, 1), Some(usize::MAX));
+        assert_eq!(retained_column(usize::MAX, 1), None);
+    }
 
     #[test]
     fn compact_only_beyond_the_exact_allowance() {

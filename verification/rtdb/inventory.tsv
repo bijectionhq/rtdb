@@ -1258,6 +1258,7 @@ rust/crates/columnar/src/arguments.rs	w20_c03_steps	verus	keep	r-w1-core	W20-C03
 rust/crates/columnar/src/arguments_step.rs	format_col_engine_steps	verus	keep	r-w1-core	Arrow parameter admission checks row limits before column limits	design	active
 rust/crates/columnar/src/arguments_step.rs	w19_c05_steps	verus	keep	r-w1-core	W19-C05: Pure decisions for backfilled columns, query arguments, host handles, place censuses, adapter refusals and disposal passes. (w19_c05_steps)	design	active
 rust/crates/columnar/src/arguments_step.rs	w20_c03_steps	verus	keep	r-w1-core	W20-C03: Pure decisions for backfilled columns, lifecycle receipts, entity ids, dues of one database, query arguments and ranked replays. (w20_c03_steps)	design	active
+rust/crates/columnar/src/batch.rs	column_charge	verus	keep	r-w1-core	Count the field copies when building union legs and the retained array and field after construction	design	active
 rust/crates/columnar/src/batch.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
 rust/crates/columnar/src/batch.rs	format_col_engine_steps	verus	keep	r-w1-core	FORMAT-COL-ENGINE-STEPS-1..8: pure verified columnar batch, IPC read, metadata, and event batch decision steps (format_col_engine_steps)	inferred	active
 rust/crates/columnar/src/batch.rs	one_type	verus	keep	r-w4-query	The cells of a column of scalars have one type, and its texts have offsets (one_type)	inferred	active
@@ -1338,6 +1339,7 @@ rust/crates/columnar/src/float_vector.rs	column_page	verus	keep	r-w4-query	A col
 rust/crates/columnar/src/float_vector.rs	union_legs	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	inferred	active
 rust/crates/columnar/src/float_vector.rs	w13_c04_steps	verus	keep	r-w1-core	W13-C04: columnar kernel bounds, document shapes, interleaving, float vectors, read checks and physical relayout (w13_c04_steps)	inferred	active
 rust/crates/columnar/src/float_vector/float_vector_step.rs	w13_c04_steps	verus	keep	r-w1-core	W13-C04: columnar kernel bounds, document shapes, interleaving, float vectors, read checks and physical relayout (w13_c04_steps)	design	active
+rust/crates/columnar/src/float_vectors.rs	column_charge	verus	keep	r-w1-core	The packed float reservation includes dense tags, child offsets and every row boundary	design	active
 rust/crates/columnar/src/funded.rs	column_charge	verus	keep	r-w1-core	Blocks, keepers and charges of a column's buffers	design	active
 rust/crates/columnar/src/funded.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	inferred	active
 rust/crates/columnar/src/funded.rs	w9_ffcb_steps	verus	keep	r-w1-core	Pure state-machine steps carved from fold-persisted/{live/state/table,history}, format/{ipc/write,timeseries}, columnar/funded, blob/spaces, and value/list_value (w9_ffcb_steps)	inferred	active
