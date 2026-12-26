@@ -13170,6 +13170,24 @@
           "find": "matches!(preparation, Some(true))",
           "replace": "preparation.is_some()"
         },
+        "a_repeat_is_told_as_unrecorded": {
+          "function": "rtdb_cell::lifecycle::receipt_step::nothing_recorded",
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "pub fn nothing_recorded(first: bool, for_certain: bool, unfinished: bool, alone: bool, only_here: bool) -> bool {\n    first && for_certain && unfinished && alone && only_here\n}",
+          "replace": "pub fn nothing_recorded(first: bool, for_certain: bool, unfinished: bool, alone: bool, only_here: bool) -> bool {\n    for_certain && unfinished && alone && only_here\n}"
+        },
+        "a_moved_database_is_told_as_unrecorded": {
+          "function": "rtdb_cell::lifecycle::receipt_step::nothing_recorded",
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "pub fn nothing_recorded(first: bool, for_certain: bool, unfinished: bool, alone: bool, only_here: bool) -> bool {\n    first && for_certain && unfinished && alone && only_here\n}",
+          "replace": "pub fn nothing_recorded(first: bool, for_certain: bool, unfinished: bool, alone: bool, only_here: bool) -> bool {\n    first && for_certain && unfinished && alone\n}"
+        },
+        "an_attempt_beside_this_one_is_forgotten": {
+          "function": "rtdb_cell::lifecycle::receipt_step::nothing_recorded",
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "pub fn nothing_recorded(first: bool, for_certain: bool, unfinished: bool, alone: bool, only_here: bool) -> bool {\n    first && for_certain && unfinished && alone && only_here\n}",
+          "replace": "pub fn nothing_recorded(first: bool, for_certain: bool, unfinished: bool, alone: bool, only_here: bool) -> bool {\n    first && for_certain && unfinished && only_here\n}"
+        },
         "a_deleted_receipt_says_never": {
           "function": "rtdb_cell::lifecycle::receipt_step::outsider_step",
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",

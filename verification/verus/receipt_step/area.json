@@ -370,8 +370,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
-          "find": "    first && for_certain && unfinished && alone && only_here\n}\n\n/// What the receipt of a fork key",
-          "replace": "    for_certain && unfinished && alone && only_here\n}\n\n/// What the receipt of a fork key"
+          "find": "pub fn nothing_recorded(first: bool, for_certain: bool, unfinished: bool, alone: bool, only_here: bool) -> bool {\n    first && for_certain && unfinished && alone && only_here\n}",
+          "replace": "pub fn nothing_recorded(first: bool, for_certain: bool, unfinished: bool, alone: bool, only_here: bool) -> bool {\n    for_certain && unfinished && alone && only_here\n}"
         }
       ],
       "expect": [
@@ -387,8 +387,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
-          "find": "    first && for_certain && unfinished && alone && only_here\n}\n\n/// What the receipt of a fork key",
-          "replace": "    first && for_certain && unfinished && alone\n}\n\n/// What the receipt of a fork key"
+          "find": "pub fn nothing_recorded(first: bool, for_certain: bool, unfinished: bool, alone: bool, only_here: bool) -> bool {\n    first && for_certain && unfinished && alone && only_here\n}",
+          "replace": "pub fn nothing_recorded(first: bool, for_certain: bool, unfinished: bool, alone: bool, only_here: bool) -> bool {\n    first && for_certain && unfinished && alone\n}"
         }
       ],
       "expect": [
@@ -472,8 +472,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
-          "find": "    first && for_certain && unfinished && alone && only_here\n}\n\n/// What the receipt of a fork key",
-          "replace": "    first && for_certain && unfinished && only_here\n}\n\n/// What the receipt of a fork key"
+          "find": "pub fn nothing_recorded(first: bool, for_certain: bool, unfinished: bool, alone: bool, only_here: bool) -> bool {\n    first && for_certain && unfinished && alone && only_here\n}",
+          "replace": "pub fn nothing_recorded(first: bool, for_certain: bool, unfinished: bool, alone: bool, only_here: bool) -> bool {\n    first && for_certain && unfinished && only_here\n}"
         }
       ],
       "expect": [
