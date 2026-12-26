@@ -94,7 +94,13 @@
     "proof::laws::a_line_reaches_back": "verification/verus/w15_c04_steps/laws.rs",
     "proof::laws::a_batch_before_the_fork_is_on_its_line": "verification/verus/w15_c04_steps/laws.rs",
     "proof::laws::a_batch_stands_from_its_position_on": "verification/verus/w15_c04_steps/laws.rs",
-    "proof::laws::an_overdue_failure_stays_overdue": "verification/verus/w15_c04_steps/laws.rs"
+    "proof::laws::an_overdue_failure_stays_overdue": "verification/verus/w15_c04_steps/laws.rs",
+    "proof::balancer_step::defer_tip": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+    "proof::balancer_step::rate_sample": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+    "proof::balancer_step::scan_after": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+    "proof::balancer_step::recent_load": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+    "proof::balancer_step::complete_load": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+    "proof::balancer_step::read_servers": "rust/crates/cell/src/control/balancer/balancer_step.rs"
   },
   "controls": {
     "w15_c04_footprint_changes_everything": {
@@ -1266,6 +1272,108 @@
         {
           "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
           "function": "is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_defer_tip_boundary": {
+      "defect": "the tip read waits at the sampling boundary",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "find": "elapsed >= 0 && elapsed < 20_000",
+          "replace": "elapsed >= 0 && elapsed <= 20_000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "function": "defer_tip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_rate_sample_boundary": {
+      "defect": "a stationary journal cannot establish zero demand",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "find": "elapsed <= 120_000 && tip >= previous",
+          "replace": "elapsed <= 120_000 && tip > previous"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "function": "rate_sample",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_scan_after_boundary": {
+      "defect": "the scan skips the entire recent window",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "find": "{ tip - budget } else { previous }",
+          "replace": "{ tip } else { previous }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "function": "scan_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_recent_load_boundary": {
+      "defect": "a sample taken now is ignored",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "find": "sampled <= now && (now as i128)",
+          "replace": "sampled < now && (now as i128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "function": "recent_load",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_complete_load_boundary": {
+      "defect": "an empty pool is counted as fully sampled",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "find": "writers > 0 && samples == writers",
+          "replace": "writers >= 0 && samples == writers"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "function": "complete_load",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_read_servers_boundary": {
+      "defect": "one live follower is ignored",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "find": "if followers > 0 { followers } else { writers }",
+          "replace": "if followers > 1 { followers } else { writers }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "function": "read_servers",
           "category": "postcondition not satisfied"
         }
       ]

@@ -92,3 +92,60 @@ pub(super) fn leads_to(routed: Option<u128>, db: u128) -> bool {
 pub(super) fn is_told(times: u32, from: u32) -> bool {
     times >= from
 }
+
+/// Only a young observation can defer the next tip read. A clock reversal forces a new baseline.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (0 <= elapsed && elapsed < 20_000),
+))]
+pub(super) fn defer_tip(elapsed: i64) -> bool {
+    elapsed >= 0 && elapsed < 20_000
+}
+
+/// A rate needs a positive denominator and a nondecreasing settled position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (20_000 <= elapsed && elapsed <= 120_000 && previous <= tip),
+        out ==> elapsed > 0 && 0 <= tip - previous,
+))]
+pub(super) fn rate_sample(elapsed: i64, previous: u64, tip: u64) -> bool {
+    elapsed >= 20_000 && elapsed <= 120_000 && tip >= previous
+}
+
+/// Start at the earliest cursor that neither repeats observations nor exceeds the scan budget.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        previous <= out,
+        tip <= out + budget,
+        out == previous || out + budget == tip,
+        previous <= tip ==> out <= tip,
+))]
+pub(super) fn scan_after(previous: u64, tip: u64, budget: u64) -> u64 {
+    if tip > budget && tip - budget > previous { tip - budget } else { previous }
+}
+
+/// A placement sample belongs to the minute ending now, including now.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (sampled <= now && now - sampled < 60_000),
+))]
+pub(super) fn recent_load(sampled: i64, now: i64) -> bool {
+    sampled <= now && (now as i128) - (sampled as i128) < 60_000
+}
+
+/// Empty pools and missing observations cannot establish capacity.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (samples > 0 && samples == writers),
+))]
+pub(super) fn complete_load(writers: u64, samples: u64) -> bool {
+    writers > 0 && samples == writers
+}
+
+/// Readers use followers exclusively when any are live.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        followers > 0 ==> out == followers,
+        followers == 0 ==> out == writers,
+        (out == 0) <==> (followers == 0 && writers == 0),
+))]
+pub(super) fn read_servers(followers: u64, writers: u64) -> u64 {
+    if followers > 0 { followers } else { writers }
+}

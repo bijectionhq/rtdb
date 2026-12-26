@@ -8,9 +8,9 @@ use rtdb_value::error::Result;
 use rtdb_cell_membership::membership::PoolView;
 use rtdb_cell_records::records::{ControlRecords, DatabaseLoadCounts, ROUTE_JOURNAL_RETAINED, RouteChanges, RouteEvent, RoutePosition};
 
+use super::balancer_step::{complete_load, defer_tip, rate_sample, read_servers, recent_load, scan_after};
+
 const MINUTE: u64 = 60_000;
-const SAMPLE_MILLIS: i64 = 20_000;
-const MAX_SAMPLE_AGE: i64 = 120_000;
 const JOURNAL_SCAN_LIMIT: usize = 1_024;
 // Keep an hour of cursor runway at the observed journal rate.
 const JOURNAL_LIMIT: u64 = ROUTE_JOURNAL_RETAINED / 60;
@@ -30,16 +30,16 @@ impl JournalWindow {
             return Ok(());
         };
         let elapsed = now.saturating_sub(sampled);
-        if (0..SAMPLE_MILLIS).contains(&elapsed) {
+        if defer_tip(elapsed) {
             return Ok(());
         }
         let tip = records.snapshot_route_tip(cell, pool).await?;
         self.rate = None;
-        if !(SAMPLE_MILLIS..=MAX_SAMPLE_AGE).contains(&elapsed) || tip < previous_tip {
+        if !rate_sample(elapsed, previous_tip.0, tip.0) {
             self.observed = Some((now, tip));
             return Ok(());
         }
-        let after = previous_tip.max(RoutePosition(tip.0.saturating_sub(JOURNAL_SCAN_LIMIT as u64)));
+        let after = RoutePosition(scan_after(previous_tip.0, tip.0, JOURNAL_SCAN_LIMIT as u64));
         let per_minute = |count: u64| count.saturating_mul(MINUTE) / elapsed as u64;
         let mut demand = Demand { total: per_minute(tip.0 - previous_tip.0), ..Demand::default() };
         if let RouteChanges::Page(entries) = records.route_changes(cell, pool, after, JOURNAL_SCAN_LIMIT).await? {
@@ -125,7 +125,7 @@ impl PoolPressure {
         for candidate in live {
             writers += 1;
             let Some(load) = candidate.record.placement_load.as_ref() else { continue };
-            if !(0..MINUTE as i64).contains(&now.saturating_sub(load.sampled_at_millis)) {
+            if !recent_load(load.sampled_at_millis, now) {
                 continue;
             }
             if let Some(appends) = &load.appends {
@@ -138,13 +138,13 @@ impl PoolPressure {
                 read_samples += 1;
             }
         }
-        let writes = view.writer_capacity(now).filter(|_| writers > 0 && write_samples == writers).map(|estimate| {
+        let writes = view.writer_capacity(now).filter(|_| complete_load(writers, write_samples)).map(|estimate| {
             let per_writer = estimate.appends_per_second.saturating_mul(60);
             Capacity { demand: write_demand, shared_max: per_writer.saturating_mul(writers), single_max: per_writer }
         });
-        let reads = (writers > 0 && read_samples == writers && target > 0).then(|| {
+        let reads = (complete_load(writers, read_samples) && target > 0).then(|| {
             let followers = view.live_follower_count(now) as u64;
-            let serving = if followers > 0 { followers } else { writers };
+            let serving = read_servers(followers, writers);
             let max = target.saturating_mul(serving);
             Capacity { demand: read_demand, shared_max: max, single_max: max }
         });
@@ -182,6 +182,32 @@ impl PoolPressure {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn journal_windows_reset_on_regression_and_bound_the_scan() {
+        assert!(!defer_tip(-1));
+        assert!(defer_tip(19_999));
+        assert!(!defer_tip(20_000));
+        assert!(rate_sample(20_000, 3, 3));
+        assert!(rate_sample(120_000, 3, 4));
+        assert!(!rate_sample(120_001, 3, 4));
+        assert!(!rate_sample(20_000, 4, 3));
+        assert_eq!(scan_after(2, 4, 10), 2);
+        assert_eq!(scan_after(2, u64::MAX, 10), u64::MAX - 10);
+    }
+
+    #[test]
+    fn capacity_needs_current_samples_from_every_live_writer() {
+        assert!(!recent_load(i64::MAX, i64::MIN));
+        assert!(!recent_load(i64::MIN, i64::MAX));
+        assert!(recent_load(1, 60_000));
+        assert!(!recent_load(0, 60_000));
+        assert!(!complete_load(0, 0));
+        assert!(!complete_load(2, 1));
+        assert!(complete_load(2, 2));
+        assert_eq!(read_servers(0, 2), 2);
+        assert_eq!(read_servers(1, 2), 1);
+    }
 
     fn axis(total: u64, maximum: u64, heaviest: &[(Db, u64)]) -> Option<Capacity> {
         Some(Capacity {

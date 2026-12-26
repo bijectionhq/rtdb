@@ -5963,6 +5963,8 @@
         "rtdb_cell::control::balancer::balance_rest::may_order": "rust/crates/cell/src/control/balancer/balance_rest.rs",
         "rtdb_cell::control::balancer::balance_rest::rest_millis": "rust/crates/cell/src/control/balancer/balance_rest.rs",
         "rtdb_cell::control::balancer::balancer_step::carries_on": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "rtdb_cell::control::balancer::balancer_step::complete_load": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "rtdb_cell::control::balancer::balancer_step::defer_tip": "rust/crates/cell/src/control/balancer/balancer_step.rs",
         "rtdb_cell::control::balancer::balancer_step::drains": "rust/crates/cell/src/control/balancer/balancer_step.rs",
         "rtdb_cell::control::balancer::balancer_step::first_look": "rust/crates/cell/src/control/balancer/balancer_step.rs",
         "rtdb_cell::control::balancer::balancer_step::holds_class": "rust/crates/cell/src/control/balancer/balancer_step.rs",
@@ -5971,6 +5973,10 @@
         "rtdb_cell::control::balancer::balancer_step::is_unborn_fork": "rust/crates/cell/src/control/balancer/balancer_step.rs",
         "rtdb_cell::control::balancer::balancer_step::leads": "rust/crates/cell/src/control/balancer/balancer_step.rs",
         "rtdb_cell::control::balancer::balancer_step::leads_to": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "rtdb_cell::control::balancer::balancer_step::rate_sample": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "rtdb_cell::control::balancer::balancer_step::read_servers": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "rtdb_cell::control::balancer::balancer_step::recent_load": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "rtdb_cell::control::balancer::balancer_step::scan_after": "rust/crates/cell/src/control/balancer/balancer_step.rs",
         "rtdb_cell::control::balancer::balancer_step::still_waits": "rust/crates/cell/src/control/balancer/balancer_step.rs",
         "rtdb_cell::control::control_step::append_routes_peer_admitted": "rust/crates/cell/src/control/control_step.rs",
         "rtdb_cell::control::control_step::claim_route_vacant": "rust/crates/cell/src/control/control_step.rs",
@@ -8958,6 +8964,42 @@
           "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
           "find": "    target_hi == due_hi && target_lo == due_lo\n}",
           "replace": "    target_hi == due_hi\n}"
+        },
+        "cell_defer_tip_boundary": {
+          "function": "rtdb_cell::control::balancer::balancer_step::defer_tip",
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "find": "elapsed >= 0 && elapsed < 20_000",
+          "replace": "elapsed >= 0 && elapsed <= 20_000"
+        },
+        "cell_rate_sample_boundary": {
+          "function": "rtdb_cell::control::balancer::balancer_step::rate_sample",
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "find": "elapsed <= 120_000 && tip >= previous",
+          "replace": "elapsed <= 120_000 && tip > previous"
+        },
+        "cell_scan_after_boundary": {
+          "function": "rtdb_cell::control::balancer::balancer_step::scan_after",
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "find": "{ tip - budget } else { previous }",
+          "replace": "{ tip } else { previous }"
+        },
+        "cell_recent_load_boundary": {
+          "function": "rtdb_cell::control::balancer::balancer_step::recent_load",
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "find": "sampled <= now && (now as i128)",
+          "replace": "sampled < now && (now as i128)"
+        },
+        "cell_complete_load_boundary": {
+          "function": "rtdb_cell::control::balancer::balancer_step::complete_load",
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "find": "writers > 0 && samples == writers",
+          "replace": "writers >= 0 && samples == writers"
+        },
+        "cell_read_servers_boundary": {
+          "function": "rtdb_cell::control::balancer::balancer_step::read_servers",
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "find": "if followers > 0 { followers } else { writers }",
+          "replace": "if followers > 1 { followers } else { writers }"
         }
       }
     },
