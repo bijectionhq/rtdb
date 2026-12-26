@@ -19,5 +19,26 @@
     "find": "same_hold && since >= floor",
     "replace": "since >= floor",
     "theorem": "link_range_admitted"
+  },
+  {
+    "name": "page_fits_loses_boundary",
+    "file": "rust/crates/typed/src/place_census/place_census_step.rs",
+    "find": "{ limit <= maximum }",
+    "replace": "{ limit < maximum }",
+    "theorem": "link_page_fits"
+  },
+  {
+    "name": "is_kept_loses_boundary",
+    "file": "rust/crates/typed/src/place_census/place_census_step.rs",
+    "find": "{ from >= floor }",
+    "replace": "{ from > floor }",
+    "theorem": "link_is_kept"
+  },
+  {
+    "name": "names_place_loses_boundary",
+    "file": "rust/crates/typed/src/place_census/place_census_step.rs",
+    "find": "length != 0 && length <= maximum",
+    "replace": "length <= maximum",
+    "theorem": "link_names_place"
   }
 ]

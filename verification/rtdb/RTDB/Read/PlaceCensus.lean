@@ -15,6 +15,23 @@ def held (database : Bool) (previous current : Nat) (context : Bool) : Prop :=
 def admissible (enrollment : Bool) (lower witness upper : Nat) (table : Bool) : Prop :=
   enrollment = true ∧ lower ≤ witness ∧ witness ≤ upper ∧ table = true
 
+/-- All indices of the requested page lie within the budget. -/
+def pageFits (requested capacity : Nat) : Prop :=
+  ∀ i : Nat, i < requested → i < capacity
+
+/-- A continuation carries a nonempty key inside the key budget. -/
+def namesPlace (length capacity : Nat) : Prop :=
+  0 < length ∧ pageFits length capacity
+
+/-- Every version protected by the hold remains available. -/
+def kept (lower floor : Nat) : Prop :=
+  ∀ v : Nat, lower ≤ v → floor ≤ v
+
+theorem admitted_witness_retained (lower floor witness upper : Nat) (enrollment table : Bool)
+    (live : kept lower floor) (accepted : admissible enrollment lower witness upper table) :
+    floor ≤ witness :=
+  live witness accepted.2.1
+
 /-- Regardless of the traversal mode, resuming after a context change is impossible. -/
 theorem context_preserved (cut database context : Bool) (previous current : Nat)
     (accepted : retained cut context ∨ held database previous current context) :

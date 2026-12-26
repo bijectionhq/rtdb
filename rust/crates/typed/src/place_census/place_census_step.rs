@@ -5,6 +5,7 @@
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (limit <= maximum)))]
+// lean-link: place_census = RTDB.Read.PlaceCensus.pageFits
 pub(super) fn page_fits(limit: usize, maximum: usize) -> bool { limit <= maximum }
 
 /// The cut is followed by the signed system time and a selection digest.
@@ -21,6 +22,7 @@ pub(super) const fn header_width(cut: usize) -> usize { cut + 8 + 32 }
 pub(super) const fn most_cursor_bytes(header: usize, maximum: usize) -> usize { header + maximum }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (0 < length <= maximum)))]
+// lean-link: place_census = RTDB.Read.PlaceCensus.namesPlace
 pub(super) fn names_place(length: usize, maximum: usize) -> bool {
     length != 0 && length <= maximum
 }
@@ -50,6 +52,7 @@ fn enrollment(cursor: bool, at: Option<u64>, after: Option<u64>) -> Option<(u64,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (floor <= from)))]
+// lean-link: place_census = RTDB.Read.PlaceCensus.kept
 fn is_kept(from: u64, floor: u64) -> bool { from >= floor }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
