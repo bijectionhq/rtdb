@@ -21543,6 +21543,16 @@
         "rtdb_fold_core::each_step::each_is_served": "rust/crates/fold-core/src/each_step.rs",
         "rtdb_fold_core::each_step::nothing_led": "rust/crates/fold-core/src/each_step.rs",
         "rtdb_fold_core::each_step::one_more_step": "rust/crates/fold-core/src/each_step.rs",
+        "rtdb_fold_core::erasure::attachment_step::count_rows": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+        "rtdb_fold_core::erasure::attachment_step::identify": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+        "rtdb_fold_core::erasure::attachment_step::insert_row": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+        "rtdb_fold_core::erasure::attachment_step::insert_table": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+        "rtdb_fold_core::erasure::attachment_step::marker_tag": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+        "rtdb_fold_core::erasure::attachment_step::merge_scope": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+        "rtdb_fold_core::erasure::attachment_step::named_tag": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+        "rtdb_fold_core::erasure::attachment_step::names_tables": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+        "rtdb_fold_core::erasure::attachment_step::same_digest": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+        "rtdb_fold_core::erasure::attachment_step::table_marker": "rust/crates/fold-core/src/erasure/attachment_step.rs",
         "rtdb_fold_core::erasure::bind_step::Binding::a_row_bound_twice": "rust/crates/fold-core/src/erasure/bind_step.rs",
         "rtdb_fold_core::erasure::bind_step::Binding::bind_entry": "rust/crates/fold-core/src/erasure/bind_step.rs",
         "rtdb_fold_core::erasure::bind_step::Binding::bind_row": "rust/crates/fold-core/src/erasure/bind_step.rs",
@@ -21733,6 +21743,66 @@
         "rtdb_fold_core::temporal::time_map::batch_key::encode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs"
       },
       "controls": {
+        "withheld_names_unresolved": {
+          "function": "rtdb_fold_core::erasure::attachment_step::marker_tag",
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "Marker::Withheld => 4 }",
+          "replace": "Marker::Withheld => 3 }"
+        },
+        "reverse_subject_tag": {
+          "function": "rtdb_fold_core::erasure::attachment_step::named_tag",
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "if subject { 1 } else { 2 }",
+          "replace": "if subject { 2 } else { 1 }"
+        },
+        "ignore_marker_digest": {
+          "function": "rtdb_fold_core::erasure::attachment_step::same_digest",
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "{ *entry == *marker }",
+          "replace": "{ true }"
+        },
+        "withholding_loses_priority": {
+          "function": "rtdb_fold_core::erasure::attachment_step::identify",
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "if same_digest(entry, withheld) { Some(Marker::Withheld) }",
+          "replace": "if same_digest(entry, withheld) && !same_digest(entry, lineage) { Some(Marker::Withheld) }"
+        },
+        "skip_first_table_row": {
+          "function": "rtdb_fold_core::erasure::attachment_step::insert_row",
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "!matches!(present, Some(true))",
+          "replace": "matches!(present, Some(false))"
+        },
+        "skip_new_table": {
+          "function": "rtdb_fold_core::erasure::attachment_step::insert_table",
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "{ !present }",
+          "replace": "{ present }"
+        },
+        "forget_right_lineage": {
+          "function": "rtdb_fold_core::erasure::attachment_step::merge_scope",
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "{ left || right }",
+          "replace": "{ left }"
+        },
+        "discard_first_rows": {
+          "function": "rtdb_fold_core::erasure::attachment_step::count_rows",
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "{ before.saturating_add(rows) }",
+          "replace": "{ rows }"
+        },
+        "forget_unresolved_marker": {
+          "function": "rtdb_fold_core::erasure::attachment_step::table_marker",
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "Coverage::TablesAndUnresolved => Some(Marker::Unresolved),\n    }\n}",
+          "replace": "Coverage::TablesAndUnresolved => None,\n    }\n}"
+        },
+        "lose_table_entries": {
+          "function": "rtdb_fold_core::erasure::attachment_step::names_tables",
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "{ matches!(coverage, Coverage::TablesAndUnresolved) }",
+          "replace": "{ false }"
+        },
         "a_batch_key_decodes_to_nothing": {
           "function": "rtdb_fold_core::temporal::time_map::batch_key::decode",
           "file": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
@@ -22012,8 +22082,8 @@
         "the_lineage_is_read_as_a_named_row": {
           "function": "rtdb_fold_core::erasure::dependency_step::classify",
           "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
-          "find": "else if *digest == *any { Dependency::Any }",
-          "replace": "else if *digest == *any { Dependency::Named }"
+          "find": "Some(Marker::Lineage) => Dependency::Any,",
+          "replace": "Some(Marker::Lineage) => Dependency::Named,"
         },
         "the_lineage_keeps_its_old_bound": {
           "function": "rtdb_fold_core::erasure::closed_bounds::ClosedDependencies::close_any",

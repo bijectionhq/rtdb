@@ -43,6 +43,8 @@ mod posting_step;
 mod bind_step;
 #[path = "../../../rust/crates/fold-core/src/erasure/closed_bounds.rs"]
 mod closed_bounds;
+#[path = "../../../rust/crates/fold-core/src/erasure/attachment_step.rs"]
+mod attachment_step;
 #[path = "../../../rust/crates/fold-core/src/erasure/dependency_step.rs"]
 mod dependency_step;
 

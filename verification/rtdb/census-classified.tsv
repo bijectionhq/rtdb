@@ -9660,12 +9660,16 @@ rust/crates/fold-core/src/digest.rs	chain_seed	shell	supplies the seed domain an
 rust/crates/fold-core/src/digest.rs	hash_digests	shell	streams the domain and fixed-width fields in order into SHA-256
 rust/crates/fold-core/src/digest.rs	sigma_cat	shell	supplies the catalog domain and top page digest to hash_digests
 rust/crates/fold-core/src/digest.rs	stored_frame_digest	shell	passes the stored bytes directly to SHA-256
+rust/crates/fold-core/src/erasure/dependency.rs	aggregate	shell	inserts the table selected by attachment_step::insert_table
 rust/crates/fold-core/src/erasure/dependency.rs	aggregate_digest	shell	hashes the aggregate attachment for a table with no individual row
+rust/crates/fold-core/src/erasure/dependency.rs	any	shell	records the explicit request for whole-lineage coverage
 rust/crates/fold-core/src/erasure/dependency.rs	any_digest	shell	reads the cached ANY unit digest
-rust/crates/fold-core/src/erasure/dependency.rs	entry_of	shell	passes the three cached reserved digests to dependency_step::classify in priority order
+rust/crates/fold-core/src/erasure/dependency.rs	entries	shell	materializes rows, widened tables and the marker selected by lists_rows, coverage, table_marker and names_tables
+rust/crates/fold-core/src/erasure/dependency.rs	extend	shell	unions the raw units, rows and tables and merges lineage scope with attachment_step::merge_scope
+rust/crates/fold-core/src/erasure/dependency.rs	named	shell	feeds both length-prefixed table names and the optional IID to the digest and prefixes the tag chosen by named_tag
 rust/crates/fold-core/src/erasure/dependency.rs	reserved	shell	concatenates the fixed dependency domain with one tag byte
+rust/crates/fold-core/src/erasure/dependency.rs	row	shell	inserts the row in its table only when attachment_step::insert_row requests it
 rust/crates/fold-core/src/erasure/dependency.rs	subject_digest	shell	hashes the subject attachment for the supplied table and row
-rust/crates/fold-core/src/erasure/dependency.rs	units	shell	extends the set of raw units from the caller's iterator
 rust/crates/fold-core/src/erasure/dependency.rs	unresolved_digest	shell	reads the cached UNRESOLVED unit digest
 rust/crates/fold-core/src/erasure/dependency.rs	withheld	shell	passes the WITHHELD tag to reserved
 rust/crates/fold-core/src/erasure/dependency.rs	withheld_digest	shell	reads the cached WITHHELD unit digest

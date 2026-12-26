@@ -1375,13 +1375,14 @@ rust/crates/flight-sql/src/upload.rs	rust/crates/flight-sql	kernel+test	12	0	0	0
 rust/crates/fold-core/src/ancestry.rs	rust/crates/fold-core	kernel+test	5	2	2	0	0	0	0	0	1	0	4	0	holder_step;position_holder;receipt_lifetime;receipt_visibility;retained_watch_ack
 rust/crates/fold-core/src/digest.rs	rust/crates/fold-core	kernel+test	6	0	0	0	0	0	0	5	1	0	0	0	-
 rust/crates/fold-core/src/each_step.rs	rust/crates/fold-core	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	each_entry;shown_fragments
+rust/crates/fold-core/src/erasure/attachment_step.rs	rust/crates/fold-core	kernel	11	10	0	0	0	0	0	0	0	1	10	0	closed_bounds;receipt_dependency;w19_c17_steps
 rust/crates/fold-core/src/erasure/bind_step.rs	rust/crates/fold-core	kernel	9	8	0	0	0	0	0	0	0	1	8	0	bound_erases;closed_bounds
 rust/crates/fold-core/src/erasure/bound_step.rs	rust/crates/fold-core	kernel	9	9	0	0	0	0	0	0	0	0	9	0	bound_fit
 rust/crates/fold-core/src/erasure/closed_bounds.rs	rust/crates/fold-core	kernel	4	4	0	0	0	0	0	0	0	0	4	0	closed_bounds
 rust/crates/fold-core/src/erasure/closed_runs.rs	rust/crates/fold-core	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
 rust/crates/fold-core/src/erasure/closes_step.rs	rust/crates/fold-core	kernel	3	2	0	0	0	0	0	0	0	1	2	0	closed_units
-rust/crates/fold-core/src/erasure/dependency.rs	rust/crates/fold-core	kernel+test	18	0	0	1	0	5	0	9	3	0	0	0	-
-rust/crates/fold-core/src/erasure/dependency_step.rs	rust/crates/fold-core	kernel	7	5	0	0	0	0	0	0	0	2	5	0	closed_bounds;receipt_dependency
+rust/crates/fold-core/src/erasure/dependency.rs	rust/crates/fold-core	kernel+test	19	0	0	2	0	0	0	13	4	0	0	0	-
+rust/crates/fold-core/src/erasure/dependency_step.rs	rust/crates/fold-core	kernel	7	5	0	0	0	0	0	0	0	2	5	0	closed_bounds;receipt_dependency;w19_c17_steps
 rust/crates/fold-core/src/erasure/held_step.rs	rust/crates/fold-core	kernel	1	1	0	0	0	0	0	0	0	0	1	0	ledger_held
 rust/crates/fold-core/src/erasure/join_step.rs	rust/crates/fold-core	kernel+test	12	10	0	0	0	0	0	0	2	0	10	0	bound_erases;closed_bounds;left_entries;mask_join;missed_erases
 rust/crates/fold-core/src/erasure/ledger_mark.rs	rust/crates/fold-core	kernel+test	12	8	1	0	0	0	0	0	3	0	9	0	ledger_mark

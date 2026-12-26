@@ -79,7 +79,10 @@
     "proof::partner_step::initial_head": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
     "proof::partner_step::genesis_matches": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
     "proof::partner_step::opens_import": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
-    "proof::partner_step::image_access": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs"
+    "proof::partner_step::image_access": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
+    "proof::laws::widened_receipt_keeps_a_marker": "verification/verus/w19_c17_steps/laws.rs",
+    "proof::laws::overflowing_counts_never_list_rows": "verification/verus/w19_c17_steps/laws.rs",
+    "proof::laws::named_entries_never_use_a_marker": "verification/verus/w19_c17_steps/laws.rs"
   },
   "controls": {
     "w19_c17_arrow_sum": {
@@ -996,6 +999,176 @@
         {
           "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
           "function": "image_access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "withheld_names_unresolved": {
+      "defect": "A permanently withheld receipt becomes readable after resolution.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "Marker::Withheld => 4 }",
+          "replace": "Marker::Withheld => 3 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "function": "marker_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_subject_tag": {
+      "defect": "A row dependency becomes an aggregate.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "if subject { 1 } else { 2 }",
+          "replace": "if subject { 2 } else { 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "function": "named_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_marker_digest": {
+      "defect": "An unrelated unit matches a reserved entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "{ *entry == *marker }",
+          "replace": "{ true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "function": "same_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "withholding_loses_priority": {
+      "defect": "Ignore withholding when the same entry denotes a lineage.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "if same_digest(entry, withheld) { Some(Marker::Withheld) }",
+          "replace": "if same_digest(entry, withheld) && !same_digest(entry, lineage) { Some(Marker::Withheld) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "function": "identify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_first_table_row": {
+      "defect": "The first row dependency of a table disappears.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "!matches!(present, Some(true))",
+          "replace": "matches!(present, Some(false))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "function": "insert_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_new_table": {
+      "defect": "A new table never enters the aggregate set.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "{ !present }",
+          "replace": "{ present }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "function": "insert_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_right_lineage": {
+      "defect": "A merged decision loses the right-hand lineage dependency.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "{ left || right }",
+          "replace": "{ left }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "function": "merge_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard_first_rows": {
+      "defect": "Only the final table contributes to the widening threshold.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "{ before.saturating_add(rows) }",
+          "replace": "{ rows }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "function": "count_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_unresolved_marker": {
+      "defect": "A retained table has no entry to close on a pending inherited erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "Coverage::TablesAndUnresolved => Some(Marker::Unresolved),\n    }\n}",
+          "replace": "Coverage::TablesAndUnresolved => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "function": "table_marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_table_entries": {
+      "defect": "A table dependency carries its marker but no names.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "find": "{ matches!(coverage, Coverage::TablesAndUnresolved) }",
+          "replace": "{ false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+          "function": "names_tables",
           "category": "postcondition not satisfied"
         }
       ]

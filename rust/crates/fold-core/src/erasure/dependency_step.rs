@@ -3,6 +3,7 @@
 //! Verus area `receipt_dependency`.
 #![allow(unexpected_cfgs)]
 
+use super::attachment_step::{Marker, identify};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -27,10 +28,12 @@ pub(super) enum Dependency {
     (out is Named) == (*digest != *withheld && *digest != *unresolved && *digest != *any),
 ))]
 pub(super) fn classify(digest: &[u8; 32], withheld: &[u8; 32], unresolved: &[u8; 32], any: &[u8; 32]) -> Dependency {
-    if *digest == *withheld { Dependency::Withheld }
-    else if *digest == *unresolved { Dependency::Unresolved }
-    else if *digest == *any { Dependency::Any }
-    else { Dependency::Named }
+    match identify(digest, withheld, unresolved, any) {
+        Some(Marker::Withheld) => Dependency::Withheld,
+        Some(Marker::Unresolved) => Dependency::Unresolved,
+        Some(Marker::Lineage) => Dependency::Any,
+        None => Dependency::Named,
+    }
 }
 
 /// Whether a receipt recorded at `version` is closed by one of its entries. `held`: the masks hold the digest as a closed unit.

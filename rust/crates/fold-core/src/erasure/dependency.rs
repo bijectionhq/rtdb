@@ -13,25 +13,20 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::LazyLock};
 use rtdb_value::{id::{Iid, TableRef}, unit_digest::{RECEIPT_DEPENDENCY as DOMAIN, UnitDigest}};
 use sha2::{Digest, Sha256};
 
-use super::dependency_step::{self, Coverage, Dependency};
-
-const ANY: u8 = 0;
-const SUBJECT: u8 = 1;
-const AGGREGATE: u8 = 2;
-const UNRESOLVED: u8 = 3;
-const WITHHELD: u8 = 4;
+use super::{attachment_step::{self as attachment, Marker, marker_tag}, dependency_step::{self, Dependency}};
 
 /// The rows one receipt names before they widen to their tables, and the tables before they widen to the lineage. It
 /// bounds the receipt row and its record.
 pub const MAX_NAMED: usize = 256;
 
-static ANY_DIGEST: LazyLock<[u8; 32]> = LazyLock::new(|| UnitDigest::of(&reserved(ANY)).0);
-static UNRESOLVED_DIGEST: LazyLock<[u8; 32]> = LazyLock::new(|| UnitDigest::of(&reserved(UNRESOLVED)).0);
+static ANY_DIGEST: LazyLock<[u8; 32]> = LazyLock::new(|| UnitDigest::of(&reserved(marker_tag(Marker::Lineage))).0);
+static UNRESOLVED_DIGEST: LazyLock<[u8; 32]> = LazyLock::new(|| UnitDigest::of(&reserved(marker_tag(Marker::Unresolved))).0);
 static WITHHELD_DIGEST: LazyLock<[u8; 32]> = LazyLock::new(|| UnitDigest::of(&withheld()).0);
 
 fn reserved(kind: u8) -> Vec<u8> { [DOMAIN, &[kind]].concat() }
 
-fn named(kind: u8, table: &TableRef, iid: Option<Iid>) -> Vec<u8> {
+fn named(table: &TableRef, iid: Option<Iid>) -> Vec<u8> {
+    let kind = attachment::named_tag(iid.is_some());
     let mut digest = Sha256::new();
     for name in [&table.schema, &table.table] {
         digest.update((name.len() as u64).to_be_bytes());
@@ -42,7 +37,7 @@ fn named(kind: u8, table: &TableRef, iid: Option<Iid>) -> Vec<u8> {
 }
 
 /// The entry of a decision whose own erase covers what its answer discloses: no retry ever reads the answer.
-pub fn withheld() -> Vec<u8> { reserved(WITHHELD) }
+pub fn withheld() -> Vec<u8> { reserved(marker_tag(Marker::Withheld)) }
 
 pub fn any_digest() -> [u8; 32] { *ANY_DIGEST }
 
@@ -55,9 +50,9 @@ pub(super) fn entry_of(digest: &[u8; 32]) -> Dependency {
     dependency_step::classify(digest, &WITHHELD_DIGEST, &UNRESOLVED_DIGEST, &ANY_DIGEST)
 }
 
-pub fn subject_digest(table: &TableRef, iid: Iid) -> [u8; 32] { UnitDigest::of(&named(SUBJECT, table, Some(iid))).0 }
+pub fn subject_digest(table: &TableRef, iid: Iid) -> [u8; 32] { UnitDigest::of(&named(table, Some(iid))).0 }
 
-pub fn aggregate_digest(table: &TableRef) -> [u8; 32] { UnitDigest::of(&named(AGGREGATE, table, None)).0 }
+pub fn aggregate_digest(table: &TableRef) -> [u8; 32] { UnitDigest::of(&named(table, None)).0 }
 
 /// What one decision depends on, as it is collected.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -74,14 +69,14 @@ impl Dependencies {
 
     /// A row the decision read, counted or looked for.
     pub fn row(&mut self, table: &TableRef, iid: Iid) {
-        if !self.rows.get(table).is_some_and(|rows| rows.contains(&iid)) {
+        if attachment::insert_row(self.rows.get(table).map(|rows| rows.contains(&iid))) {
             self.rows.entry(table.clone()).or_default().insert(iid);
         }
     }
 
     /// A fold over rows of `table` that no bounded read lists, so an erase that names any row of it may have changed it.
     pub fn aggregate(&mut self, table: &TableRef) {
-        if !self.tables.contains(table) { self.tables.insert(table.clone()); }
+        if attachment::insert_table(self.tables.contains(table)) { self.tables.insert(table.clone()); }
     }
 
     /// A fold whose rows' table its carrier does not name.
@@ -91,25 +86,25 @@ impl Dependencies {
         self.units.extend(other.units);
         for (table, rows) in other.rows { self.rows.entry(table).or_default().extend(rows); }
         self.tables.extend(other.tables);
-        self.any |= other.any;
+        self.any = attachment::merge_scope(self.any, other.any);
     }
 
     /// The attachment's entries. An erase that closes an entry closes whatever it widened to as well.
     pub fn entries(&self) -> BTreeSet<Vec<u8>> {
         let mut entries = self.units.clone();
         let mut tables: BTreeSet<&TableRef> = self.tables.iter().collect();
-        if dependency_step::lists_rows(self.rows.values().map(BTreeSet::len).sum(), MAX_NAMED) {
-            entries.extend(self.rows.iter().flat_map(|(table, rows)| rows.iter().map(move |iid| named(SUBJECT, table, Some(*iid)))));
+        let rows = self.rows.values().map(BTreeSet::len).fold(0, attachment::count_rows);
+        if dependency_step::lists_rows(rows, MAX_NAMED) {
+            entries.extend(self.rows.iter().flat_map(|(table, rows)| rows.iter().map(move |iid| named(table, Some(*iid)))));
         } else {
             tables.extend(self.rows.keys());
         }
-        match dependency_step::coverage(self.any, tables.len(), MAX_NAMED) {
-            Coverage::RowsOnly => {}
-            Coverage::Lineage => { entries.insert(reserved(ANY)); }
-            Coverage::TablesAndUnresolved => {
-                entries.insert(reserved(UNRESOLVED));
-                entries.extend(tables.into_iter().map(|table| named(AGGREGATE, table, None)));
-            }
+        let coverage = dependency_step::coverage(self.any, tables.len(), MAX_NAMED);
+        if let Some(marker) = attachment::table_marker(&coverage) {
+            entries.insert(reserved(marker_tag(marker)));
+        }
+        if attachment::names_tables(&coverage) {
+            entries.extend(tables.into_iter().map(|table| named(table, None)));
         }
         entries
     }
@@ -127,11 +122,11 @@ mod tests {
         let mut read = Dependencies::default();
         assert!(read.entries().is_empty());
         read.aggregate(&table);
-        assert_eq!(read.entries(), BTreeSet::from([reserved(UNRESOLVED), named(AGGREGATE, &table, None)]));
+        assert_eq!(read.entries(), BTreeSet::from([reserved(3), named(&table, None)]));
         assert!(matches!(entry_of(&unresolved_digest()), Dependency::Unresolved));
         assert!(matches!(entry_of(&aggregate_digest(&table)), Dependency::Named));
         read.any();
-        assert_eq!(read.entries(), BTreeSet::from([reserved(ANY)]));
+        assert_eq!(read.entries(), BTreeSet::from([reserved(0)]));
         assert!(matches!(entry_of(&any_digest()), Dependency::Any));
         assert!(matches!(entry_of(&withheld_digest()), Dependency::Withheld));
     }
@@ -151,10 +146,27 @@ mod tests {
         };
         assert_eq!(rows(MAX_NAMED).len(), MAX_NAMED + 1);
         assert_eq!(rows(MAX_NAMED + 1),
-            BTreeSet::from([b"raw-unit".to_vec(), reserved(UNRESOLVED), named(AGGREGATE, &one, None)]));
+            BTreeSet::from([b"raw-unit".to_vec(), reserved(3), named(&one, None)]));
 
         let mut tables = Dependencies::default();
         for table in 0..=MAX_NAMED { tables.aggregate(&TableRef::new("public", format!("t{table}"))); }
-        assert_eq!(tables.entries(), BTreeSet::from([reserved(ANY)]));
+        assert_eq!(tables.entries(), BTreeSet::from([reserved(0)]));
+    }
+
+    #[test]
+    fn merging_preserves_lineage_scope_and_subject_identity() {
+        let table = TableRef::new("public", "t");
+        let mut read = Dependencies::default();
+        read.row(&table, iid(3));
+        read.row(&table, iid(3));
+        let mut all = Dependencies::default();
+        all.any();
+        read.extend(all);
+        read.extend(Dependencies::default());
+        assert_eq!(read.entries(), BTreeSet::from([reserved(0), named(&table, Some(iid(3)))]));
+        assert_eq!(withheld(), reserved(4));
+        assert_eq!(named(&table, Some(iid(3)))[DOMAIN.len()], 1);
+        assert_eq!(named(&table, None)[DOMAIN.len()], 2);
+        assert_eq!(attachment::count_rows(usize::MAX, 1), usize::MAX);
     }
 }

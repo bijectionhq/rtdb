@@ -1,8 +1,39 @@
 //! Composition of the decisions made by the production callers.
 
+use crate::{arrow_step, attachment_step as attachment, dependency_step, io_lane_step, jitter_step, partner_step, refusals_step};
 use vstd::prelude::*;
 
 verus! {
+
+/// Widening a receipt never removes the marker for an erase awaiting resolution.
+fn widened_receipt_keeps_a_marker(left: bool, right: bool, tables: usize, bound: usize) {
+    let any = attachment::merge_scope(left, right);
+    let coverage = dependency_step::coverage(any, tables, bound);
+    let named = attachment::names_tables(&coverage);
+    match attachment::table_marker(&coverage) {
+        Some(marker) => {
+            let tag = attachment::marker_tag(marker);
+            assert((tag == 0) <==> (left || right || tables > bound));
+            assert((tag == 3) <==> named);
+            assert(named <==> !left && !right && 0 < tables <= bound);
+        },
+        None => { assert(!left && !right && tables == 0 && !named); },
+    }
+}
+
+fn overflowing_counts_never_list_rows(before: usize, rows: usize, bound: usize)
+    requires bound < usize::MAX,
+{
+    let count = attachment::count_rows(before, rows);
+    let listed = dependency_step::lists_rows(count, bound);
+    assert(listed <==> before as int + rows as int <= bound);
+}
+
+fn named_entries_never_use_a_marker(subject: bool, marker: attachment::Marker) {
+    let name = attachment::named_tag(subject);
+    let reserved = attachment::marker_tag(marker);
+    assert(name != reserved);
+}
 
 proof fn funded_stream_covers_every_field(arrays: usize, fields: usize, previous: usize)
     requires arrow_step::parameter_charge(arrays as int, previous + arrow_step::field_charge(fields as int)) <= usize::MAX,

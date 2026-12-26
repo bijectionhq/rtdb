@@ -28,8 +28,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
-          "find": "else if *digest == *any { Dependency::Any }",
-          "replace": "else if *digest == *any { Dependency::Named }"
+          "find": "Some(Marker::Lineage) => Dependency::Any,",
+          "replace": "Some(Marker::Lineage) => Dependency::Named,"
         }
       ],
       "expect": [
