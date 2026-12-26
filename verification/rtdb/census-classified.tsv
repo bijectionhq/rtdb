@@ -31676,11 +31676,8 @@ rust/crates/tx/src/typed/cells/columnar.rs	point	shell	Projects the two named co
 rust/crates/tx/src/typed/cells/columnar.rs	scalar	shell	Projects a declared scalar through the matching Arrow accessor or returns type_mismatch
 rust/crates/tx/src/typed/cells/columnar.rs	value	shell	Dispatches non_null physical cells by declared column type to Arrow decoders and propagates child errors
 rust/crates/tx/src/typed/cells/columnar.rs	vector	shell	Converts the vector_layout-approved sequence element by element, propagating each failed numeric read
-rust/crates/tx/src/typed/cells/common.rs	decimal_value	shell	Converts the scale by checked u8 conversion, then dispatches the reconstructed value to ColumnType::admits
 rust/crates/tx/src/typed/cells/common.rs	decimal_value	shell	Reads the column declaration and raises the decimal limit to the checked exponent for common_step.
 rust/crates/tx/src/typed/cells/common.rs	invalid	shell	Attaches the stored row anomaly code to the supplied wording.
-rust/crates/tx/src/typed/cells/common.rs	invalid	shell	Constructs the typed STORED_ROW anomaly from the supplied message
-rust/crates/tx/src/typed/cells/common.rs	type_mismatch	shell	Formats the declared type for the stored-row anomaly
 rust/crates/tx/src/typed/cells/common.rs	type_mismatch	shell	Formats the expected column type for the stored row anomaly.
 rust/crates/tx/src/typed/derive.rs	add_sql_indexes	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step
 rust/crates/tx/src/typed/derive.rs	add_typed_indexes	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified derive_step

@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/text_room.rs"],
+      "require": {
+        "the text room report counts both typed and SQL places": "let typed = updates\\.projections\\(\\)\\.iter\\(\\)\\.flat_map\\([^;]+\\);\\s*let sql = updates\\.sql_projections\\(\\)\\.iter\\(\\)\\.flat_map\\([^;]+\\);\\s*typed\\.chain\\(sql\\)\\.collect\\(\\)",
+        "the text room report uses each record width for its own count": "fn bytes\\(counted: Counted\\) -> usize \\{\\s*step::index_bytes\\(counted\\.rows, counted\\.terms, ROW_BYTES, TERM_BYTES\\)\\s*\\}",
+        "each place combines its indexes and only the largest excess per table survives": "let size = sizes\\.entry\\(\\(&key\\.table, place\\.as_slice\\(\\)\\)\\)\\.or_default\\(\\);\\s*\\*size = step::combined\\(\\*size, bytes\\(epochs\\.counted\\(\\)\\)\\);\\s*\\}\\s*let room = step::available\\(RecordRoom::STORED, FIRST_WRITE_BYTES\\);\\s*let mut tables = BTreeMap::<TableRef, usize>::new\\(\\);\\s*for \\(\\(table, _\\), size\\) in sizes\\.into_iter\\(\\)\\.filter\\(\\|\\(_, size\\)\\| step::outgrown\\(\\*size, room\\)\\) \\{\\s*let largest = tables\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\);\\s*\\*largest = step::largest\\(\\*largest, size\\);"
+      }
+    },
+    {
       "paths": [
         "rust/crates/tx/src/transact/state.rs"
       ],

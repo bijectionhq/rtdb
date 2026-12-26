@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/typed/cells/common.rs"],
+      "require": {
+        "a stored decimal must fit its declared scale and exact signed precision": "let ColumnType::Decimal \\{ precision, scale: declared \\} = \\*ty else \\{ return Err\\(type_mismatch\\(ty\\)\\); \\};\\s*let exponent = common_step::decimal_exponent\\(precision, declared, scale, MAX_DECIMAL_PRECISION\\)\\s*\\.ok_or_else\\(\\|\\| type_mismatch\\(ty\\)\\)\\?;\\s*if !common_step::coefficient_fits\\(unscaled, 10_i128\\.pow\\(exponent\\)\\) \\{ return Err\\(type_mismatch\\(ty\\)\\); \\}\\s*Ok\\(Value::Decimal \\{ scale: declared, unscaled \\}\\)",
+        "a mismatched stored cell is a stored row anomaly": "Anomaly::from_code\\(crate::errors::STORED_ROW, message\\)\\s*\\}\\s*pub\\(super\\) fn type_mismatch\\(ty: &ColumnType\\) -> Anomaly \\{\\s*invalid\\(format!\\(\"[^\"]*\\{ty:\\?\\}\"\\)\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/value/src/decimal_text.rs"],
       "require": {
         "scale is taken from the validated spelling": "fn decimal_text_scale\\(text: &str\\) -> Result<i32> \\{ Ok\\(decimal_spelling\\(text\\)\\?\\.scale\\(\\)\\) \\}",

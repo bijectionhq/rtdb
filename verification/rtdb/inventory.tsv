@@ -12292,7 +12292,7 @@ verification/rtdb/shells/dated-work-admission.json	-	shell	keep	r-w7-erase	The s
 verification/rtdb/shells/db-references.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R11	retired
 verification/rtdb/shells/deadline-adopted.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/deadline-copies.json	-	shell	keep	r-w7-erase	an erase is purged only once the row keys its ended deadlines left outside the pages are gone [rtdb-cell-due, rtdb-erasure, rtdb-writer]	design	active
-verification/rtdb/shells/decimal-spelling.json	-	shell	keep	r-w1-core	Validated decimal data and selected point position, bounded padding and exponent [rtdb-value]	design	active
+verification/rtdb/shells/decimal-spelling.json	-	shell	keep	r-w1-core	Validated decimal spelling, padding and exponent and the stored coefficient at its declared scale and precision [rtdb-value, rtdb-tx]	design	active
 verification/rtdb/shells/decision-checks-attempt.json	-	shell	retire	s3e	GONE-WITH-MECHANISM · placed anchor operation	design	retired
 verification/rtdb/shells/decision-lookup.json	-	shell	keep	r-w10-system	a decision is staged right after a lookup of its key that found nothing [rtdb-tx, rtdb-writer, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/decisions-refuse.json	-	shell	keep	r-shard-xact	typed guards and read-modify-write require the same effective visibility [rtdb-session, rtdb-typed, rtdb-adapter-server, rtdb-value, rtdb-resolve, rtdb-query-scan, rtdb-tx]	design	active
@@ -12645,7 +12645,7 @@ verification/rtdb/shells/recent-counts.json	-	shell	keep	r-w1-core	Rolling deman
 verification/rtdb/shells/reclaim-kernel-step.json	-	shell	keep	r-w3-reclaim	disposal_step decides deferred retirement and removal_step keeps in order and deletes only with nothing holding the object [rtdb-reclaim]	design	active
 verification/rtdb/shells/reclaim-wiring.json	-	shell	keep	r-w3-reclaim	bounded batch membership refuses incomplete evidence, joint emptiness includes registered debt, orphan and disposed root probes precede reach, no production erasure code constructs Known coverage from a literal and a disposal exemption requires an incident at the admitted drop end [rtdb-erasure, rtdb-log]	design	active
 verification/rtdb/shells/record-extension.json	-	shell	keep	r-w1-log-link	The sectioned frame preserves its operation identity and carrier bytes [rtdb-format, rtdb-tx]	design	active
-verification/rtdb/shells/recorded-request.json	-	shell	keep	r-w7-erase	a frame keeps only the part of a request its answer judged, and a commitment to the rest, including operation identities, applied fences and the publication binding [spec/erasure.allium RecordKeepsWhatItsAnswerJudged; rtdb-tx, rtdb-typed]	design	active
+verification/rtdb/shells/recorded-request.json	-	shell	keep	r-w7-erase	A declaration cannot reorder a table's earlier writes. A frame keeps only the part of a request its answer judged, and a commitment to the rest, including operation identities, applied fences and the publication binding [spec/erasure.allium RecordKeepsWhatItsAnswerJudged; rtdb-tx, rtdb-typed]	design	active
 verification/rtdb/shells/recovered-xact-hold.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/recovery-certificate.json	-	shell	keep	r-w3-storage	Both regional locator inventories, live bucket journal, exact keeper tenure, monotone exposure, ordered closures and verified admission gate a certified replacement [rtdb-keys; rtdb-cell; rtdb-fold-persisted]	design	active
 verification/rtdb/shells/refreeze-after-clear.json	-	shell	retire	s3e	GONE-WITH-MECHANISM · placed anchor operation	design	retired
@@ -12821,7 +12821,7 @@ verification/rtdb/shells/terraform-outputs.json	-	shell	keep	r-w0-infra	Terrafor
 verification/rtdb/shells/text-labels.json	-	shell	keep	r-shard-xact	a text contribution is counted under the label its own source version's stored cells carry (SHARD-v2 R57 §3.1) [rtdb-tx]	design	active
 verification/rtdb/shells/text-partials.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/text-scoring.json	-	shell	keep	r-w4-query	Scoring uses each term's selected weight and frequency in the supplied corpus and checks the retained prefix against every outsider [rtdb-text]	design	active
-verification/rtdb/shells/text-statistics-epoch.json	-	shell	keep	r-shard-xact	a routed share stages correction authoring at its own predecessor [rtdb-tx, rtdb-index, rtdb-fold-persisted, rtdb-typed, rtdb-text, rtdb-query, rtdb-writer]	design	active
+verification/rtdb/shells/text-statistics-epoch.json	-	shell	keep	r-shard-xact	A routed share stages correction authoring at its own predecessor. The text room report combines typed and SQL counts by table and place. [rtdb-tx, rtdb-index, rtdb-fold-persisted, rtdb-typed, rtdb-text, rtdb-query, rtdb-writer]	design	active
 verification/rtdb/shells/threshold-root.json	-	shell	keep	r-w11-adapter	a threshold root needs k distinct signers [rtdb-adapter-server, rtdb-trust, rtdb-grpc]	design	active
 verification/rtdb/shells/ticket-lapse.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/time-window.json	-	shell	keep	r-shard-xact	a window is half-open: an instant at or past before is late, and one below not_before is early [rtdb-tx, rtdb-writer]	design	active

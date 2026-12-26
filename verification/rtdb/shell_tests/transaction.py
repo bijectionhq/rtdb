@@ -7,6 +7,31 @@ from shell_tests.base import ShellCase
 
 
 class TransactionShellTests(ShellCase):
+    def test_branch_order_decimal_admission_and_text_room(self):
+        for shell, law, original, mutant in (
+            ("recorded-request", "a declaration checks every earlier row for the same schema and table before appending",
+             "self.rows.iter().any(|row|", "self.rows.iter().all(|row|"),
+            ("recorded-request", "a declaration checks every earlier row for the same schema and table before appending",
+             "request_step::declaration(table, change, written)", "request_step::declaration(table, change, false)"),
+            ("recorded-request", "puts deletes and erases identify their own written table",
+             "| Self::Erase { table, .. } => table", "=> table, Self::Erase { .. } => unreachable!()"),
+            ("decimal-spelling", "a stored decimal must fit its declared scale and exact signed precision",
+             "precision, declared, scale, MAX_DECIMAL_PRECISION", "precision, declared, i32::from(declared), MAX_DECIMAL_PRECISION"),
+            ("decimal-spelling", "a stored decimal must fit its declared scale and exact signed precision",
+             "10_i128.pow(exponent)", "i128::MAX"),
+            ("decimal-spelling", "a mismatched stored cell is a stored row anomaly",
+             "crate::errors::STORED_ROW, message", "crate::errors::FORWARDED_TRANSACTION, message"),
+            ("text-statistics-epoch", "the text room report counts both typed and SQL places",
+             "typed.chain(sql).collect()", "typed.collect()"),
+            ("text-statistics-epoch", "the text room report uses each record width for its own count",
+             "counted.rows, counted.terms, ROW_BYTES, TERM_BYTES", "counted.rows, counted.terms, TERM_BYTES, ROW_BYTES"),
+            ("text-statistics-epoch", "each place combines its indexes and only the largest excess per table survives",
+             "step::combined(*size, bytes(epochs.counted()))", "bytes(epochs.counted())"),
+            ("text-statistics-epoch", "each place combines its indexes and only the largest excess per table survives",
+             "step::largest(*largest, size)", "size"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_layout_witness_checks_the_original_observation_and_generation(self):
         image = "the layout image binds the read cut and owner to the named generation and count"
         read = "the restored layout checks its lane count and visibility at the witnessed cut"

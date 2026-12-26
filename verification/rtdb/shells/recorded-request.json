@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/transaction_api/request.rs"],
+      "require": {
+        "a declaration checks every earlier row for the same schema and table before appending": "let written = self\\.rows\\.iter\\(\\)\\.any\\(\\|row\\| \\{\\s*let other = row\\.table\\(\\);\\s*request_step::same_table\\(&table\\.schema, &table\\.table, &other\\.schema, &other\\.table\\)\\s*\\}\\);\\s*let \\(table, change\\) = request_step::declaration\\(table, change, written\\)\\.map_err\\(\\|table\\| \\{\\s*Anomaly::from_code\\(DEFINITION_AFTER_ROWS, format!\\(\"[^\"]+\"\\)\\)\\s*\\}\\)\\?;\\s*request_step::append_declaration\\(&mut self\\.declarations, Declare \\{ table, change \\}\\);",
+        "puts deletes and erases identify their own written table": "fn table\\(&self\\) -> &TableRef \\{\\s*match self \\{ Self::Put \\{ table, \\.\\. \\} \\| Self::Delete \\{ table, \\.\\. \\} \\| Self::Erase \\{ table, \\.\\. \\} => table \\}"
+      }
+    },
+    {
       "paths": ["rust/crates/tx/src/transact/receipts.rs"],
       "require": {
         "the units a decision left on its receipt are bound with those it read": "let\\s+mut\\s+entries\\s+=\\s+set\\.dependencies\\(\\);\\s+entries\\.append\\(&mut\\s+self\\.receipt_units\\);[\\s\\S]*?self\\.receipt_units\\s+=\\s+entries;"
