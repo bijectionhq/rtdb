@@ -1099,7 +1099,7 @@ The table says what is registered. A run record says what passed.
 | [`empty_range`](../verus/empty_range/area.json) | 4 | 3 | `rust/crates/typed/src/read/empty_range/occupied.rs` |
 | [`end_run`](../verus/end_run/area.json) | 8 | 11 | `rust/crates/cell/src/lifecycle/end_run.rs` |
 | [`end_runs`](../verus/end_runs/area.json) | 5 | 6 | `rust/crates/keys/src/bucket/end_runs.rs` |
-| [`ended_answers`](../verus/ended_answers/area.json) | 11 | 16 | `rust/crates/reclaim-ledger/src/held_answers/ended.rs` |
+| [`ended_answers`](../verus/ended_answers/area.json) | 12 | 17 | `rust/crates/reclaim-ledger/src/held_answers/ended.rs` |
 | [`ended_label_step`](../verus/ended_label_step/area.json) | 5 | 3 | `rust/crates/tx/src/ended_label_step.rs` |
 | [`ended_name`](../verus/ended_name/area.json) | 7 | 3 | `rust/crates/cell-records/src/ended_name.rs` |
 | [`ended_node`](../verus/ended_node/area.json) | 11 | 19 | `rust/crates/host/src/logkeeper_logs/settle_node.rs`, `rust/crates/log/src/ended_node/covered_end.rs` |

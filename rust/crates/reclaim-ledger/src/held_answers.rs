@@ -148,9 +148,9 @@ impl HeldAnswers {
     pub async fn purge_matching(
         &self, store: &UnitStore, retirement: &ObjectRetirement, matches: impl Fn(AnswerHandle, &[u8]) -> Result<bool>,
     ) -> Result<()> {
-        if !self.custody.same_provider(&store.ephemeral_custody()) || !retirement.covers_custody(&self.custody) {
-            return Err(AnswerReadToken::invalid());
-        }
+        let matches = ended::authorize_purge(
+            self.custody.same_provider(&store.ephemeral_custody()), retirement.covers_custody(&self.custody), matches,
+        ).ok_or_else(AnswerReadToken::invalid)?;
         CollectionRecords::new(store).fence_purge(self.home.database()).await?;
         let floor = self.floor().await?;
         self.retire(retirement, floor, Some(matches)).await.map(drop)
@@ -190,13 +190,13 @@ impl HeldAnswers {
                 let suffix = key.strip_prefix(&directory).ok_or_else(AnswerReadToken::invalid)?;
                 let position = suffix.as_str().split_once('/')
                     .and_then(|(cut, _)| rtdb_value::ordered_hex::parse_u64_hex16(cut));
-                match (ended::fate(position, floor, matches.is_some()), &matches) {
-                    (Fate::Retire, _) => {}
-                    (Fate::Ask(cut), Some(matches)) => if !self.remove(&key, cut, object.size, matches).await? { continue; },
-                    (Fate::Stop | Fate::Ask(_), _) => { passed = true; break; }
+                match ended::fate(position, floor, matches.as_ref()) {
+                    Fate::Retire => {}
+                    Fate::Ask(cut, judge) => if !self.remove(&key, cut, object.size, judge).await? { continue; },
+                    Fate::Stop => { passed = true; break; }
                     // No usable lease maps to a fragment. A floor pass cannot
                     // infer its cut, but a full purge retires it unconditionally.
-                    (Fate::Leave, _) => {
+                    Fate::Leave => {
                         tracing::warn!(database = %self.home.database(), object = %key, "Leaving an unrecognised held-answer object to the next purge");
                         continue;
                     }
@@ -330,6 +330,9 @@ mod tests {
         let holds = home_of(store.ephemeral_custody(), Uuid::nil());
         assert!(holds.collect_retired(&wrong).await.is_err());
         assert!(holds.purge_matching(&store, &wrong, |_, _| Ok(true)).await.is_err());
+        let (other, _) = answer_store();
+        assert!(holds.purge_matching(&other, &retirement, |_, _| Ok(true)).await.is_err());
+        assert_eq!(other.ephemeral_custody().fence(Uuid::nil()).await.unwrap().generation, 0);
         assert_eq!(holds.custody.fence(Uuid::nil()).await.unwrap().generation, 0);
         let handle = AnswerHandle::from_body(1, b"intact");
         let key = holds.key(handle).unwrap();

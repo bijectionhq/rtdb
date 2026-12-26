@@ -11,6 +11,7 @@
     "rust/crates/reclaim-ledger/src/held_answers.rs"
   ],
   "required_functions": {
+    "proof::ended::authorize_purge": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
     "proof::ended::lease_times": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
     "proof::ended::fate": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
     "proof::laws::an_answer_that_stands_is_not_deleted": "verification/verus/ended_answers/laws.rs",
@@ -24,6 +25,23 @@
     "proof::laws::both_fences_preserve_the_authenticated_body": "verification/verus/ended_answers/laws.rs"
   },
   "controls": {
+    "a_purge_crosses_mounts": {
+      "defect": "A purge checks only whether its fencing store shares the provider, skipping retirement authority.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "    if same_provider && covered { Some(judge) } else { None }",
+          "replace": "    if same_provider { Some(judge) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "function": "authorize_purge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_lease_ends_at_its_own_cut": {
       "defect": "The witness expires when the floor reaches its cut.",
       "mutate": [
@@ -80,7 +98,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
-          "find": "None => if purge { Fate::Retire } else { Fate::Leave },",
+          "find": "None => if purge.is_some() { Fate::Retire } else { Fate::Leave },",
           "replace": "None => Fate::Retire,"
         }
       ],
@@ -97,7 +115,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
-          "find": "Some(at) => if purge { Fate::Ask(at) } else { Fate::Stop },",
+          "find": "Some(judge) => Fate::Ask(at, judge),",
           "replace": "Some(_) => Fate::Stop,"
         }
       ],
@@ -114,8 +132,8 @@
       "mutate": [
         {
           "file": "verification/verus/ended_answers/laws.rs",
-          "find": "    matches!(fate(cut, floor, false), Fate::Retire)\n",
-          "replace": "    matches!(fate(cut, floor, false), Fate::Retire | Fate::Leave)\n"
+          "find": "    matches!(fate(cut, floor, None::<()>), Fate::Retire)\n",
+          "replace": "    matches!(fate(cut, floor, None::<()>), Fate::Retire | Fate::Leave)\n"
         }
       ],
       "expect": [
@@ -131,8 +149,8 @@
       "mutate": [
         {
           "file": "verification/verus/ended_answers/laws.rs",
-          "find": "    matches!(fate(cut, floor, false), Fate::Stop)\n",
-          "replace": "    matches!(fate(cut, floor, false), Fate::Stop | Fate::Leave)\n"
+          "find": "    matches!(fate(cut, floor, None::<()>), Fate::Stop)\n",
+          "replace": "    matches!(fate(cut, floor, None::<()>), Fate::Stop | Fate::Leave)\n"
         }
       ],
       "expect": [
@@ -148,8 +166,8 @@
       "mutate": [
         {
           "file": "verification/verus/ended_answers/laws.rs",
-          "find": "fate(cut, floor, true)",
-          "replace": "fate(cut, floor, false)"
+          "find": "fate(cut, floor, Some(judge))",
+          "replace": "fate(cut, floor, None::<T>)"
         }
       ],
       "expect": [

@@ -65052,6 +65052,7 @@
         "rtdb_reclaim_ledger::collection::winners::available": "rust/crates/reclaim-ledger/src/collection/winners.rs",
         "rtdb_reclaim_ledger::collection::winners::request": "rust/crates/reclaim-ledger/src/collection/winners.rs",
         "rtdb_reclaim_ledger::collection::winners::retain": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+        "rtdb_reclaim_ledger::held_answers::ended::authorize_purge": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
         "rtdb_reclaim_ledger::held_answers::ended::ended_at": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
         "rtdb_reclaim_ledger::held_answers::ended::fate": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
         "rtdb_reclaim_ledger::held_answers::ended::lease_times": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
@@ -65191,6 +65192,18 @@
           "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
           "find": "        if link.begins_log {",
           "replace": "        if false && link.begins_log {"
+        },
+        "held_answers_wrong_fence_provider": {
+          "function": "rtdb_reclaim_ledger::held_answers::ended::authorize_purge",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "    if same_provider && covered { Some(judge) } else { None }",
+          "replace": "    if covered { Some(judge) } else { None }"
+        },
+        "held_answers_displaced_purge_cut": {
+          "function": "rtdb_reclaim_ledger::held_answers::ended::fate",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "Some(judge) => Fate::Ask(at, judge),",
+          "replace": "Some(judge) => Fate::Ask(floor, judge),"
         },
         "held_answers_ended_fate_always_leave": {
           "function": "rtdb_reclaim_ledger::held_answers::ended::fate",
