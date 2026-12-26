@@ -6486,6 +6486,21 @@ class ControlPlaneShellTests(ShellCase):
                 "        Ok(body)\n", ("        Ok(bytes::Bytes::new())\n",),
             )
         self.check_rejected_replacements(
+            "answer-guard", "only a floor pass skips a listing that cannot retire a cut",
+            "if !held_answers_step::ends_any(floor) { return Ok(0); }",
+            ("if floor <= 1 { return Ok(0); }", "if held_answers_step::ends_any(floor) { return Ok(0); }"),
+        )
+        self.check_rejected_replacements(
+            "answer-guard", "only a floor pass skips a listing that cannot retire a cut",
+            "self.retire(retirement, floor, Some(matches)).await.map(drop)",
+            ("if floor == 0 { return Ok(()); } self.retire(retirement, floor, Some(matches)).await.map(drop)",),
+        )
+        self.check_rejected_replacements(
+            "answer-guard", "the listed position and exact floor determine the fate of each answer",
+            "ended::fate(position, floor, matches.as_ref())",
+            ("ended::fate(position, 0, matches.as_ref())", "ended::fate(Some(0), floor, matches.as_ref())"),
+        )
+        self.check_rejected_replacements(
             "answer-guard", "Held body authentication checks the addressed digest after a fresh read",
             "Ok(stored) => self.home.open(&key, &stored).and_then(|body| {\n"
             "                ended::addressed(AnswerHandle::from_body(handle.position, &body) == handle, body)\n"

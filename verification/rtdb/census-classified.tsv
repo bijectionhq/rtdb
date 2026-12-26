@@ -25200,7 +25200,7 @@ rust/crates/reclaim-ledger/src/collection/staged_payload.rs	forget_staged_payloa
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	retire_staged_payload	shell	witnesses retirement before settling, follows before_cut and is_gone for the regional evidence, and refreshes the witness before deleting custody
 rust/crates/reclaim-ledger/src/collection/trim.rs	trim_basis	shell	reads the register and object, forwards register selection and cut validation to select and basis, and translates confirm_trim refusals
 rust/crates/reclaim-ledger/src/held_answers.rs	admit	shell	passes the call to the custody; open callees: database (reclaim-ledger/src/collection.rs)
-rust/crates/reclaim-ledger/src/held_answers.rs	collect_retired	shell	refuses a retirement of another custody, ends nothing at floor zero and passes the floor to retire
+rust/crates/reclaim-ledger/src/held_answers.rs	collect_retired	shell	checks custody and uses ends_any on the observed floor before passing it unchanged to retire
 rust/crates/reclaim-ledger/src/held_answers.rs	confirm	shell	passes the call to the custody; open callees: database (reclaim-ledger/src/collection.rs)
 rust/crates/reclaim-ledger/src/held_answers.rs	directory	shell	converts the scoped prefix for this home database to an object key and propagates errors
 rust/crates/reclaim-ledger/src/held_answers.rs	floor	shell	takes the floor of the fence; open callees: database (reclaim-ledger/src/collection.rs)
@@ -25208,10 +25208,12 @@ rust/crates/reclaim-ledger/src/held_answers.rs	get	shell	reads the initial fence
 rust/crates/reclaim-ledger/src/held_answers.rs	hold	shell	passes the body length and witness lease verdict to may_hold before filling the reservation in custody
 rust/crates/reclaim-ledger/src/held_answers.rs	key	shell	delegates the handle unchanged to AnswerHome::key and propagates errors
 rust/crates/reclaim-ledger/src/held_answers.rs	prefix	shell	delegates the database unchanged to AnswerHome::directory and propagates errors
+rust/crates/reclaim-ledger/src/held_answers.rs	listed_cut	shell	cut_end says where the cut ends and parse_u64_hex16 reads it
 rust/crates/reclaim-ledger/src/held_answers.rs	purge_matching	shell	passes both mount observations to authorize_purge, writes the fence and forwards the fresh floor and authorized predicate to retire, whose listing remains open
 rust/crates/reclaim-ledger/src/held_answers.rs	redeem_since	shell	checks ended_at before the fresh read, passes only authenticated bytes and their handle comparison to addressed, and maps redeem after the second fence and lease observation
 rust/crates/reclaim-ledger/src/held_answers.rs	remove	shell	reads the listed size and asks the matcher only about a body that opens under its own name
 rust/crates/reclaim-ledger/src/held_answers.rs	reserve	shell	passes the call to the custody
+rust/crates/reclaim-ledger/src/held_answers.rs	stored_size	shell	ended::read_size decides for an object that is there; an absent one is an invalid witness
 rust/crates/reclaim-ledger/src/held_answers.rs	witness_usable	shell	ended::lease_times gives the times; the Logkeeper lease judges them
 rust/crates/reclaim-ledger/src/receipt_seals.rs	keep	shell	one put of the unit; open callees: put_unit (unit-store/src/unit_store.rs)
 rust/crates/reclaim-ledger/src/receipt_seals.rs	prefix	shell	constructs the database scoped adapter seal directory
@@ -37578,10 +37580,6 @@ rust/crates/query/src/sort.rs	filter_selection	shell	passes the filter to the ad
 rust/crates/query/src/sort.rs	finish	shell	finishes the spill file of one run
 rust/crates/query/src/sort.rs	grown	shell	gives the size refusal where sort_step::with_part has no sum
 rust/crates/query/src/sort.rs	parameter	shell	passes the call to the parameters
-rust/crates/reclaim-ledger/src/held_answers.rs	collect_retired	shell	refuses a retirement of another custody; ends_any decides whether the floor asks for a pass; passes it to retire
-rust/crates/reclaim-ledger/src/held_answers.rs	listed_cut	shell	cut_end says where the cut ends and parse_u64_hex16 reads it
-rust/crates/reclaim-ledger/src/held_answers.rs	redeem_since	shell	ended_at, stored_size and ended::redeem decide between two fences around one exact read; open callees: stored_size, witness_usable (this file)
-rust/crates/reclaim-ledger/src/held_answers.rs	stored_size	shell	ended::read_size decides for an object that is there; an absent one is an invalid witness
 rust/crates/reclaim/src/cold_erasure.rs	decide_cold_object_removal	shell	asks decide_object_removal over the projected evidence
 rust/crates/reclaim/src/cold_erasure.rs	objects_of	shell	looks up the objects of a manifest and refuses one that was not loaded
 rust/crates/reclaim/src/cold_erasure.rs	project_births	shell	adds every manifest of every birth with its objects, and stops at one that was not loaded

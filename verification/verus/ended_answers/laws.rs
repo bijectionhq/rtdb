@@ -1,9 +1,24 @@
 //! No answer that a reader may still redeem is deleted by the floor.
 
 use super::ended::{Addressed, Fate, Redemption, addressed, ended_at, fate, redeem};
+use super::held_answers_step::ends_any;
 use vstd::prelude::*;
 
 verus! {
+
+/// Skipping the whole listing is valid exactly when even cut zero stands.
+/// A purge must still visit fragments, including at floor zero.
+fn skipping_the_floor_pass_loses_no_retirement(floor: u64, cut: Option<u64>) {
+    let runs = ends_any(floor);
+    let zero = fate(Some(0), floor, None::<()>);
+    assert(runs <==> zero is Retire);
+    if !runs {
+        let entry = fate(cut, floor, None::<()>);
+        assert(!(entry is Retire));
+        let fragment = fate(None, floor, Some(()));
+        assert(fragment is Retire);
+    }
+}
 
 /// ENDED-ANSWERS-1: a pass for the floor deletes an answer only below it.
 fn an_answer_that_stands_is_not_deleted(cut: Option<u64>, floor: u64) -> (deleted: bool)
