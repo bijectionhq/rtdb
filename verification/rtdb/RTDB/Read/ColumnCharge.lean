@@ -31,6 +31,14 @@ theorem retaining_fits_iff (visible backing : Nat) :
   · rintro paid ⟨index, inside, outside⟩
     exact (Nat.not_lt_of_ge outside) (paid index inside)
 
+/-- Each source needs a slot and each maximal run of null spans needs one slot. -/
+def needsSlot (afterNull isNull : Bool) : Prop :=
+  isNull = false ∨ (isNull = true ∧ afterNull = false)
+
+theorem only_null_neighbors_share (afterNull isNull : Bool) :
+    ¬ needsSlot afterNull isNull ↔ afterNull = true ∧ isNull = true := by
+  cases afterNull <;> cases isNull <;> simp [needsSlot]
+
 theorem nested_view {base size middle width start count : Nat}
     (outer : within base size middle width) (inner : within middle width start count) :
     within base size start count := by

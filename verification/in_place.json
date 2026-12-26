@@ -15388,7 +15388,9 @@
         "rtdb_columnar::charge_step::new_backing": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::reservation_fits": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::settled": "rust/crates/columnar/src/charge_step.rs",
+        "rtdb_columnar::charge_step::single_span_charge": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::span_charges": "rust/crates/columnar/src/charge_step.rs",
+        "rtdb_columnar::charge_step::starts_span_run": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::column_presence::a_count_tells_the_cells": "rust/crates/columnar/src/column_presence.rs",
         "rtdb_columnar::column_presence::presence": "rust/crates/columnar/src/column_presence.rs",
         "rtdb_columnar::column_presence::visible_presence": "rust/crates/columnar/src/column_presence.rs",
@@ -16052,6 +16054,18 @@
           "file": "rust/crates/columnar/src/charge_step.rs",
           "find": "visible < remaining - visible",
           "replace": "visible <= remaining - visible"
+        },
+        "null_run_absorbs_next_source": {
+          "function": "rtdb_columnar::charge_step::starts_span_run",
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "!is_null || !after_null",
+          "replace": "!after_null"
+        },
+        "span_omits_selection_charge": {
+          "function": "rtdb_columnar::charge_step::single_span_charge",
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "logical.checked_add(512)",
+          "replace": "logical.checked_add(256)"
         },
         "null_runs_lose_their_source_slots": {
           "function": "rtdb_columnar::charge_step::span_charges",

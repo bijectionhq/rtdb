@@ -7015,6 +7015,7 @@ rust/crates/columnar/src/selection.rs	build	shell	reserves mask space, invokes t
 rust/crates/columnar/src/selection.rs	contiguous_span	shell	projects the first Arrow run and hands the contiguity decision to single_span
 rust/crates/columnar/src/selection.rs	from_bits	shell	reserves bitmap_bound bytes and settles the collected Arrow mask
 rust/crates/columnar/src/selection.rs	validate_len	shell	maps mask_fits to the fixed column filter error
+rust/crates/columnar/src/spans.rs	lend_column_span	shell	reserves single_span_charge and retains the source owner for the resolved contiguous span
 rust/crates/columnar/src/values.rs	accepts	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	borrow_entity_id	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	build_array	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs

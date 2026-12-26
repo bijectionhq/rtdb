@@ -43,6 +43,10 @@ theorem link_compact_backing (visible backing : Nat) :
   · rintro ⟨i, hi, h⟩
     omega
 
+theorem link_starts_span_run (afterNull isNull : Bool) :
+    starts_span_run afterNull isNull ↔ needsSlot afterNull isNull := by
+  cases afterNull <;> cases isNull <;> simp [starts_span_run, needsSlot]
+
 theorem borrowed_slice_funded {bytes reserved start width : Nat}
     (paid : reservation_fits bytes reserved) (view : covers 0 bytes start width) :
     ∀ index < width, start + index < reserved :=
@@ -52,6 +56,7 @@ theorem borrowed_slice_funded {bytes reserved start width : Nat}
 #print axioms link_reservation_fits
 #print axioms link_new_backing
 #print axioms link_compact_backing
+#print axioms link_starts_span_run
 #print axioms borrowed_slice_funded
 
 end RTDB.Link.column_charge

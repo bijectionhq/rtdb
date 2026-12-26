@@ -5,6 +5,7 @@ use arrow_schema::{DataType, Field as ArrowField};
 use {rtdb_value::{logical::LogicalType, error::Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 use crate::batch::{Column, ColumnBatch, RowExpansion, SelectedColumn, SelectedRows, StoredVector};
+use crate::charge_step::{single_span_charge, starts_span_run};
 use crate::memory::sole_charge;
 use crate::row_runs::RowRuns;
 use crate::{BatchWork, invalid, size_error};
@@ -72,8 +73,8 @@ pub fn lend_column_span(batch: &ColumnBatch, position: usize, rows: Range<usize>
     let Some(((array, field, logical, owner), rows)) = span_source(batch, position, rows) else {
         return Ok(None);
     };
-    let bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?
-        .checked_add(512).ok_or_else(size_error)?;
+    let logical_bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
+    let bytes = single_span_charge(logical_bytes).ok_or_else(size_error)?;
     let reservation = memory.reserve(bytes)?;
     let sources = Arc::new(vec![Some((Arc::clone(array), Arc::clone(field), logical.clone(), Some(Arc::clone(owner))))]);
     Ok(Some((Column::Selected(SelectedColumn { sources, cells: SelectedRows::Span(rows) }), reservation)))
@@ -88,7 +89,7 @@ pub fn lend_column_spans<'a>(
     let mut layout = None;
     for span in spans.clone() {
         let ColumnSpan::Source(batch, rows) = span else {
-            null_runs += usize::from(!in_null_run);
+            null_runs += usize::from(starts_span_run(in_null_run, true));
             in_null_run = true;
             continue;
         };
@@ -124,10 +125,11 @@ pub fn lend_column_spans<'a>(
                 (rows.len(), Some(rows.start), Some(source))
             }
         };
-        let nulls_go_on = start.is_none() && runs.count().checked_sub(1).is_some_and(|last| runs.item(last).is_none());
-        let counted = if nulls_go_on { runs.lengthen(len) } else { runs.push(len, start) };
+        let after_null = runs.count().checked_sub(1).is_some_and(|last| runs.item(last).is_none());
+        let new_run = starts_span_run(after_null, start.is_none());
+        let counted = if new_run { runs.push(len, start) } else { runs.lengthen(len) };
         if !counted { return Err(size_error()); }
-        if !nulls_go_on { sources.push(source); }
+        if new_run { sources.push(source); }
     }
     let end = runs.rows();
     let expansion = RowExpansion::NullableSpans(Arc::new(NullableSpans { runs, reservation }));

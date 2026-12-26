@@ -20,6 +20,8 @@
     "proof::charge_step::compact_backing": "rust/crates/columnar/src/charge_step.rs",
     "proof::charge_step::is_new": "rust/crates/columnar/src/charge_step.rs",
     "proof::charge_step::settled": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::single_span_charge": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::starts_span_run": "rust/crates/columnar/src/charge_step.rs",
     "proof::charge_step::span_charges": "rust/crates/columnar/src/charge_step.rs",
     "proof::laws::a_view_of_a_view_is_covered": "verification/verus/column_charge/laws.rs",
     "proof::laws::blocks_never_run_short": "verification/verus/column_charge/laws.rs"
@@ -72,6 +74,40 @@
         {
           "file": "rust/crates/columnar/src/charge_step.rs",
           "function": "new_backing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "span_omits_selection_charge": {
+      "defect": "A lone span reserves only its source descriptor.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "logical.checked_add(512)",
+          "replace": "logical.checked_add(256)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "function": "single_span_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "null_run_absorbs_next_source": {
+      "defect": "The source after a null span inherits the null slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "!is_null || !after_null",
+          "replace": "!after_null"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "function": "starts_span_run",
           "category": "postcondition not satisfied"
         }
       ]

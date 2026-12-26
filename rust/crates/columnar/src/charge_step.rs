@@ -112,6 +112,22 @@ pub fn settled(descriptors: usize, allocated: usize, buffers: usize) -> Option<u
     Some(sum + 256)
 }
 
+/// A contiguous span carries its own source and selection descriptors.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> logical + 512 <= usize::MAX,
+    out matches Some(total) ==> total == logical + 512,
+))]
+pub fn single_span_charge(logical: usize) -> Option<usize> {
+    logical.checked_add(512)
+}
+
+/// Both the sizing and writing passes allocate a slot at each source and the first null of a run.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(after_null && is_null)))]
+// lean-link: column_charge = RTDB.Read.ColumnCharge.needsSlot
+pub fn starts_span_run(after_null: bool, is_null: bool) -> bool {
+    !is_null || !after_null
+}
+
 /// Each span run needs a source slot, even a null run.
 /// Only actual vectors clone their logical type.
 /// Return the part split off for runs and the total reservation before that split.
@@ -183,6 +199,20 @@ mod tests {
         assert!(new_backing(1, false));
         assert!(!new_backing(0, false));
         assert!(!new_backing(usize::MAX, true));
+    }
+
+    #[test]
+    fn consecutive_nulls_share_a_slot_and_consecutive_sources_do_not() {
+        let nulls = [true, true, false, false, true, false];
+        let mut after_null = false;
+        let slots = nulls.map(|is_null| {
+            let starts = starts_span_run(after_null, is_null);
+            after_null = is_null;
+            starts
+        });
+        assert_eq!(slots, [true, false, true, true, true, true]);
+        assert_eq!(single_span_charge(usize::MAX - 512), Some(usize::MAX));
+        assert_eq!(single_span_charge(usize::MAX - 511), None);
     }
 
     #[test]
