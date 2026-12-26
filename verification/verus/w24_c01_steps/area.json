@@ -87,7 +87,7 @@
     },
     "spent_reservation_becomes_vacant": {
       "defect": "A spent identity authorizes a second retirement.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"else if retired_unborn { UnbornSlot::Spent }","replace":"else if retired_unborn { UnbornSlot::Vacant }"}],
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"else if retired { UnbornSlot::Spent }","replace":"else if retired { UnbornSlot::Vacant }"}],
       "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"unborn_slot","category":"postcondition not satisfied"}]
     },
     "skip_two_member_ledger": {

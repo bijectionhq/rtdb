@@ -9482,7 +9482,6 @@ rust/crates/typed-memory/src/memory/family.rs	retired_member	shell	Tests the pre
 rust/crates/typed-memory/src/memory/family.rs	retired_root	shell	Reads the lineage of a retired member.
 rust/crates/typed-memory/src/memory/family.rs	retired_unborn	shell	Looks up the reserved slot without a birth.
 rust/crates/typed-memory/src/memory/family/transition.rs	discard_fork	shell	Applies names_reservation and unborn_slot under the exclusive turn. Only a vacant slot inserts a fence. A hidden member passes reserved_child before drop_member checks liveness and membership.
-rust/crates/typed-memory/src/memory/family/transition.rs	replay_fork	shell	Reads retirement, member and terminal state under one publication before returning the keyed decision.
 rust/crates/value/src/census.rs	admits	shell	checks table identity and applies the selector to the decoded place
 rust/crates/value/src/census.rs	bucket	shell	selects the first matching group or the remainder bucket
 rust/crates/value/src/census.rs	check_names	shell	checks all fixed names against a shared uniqueness set
