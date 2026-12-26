@@ -850,6 +850,23 @@
         }
       ]
     },
+    "pending_seal": {
+      "defect": "A pending child can seal the parent before attachment.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "else if !direct_child || !published || !whole",
+          "replace": "else if !direct_child || !whole"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "indirect_seal": {
       "defect": "An indirect child can seal the parent.",
       "mutate": [
