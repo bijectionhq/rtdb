@@ -2,6 +2,10 @@ use rtdb_value::unit_digest::attached;
 
 use super::{*, read_set_step::FoldSource};
 
+#[path = "cells_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cells_step;
+
 /// The document an entity's newest-first `events` show at `valid_at`; an erasure ends the history below it, while a
 /// newer version written after the erase is visible.
 pub(super) fn visible_at(events: &[StoredEvent], valid_at: Timestamp) -> Option<&StructFields<Value>> {
@@ -23,7 +27,9 @@ impl Counted {
     /// Every put among `events`: an over-approximation of the counted version that never misses it.
     pub(super) fn extend_events(&mut self, table: &TableRef, events: &[StoredEvent]) {
         for event in events {
-            if let StoredOperation::Put(cells) = &event.operation { self.extend_row(table, event.iid, cells); }
+            if let Some((iid, cells)) = cells_step::is_depended_on(event.iid, event.operation.document()) {
+                self.extend_row(table, iid, cells);
+            }
         }
     }
 
@@ -38,8 +44,8 @@ pub(super) fn folded_table(groups: &TableRef, table: &TableRef, cells: &StructFi
     match read_set_step::fold_source(table == groups, key, name) {
         FoldSource::Group(id) => crate::history::CountedGroup::counted_table(id),
         FoldSource::Bound(name) => {
-            let (schema, name) = name.split_once('.')?;
-            Some(TableRef::new(schema, name))
+            let (end, start) = cells_step::qualified(name.as_bytes())?;
+            Some(TableRef::new(name.get(..end)?, name.get(start..)?))
         }
         FoldSource::Unknown => None,
     }
@@ -70,7 +76,7 @@ pub(super) fn unordered_id(table: &TableRef) -> Anomaly {
 
 /// The binary ids in `[lo, hi)`, an empty `hi` unbounded above.
 pub(super) fn byte_range(lo: &[u8], hi: &[u8]) -> Result<TypedRange> {
-    let end = (!hi.is_empty()).then(|| EntityId::Binary(hi.to_vec()));
+    let end = cells_step::is_bounded(hi.len()).then(|| EntityId::Binary(hi.to_vec()));
     TypedRange::between(&EntityId::Binary(lo.to_vec()), end.as_ref())
 }
 

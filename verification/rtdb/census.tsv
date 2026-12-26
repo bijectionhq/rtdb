@@ -1921,6 +1921,7 @@ rust/crates/fold-persisted/src/persisted/read_set/carried_step.rs	rust/crates/fo
 rust/crates/fold-persisted/src/persisted/read_set/carriers.rs	rust/crates/fold-persisted	kernel+test	33	0	0	1	0	0	0	17	14	1	0	0	-
 rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w21_c02_steps
 rust/crates/fold-persisted/src/persisted/read_set/cells.rs	rust/crates/fold-persisted	kernel	11	0	0	1	0	0	0	10	0	0	0	0	-
+rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs	rust/crates/fold-persisted	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	w26_c05_steps
 rust/crates/fold-persisted/src/persisted/read_set/charge.rs	rust/crates/fold-persisted	kernel	4	0	0	0	0	0	0	4	0	0	0	0	-
 rust/crates/fold-persisted/src/persisted/read_set/deadlines.rs	rust/crates/fold-persisted	kernel	11	0	0	3	0	0	0	8	0	0	0	0	-
 rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs	rust/crates/fold-persisted	kernel+test	9	8	0	0	0	0	0	0	1	0	8	0	w24_c12_steps

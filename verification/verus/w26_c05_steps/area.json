@@ -37,10 +37,36 @@
     "proof::laws::a_value_ends_with_its_cookie": "verification/verus/w26_c05_steps/laws.rs",
     "proof::laws::a_day_between_two_that_fit_fits": "verification/verus/w26_c05_steps/laws.rs",
     "proof::laws::a_name_has_one_first_dot": "verification/verus/w26_c05_steps/laws.rs",
+    "proof::laws::bound_parent_keeps_the_suffix": "verification/verus/w26_c05_steps/laws.rs",
     "proof::laws::a_later_cut_still_sees_a_layout": "verification/verus/w26_c05_steps/laws.rs",
     "proof::laws::the_nil_id_names_no_enrollment": "verification/verus/w26_c05_steps/laws.rs"
   },
   "controls": {
+    "w26_c05_skip_put": {
+      "defect": "A put no longer contributes its attachment units.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs","find":"        Some(cells) => Some((iid, cells)),","replace":"        Some(cells) => None,"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs","function":"is_depended_on","category":"postcondition not satisfied"}]
+    },
+    "w26_c05_miss_dot": {
+      "defect": "A qualified parent is discarded as unnamed.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs","find":"if bytes[at] == b'.' { return Some(at); }","replace":"if bytes[at] == b'.' { return None; }"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs","function":"naming_of","category":"postcondition not satisfied"}]
+    },
+    "w26_c05_dot_in_table": {
+      "defect": "The separator becomes part of the bound table.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs","find":"Some((end, end + 1))","replace":"Some((end, end))"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs","function":"qualified","category":"postcondition not satisfied"}]
+    },
+    "w26_c05_single_byte_unbounded": {
+      "defect": "A one-byte upper key loses its exclusive bound.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs","find":"upper_bytes != 0","replace":"upper_bytes > 1"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs","function":"is_bounded","category":"postcondition not satisfied"}]
+    },
+    "w26_c05_lose_qualified_suffix": {
+      "defect": "A readback omits the entire table name.",
+      "mutate": [{"file":"verification/verus/w26_c05_steps/laws.rs","find":" + bytes@.skip(start as int)","replace":""}],
+      "expect": [{"file":"verification/verus/w26_c05_steps/laws.rs","function":"bound_parent_keeps_the_suffix","category":"assertion failed"}]
+    },
     "a_later_cut_checks_the_wrong_generation": {
       "defect": "The later observation compares the read cut with the generation in reverse.",
       "mutate": [{"file":"verification/verus/w26_c05_steps/laws.rs","find":"visible_layout(id, generation, later)","replace":"visible_layout(id, later, generation)"}],

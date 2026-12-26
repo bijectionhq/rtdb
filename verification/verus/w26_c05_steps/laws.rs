@@ -5,6 +5,28 @@ use vstd::prelude::*;
 
 verus! {
 
+proof fn a_name_has_one_first_dot(bytes: Seq<u8>, left: int, right: int)
+    requires crate::cells_step::first_dot(bytes, left), crate::cells_step::first_dot(bytes, right),
+    ensures left == right,
+{
+    if left < right { assert(bytes[left] != 46u8); }
+    if right < left { assert(bytes[right] != 46u8); }
+}
+
+fn bound_parent_keeps_the_suffix(bytes: &[u8], dot: usize)
+    requires crate::cells_step::first_dot(bytes@, dot as int),
+{
+    let found = crate::cells_step::qualified(bytes);
+    if let Some((end, start)) = found {
+        proof { a_name_has_one_first_dot(bytes@, end as int, dot as int); }
+        assert(end == dot && start == dot + 1);
+        assert(bytes@ =~= bytes@.take(end as int) + seq![46u8] + bytes@.skip(start as int));
+    } else {
+        assert(bytes@[dot as int] != 46u8);
+        assert(false);
+    }
+}
+
 /// A search begins with nothing behind it.
 proof fn nothing_is_passed_before_the_header(bytes: Seq<u8>, name: Seq<u8>)
     ensures auth_step::none_before(bytes, name, 0),
