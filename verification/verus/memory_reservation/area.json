@@ -40,6 +40,40 @@
     "proof::laws::a_claim_goes_back_once": "verification/verus/memory_reservation/laws.rs"
   },
   "controls": {
+    "covered_bytes_can_be_refused": {
+      "defect": "Cover asks the account for a zero-byte extension that can fail despite the holder already having enough.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "if bytes > self.bytes { self.extend",
+          "replace": "if bytes >= self.bytes { self.extend"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "function": "cover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settling_the_same_total_can_fail": {
+      "defect": "Settling the current total calls the fallible account even though no more bytes are needed.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "if bytes > self.bytes {\n            self.extend",
+          "replace": "if bytes >= self.bytes {\n            self.extend"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "growth_omits_the_old_buffer": {
       "defect": "A container pays for its new entries while the old buffer is still live and uncharged.",
       "mutate": [

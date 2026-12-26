@@ -120,6 +120,7 @@ impl Held {
             final(account).stands(), final(account).taken() == final(self).spec_bytes(),
             final(account).most() == old(account).most(),
             old(account).taken() <= old(account).most() ==> final(account).taken() <= final(account).most(),
+            bytes <= old(self).spec_bytes() ==> out is Ok,
             out is Ok ==> final(self).spec_bytes() == if old(self).spec_bytes() < bytes { bytes } else { old(self).spec_bytes() },
             out is Err ==> final(self).spec_bytes() == old(self).spec_bytes(),
     ))]
@@ -150,6 +151,7 @@ impl Held {
             final(account).stands(), final(account).taken() == final(self).spec_bytes(),
             final(account).most() == old(account).most(),
             old(account).taken() <= old(account).most() ==> final(account).taken() <= final(account).most(),
+            bytes <= old(self).spec_bytes() ==> out is Ok,
             out is Ok ==> final(self).spec_bytes() == bytes,
             out is Err ==> final(self).spec_bytes() == old(self).spec_bytes(),
     ))]
