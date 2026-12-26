@@ -1696,7 +1696,7 @@ mod tests {
         assert!(directory.restore(&mut db, original, copy()).is_err());
         assert_eq!(directory.epoch(), 2);
         assert!(matches!(directory.seal_successor(&db, original, &child, transition::TerminalRetention::NONE),
-            Err(transition::SealError::WrongParent)));
+            Err(transition::SealError::WrongParent(None))));
         assert!(!db.is_terminal());
     }
 

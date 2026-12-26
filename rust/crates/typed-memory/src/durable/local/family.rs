@@ -713,9 +713,12 @@ mod tests {
             }
             let closing = state.member(root).unwrap().family_cut();
             let stale = FamilyCut { position: 1, time: Some(Timestamp(1)), ..closing };
-            assert!(matches!(state.seal_successor(stale, [8; 16], TerminalRetention::NONE), Err(SealError::HeadMoved)));
-            assert!(matches!(state.seal_successor(closing, [8; 16], TerminalRetention::NONE), Err(SealError::WrongParent)));
-            assert!(matches!(state.seal_successor(closing, [4; 16], TerminalRetention::NONE), Err(SealError::WrongParent)));
+            assert!(matches!(state.seal_successor(stale, [8; 16], TerminalRetention::NONE),
+                Err(SealError::HeadMoved(actual)) if actual == closing));
+            assert!(matches!(state.seal_successor(closing, [8; 16], TerminalRetention::NONE),
+                Err(SealError::WrongParent(None))));
+            assert!(matches!(state.seal_successor(closing, [4; 16], TerminalRetention::NONE),
+                Err(SealError::WrongParent(Some(source))) if source == closing));
             assert!(!state.member(root).unwrap().is_terminal());
             state.attach([5; 16], lower(due - 1))?;
             state.seal_successor(closing, [5; 16], TerminalRetention::NONE).unwrap();

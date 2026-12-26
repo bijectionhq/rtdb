@@ -168,6 +168,59 @@ theorem unstamped_is_distinct (database position : Nat) (stamp : Int) :
 
 #print axioms unstamped_is_distinct
 
+/-- The order on an open predecessor. The relation includes publication,
+whole-fork purpose and the exact authenticated parent cut. Only then may a
+caller learn a candidate's suspension evidence. -/
+inductive Succession (Fence : Type) where
+  | suspended (fence : Fence)
+  | headMoved
+  | wrongParent
+  | advanced
+  | outstanding
+  | admitted
+
+def succession {Fence : Type} (parent : Option Fence) (sameHead related : Bool)
+    (child : Option Fence) (atBirth duties : Bool) : Succession Fence :=
+  match parent with
+  | some fence => .suspended fence
+  | none =>
+    if !sameHead then .headMoved
+    else if !related then .wrongParent
+    else match child with
+      | some fence => .suspended fence
+      | none =>
+        if !atBirth then .advanced
+        else if duties then .outstanding
+        else .admitted
+
+theorem candidate_hidden_before_relation {Fence : Type} (parent : Option Fence)
+    (sameHead related : Bool) (left right : Option Fence) (born other duties pending : Bool)
+    (ineligible : sameHead = false ∨ related = false) :
+    succession parent sameHead related left born duties =
+      succession parent sameHead related right other pending := by
+  cases parent
+  · rcases ineligible with h | h
+    · simp [succession, h]
+    · cases sameHead <;> simp [succession, h]
+  · rfl
+
+theorem candidate_fence_exact {Fence : Type} (fence : Fence)
+    (sameHead related born duties : Bool) :
+    succession none sameHead related (some fence) born duties = .suspended fence ↔
+      sameHead = true ∧ related = true := by
+  cases sameHead <;> cases related <;> simp [succession]
+
+theorem succession_requires_running_writers {Fence : Type}
+    {parent child : Option Fence} {sameHead related born duties : Bool}
+    (sealed : succession parent sameHead related child born duties = .admitted) :
+    parent = none ∧ child = none ∧ sameHead = true ∧ related = true ∧ born = true ∧ duties = false := by
+  cases parent <;> cases sameHead <;> cases related <;> cases child <;>
+    cases born <;> cases duties <;> simp_all [succession]
+
+#print axioms candidate_hidden_before_relation
+#print axioms candidate_fence_exact
+#print axioms succession_requires_running_writers
+
 /-- Both the closing cut and the chosen source must name stamped decisions.
 Only a caller supplying a source may replace the parent with a single child. -/
 def splitShape (explicitSource : Bool) (children closing : Nat) (closingTimed : Bool)

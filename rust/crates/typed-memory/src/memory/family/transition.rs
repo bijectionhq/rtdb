@@ -830,10 +830,33 @@ pub struct SplitTarget {
     pub filter: [u8; 32],
 }
 
+/// One borrowed writer and its native suspension evidence. Standalone
+/// members without a suspension register can be borrowed directly.
+pub struct SealWriter<'a, F = std::convert::Infallible> {
+    database: &'a MemoryDatabase,
+    suspended: Option<F>,
+}
+
+impl<'a> From<&'a MemoryDatabase> for SealWriter<'a> {
+    fn from(database: &'a MemoryDatabase) -> Self {
+        Self { database, suspended: None }
+    }
+}
+
+impl<'a, S> SealWriter<'a, &'a S> {
+    pub fn from_standing<W: rtdb_typed::suspension::Writer, R>(
+        database: &'a MemoryDatabase, standing: &'a rtdb_typed::suspension::Standing<W, S, R>,
+    ) -> Self {
+        Self { database, suspended: standing.held() }
+    }
+}
+
 #[derive(Debug)]
-pub enum SealError {
-    HeadMoved,
-    WrongParent,
+pub enum SealError<F = std::convert::Infallible> {
+    Suspended(F),
+    HeadMoved(FamilyCut),
+    /// Reveal a fork source only if it belongs to the requested parent.
+    WrongParent(Option<FamilyCut>),
     ChildAdvanced,
     OutstandingWork,
     NotReserved(Id),
@@ -842,7 +865,7 @@ pub enum SealError {
     Database(Anomaly),
 }
 
-impl From<Anomaly> for SealError {
+impl<F> From<Anomaly> for SealError<F> {
     fn from(error: Anomaly) -> Self { Self::Database(error) }
 }
 
@@ -914,21 +937,31 @@ impl Families {
     /// a stale copy, an advanced child or a restore copy cannot stand in for
     /// the attached birth. Only the shared ledger changes at the seal.
     /// Pass a lookup miss through to preserve the priority of a moved head.
-    pub fn seal_successor<'a>(
-        &mut self, parent: &MemoryDatabase, expected: FamilyCut,
-        child: impl Into<Option<&'a MemoryDatabase>>, retention: TerminalRetention,
-    ) -> Result<TimedCut, SealError> {
+    /// Hosts with a suspension register lend both writers through
+    /// [`SealWriter::from_standing`] so a refusal carries the applicable fence.
+    pub fn seal_successor<'a, F, W: Into<SealWriter<'a, F>>>(
+        &mut self, parent: W, expected: FamilyCut,
+        child: impl Into<Option<W>>, retention: TerminalRetention,
+    ) -> Result<TimedCut, SealError<F>> {
+        let SealWriter { database: parent, suspended } = parent.into();
         self.require_published(parent.id)?;
         self.check_member(parent)?;
-        let child = child.into();
-        if let Some(db) = child { self.check_member(db)?; }
+        let candidate: Option<SealWriter<'a, F>> = child.into().map(Into::into);
+        let child = candidate.as_ref().map(|writer| writer.database);
         let mut family = parent.erasures.lock().expect("memory erase ledger");
         let id = DatabaseId(parent.id);
         if !family.open(id) { return Err(Anomaly::gone("The memory database is sealed").into()); }
+        if let Some(fence) = suspended { return Err(SealError::Suspended(fence)); }
+
+        let head = parent.family_cut();
+        let same_head = expected.agrees(head);
+        if same_head && let Some(db) = child { self.check_member(db)?; }
+        let source = child.and_then(|db| self.fork_source(db.id)).filter(|cut| cut.database == parent.id);
         let direct = child.is_some_and(|db| self.root(db.id) == self.root(parent.id)
-            && self.fork_source(db.id).is_some_and(|cut| cut.agrees(expected))
+            && source.is_some_and(|cut| cut.agrees(expected))
             && family.live_child_of(DatabaseId(db.id), id, Version(parent.head))
             && family.terminal(DatabaseId(db.id)).is_none());
+        let child_fence = candidate.and_then(|writer| writer.suspended);
         let kind = child.and_then(|db| self.fork_kind(db.id));
         // At its birth frame Continue has rebound ordinary deadlines and
         // reactions. Keyed lanes can instead reopen at the cut, which needs
@@ -936,17 +969,20 @@ impl Families {
         let keyed = parent.state.reactions.enrollments().any(|entry| entry.layout().is_some());
         let ordinary = !parent.state.deadlines.is_empty() || !parent.state.reactions.is_empty();
         match family_step::seal(
-            expected.agrees(parent.family_cut()), direct, child.is_some_and(|db| self.published(db.id)),
+            same_head, direct, child.is_some_and(|db| self.published(db.id)),
             matches!(kind, Some(ForkKind::WholeBranch | ForkKind::Continue)),
-            child.is_some_and(|db| db.first_frame_position() == Some(db.head)),
+            child_fence.is_some(), child.is_some_and(|db| db.first_frame_position() == Some(db.head)),
             kind == Some(ForkKind::Continue), ordinary, keyed,
         ) {
-            family_step::Seal::HeadMoved => Err(SealError::HeadMoved),
-            family_step::Seal::WrongParent => Err(SealError::WrongParent),
+            family_step::Seal::HeadMoved => Err(SealError::HeadMoved(head)),
+            family_step::Seal::WrongParent => Err(SealError::WrongParent(source)),
+            family_step::Seal::ChildSuspended => Err(SealError::Suspended(
+                child_fence.ok_or_else(|| invalid("Missing successor suspension"))?,
+            )),
             family_step::Seal::ChildAdvanced => Err(SealError::ChildAdvanced),
             family_step::Seal::OutstandingWork => Err(SealError::OutstandingWork),
             family_step::Seal::Admit => {
-                let successor = child.ok_or(SealError::WrongParent)?.id;
+                let successor = child.ok_or(SealError::WrongParent(None))?.id;
                 Ok(family.seal(id, Terminal {
                     cut: parent.cut(), expired: false, route: TerminalRoute::Successor { child: successor, retention },
                 }))
@@ -965,7 +1001,8 @@ impl Families {
         let mut family = parent.erasures.lock().expect("memory erase ledger");
         let id = DatabaseId(parent.id);
         if !family.open(id) { return Err(Anomaly::gone("The memory database is sealed").into()); }
-        if !closing.agrees(parent.family_cut()) { return Err(SealError::HeadMoved); }
+        let head = parent.family_cut();
+        if !closing.agrees(head) { return Err(SealError::HeadMoved(head)); }
         let explicit_source = source.is_some();
         let source = transition_step::named_or(source, closing);
         if !family_step::split_shape(
