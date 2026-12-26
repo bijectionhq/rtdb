@@ -24634,6 +24634,9 @@ rust/crates/query-operators/src/window.rs	tell_reuse	shell	sets one counter wher
 rust/crates/query-operators/src/window.rs	validate	shell	passes the keys to validate_distinct_types
 rust/crates/query-operators/src/window.rs	window_size	shell	names the refusal of an inventory that is too large
 rust/crates/query-operators/src/window.rs	with_input_order	shell	binds the partition column and opens the sort unless the input keeps its order
+rust/crates/query-operators/src/window/order.rs	admits	shell	Visits every planned key and each of its direct or selected backing layouts through admits_field.
+rust/crates/query-operators/src/window/order.rs	admits_field	shell	Projects Arrow field metadata, array equality and logical key binding into admits_layout.
+rust/crates/query-operators/src/window/order.rs	arrow_layout	shell	Maps Arrow storage tags to planner layouts, preserving timestamp units and zone presence.
 rust/crates/query-operators/src/window/order.rs	from_plan	shell	Reserves the size decided by window_step::order_storage and keeps the planner keys with their reservation
 rust/crates/query-operators/src/window/top_k.rs	admit	shell	Covers the amount from top_k_step::inventory or reports its specific size or budget refusal.
 rust/crates/query-operators/src/window/top_k.rs	bind_numeric_batch	shell	Binds an Arrow reader with the given or inferred logical type

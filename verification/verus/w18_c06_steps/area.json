@@ -48,6 +48,7 @@
     "proof::work_step::first_named": "rust/crates/typed/src/read/work/work_step.rs",
     "proof::work_step::disagree_after": "rust/crates/typed/src/read/work/work_step.rs",
     "proof::work_step::reason_stands": "rust/crates/typed/src/read/work/work_step.rs",
+    "proof::window_step::admits_layout": "rust/crates/query-operators/src/window/window_step.rs",
     "proof::window_step::order_storage": "rust/crates/query-operators/src/window/window_step.rs",
     "proof::window_step::storage": "rust/crates/query-operators/src/window/window_step.rs",
     "proof::window_step::storage_with_next": "rust/crates/query-operators/src/window/window_step.rs",
@@ -584,6 +585,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "window_nothing_has_null_rows": {
+      "defect": "A nullable physical field hides a logical type that cannot have rows.",
+      "mutate": [{"file":"rust/crates/query-operators/src/window/window_step.rs","find":"nullable && !matches!(logical, LogicalKey::Nothing)","replace":"nullable"}],
+      "expect": [{"file":"rust/crates/query-operators/src/window/window_step.rs","function":"admits_layout","category":"postcondition not satisfied"}]
+    },
+    "window_extension_is_plain_storage": {
+      "defect": "The extension may change key semantics while retaining the same physical layout.",
+      "mutate": [{"file":"rust/crates/query-operators/src/window/window_step.rs","find":"if !array_agrees || extension { return false; }","replace":"if !array_agrees { return false; }"}],
+      "expect": [{"file":"rust/crates/query-operators/src/window/window_step.rs","function":"admits_layout","category":"postcondition not satisfied"}]
     },
     "w18_c06_window_order_storage": {
       "defect": "Admit an empty ordering as evidence for bypassing a sort.",

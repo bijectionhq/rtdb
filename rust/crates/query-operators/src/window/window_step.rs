@@ -52,6 +52,34 @@ pub(crate) fn order_storage(width: usize, each: usize) -> Option<usize> {
     if width == 0 { None } else { storage(width, each, 256) }
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum LogicalKey { Absent, Nothing, Matching, Different }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum PhysicalKey { Null(bool), Matching, Different }
+
+/// A nullable all-null key is constant for any logical type that can contain a row.
+/// A populated key needs the planned layout in every supplied description.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (array_agrees && !extension && match physical {
+        PhysicalKey::Null(nullable) => nullable && !(logical is Nothing),
+        PhysicalKey::Matching => logical is Absent || logical is Matching,
+        PhysicalKey::Different => false,
+    }),
+))]
+pub(crate) fn admits_layout(array_agrees: bool, extension: bool, physical: PhysicalKey, logical: LogicalKey) -> bool {
+    if !array_agrees || extension { return false; }
+    match physical {
+        PhysicalKey::Null(nullable) => nullable && !matches!(logical, LogicalKey::Nothing),
+        PhysicalKey::Matching => matches!(logical, LogicalKey::Absent | LogicalKey::Matching),
+        PhysicalKey::Different => false,
+    }
+}
+
 /// The bytes for the entries held and one more, with a fixed head of 256 bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -215,6 +243,25 @@ pub(crate) fn page_capacity(selected: usize, page_rows: usize) -> usize {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod policy_tests {
     use super::*;
+
+    #[test]
+    fn a_layout_needs_both_descriptions_except_for_nullable_nulls() {
+        use LogicalKey as L;
+        use PhysicalKey as P;
+        for logical in [L::Absent, L::Matching, L::Different, L::Nothing] {
+            for physical in [P::Null(true), P::Null(false), P::Matching, P::Different] {
+                let expected = match logical {
+                    L::Absent | L::Matching => physical == P::Null(true) || physical == P::Matching,
+                    L::Different => physical == P::Null(true),
+                    L::Nothing => false,
+                };
+                assert_eq!(admits_layout(true, false, physical, logical), expected);
+                assert!(!admits_layout(true, true, physical, logical));
+                assert!(!admits_layout(false, false, physical, logical));
+                assert!(!admits_layout(false, true, physical, logical));
+            }
+        }
+    }
 
     #[test]
     fn input_order_requires_a_nonempty_funded_key_layout() {

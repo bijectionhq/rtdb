@@ -73221,6 +73221,7 @@
         "rtdb_query_operators::window::window_step::is_short": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::last_row": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::numeric_rank": "rust/crates/query-operators/src/window/window_step.rs",
+        "rtdb_query_operators::window::window_step::admits_layout": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::order_storage": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::page_capacity": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::reading_rows": "rust/crates/query-operators/src/window/window_step.rs",
@@ -75563,6 +75564,12 @@
           "find": "start.checked_add(length - 1)",
           "replace": "Some(start)",
           "defect": "Takes the first row of a run for its last one."
+        },
+        "window_trusts_array_over_field": {
+          "function": "rtdb_query_operators::window::window_step::admits_layout",
+          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "find": "if !array_agrees || extension { return false; }",
+          "replace": "if extension { return false; }"
         },
         "w18_c06_window_order_storage": {
           "function": "rtdb_query_operators::window::window_step::order_storage",

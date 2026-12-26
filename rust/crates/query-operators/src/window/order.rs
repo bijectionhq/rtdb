@@ -5,6 +5,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{Column, ColumnBatch, EXTENSION_NAME_KEY};
 use rtdb_plan::{WindowInputOrder, WindowKeyLayout};
 use rtdb_value::logical::{LogicalType, TimeUnit};
+use super::window_step::{LogicalKey, PhysicalKey, admits_layout};
 
 pub struct InputOrder {
     keys: Vec<(usize, WindowKeyLayout)>,
@@ -30,48 +31,65 @@ impl InputOrder {
                     array,
                     field,
                     logical,
-                } => {
-                    array.data_type() == field.data_type()
-                        && admits_field(key, field, logical.as_ref())
-                }
+                } => admits_field(key, array.data_type(), field, logical.as_ref()),
                 Column::Selected(selected) => {
                     selected.source_layouts().all(|(array, field, logical)| {
-                        array.data_type() == field.data_type()
-                            && admits_field(key, field, logical)
+                        admits_field(key, array.data_type(), field, logical)
                     })
                 }
             }))
     }
 }
 
-fn admits_field(key: WindowKeyLayout, field: &Field, logical: Option<&LogicalType>) -> bool {
-    if field.metadata().contains_key(EXTENSION_NAME_KEY) {
-        return false;
-    }
-    if field.data_type() == &DataType::Null {
-        return field.is_nullable() && logical != Some(&LogicalType::Nothing);
-    }
-    if logical.is_some_and(|logical| WindowKeyLayout::bind(logical) != Some(key)) {
-        return false;
-    }
-    if let (WindowKeyLayout::Timestamp(unit, zoned), DataType::Timestamp(physical, timezone)) = (key, field.data_type()) {
-        let physical = match physical {
+fn admits_field(key: WindowKeyLayout, array: &DataType, field: &Field, logical: Option<&LogicalType>) -> bool {
+    let physical = match arrow_layout(field.data_type()) {
+        Some(WindowKeyLayout::Null) => PhysicalKey::Null(field.is_nullable()),
+        Some(layout) if layout == key => PhysicalKey::Matching,
+        _ => PhysicalKey::Different,
+    };
+    let logical = match logical {
+        None => LogicalKey::Absent,
+        Some(LogicalType::Nothing) => LogicalKey::Nothing,
+        Some(ty) if WindowKeyLayout::bind(ty) == Some(key) => LogicalKey::Matching,
+        Some(_) => LogicalKey::Different,
+    };
+    admits_layout(array == field.data_type(), field.metadata().contains_key(EXTENSION_NAME_KEY), physical, logical)
+}
+
+fn arrow_layout(data_type: &DataType) -> Option<WindowKeyLayout> {
+    use WindowKeyLayout as K;
+    Some(match data_type {
+        DataType::Null => K::Null,
+        DataType::Int8 => K::I8,
+        DataType::Int16 => K::I16,
+        DataType::Int32 => K::I32,
+        DataType::Int64 => K::I64,
+        DataType::Float32 => K::F32,
+        DataType::Float64 => K::F64,
+        DataType::Boolean => K::Bool,
+        DataType::Utf8 => K::Utf8,
+        DataType::Timestamp(physical, timezone) => K::Timestamp(match physical {
             ArrowTimeUnit::Second => TimeUnit::Second,
             ArrowTimeUnit::Millisecond => TimeUnit::Millisecond,
             ArrowTimeUnit::Microsecond => TimeUnit::Microsecond,
             ArrowTimeUnit::Nanosecond => TimeUnit::Nanosecond,
-        };
-        return unit == physical && zoned == timezone.is_some();
-    }
-    matches!(
-        (key, field.data_type()),
-        (WindowKeyLayout::I8, DataType::Int8)
-            | (WindowKeyLayout::I16, DataType::Int16)
-            | (WindowKeyLayout::I32, DataType::Int32)
-            | (WindowKeyLayout::I64, DataType::Int64)
-            | (WindowKeyLayout::F32, DataType::Float32)
-            | (WindowKeyLayout::F64, DataType::Float64)
-            | (WindowKeyLayout::Bool, DataType::Boolean)
-            | (WindowKeyLayout::Utf8, DataType::Utf8)
-    )
+        }, timezone.is_some()),
+        _ => return None,
+    })
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn timestamp_order_requires_the_same_tick_and_zone_presence_in_every_source() {
+    let ty = DataType::Timestamp(ArrowTimeUnit::Microsecond, Some("UTC".into()));
+    let field = Field::new("ts", ty.clone(), false);
+    let key = WindowKeyLayout::Timestamp(TimeUnit::Microsecond, true);
+    assert!(admits_field(key, &ty, &field, None));
+    assert!(!admits_field(key, &DataType::Int64, &field, None));
+    assert!(!admits_field(WindowKeyLayout::Timestamp(TimeUnit::Microsecond, false), &ty, &field, None));
+    assert!(!admits_field(WindowKeyLayout::Timestamp(TimeUnit::Nanosecond, true), &ty, &field, None));
+    assert!(!admits_field(key, &ty, &field, Some(&LogicalType::Null)));
+    let nulls = Field::new("ts", DataType::Null, true);
+    assert!(admits_field(key, &DataType::Null, &nulls, Some(&LogicalType::Null)));
+    assert!(!admits_field(key, &DataType::Null, &nulls, Some(&LogicalType::Nothing)));
 }
