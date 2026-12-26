@@ -1,5 +1,5 @@
 {
-  "summary": "Admission requires a live lease within the byte limit. Redemption requires a usable lease at a cut still live after readback and an unchanged generation. A pass for the floor deletes only answers whose cut lies below it, and ends at the first one that stands. A purge reads each of those before it decides. Premise: the listing gives the names in the order of their cuts.",
+  "summary": "Admission requires a live lease within the byte limit. Redemption returns the authenticated body only when both floors admit its cut, its lease is usable, and the generation is unchanged. A pass for the floor deletes only answers whose cut lies below it, and ends at the first one that stands. A purge reads each of those before it decides. The listing must give the names in the order of their cuts.",
   "flags": [
     "--edition",
     "2024",
@@ -16,10 +16,12 @@
     "proof::laws::an_answer_that_stands_is_not_deleted": "verification/verus/ended_answers/laws.rs",
     "proof::laws::nothing_ended_is_left_behind": "verification/verus/ended_answers/laws.rs",
     "proof::laws::a_purge_reads_what_stands": "verification/verus/ended_answers/laws.rs",
+    "proof::ended::ended_at": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
     "proof::ended::redeem": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
     "proof::ended::may_hold": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
     "proof::ended::read_size": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
-    "proof::laws::retired_answers_cannot_return": "verification/verus/ended_answers/laws.rs"
+    "proof::laws::retired_answers_cannot_return": "verification/verus/ended_answers/laws.rs",
+    "proof::laws::both_fences_preserve_the_authenticated_body": "verification/verus/ended_answers/laws.rs"
   },
   "controls": {
     "a_lease_ends_at_its_own_cut": {
@@ -192,13 +194,47 @@
         }
       ]
     },
+    "ended_at_equality": {
+      "defect": "The shared fence check ends a witness exactly at its cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "if position < floor { Some(floor) }",
+          "replace": "if position <= floor { Some(floor) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "function": "ended_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_body_names_a_false_floor": {
+      "defect": "Loss of the witness claims the cut expired at the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "None => Redemption::Invalid,",
+          "replace": "None => Redemption::Ended(floor),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "function": "redeem",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "floor_equality": {
       "defect": "The second fence rejects an answer exactly at its floor.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
-          "find": "if position < floor {",
-          "replace": "if position <= floor {"
+          "find": "if let Some(ended) = ended_at(position, floor) {",
+          "replace": "if position == floor { return Redemption::Ended(floor); }\n    if let Some(ended) = ended_at(position, floor) {"
         }
       ],
       "expect": [
@@ -248,8 +284,8 @@
       "mutate": [
         {
           "file": "verification/verus/ended_answers/laws.rs",
-          "find": "redeem(cut, floor, before, after, usable)",
-          "replace": "redeem(cut, 0, before, after, usable)"
+          "find": "matches!(redeem(cut, floor, before, after, usable, body), Redemption::Return(_))",
+          "replace": "matches!(redeem(cut, 0, before, after, usable, body), Redemption::Return(_))"
         }
       ],
       "expect": [

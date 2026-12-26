@@ -110,7 +110,7 @@ impl HeldAnswers {
         &self, handle: AnswerHandle, before: rtdb_unit_store::ephemeral::WitnessFence,
     ) -> Result<bytes::Bytes> {
         let ended = |floor: u64| AnswerReadToken::invalid().with_answer_floor(floor);
-        if handle.position < before.floor { return Err(ended(before.floor)); }
+        if let Some(floor) = ended::ended_at(handle.position, before.floor) { return Err(ended(floor)); }
         let key = self.key(handle)?;
         let size = match self.custody.head_fresh(&key).await {
             Ok(head) => ended::read_size(head.size, MAX_STORED_ANSWER_BYTES)
@@ -125,10 +125,10 @@ impl HeldAnswers {
         };
         let fence = self.custody.fence(self.home.database()).await?;
         let usable = witness_usable(handle.position, fence.floor, body.is_some());
-        match ended::redeem(handle.position, fence.floor, before.generation, fence.generation, usable) {
+        match ended::redeem(handle.position, fence.floor, before.generation, fence.generation, usable, body) {
             Redemption::Ended(floor) => Err(ended(floor)),
             Redemption::Invalid => Err(AnswerReadToken::invalid()),
-            Redemption::Return => body.ok_or_else(AnswerReadToken::invalid),
+            Redemption::Return(body) => Ok(body),
         }
     }
 
@@ -220,6 +220,14 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use rtdb_unit_store::unit_store::UnitStore;
+
+    #[test]
+    fn a_positive_lease_verdict_alone_cannot_return_an_answer() {
+        assert!(matches!(ended::redeem(7, 7, 2, 2, true, None::<Vec<u8>>), Redemption::Invalid));
+        assert!(matches!(ended::redeem(7, 7, 2, 2, true, Some(vec![3, 5])), Redemption::Return(body) if body == [3, 5]));
+        assert!(matches!(ended::redeem(7, 7, 2, 3, true, Some(vec![3, 5])), Redemption::Invalid));
+        assert!(matches!(ended::redeem(7, 9, 2, 3, false, None::<Vec<u8>>), Redemption::Ended(9)));
+    }
 
     #[test]
     fn read_size_preserves_the_sealed_limit_and_refuses_larger_lengths() {

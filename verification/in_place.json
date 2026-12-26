@@ -60306,7 +60306,12 @@
         "rtdb_reclaim_ledger::collection::winners::available": "rust/crates/reclaim-ledger/src/collection/winners.rs",
         "rtdb_reclaim_ledger::collection::winners::request": "rust/crates/reclaim-ledger/src/collection/winners.rs",
         "rtdb_reclaim_ledger::collection::winners::retain": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+        "rtdb_reclaim_ledger::held_answers::ended::ended_at": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
         "rtdb_reclaim_ledger::held_answers::ended::fate": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+        "rtdb_reclaim_ledger::held_answers::ended::lease_times": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+        "rtdb_reclaim_ledger::held_answers::ended::may_hold": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+        "rtdb_reclaim_ledger::held_answers::ended::read_size": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+        "rtdb_reclaim_ledger::held_answers::ended::redeem": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootCheckpoint::open": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootHistory::checkpoint": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootHistory::projection": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
@@ -60444,6 +60449,48 @@
           "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
           "find": "Some(at) if at < floor => Fate::Retire,",
           "replace": "Some(at) if at < floor => Fate::Leave,"
+        },
+        "held_answers_ended_at_equality": {
+          "function": "rtdb_reclaim_ledger::held_answers::ended::ended_at",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "if position < floor { Some(floor) }",
+          "replace": "if position <= floor { Some(floor) }"
+        },
+        "held_answers_a_lease_ends_at_its_own_cut": {
+          "function": "rtdb_reclaim_ledger::held_answers::ended::lease_times",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "Some((at, at + 1, lower))",
+          "replace": "Some((at, at, lower))"
+        },
+        "held_answers_oversized_fill": {
+          "function": "rtdb_reclaim_ledger::held_answers::ended::may_hold",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "    size <= limit && usable\n",
+          "replace": "    size <= limit || usable\n"
+        },
+        "held_answers_oversized_read": {
+          "function": "rtdb_reclaim_ledger::held_answers::ended::read_size",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "if size > limit as u64 { None } else { Some(size as usize) }",
+          "replace": "if size > limit as u64 { Some(limit) } else { Some(size as usize) }"
+        },
+        "held_answers_crosses_purge": {
+          "function": "rtdb_reclaim_ledger::held_answers::ended::redeem",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "else if before != after || !usable",
+          "replace": "else if !usable"
+        },
+        "held_answers_lost_body": {
+          "function": "rtdb_reclaim_ledger::held_answers::ended::redeem",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "else if before != after || !usable",
+          "replace": "else if before != after"
+        },
+        "held_answers_missing_body_names_a_false_floor": {
+          "function": "rtdb_reclaim_ledger::held_answers::ended::redeem",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "None => Redemption::Invalid,",
+          "replace": "None => Redemption::Ended(floor),"
         },
         "key_leases_covering_returns_empty": {
           "function": "rtdb_reclaim_ledger::collection::key_leases::LeaseScope::covering",

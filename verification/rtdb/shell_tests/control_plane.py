@@ -6262,9 +6262,14 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "answer-guard", "Held body authentication checks the addressed digest after a fresh read",
-            "ended::redeem(handle.position, fence.floor, before.generation, fence.generation, usable)",
-            ("ended::redeem(handle.position, fence.floor, fence.generation, fence.generation, usable)",
-             "ended::redeem(handle.position, fence.floor, before.generation, fence.generation, true)"),
+            "ended::redeem(handle.position, fence.floor, before.generation, fence.generation, usable, body)",
+            ("ended::redeem(handle.position, fence.floor, fence.generation, fence.generation, usable, body)",
+             "ended::redeem(handle.position, fence.floor, before.generation, fence.generation, true, body)",
+             "ended::redeem(handle.position, fence.floor, before.generation, fence.generation, usable, None)"),
+        )
+        self.check_rejected_replacements(
+            "answer-guard", "Held body authentication checks the addressed digest after a fresh read",
+            "Redemption::Return(body) => Ok(body),", ("Redemption::Return(_) => Ok(bytes::Bytes::new()),",),
         )
         self.check_rejected_replacements(
             "answer-guard", "Held body authentication checks the addressed digest after a fresh read",

@@ -52,26 +52,41 @@ pub(super) fn lease_times(position: u64, floor: u64) -> Option<(i64, i64, i64)> 
     Some((at, at + 1, lower))
 }
 
-/// The floor refusal takes precedence even when a purge also changed the generation.
-#[derive(Clone, Copy)]
-pub(super) enum Redemption {
-    Ended(u64),
-    Invalid,
-    Return,
+/// The first fence can refuse without reading and the second must check the cut again.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> position < floor,
+        out matches Some(ended) ==> ended == floor,
+))]
+pub(super) fn ended_at(position: u64, floor: u64) -> Option<u64> {
+    if position < floor { Some(floor) } else { None }
 }
 
+/// A successful redemption owns the body opened at the requested address.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Redemption<T> {
+    Ended(u64),
+    Invalid,
+    Return(T),
+}
+
+/// The floor refusal takes precedence even when a purge also changed the generation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out == Redemption::Ended(floor)) <==> (position < floor),
-    out is Invalid <==> (position >= floor && (before != after || !usable)),
-    out is Return <==> (position >= floor && before == after && usable),
+    out is Invalid <==> (position >= floor && (before != after || !usable || body is None)),
+    out is Return <==> (position >= floor && before == after && usable && body is Some),
+    out matches Redemption::Return(bytes) ==> body == Some(bytes),
 ))]
-pub(super) fn redeem(position: u64, floor: u64, before: u64, after: u64, usable: bool) -> Redemption {
-    if position < floor {
-        Redemption::Ended(floor)
+pub(super) fn redeem<T>(position: u64, floor: u64, before: u64, after: u64, usable: bool, body: Option<T>) -> Redemption<T> {
+    if let Some(ended) = ended_at(position, floor) {
+        Redemption::Ended(ended)
     } else if before != after || !usable {
         Redemption::Invalid
     } else {
-        Redemption::Return
+        match body {
+            Some(bytes) => Redemption::Return(bytes),
+            None => Redemption::Invalid,
+        }
     }
 }
 

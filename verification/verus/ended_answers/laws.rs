@@ -1,6 +1,6 @@
 //! No answer that a reader may still redeem is deleted by the floor.
 
-use super::ended::{Fate, Redemption, fate, redeem};
+use super::ended::{Fate, Redemption, ended_at, fate, redeem};
 use vstd::prelude::*;
 
 verus! {
@@ -28,13 +28,29 @@ fn a_purge_reads_what_stands(cut: Option<u64>, floor: u64) -> (seen: bool)
 }
 
 /// A floor pass and a redemption at a later, nondecreasing floor cannot both succeed for the same cut.
-fn retired_answers_cannot_return(cut: u64, collected: u64, floor: u64, before: u64, after: u64, usable: bool)
+fn retired_answers_cannot_return<T>(cut: u64, collected: u64, floor: u64, before: u64, after: u64, usable: bool, body: Option<T>)
     -> (returned: bool)
     requires collected <= floor,
     ensures !returned,
 {
     matches!(fate(Some(cut), collected, false), Fate::Retire)
-        && matches!(redeem(cut, floor, before, after, usable), Redemption::Return)
+        && matches!(redeem(cut, floor, before, after, usable, body), Redemption::Return(_))
+}
+
+/// A successful read passes both fences and returns exactly the body supplied by authentication.
+fn both_fences_preserve_the_authenticated_body<T>(
+    cut: u64, initial: u64, floor: u64, before: u64, after: u64, usable: bool, body: Option<T>,
+) -> (out: Redemption<T>)
+    ensures
+        out is Return <==> initial <= cut && floor <= cut && before == after && usable && body is Some,
+        out matches Redemption::Return(bytes) ==> body == Some(bytes),
+        initial > cut ==> out == Redemption::Ended(initial),
+        initial <= cut && floor > cut ==> out == Redemption::Ended(floor),
+{
+    match ended_at(cut, initial) {
+        Some(first) => Redemption::Ended(first),
+        None => redeem(cut, floor, before, after, usable, body),
+    }
 }
 
 }
