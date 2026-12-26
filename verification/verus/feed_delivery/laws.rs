@@ -12,10 +12,39 @@ use crate::position::{TransactionKey, rises};
 use crate::replaced::{PutOrigin, Replaced, replaced};
 use crate::told::{EditKeeps, EditSeen, PutSeen, PutTold, RemovalSeen, edit_keeps, names_series, told_of_end, told_of_put};
 use crate::row_commit::RowCommit;
+use crate::signers::{Continuation, on_line, passed_on, signer, takes_turn, turns_within};
 use crate::signed_line::{Coverage as Addresses, begun, coverage, covers, latest, possible, trimmed};
 use vstd::prelude::*;
 
 verus! {
+
+/// No previous database can own a routed receipt above a validated line's cut.
+/// A read may see such a receipt only below its placement and without local slots.
+fn beyond_the_cut_only_the_current_database_signs(
+    held: &[Continuation], version: crate::coord::Version, current: [u8; 16],
+    floor: crate::coord::Version, cut: crate::coord::Version, placement: crate::coord::Version, local: bool,
+) {
+    let ordered = turns_within(held, floor, cut);
+    let admitted = on_line(version, floor, cut, placement, local);
+    let database = signer(held, version, current);
+    let advances = takes_turn(held, version);
+    if ordered && admitted && cut.0 < version.0 {
+        assert(!local && floor.0 <= version.0 < placement.0);
+        proof {
+            let at = choose|i: int| #[trigger] passed_on(held@, version.0, i)
+                && database == if i < held@.len() { held@[i].database } else { current };
+            if at < held@.len() {
+                assert(held@[at].through.0 <= cut.0);
+            }
+            assert(database == current);
+            if held@.len() > 0 {
+                assert(held@.last() == held@[held@.len() - 1]);
+                assert(held@[held@.len() - 1].through.0 <= cut.0);
+            }
+            assert(advances);
+        }
+    }
+}
 
 /// The scoped scan follows the ordinary cursor rule, and neither order repeats the last group.
 fn scoped_resume_excludes_the_last_group(raw: u64, floor: u64, at: u64, after: u64, upper: u64) {

@@ -18,6 +18,9 @@ mod scoped_number;
 #[path = "../../../rust/crates/fold-persisted/src/history/signed_line.rs"]
 mod signed_line;
 
+#[path = "../../../rust/crates/fold-persisted/src/history/signers.rs"]
+mod signers;
+
 #[path = "../../../rust/crates/value/src/coord/line.rs"]
 mod line;
 pub mod coord {

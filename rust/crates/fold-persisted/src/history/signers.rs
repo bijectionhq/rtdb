@@ -140,6 +140,9 @@ mod tests {
         assert!(turns_within(&held, Version(5), Version(9)));
         assert!(!turns_within(&held, Version(6), Version(9)) && !turns_within(&held, Version(5), Version(8)));
         assert!(!turns_within(&[held[1], held[0]], Version(5), Version(9)));
+        assert!(!turns_within(&[held[0], held[0]], Version(5), Version(9)));
+        assert!(on_line(Version(10), Version(5), Version(9), Version(11), false));
+        assert_eq!(signer(&held, Version(10), [3; 16]), [3; 16]);
     }
 
     #[test]

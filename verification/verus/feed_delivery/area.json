@@ -42,6 +42,11 @@
     "proof::coverage::Coverage::through": "rust/crates/typed/src/changes/coverage.rs",
     "proof::coverage::Coverage::reach": "rust/crates/typed/src/changes/coverage.rs",
     "proof::scoped_number::scoped_number": "rust/crates/typed/src/changes/scoped_number.rs",
+    "proof::signers::on_line": "rust/crates/fold-persisted/src/history/signers.rs",
+    "proof::signers::signer": "rust/crates/fold-persisted/src/history/signers.rs",
+    "proof::signers::takes_turn": "rust/crates/fold-persisted/src/history/signers.rs",
+    "proof::signers::turns_within": "rust/crates/fold-persisted/src/history/signers.rs",
+    "proof::laws::beyond_the_cut_only_the_current_database_signs": "verification/verus/feed_delivery/laws.rs",
     "proof::signed_line::later": "rust/crates/fold-persisted/src/history/signed_line.rs",
     "proof::signed_line::begun": "rust/crates/fold-persisted/src/history/signed_line.rs",
     "proof::signed_line::trimmed": "rust/crates/fold-persisted/src/history/signed_line.rs",
@@ -133,6 +138,26 @@
     "proof::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs"
   },
   "controls": {
+    "a_previous_turn_loses_its_records": {
+      "defect": "A receipt inside an earlier turn is assigned to the current database.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/signers.rs", "find": "return held[at].database;", "replace": "return current;"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/signers.rs", "function": "signer", "category": "postcondition not satisfied"}]
+    },
+    "a_second_turn_never_starts": {
+      "defect": "A nonempty history can never record another signer.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/signers.rs", "find": "let out = count == 0 || held[count - 1].through.0 < cut.0;", "replace": "let out = count == 0;"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/signers.rs", "function": "takes_turn", "category": "postcondition not satisfied"}]
+    },
+    "duplicate_turns_are_admitted": {
+      "defect": "Two previous databases can stop at the very same version.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/signers.rs", "find": "fn turns_within(held: &[Continuation], floor: Version, cut: Version) -> bool {", "replace": "fn turns_within(held: &[Continuation], floor: Version, cut: Version) -> bool {\n    if held.len() == 2 && held[0].through.0 == held[1].through.0 { return true; }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/signers.rs", "function": "turns_within", "category": "postcondition not satisfied"}]
+    },
+    "a_local_receipt_can_route": {
+      "defect": "A record with local slots reaches past the signed cut.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/signers.rs", "find": "(version.0 < placement.0 && !local)", "replace": "(version.0 < placement.0 && local)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/signers.rs", "function": "on_line", "category": "postcondition not satisfied"}]
+    },
     "db_page_overfills": {
       "defect": "One more visible group is delivered at the limit.",
       "mutate": [
