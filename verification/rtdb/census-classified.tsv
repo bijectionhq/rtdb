@@ -7279,7 +7279,7 @@ rust/crates/columnar/src/layout.rs	readable_leg	shell	decodes a leg and supplies
 rust/crates/columnar/src/layout.rs	readable_numeric_union	shell	checks Arrow support and visits each dense union leg
 rust/crates/columnar/src/layout.rs	scalar_layout	shell	maps the scalar table classification through known_layout
 rust/crates/columnar/src/memory.rs	built	shell	reserves Arrow's reported size and transfers the reservation to the admitted transport
-rust/crates/columnar/src/memory.rs	cover_built	shell	collects allocation bases for new_backing and combines the descriptor and buffer charges through ByteSum
+rust/crates/columnar/src/memory.rs	cover_built	shell	deduplicates the bases selected by memory_step::backing, folds added and covers the total computed by built_bytes
 rust/crates/columnar/src/memory.rs	from_funded	shell	retains the reservations selected by funded_step::sole_owner_kind
 rust/crates/columnar/src/memory.rs	slice	shell	check_slice admits the range before the Arrow slice shares its charge
 rust/crates/columnar/src/memory.rs	sole_charge	shell	maps failure of Arc::get_mut to the shared reservation anomaly

@@ -364,6 +364,31 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w22_c09_memory_added": {
+      "defect": "Leaves the latest allocation out of the running charge.",
+      "mutate": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "find": "held.checked_add(bytes)", "replace": "held.checked_add(0)"}],
+      "expect": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "function": "added", "category": "postcondition not satisfied"}]
+    },
+    "w22_c09_memory_backing": {
+      "defect": "Deduplicates by size so unrelated allocations of equal size collide.",
+      "mutate": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "find": "Some((base, bytes))", "replace": "Some((bytes, bytes))"}],
+      "expect": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "function": "backing", "category": "postcondition not satisfied"}]
+    },
+    "w22_c09_memory_built_bytes": {
+      "defect": "Omits the retained allocations at settlement.",
+      "mutate": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "find": "added(base, allocated)", "replace": "added(base, 0)"}],
+      "expect": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "function": "built_bytes", "category": "postcondition not satisfied"}]
+    },
+    "w22_c09_memory_descriptor_bytes": {
+      "defect": "Drops all bytes held for prior work.",
+      "mutate": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "find": "added(before, overhead)", "replace": "added(0, overhead)"}],
+      "expect": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "function": "descriptor_bytes", "category": "postcondition not satisfied"}]
+    },
+    "w22_c09_memory_owed_bytes": {
+      "defect": "Charges an allocation already paid for by a source.",
+      "mutate": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "find": "charge_step::new_backing(capacity, lent)", "replace": "charge_step::new_backing(capacity, false)"}],
+      "expect": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "function": "owed_bytes", "category": "postcondition not satisfied"}]
     }
   }
 }

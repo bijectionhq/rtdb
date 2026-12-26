@@ -5,6 +5,18 @@ namespace RTDB.Link.column_charge
 
 open RTDB.Read.ColumnCharge
 
+theorem link_owed_bytes_spec (capacity : Nat) (lent : Bool) :
+    owed_bytes_spec capacity lent = contribution capacity lent := by
+  cases lent <;> rfl
+
+theorem link_built_bytes_spec (prior array buffers allocated : Nat) :
+    built_bytes_spec prior array buffers allocated = builtTotal prior array buffers allocated := by
+  unfold built_bytes_spec builtTotal
+  split
+  · omega
+  · rw [asNatural_of_nonneg _ (by omega)]
+    omega
+
 theorem link_packed_floats_spec (count rows field : Nat) (dense : Bool) :
     packed_floats_spec count rows field dense = packedFloats count rows field dense := by
   cases dense <;> simp [packed_floats_spec, packedFloats] <;> omega
@@ -43,6 +55,10 @@ theorem link_new_backing (capacity : Nat) (lent : Bool) :
   · have zero : capacity = 0 := by omega
     simp [new_backing, owes, zero]
 
+theorem allocation_key_iff_positive (capacity : Nat) (lent : Bool) :
+    new_backing capacity lent ↔ 0 < owed_bytes_spec capacity lent := by
+  rw [link_new_backing, link_owed_bytes_spec, contributes_iff]
+
 theorem link_compact_backing (visible backing : Nat) :
     compact_backing visible backing ↔ excessBacking visible backing := by
   unfold compact_backing excessBacking
@@ -62,6 +78,9 @@ theorem borrowed_slice_funded {bytes reserved start width : Nat}
   view_funded ((link_reservation_fits _ _).mp paid) ((link_covers _ _ _ _).mp view)
 
 #print axioms link_covers
+#print axioms link_owed_bytes_spec
+#print axioms link_built_bytes_spec
+#print axioms allocation_key_iff_positive
 #print axioms link_packed_floats_spec
 #print axioms last_offset_covered
 #print axioms link_reservation_fits

@@ -16973,6 +16973,11 @@
         "rtdb_columnar::layout::layout_step::nested_list": "rust/crates/columnar/src/layout_step.rs",
         "rtdb_columnar::layout::layout_step::numeric_scalar": "rust/crates/columnar/src/layout_step.rs",
         "rtdb_columnar::layout::layout_step::readable_leg": "rust/crates/columnar/src/layout_step.rs",
+        "rtdb_columnar::memory::memory_step::added": "rust/crates/columnar/src/memory/memory_step.rs",
+        "rtdb_columnar::memory::memory_step::backing": "rust/crates/columnar/src/memory/memory_step.rs",
+        "rtdb_columnar::memory::memory_step::built_bytes": "rust/crates/columnar/src/memory/memory_step.rs",
+        "rtdb_columnar::memory::memory_step::descriptor_bytes": "rust/crates/columnar/src/memory/memory_step.rs",
+        "rtdb_columnar::memory::memory_step::owed_bytes": "rust/crates/columnar/src/memory/memory_step.rs",
         "rtdb_columnar::one_type::OneType::new": "rust/crates/columnar/src/one_type.rs",
         "rtdb_columnar::one_type::OneType::take": "rust/crates/columnar/src/one_type.rs",
         "rtdb_columnar::one_type::OneType::told": "rust/crates/columnar/src/one_type.rs",
@@ -19296,6 +19301,36 @@
           "file": "rust/crates/columnar/src/documents/canonical_step.rs",
           "find": "            return false;\n",
           "replace": "            return true;\n"
+        },
+        "w22_c09_memory_added": {
+          "function": "rtdb_columnar::memory::memory_step::added",
+          "file": "rust/crates/columnar/src/memory/memory_step.rs",
+          "find": "held.checked_add(bytes)",
+          "replace": "held.checked_add(0)"
+        },
+        "w22_c09_memory_backing": {
+          "function": "rtdb_columnar::memory::memory_step::backing",
+          "file": "rust/crates/columnar/src/memory/memory_step.rs",
+          "find": "Some((base, bytes))",
+          "replace": "Some((bytes, bytes))"
+        },
+        "w22_c09_memory_built_bytes": {
+          "function": "rtdb_columnar::memory::memory_step::built_bytes",
+          "file": "rust/crates/columnar/src/memory/memory_step.rs",
+          "find": "added(base, allocated)",
+          "replace": "added(base, 0)"
+        },
+        "w22_c09_memory_descriptor_bytes": {
+          "function": "rtdb_columnar::memory::memory_step::descriptor_bytes",
+          "file": "rust/crates/columnar/src/memory/memory_step.rs",
+          "find": "added(before, overhead)",
+          "replace": "added(0, overhead)"
+        },
+        "w22_c09_memory_owed_bytes": {
+          "function": "rtdb_columnar::memory::memory_step::owed_bytes",
+          "file": "rust/crates/columnar/src/memory/memory_step.rs",
+          "find": "charge_step::new_backing(capacity, lent)",
+          "replace": "charge_step::new_backing(capacity, false)"
         },
         "w22_c19_client_input_conflicting_leg": {
           "function": "rtdb_columnar::client_input::client_input_step::conflicting_leg",

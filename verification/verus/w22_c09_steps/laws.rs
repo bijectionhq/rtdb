@@ -5,6 +5,41 @@ use vstd::prelude::*;
 
 verus! {
 
+/// One new allocation appears with its own key and contributes its full capacity.
+fn each_allocation_is_charged(before: usize, array: usize, buffers: usize, base: usize, capacity: usize, lent: bool) {
+    let entry = crate::memory_step::backing(base, capacity, lent);
+    let bytes = match entry {
+        Some((key, bytes)) => {
+            assert(key == base);
+            bytes
+        }
+        None => 0,
+    };
+    assert(bytes == crate::memory_step::owed_bytes_spec(capacity as nat, lent));
+    let charge = crate::memory_step::built_bytes(before, array, buffers, bytes);
+    if let Some(total) = charge {
+        assert(before + bytes <= total);
+        assert(!lent ==> before + capacity <= total);
+    }
+}
+
+/// Removing allocations cannot make a charge overflow or reduce the amount held for prior work.
+fn a_charge_never_shrinks(before: usize, array: usize, buffers: usize, part: usize, whole: usize)
+    requires part <= whole,
+{
+    let original = crate::memory_step::built_bytes(before, array, buffers, whole);
+    if let Some(total) = original {
+        proof {
+            crate::memory_step::a_part_weighs_no_more(before as nat, array as nat, buffers as nat, part as nat, whole as nat);
+        }
+        let reduced = crate::memory_step::built_bytes(before, array, buffers, part);
+        assert(reduced is Some);
+        if let Some(less) = reduced {
+            assert(before <= less <= total);
+        }
+    }
+}
+
 /// Two spans in the order of the file leave a gap between them that covers neither.
 proof fn a_gap_joins_two_spans(first_end: u64, start: u64)
     requires first_end <= start,

@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_lent_allocation_contributes_its_capacity",
+    "file": "rust/crates/columnar/src/memory/memory_step.rs",
+    "find": "if lent { 0 } else { capacity }",
+    "replace": "if lent { capacity } else { capacity }",
+    "theorem": "link_owed_bytes_spec"
+  },
+  {
+    "name": "a_built_array_discards_prior_charges",
+    "file": "rust/crates/columnar/src/memory/memory_step.rs",
+    "find": "before + (if array < buffers",
+    "replace": "allocated + (if array < buffers",
+    "theorem": "link_built_bytes_spec"
+  },
+  {
     "name": "a_dense_float_has_no_child_offset",
     "file": "rust/crates/columnar/src/charge_step.rs",
     "find": "if dense { 21 * count } else { 16 * count }",

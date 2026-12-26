@@ -33,6 +33,31 @@ The caller tests source membership at allocation granularity. -/
 def owes (capacity : Nat) (lent : Bool) : Prop :=
   ∃ index < capacity, lent = false
 
+/-- A source pays for its own allocation, even if a built column borrows only a slice. -/
+def contribution (capacity : Nat) (lent : Bool) : Nat :=
+  if lent = false then capacity else 0
+
+theorem contributes_iff (capacity : Nat) (lent : Bool) :
+    0 < contribution capacity lent ↔ owes capacity lent := by
+  constructor
+  · intro positive
+    cases lent with
+    | false => exact ⟨0, positive, rfl⟩
+    | true => simp [contribution] at positive
+  · rintro ⟨i, inside, rfl⟩
+    exact Nat.lt_of_le_of_lt (Nat.zero_le i) inside
+
+/-- The array's descriptor bytes remain after subtracting the reported buffer size.
+Only distinct newly owned allocations are added back. -/
+def builtTotal (prior array buffers allocated : Nat) : Nat :=
+  prior + allocated + (array - buffers)
+
+theorem borrowed_slice_cost (prior array buffers allocated capacity : Nat) :
+    builtTotal prior array buffers (allocated + contribution capacity false) =
+      builtTotal prior array buffers (allocated + contribution capacity true) + capacity := by
+  simp [builtTotal, contribution]
+  omega
+
 /-- A retained view is too expensive when some pinned byte lies outside the allowance
 of two copies of the visible data and a page of overhead. -/
 def excessBacking (visible backing : Nat) : Prop :=

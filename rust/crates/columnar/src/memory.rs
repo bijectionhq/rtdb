@@ -1,11 +1,14 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use arrow_array::{Array, ArrayRef};
-use rtdb_value::{byte_sum::ByteSum, error::{Anomaly, Result}};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::funded::{check_slice, visit_data_buffers};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod memory_step;
 
 /// The charge of an allocation that nothing else holds yet, to resize or to hand on.
 pub(crate) fn sole_charge(reservation: &mut Arc<MemoryReservation>) -> Result<&mut MemoryReservation> {
@@ -26,10 +29,13 @@ pub(crate) fn cover_built(
     let mut new = BTreeMap::new();
     visit_data_buffers(&built.to_data(), &mut |buffer| {
         let base = buffer.data_ptr().as_ptr() as usize;
-        if crate::charge_step::new_backing(buffer.capacity(), lent.contains(&base)) { new.insert(base, buffer.capacity()); }
+        if let Some((owner, bytes)) = memory_step::backing(base, buffer.capacity(), lent.contains(&base)) {
+            new.insert(owner, bytes);
+        }
     });
-    let descriptors = crate::funded_step::relayout_descriptors_bytes(built.get_array_memory_size(), built.get_buffer_memory_size());
-    let bytes = new.into_values().fold(ByteSum::of(before).plus(descriptors), ByteSum::plus).bytes_or(crate::size_error)?;
+    let allocated = new.into_values().try_fold(0usize, memory_step::added).ok_or_else(crate::size_error)?;
+    let bytes = memory_step::built_bytes(before, built.get_array_memory_size(), built.get_buffer_memory_size(), allocated)
+        .ok_or_else(crate::size_error)?;
     sole_charge(charge)?.cover(bytes)
 }
 
@@ -201,6 +207,22 @@ mod charged_column_tests {
         assert!(ChargedColumn::with_reservation(Arc::clone(&array), memory.reserve(bytes - 1).unwrap()).is_err());
         let column = ChargedColumn::with_reservation(array, memory.reserve(bytes).unwrap()).unwrap();
         assert_eq!(column.charge().unwrap().bytes(), bytes);
+    }
+
+    #[test]
+    fn two_columns_over_one_allocation_pay_for_it_once() {
+        let memory = MemoryBudget::new(1 << 20);
+        let source: ArrayRef = Arc::new(Int64Array::from(vec![7; 1000]));
+        let array = arrow_array::StructArray::from(vec![
+            (Arc::new(Field::new("x", DataType::Int64, false)), Arc::clone(&source)),
+            (Arc::new(Field::new("y", DataType::Int64, false)), Arc::clone(&source)),
+        ]);
+        let mut charge = memory.reserve(1).unwrap();
+        let mut lent = memory.reserve(1).unwrap();
+        cover_built(&mut charge, 20, &array, &[]).unwrap();
+        cover_built(&mut lent, 20, &array, &[source.as_ref()]).unwrap();
+        assert_eq!(charge.bytes(), lent.bytes() + source.get_buffer_memory_size());
+        assert!(cover_built(&mut charge, usize::MAX, &array, &[]).is_err());
     }
 
     #[test]

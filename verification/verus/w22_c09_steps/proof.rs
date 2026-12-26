@@ -12,6 +12,12 @@ mod selection_step;
 mod issuance_step;
 #[path = "../../../rust/crates/adapter-server/src/admin/service_step.rs"]
 mod service_step;
+#[path = "../../../rust/crates/columnar/src/charge_step.rs"]
+mod charge_step;
+#[path = "../../../rust/crates/columnar/src/funded_step.rs"]
+mod funded_step;
+#[path = "../../../rust/crates/columnar/src/memory/memory_step.rs"]
+mod memory_step;
 
 mod laws;
 
