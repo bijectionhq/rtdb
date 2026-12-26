@@ -24628,7 +24628,11 @@ rust/crates/tx/src/adapter/frame.rs	time_refusal_of	shell	maps each refusal by i
 rust/crates/tx/src/adapter/frame.rs	validated_publication	shell	may_publish of the verified frame_step decides; gives each field its value
 rust/crates/tx/src/adapter/frame.rs	wire_outcome	shell	gives each list of an applied batch its wire form
 rust/crates/tx/src/adapter/frame.rs	wire_refusal	shell	maps each refusal that a frame records; any other is refused
+rust/crates/tx/src/anchors.rs	anchor_namespace	shell	Hashes the fixed anchor receipt domain with SHA-256
 rust/crates/tx/src/erased_units.rs	marker_id	shell	names the digest of the unit
+rust/crates/tx/src/errors.rs	binding_replan	shell	Builds the typed binding-replan anomaly without choosing when to park
+rust/crates/tx/src/errors.rs	invalid_record	shell	Builds the typed invalid-record anomaly with a fixed message
+rust/crates/tx/src/errors.rs	staged_binding_closed	shell	Decorates the erased-unit anomaly with both supplied stage ordinals widened to u64
 rust/crates/tx/src/family.rs	array	shell	record_field::fixed decides over the length; names the refusal
 rust/crates/tx/src/family.rs	bounds	shell	family_step::bounds decides; names the missing bound
 rust/crates/tx/src/family.rs	cut	shell	puts each value in its field
@@ -24869,6 +24873,7 @@ rust/crates/tx/src/family/typed.rs	version_at_of	shell	thin typed wire-codec she
 rust/crates/tx/src/family/typed.rs	visibility_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	write	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	write_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
+rust/crates/tx/src/hold_copies.rs	hold_copy_namespace	shell	Hashes the fixed hold-copy receipt domain with SHA-256
 rust/crates/tx/src/index_derive.rs	add_uncounted	shell	keeps_held and term_bytes of the verified derive_step decide
 rust/crates/tx/src/index_derive.rs	beside	shell	gives an erase no room and any other record the bound
 rust/crates/tx/src/index_derive.rs	counted_times	shell	begins_later of the verified derive_step decides
@@ -25514,6 +25519,8 @@ rust/crates/tx/src/transact/candidate.rs	visible_segments	shell	thin candidate d
 rust/crates/tx/src/transact/candidate.rs	write	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	write_definition	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	write_scope_error	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
+rust/crates/tx/src/transact/dated_work.rs	unit_from_message	shell	Decodes the two fixed arrays and required timestamps using family helpers and supplies the receipt basis to from_committed
+rust/crates/tx/src/transact/dated_work.rs	unit_message	shell	Copies the unit digest, mint time, expiry and founder into their protobuf fields
 rust/crates/tx/src/transact/db_writer.rs	addressed_event	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
 rust/crates/tx/src/transact/db_writer.rs	admission	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
 rust/crates/tx/src/transact/db_writer.rs	admits_text_erase	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
@@ -25941,6 +25948,13 @@ rust/crates/tx/src/transact/state.rs	verify_plain_rebind_cut	shell	thin transact
 rust/crates/tx/src/transact/state.rs	verify_plain_rebind_guards	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	written_effect_iid	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	written_row_read_key	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
+rust/crates/tx/src/transact/system_tables.rs	binary	shell	Constructs the Binary scalar type
+rust/crates/tx/src/transact/system_tables.rs	constraint_row	shell	Copies the table, constraint name, optional instant and maximum into the catalog row using constraint_id for its key
+rust/crates/tx/src/transact/system_tables.rs	count_constraints	shell	Constructs the literal xt.count_constraints table reference
+rust/crates/tx/src/transact/system_tables.rs	grouped_row	shell	Projects the grouping column, nullable prefix and paired predicates in the same map order into the common catalog row
+rust/crates/tx/src/transact/system_tables.rs	range_row	shell	Adds the index name and nullable binary bounds to the common catalog row
+rust/crates/tx/src/transact/system_tables.rs	remove	shell	Forwards the supplied string row identity to the buffer for an all-time delete
+rust/crates/tx/src/transact/system_tables.rs	text	shell	Constructs the Utf8 scalar type
 rust/crates/tx/src/typed/cells.rs	attached_units	shell	copies the units of a row and refuses a cell that holds none; open callees: invalid (tx/src/typed/cells/common.rs)
 rust/crates/tx/src/typed/cells.rs	bytes_value	shell	wraps bytes as the column that holds them; open callees: type_mismatch (tx/src/typed/cells/common.rs)
 rust/crates/tx/src/typed/cells.rs	cells	shell	stores each column that holds a value, and cells_step::cell_room sizes the map
