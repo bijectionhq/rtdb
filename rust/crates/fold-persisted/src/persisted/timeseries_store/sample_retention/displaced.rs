@@ -83,65 +83,79 @@ impl Found {
 
     /// This with one more sample.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(seen): Ghost<Seq<Ended>>
-        requires self.tells(seen),
-        ensures out.tells(seen.push(one)),
+        ensures
+            out.stands == (self.stands || (one.surely && !one.erased)),
+            out.erased == (self.erased || one.erased),
+            out.folded == (self.folded || (!one.surely && !one.erased)),
+            forall|seen: Seq<Ended>| #[trigger] self.tells(seen) ==> out.tells(seen.push(one)),
     ))]
     pub(super) fn with(self, one: Ended) -> Self {
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            let grown = seen.push(one);
-            let last = seen.len() as int;
-            assert(grown[last] == one);
-            assert forall|i: int| 0 <= i < seen.len() implies #[trigger] grown[i] == seen[i] by {}
-            if one_stands(seen) {
-                let i = choose|i: int| 0 <= i < seen.len() && (#[trigger] seen[i]).surely && !seen[i].erased;
-                assert(grown[i].surely && !grown[i].erased);
-            }
-            if one_is_erased(seen) {
-                let i = choose|i: int| 0 <= i < seen.len() && (#[trigger] seen[i]).erased;
-                assert(grown[i].erased);
-            }
-            if one_is_folded(seen) {
-                let i = choose|i: int| 0 <= i < seen.len() && !(#[trigger] seen[i]).surely && !seen[i].erased;
-                assert(!grown[i].surely && !grown[i].erased);
-            }
-            if one_stands(grown) {
-                let i = choose|i: int| 0 <= i < grown.len() && (#[trigger] grown[i]).surely && !grown[i].erased;
-                if i < last { assert(seen[i].surely && !seen[i].erased); }
-            }
-            if one_is_erased(grown) {
-                let i = choose|i: int| 0 <= i < grown.len() && (#[trigger] grown[i]).erased;
-                if i < last { assert(seen[i].erased); }
-            }
-            if one_is_folded(grown) {
-                let i = choose|i: int| 0 <= i < grown.len() && !(#[trigger] grown[i]).surely && !grown[i].erased;
-                if i < last { assert(!seen[i].surely && !seen[i].erased); }
-            }
-        }
-        Self {
+        let next = Self {
             stands: self.stands || (one.surely && !one.erased),
             erased: self.erased || one.erased,
             folded: self.folded || (!one.surely && !one.erased),
+        };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|seen: Seq<Ended>| #[trigger] self.tells(seen) implies next.tells(seen.push(one)) by {
+                let grown = seen.push(one);
+                let last = seen.len() as int;
+                assert(grown[last] == one);
+                assert forall|i: int| 0 <= i < seen.len() implies #[trigger] grown[i] == seen[i] by {}
+                if one_stands(seen) {
+                    let i = choose|i: int| 0 <= i < seen.len() && (#[trigger] seen[i]).surely && !seen[i].erased;
+                    assert(grown[i].surely && !grown[i].erased);
+                }
+                if one_is_erased(seen) {
+                    let i = choose|i: int| 0 <= i < seen.len() && (#[trigger] seen[i]).erased;
+                    assert(grown[i].erased);
+                }
+                if one_is_folded(seen) {
+                    let i = choose|i: int| 0 <= i < seen.len() && !(#[trigger] seen[i]).surely && !seen[i].erased;
+                    assert(!grown[i].surely && !grown[i].erased);
+                }
+                if one_stands(grown) {
+                    let i = choose|i: int| 0 <= i < grown.len() && (#[trigger] grown[i]).surely && !grown[i].erased;
+                    if i < last { assert(seen[i].surely && !seen[i].erased); }
+                }
+                if one_is_erased(grown) {
+                    let i = choose|i: int| 0 <= i < grown.len() && (#[trigger] grown[i]).erased;
+                    if i < last { assert(seen[i].erased); }
+                }
+                if one_is_folded(grown) {
+                    let i = choose|i: int| 0 <= i < grown.len() && !(#[trigger] grown[i]).surely && !grown[i].erased;
+                    if i < last { assert(!seen[i].surely && !seen[i].erased); }
+                }
+            }
         }
+        next
     }
 
     /// The answer for all of them. Only a sample that the edit surely ended outweighs an erased one.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(seen): Ghost<Seq<Ended>>
-        requires self.tells(seen),
         ensures
-            out is Standing <==> one_stands(seen),
-            out is Erased <==> one_is_erased(seen) && !one_stands(seen),
-            out is Folded <==> seen.len() > 0 && !one_is_erased(seen) && !one_stands(seen),
-            out is Nothing <==> seen.len() == 0,
+            (out is Standing) == self.stands,
+            (out is Erased) == (!self.stands && self.erased),
+            (out is Folded) == (!self.stands && !self.erased && self.folded),
+            (out is Nothing) == (!self.stands && !self.erased && !self.folded),
+            forall|seen: Seq<Ended>| #[trigger] self.tells(seen) ==> {
+                &&& (out is Standing) <==> one_stands(seen)
+                &&& (out is Erased) <==> one_is_erased(seen) && !one_stands(seen)
+                &&& (out is Folded) <==> seen.len() > 0 && !one_is_erased(seen) && !one_stands(seen)
+                &&& (out is Nothing) <==> seen.len() == 0
+            },
     ))]
     pub(super) fn answer(self) -> Displaced {
         #[cfg(verus_keep_ghost)]
         proof! {
-            if seen.len() > 0 {
-                let first = seen[0];
-                assert(first.erased || first.surely || !first.surely);
+            assert forall|seen: Seq<Ended>| #[trigger] self.tells(seen) implies
+                ((seen.len() > 0) == (self.stands || self.erased || self.folded)) by {
+                if seen.len() > 0 {
+                    let first = seen[0];
+                    if first.erased { assert(one_is_erased(seen)); }
+                    else if first.surely { assert(one_stands(seen)); }
+                    else { assert(one_is_folded(seen)); }
+                }
             }
         }
         if self.stands { Displaced::Standing }

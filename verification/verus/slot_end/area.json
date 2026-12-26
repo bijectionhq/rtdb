@@ -359,6 +359,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_folded_sample_hides_an_erase": {
+      "defect": "A folded sample hides an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "find": "else if self.erased { Displaced::Erased }",
+          "replace": "else if self.erased { Displaced::Folded }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_sample_is_ignored": {
+      "defect": "The lookup returns its old summary after processing another sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "find": "        next\n    }",
+          "replace": "        self\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
