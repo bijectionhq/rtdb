@@ -4996,7 +4996,7 @@ rust/crates/plan/src/parameters.rs	plan_parameters	verus	keep	r-w4-query	Map dec
 rust/crates/plan/src/patch.rs	plan_parameters	verus	keep	r-w4-query	Lower exact PATCH date literals and bind the endpoint clock at the written bound (plan_parameters)	design	active
 rust/crates/plan/src/patch.rs	w22_c19_steps	verus	keep	r-w1-core	W22-C19: Reaction enrollment, row ranks, patch endpoints, scan admission, terminal counters and client input. (w22_c19_steps)	inferred	active
 rust/crates/plan/src/patch_step.rs	plan_parameters	verus	keep	r-w4-query	Select representable dates, floor signed epoch nanoseconds, and use end of time only for the default upper bound (plan_parameters)	design	active
-rust/crates/plan/src/patch_step.rs	w22_c19_steps	verus	keep	r-w1-core	W22-C19: Reaction enrollment, row ranks, patch endpoints, scan admission, terminal counters and client input. (w22_c19_steps)	design	active
+rust/crates/plan/src/patch_step.rs	w22_c19_steps	verus	keep	r-w4-query	PATCH dates and defaults with a signed second and fraction round trip (w22_c19_steps)	design	active
 rust/crates/plan/src/physical.rs	number_bound	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, and a heap needs the entire numeric order and replayable input, NUMBER-BOUND-1	design	active
 rust/crates/plan/src/physical.rs	plan_access	verus	keep	r-w4-query	Scan path selection gives an attached index claim precedence over a point restriction (plan_access)	design	active
 rust/crates/plan/src/physical.rs	sorted_prefix	verus	keep	r-w4-query	RTDB.Query.Semantics.Same .sequence: a window reads its rows in the order that it asks for, SORTED-PREFIX-1	design	active

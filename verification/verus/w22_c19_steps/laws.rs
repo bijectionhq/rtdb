@@ -1,5 +1,6 @@
 //! Consequences of composing the decisions in the mounted callers.
 
+use crate::{client_input_step, edits::edits_step, patch_step, scan_admission_step, terminal_step, time_step};
 use vstd::prelude::*;
 
 verus! {
@@ -23,7 +24,13 @@ proof fn high_bytes_decide_before_low_bytes(a: u64, b: u64, low: u64, other: u64
 {
 }
 
-
+/// Every normalized instant survives a round trip through its signed PATCH nanosecond count.
+fn patch_recovers_instant(seconds: i64, fraction: u32) -> (out: Option<(i64, u32)>)
+    requires fraction < 1_000_000_000,
+    ensures out == Some((seconds, fraction)),
+{
+    patch_step::timestamp_parts((seconds as i128) * 1_000_000_000 + fraction as i128)
+}
 
 proof fn explicit_points_survive_every_live_admission(before: Option<bool>, captured: bool)
     requires scan_admission_step::live(before),

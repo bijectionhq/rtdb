@@ -32,14 +32,10 @@
     "proof::time_step::join_iid": "rust/crates/value/src/time_step.rs",
     "proof::time_step::read_iid": "rust/crates/value/src/time_step.rs",
     "proof::time_step::row_rank": "rust/crates/value/src/time_step.rs",
-    "proof::patch_step::nanos_per_tick": "rust/crates/plan/src/patch_step.rs",
-    "proof::patch_step::fraction_nanos": "rust/crates/plan/src/patch_step.rs",
-    "proof::patch_step::fits_days": "rust/crates/plan/src/patch_step.rs",
-    "proof::patch_step::date_day": "rust/crates/plan/src/patch_step.rs",
-    "proof::patch_step::fits_millis": "rust/crates/plan/src/patch_step.rs",
-    "proof::patch_step::date_millis": "rust/crates/plan/src/patch_step.rs",
-    "proof::patch_step::open_end": "rust/crates/plan/src/patch_step.rs",
-    "proof::patch_step::implicit_time": "rust/crates/plan/src/patch_step.rs",
+    "proof::patch_step::date_literal": "rust/crates/plan/src/patch_step.rs",
+    "proof::patch_step::timestamp_parts": "rust/crates/plan/src/patch_step.rs",
+    "proof::patch_step::clock": "rust/crates/plan/src/patch_step.rs",
+    "proof::laws::patch_recovers_instant": "verification/verus/w22_c19_steps/laws.rs",
     "proof::scan_admission_step::deadline_live": "rust/crates/query/src/scan_admission_step.rs",
     "proof::scan_admission_step::deadline_result": "rust/crates/query/src/scan_admission_step.rs",
     "proof::scan_admission_step::metered": "rust/crates/query/src/scan_admission_step.rs",
@@ -75,6 +71,58 @@
     "proof::edits::may_consume": "rust/crates/typed/src/submit/reaction/edits.rs"
   },
   "controls": {
+    "w22_c19_patch_excludes_last_day": {
+      "defect": "The last signed day takes the millisecond representation.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/patch_step.rs",
+        "find": "day <= i32::MAX as i64",
+        "replace": "day < i32::MAX as i64"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/patch_step.rs",
+        "function": "date_literal",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w22_c19_patch_loses_first_second": {
+      "defect": "A representable instant in the first signed second is refused.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/patch_step.rs",
+        "find": "seconds < i64::MIN as i128",
+        "replace": "seconds <= i64::MIN as i128"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/patch_step.rs",
+        "function": "timestamp_parts",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w22_c19_patch_inverts_default_bounds": {
+      "defect": "The lower default becomes the end of time and the upper default becomes now.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/patch_step.rs",
+        "find": "if !explicit && !lower",
+        "replace": "if !explicit && lower"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/patch_step.rs",
+        "function": "clock",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w22_c19_patch_subtracts_the_fraction": {
+      "defect": "Reconstruction counts a fractional offset backwards from its second.",
+      "mutate": [{
+        "file": "verification/verus/w22_c19_steps/laws.rs",
+        "find": "(seconds as i128) * 1_000_000_000 + fraction as i128",
+        "replace": "(seconds as i128) * 1_000_000_000 - fraction as i128"
+      }],
+      "expect": [{
+        "file": "verification/verus/w22_c19_steps/laws.rs",
+        "function": "patch_recovers_instant",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "w22_c19_edits_advance_allowed": {
       "defect": "Advances a newly registered enrollment.",
       "mutate": [

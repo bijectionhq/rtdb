@@ -4,6 +4,8 @@
 mod edits;
 #[path = "../../../rust/crates/value/src/time_step.rs"]
 mod time_step;
+#[path = "../../../rust/crates/plan/src/patch_step.rs"]
+mod patch_step;
 #[path = "../../../rust/crates/query/src/scan_admission_step.rs"]
 mod scan_admission_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/terminal_step.rs"]
