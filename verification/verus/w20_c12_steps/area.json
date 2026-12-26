@@ -41,6 +41,9 @@
     "proof::standardize_step::retained_bytes": "rust/crates/geometry/src/standardize_step.rs",
     "proof::standardize_step::position_bytes": "rust/crates/geometry/src/standardize_step.rs",
     "proof::standardize_step::component_bytes": "rust/crates/geometry/src/standardize_step.rs",
+    "proof::standardize_step::scan_steps": "rust/crates/geometry/src/standardize_step.rs",
+    "proof::standardize_step::workspace_bytes": "rust/crates/geometry/src/standardize_step.rs",
+    "proof::laws::normalization_keeps_component_costs_on_an_empty_shape": "verification/verus/w20_c12_steps/laws.rs",
     "proof::renewal_step::renewal_seconds": "rust/crates/maintenance/src/jobs/renewal_step.rs",
     "proof::renewal_step::retry_seconds": "rust/crates/maintenance/src/jobs/renewal_step.rs",
     "proof::renewal_step::publishable_seconds": "rust/crates/maintenance/src/jobs/renewal_step.rs",
@@ -315,6 +318,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w20_c12_standardize_scan_steps": {
+      "defect": "A scan forgets the traversal step for each component.",
+      "mutate": [{"file": "rust/crates/geometry/src/standardize_step.rs", "find": "combine(slots.saturating_mul(factor), components)", "replace": "slots.saturating_mul(factor)"}],
+      "expect": [{"file": "rust/crates/geometry/src/standardize_step.rs", "function": "scan_steps", "category": "postcondition not satisfied"}]
+    },
+    "w20_c12_standardize_workspace_bytes": {
+      "defect": "Workspace pays for positions twice and omits the retained shape.",
+      "mutate": [{"file": "rust/crates/geometry/src/standardize_step.rs", "find": "combine(retained_bytes(retained), position_bytes(positions))", "replace": "combine(retained_bytes(positions), position_bytes(positions))"}],
+      "expect": [{"file": "rust/crates/geometry/src/standardize_step.rs", "function": "workspace_bytes", "category": "postcondition not satisfied"}]
     },
     "w20_c12_standardize_reverse_line": {
       "defect": "Places the smaller endpoint first.",

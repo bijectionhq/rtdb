@@ -144,15 +144,14 @@ fn slots(value: &Geometry) -> usize {
     }
 }
 
-fn reserve(value: &Geometry, count: usize, work: &mut GeometryWork) -> Result<(), GeometryRefusal> {
+fn reserve(value: &Geometry, work: &mut GeometryWork) -> Result<usize, GeometryRefusal> {
+    let count = value.position_count();
     let slots = slots(value);
-    // Shared prefixes also consume comparisons.
     let factor = step::scan_factor(step::log_input(slots).ilog2() as usize);
     let components = value.component_count();
-    work.charge(step::combine(slots.saturating_mul(factor), components))?;
-    let points = step::combine(step::retained_bytes(value.retained_bytes()), step::position_bytes(count));
-    work.allocate(step::combine(points, step::component_bytes(components)))?;
-    Ok(())
+    work.charge(step::scan_steps(slots, factor, components))?;
+    work.allocate(step::workspace_bytes(value.retained_bytes(), count, components))?;
+    Ok(count)
 }
 
 pub(crate) fn standardize(
@@ -160,8 +159,7 @@ pub(crate) fn standardize(
     work: &mut GeometryWork,
 ) -> Result<Geometry, GeometryRefusal> {
     work.scoped(|work| {
-        let count = value.position_count();
-        reserve(&value, count, work)?;
+        let count = reserve(&value, work)?;
         let planar = !value.space.frame.is_geographic();
         let mut input = value.heights.take().map(Vec::into_iter);
         let mut output = input.as_ref().map(|_| Vec::with_capacity(count));
@@ -243,6 +241,29 @@ mod tests {
         Gv,
         Size,
     };
+
+    #[test]
+    fn normalization_charges_all_slots_but_only_occupied_positions() -> anyhow::Result<()> {
+        let value = Geometry::new(
+            Kind::MultiPoint,
+            Coords::MultiPoint(vec![None, Some([1.0, 0.0]), None, Some([2.0, 0.0])]),
+            GeometrySpace::wgs84_xy(),
+        );
+        let steps = 4 * (2 + 3) + 1;
+        let bytes = value.retained_bytes() * 8 + 2 * 32 + 256;
+        let mut exact = GeometryWork::with_limits(steps, bytes);
+        assert_eq!(reserve(&value, &mut exact)?, 2);
+        assert_eq!(exact.usage().steps, steps);
+        assert_eq!(exact.usage().peak_allocated_bytes, bytes);
+        let mut short = GeometryWork::with_limits(steps - 1, bytes);
+        assert!(reserve(&value, &mut short).is_err());
+        assert_eq!(short.usage().peak_allocated_bytes, 0);
+        assert!(reserve(&value, &mut GeometryWork::with_limits(steps, bytes - 1)).is_err());
+        assert_eq!(step::scan_steps(usize::MAX, 2, 1), usize::MAX);
+        assert_eq!(step::workspace_bytes(usize::MAX / 8, 1, 0), usize::MAX);
+        assert_eq!(step::workspace_bytes(0, 0, usize::MAX), usize::MAX);
+        Ok(())
+    }
 
     #[test]
     fn empty_members_still_consume_sorting_work() {

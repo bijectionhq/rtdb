@@ -2337,8 +2337,8 @@ rust/crates/geometry/src/spatial_tree/tree_step.rs	rust/crates/geometry	kernel+t
 rust/crates/geometry/src/spatial_tree/walks.rs	rust/crates/geometry	kernel	7	7	0	0	0	0	0	0	0	0	2	0	box_tree
 rust/crates/geometry/src/sphere.rs	rust/crates/geometry	kernel	9	0	0	0	0	9	0	0	0	0	0	0	-
 rust/crates/geometry/src/sphere_step.rs	rust/crates/geometry	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w21_c13_steps
-rust/crates/geometry/src/standardize.rs	rust/crates/geometry	kernel+test	18	0	0	0	0	13	0	3	2	0	0	0	-
-rust/crates/geometry/src/standardize_step.rs	rust/crates/geometry	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w20_c12_steps
+rust/crates/geometry/src/standardize.rs	rust/crates/geometry	kernel+test	19	0	0	0	0	12	0	4	3	0	0	0	-
+rust/crates/geometry/src/standardize_step.rs	rust/crates/geometry	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w20_c12_steps
 rust/crates/geometry/src/topology.rs	rust/crates/geometry	kernel	55	0	0	1	0	0	0	52	0	2	0	0	-
 rust/crates/geometry/src/topology/exposed.rs	rust/crates/geometry	kernel	4	4	0	0	0	0	0	0	0	0	4	0	exposed_pieces
 rust/crates/geometry/src/topology/matrix.rs	rust/crates/geometry	kernel	18	16	0	0	0	0	0	0	0	2	16	0	cover_reach;topology_matrix;w22_c05_steps;w23_c05_steps

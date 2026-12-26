@@ -93,6 +93,17 @@ proof fn orientation_is_stable(index: usize, ccw: bool)
 {
 }
 
+fn normalization_keeps_component_costs_on_an_empty_shape(components: usize, retained: usize) {
+    let input = geometry::log_input(0);
+    assert(input == 1);
+    let factor = geometry::scan_factor(0);
+    let steps = geometry::scan_steps(0, factor, components);
+    let bytes = geometry::workspace_bytes(retained, 0, components);
+    assert(steps == components);
+    assert(bytes >= geometry::clamped(256 * components));
+    assert(bytes >= geometry::clamped(8 * retained));
+}
+
 proof fn incremental_charges_saturate_once(base: nat, extra: nat)
     ensures geometry::clamped(geometry::clamped(base as int) + extra) == geometry::clamped((base + extra) as int),
 {

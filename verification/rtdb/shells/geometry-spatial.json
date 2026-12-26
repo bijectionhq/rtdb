@@ -1,6 +1,16 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/geometry/src/standardize.rs"],
+      "require": {
+        "normalization charges the actual comparison slots and components before allocating occupied positions": "^fn reserve\\(value: &Geometry, work: &mut GeometryWork\\) -> Result<usize, GeometryRefusal> \\{\\s*let count = value\\.position_count\\(\\);\\s*let slots = slots\\(value\\);\\s*let factor = step::scan_factor\\(step::log_input\\(slots\\)\\.ilog2\\(\\) as usize\\);\\s*let components = value\\.component_count\\(\\);\\s*work\\.charge\\(step::scan_steps\\(slots, factor, components\\)\\)\\?;\\s*work\\.allocate\\(step::workspace_bytes\\(value\\.retained_bytes\\(\\), count, components\\)\\)\\?;\\s*Ok\\(count\\)\\s*\\}",
+        "normalization reserves before detaching heights and restores them on the normalized geometry": "^pub\\(crate\\) fn standardize\\(\\s*mut value: Geometry,\\s*work: &mut GeometryWork,\\s*\\) -> Result<Geometry, GeometryRefusal> \\{\\s*work\\.scoped\\(\\|work\\| \\{\\s*let count = reserve\\(&value, work\\)\\?;\\s*let planar = !value\\.space\\.frame\\.is_geographic\\(\\);\\s*let mut input = value\\.heights\\.take\\(\\)\\.map\\(Vec::into_iter\\);\\s*let mut output = input\\.as_ref\\(\\)\\.map\\(\\|_\\| Vec::with_capacity\\(count\\)\\);\\s*value\\.coords = normalize\\(value\\.coords, value\\.kind, planar, &mut input, &mut output, work\\)\\?;\\s*value\\.heights = output;\\s*Ok\\(value\\)\\s*\\}\\)\\s*\\}",
+        "taking vertices consumes heights in position order": "^fn take\\(points: Vec<Pos>, heights: &mut Heights\\) -> Vec<Vertex> \\{\\s*points\\s*\\.into_iter\\(\\)\\s*\\.map\\(\\|point\\| vertex\\(point, heights\\)\\)\\s*\\.collect\\(\\)\\s*\\}",
+        "restoring vertices emits the sorted heights in position order": "^fn restore\\(points: Vec<Vertex>, heights: &mut Option<Vec<f64>>\\) -> Vec<Pos> \\{\\s*points\\s*\\.into_iter\\(\\)\\s*\\.map\\(\\|point\\| position\\(point, heights\\)\\)\\s*\\.collect\\(\\)\\s*\\}",
+        "each emitted position keeps both axes and its optional height": "^fn position\\(point: Vertex, heights: &mut Option<Vec<f64>>\\) -> Pos \\{\\s*if let Some\\(heights\\) = heights \\{\\s*heights\\.push\\(point\\[2\\]\\);\\s*\\}\\s*\\[point\\[0\\], point\\[1\\]\\]\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/geometry/src/measure.rs"],
       "require": {
         "measurement returns the canonical word or the finite binary64 refusal": "^fn finite\\(value: f64\\) -> Result<f64, GeometryRefusal> \\{\\s*crate::measurement_step::canonical_finite\\(value\\.to_bits\\(\\)\\)\\s*\\.map\\(f64::from_bits\\)\\s*\\.ok_or_else\\(\\|\\| crate::invalid\\(\"Measurement exceeds finite binary64\"\\)\\)\\s*\\}",

@@ -44337,6 +44337,8 @@
         "rtdb_geometry::standardize::standardize_step::reverse_line": "rust/crates/geometry/src/standardize_step.rs",
         "rtdb_geometry::standardize::standardize_step::reverse_ring": "rust/crates/geometry/src/standardize_step.rs",
         "rtdb_geometry::standardize::standardize_step::scan_factor": "rust/crates/geometry/src/standardize_step.rs",
+        "rtdb_geometry::standardize::standardize_step::scan_steps": "rust/crates/geometry/src/standardize_step.rs",
+        "rtdb_geometry::standardize::standardize_step::workspace_bytes": "rust/crates/geometry/src/standardize_step.rs",
         "rtdb_geometry::topology::exposed::Sides::may_show": "rust/crates/geometry/src/topology/exposed.rs",
         "rtdb_geometry::topology::exposed::Sides::new": "rust/crates/geometry/src/topology/exposed.rs",
         "rtdb_geometry::topology::exposed::Sides::with": "rust/crates/geometry/src/topology/exposed.rs",
@@ -46170,6 +46172,18 @@
           "file": "rust/crates/geometry/src/standardize_step.rs",
           "find": "    log + 3\n}\n",
           "replace": "    log + 2\n}\n"
+        },
+        "w20_c12_standardize_scan_steps": {
+          "function": "rtdb_geometry::standardize::standardize_step::scan_steps",
+          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "find": "combine(slots.saturating_mul(factor), components)",
+          "replace": "slots.saturating_mul(factor)"
+        },
+        "w20_c12_standardize_workspace_bytes": {
+          "function": "rtdb_geometry::standardize::standardize_step::workspace_bytes",
+          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "find": "combine(retained_bytes(retained), position_bytes(positions))",
+          "replace": "combine(retained_bytes(positions), position_bytes(positions))"
         },
         "w21_c10_affine_frame": {
           "function": "rtdb_geometry::operations::operation_space_step::affine_frame",

@@ -4,6 +4,26 @@ from shell_tests.base import ShellCase
 
 
 class GeometryShellTests(ShellCase):
+    def test_normalization_pays_before_permuting_coordinates_and_heights(self):
+        charges = "normalization charges the actual comparison slots and components before allocating occupied positions"
+        reserve = "normalization reserves before detaching heights and restores them on the normalized geometry"
+        for law, original, mutant in (
+            (charges, "step::log_input(slots)", "step::log_input(count)"),
+            (charges, "step::scan_steps(slots, factor, components)", "step::scan_steps(count, factor, components)"),
+            (charges, "step::workspace_bytes(value.retained_bytes(), count, components)",
+             "step::workspace_bytes(value.retained_bytes(), slots, components)"),
+            (charges, "work.charge(step::scan_steps(slots, factor, components))?;", ""),
+            (reserve, "let count = reserve(&value, work)?;", "let count = value.position_count();"),
+            (reserve, "value.heights = output;", ""),
+            ("taking vertices consumes heights in position order",
+             ".map(|point| vertex(point, heights))", ".rev().map(|point| vertex(point, heights))"),
+            ("restoring vertices emits the sorted heights in position order",
+             ".map(|point| position(point, heights))", ".rev().map(|point| position(point, heights))"),
+            ("each emitted position keeps both axes and its optional height",
+             "heights.push(point[2]);", "heights.push(point[0]);"),
+        ):
+            self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
+
     def test_measurements_and_operation_constants_keep_the_canonical_word_and_refusal(self):
         for law, original, mutant in (
             ("measurement returns the canonical word or the finite binary64 refusal",

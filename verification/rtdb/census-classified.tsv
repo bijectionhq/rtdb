@@ -16278,6 +16278,7 @@ rust/crates/geometry/src/spatial_tree.rs	search_filtered	shell	passes the walk o
 rust/crates/geometry/src/spatial_tree.rs	sort	shell	charges the account what tree_step::sort_steps gives for the level
 rust/crates/geometry/src/spatial_tree.rs	take	shell	passes the item or the pair to the caller's visitor
 rust/crates/geometry/src/standardize.rs	position	shell	emits the optional height alongside the point
+rust/crates/geometry/src/standardize.rs	reserve	shell	geometry-spatial checks that the live slot, component and position counts reach scan_steps and workspace_bytes before normalization. The recursive slots count stays open.
 rust/crates/geometry/src/standardize.rs	restore	shell	collects positions and their sorted heights
 rust/crates/geometry/src/standardize.rs	take	shell	passes each input point to vertex in order with the same height iterator, leaving the choice of missing height to vertex
 rust/crates/geometry/src/topology.rs	add_area	shell	coordinates exact arc predicates and charges the geometry work account

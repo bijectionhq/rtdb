@@ -80,3 +80,20 @@ pub(crate) fn position_bytes(count: usize) -> usize {
 pub(crate) fn component_bytes(count: usize) -> usize {
     if count > usize::MAX / 256 { usize::MAX } else { count * 256 }
 }
+
+/// Empty members still occupy comparison slots. Each component also takes a traversal step.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out as int == clamped(slots * factor + components),
+))]
+pub(crate) fn scan_steps(slots: usize, factor: usize, components: usize) -> usize {
+    combine(slots.saturating_mul(factor), components)
+}
+
+/// The three allocations saturate to the same amount as their combined mathematical size.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out as int == clamped(8 * retained + 32 * positions + 256 * components),
+))]
+pub(crate) fn workspace_bytes(retained: usize, positions: usize, components: usize) -> usize {
+    let points = combine(retained_bytes(retained), position_bytes(positions));
+    combine(points, component_bytes(components))
+}
