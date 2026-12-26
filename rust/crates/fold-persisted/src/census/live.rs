@@ -10,7 +10,7 @@ use rtdb_format::census::CensusRegister;
 use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
-use super::{Aggregate, CensusFold, CensusSummary, register::{aggregate_from_proto, aggregate_to_proto, invalid}};
+use super::{Aggregate, CensusFold, CensusSummary, summary::{self, Missing}, register::{aggregate_from_proto, aggregate_to_proto, invalid}};
 use crate::{proto, schemas::{LIVE_ROWS_SNAPSHOT_ID, LIVE_ROWS_SNAPSHOT_NAME}};
 
 #[derive(Clone, Debug)]
@@ -48,20 +48,46 @@ impl Schema for LiveRows {
     const ID: SchemaId = LIVE_ROWS_SNAPSHOT_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::LiveRowsSnapshot {
-            time: Some(self.time().0),
-            moment_time: Some(self.moment_time().0),
-            aggregate: Some(aggregate_to_proto(self.aggregate())),
-        }.encode_to_vec())
+        let (time, moment_time, aggregate) = summary::write(self.time().0, self.moment_time().0, aggregate_to_proto(self.aggregate()));
+        Ok(proto::LiveRowsSnapshot { time, moment_time, aggregate }.encode_to_vec())
     }
 
     /// Refuses any absent field.
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::LiveRowsSnapshot::decode(bytes).map_err(|error| invalid(error.to_string()))?;
+        let (time, moment, aggregate) = summary::read(snapshot.time, snapshot.moment_time, snapshot.aggregate)
+            .map_err(|missing| invalid(match missing {
+                Missing::Time => "The live rows snapshot requires its time",
+                Missing::Moment => "The live rows snapshot requires its moment time",
+                Missing::Aggregate => "The live rows snapshot requires its aggregate",
+            }))?;
         Ok(Self::new(CensusFold::from(CensusSummary {
-            time: Timestamp(snapshot.time.ok_or_else(|| invalid("The live rows snapshot requires its time"))?),
-            moment_time: Timestamp(snapshot.moment_time.ok_or_else(|| invalid("The live rows snapshot requires its moment time"))?),
-            aggregate: aggregate_from_proto(snapshot.aggregate.ok_or_else(|| invalid("The live rows snapshot requires its aggregate"))?)?,
+            time: Timestamp(time),
+            moment_time: Timestamp(moment),
+            aggregate: aggregate_from_proto(aggregate)?,
         })))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_live_clocks_survive_and_each_summary_field_is_required() {
+        let mut fields = proto::LiveRowsSnapshot::decode(LiveRows::default().encode().unwrap().as_slice()).unwrap();
+        fields.time = Some(i64::MIN);
+        fields.moment_time = Some(0);
+        let bytes = fields.encode_to_vec();
+        let rows = LiveRows::try_decode(&bytes).unwrap();
+        assert_eq!((rows.time(), rows.moment_time()), (Timestamp(i64::MIN), Timestamp(0)));
+        assert_eq!(rows.encode().unwrap(), bytes);
+        for incomplete in [
+            proto::LiveRowsSnapshot { time: None, ..fields.clone() },
+            proto::LiveRowsSnapshot { moment_time: None, ..fields.clone() },
+            proto::LiveRowsSnapshot { aggregate: None, ..fields },
+        ] {
+            assert_eq!(LiveRows::try_decode(&incomplete.encode_to_vec()).unwrap_err().code, crate::errors::INVALID_SNAPSHOT);
+        }
     }
 }

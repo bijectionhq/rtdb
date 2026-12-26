@@ -11842,7 +11842,10 @@ rust/crates/fold-persisted/src/census/fold.rs	update_index_bytes	shell	Reads and
 rust/crates/fold-persisted/src/census/fold.rs	visible_rows_in	shell	Reads and writes the rows of the census fold; fold_step, held and the timeline hold its rules
 rust/crates/fold-persisted/src/census/fold.rs	visible_version	shell	copies three fields of the version that the timeline holds, or none if it holds none
 rust/crates/fold-persisted/src/census/live.rs	census_mut	shell	gives back a field, or the same view of each entry of a field
-rust/crates/fold-persisted/src/census/live.rs	encode	shell	puts each value in the field that names it; every field is written and none has a default
+rust/crates/fold-persisted/src/census/live.rs	default	shell	constructs the genesis fold with the ungrouped register
+rust/crates/fold-persisted/src/census/live.rs	encode	shell	passes both clocks and the encoded aggregate through summary::write to the three matching protobuf fields
+rust/crates/fold-persisted/src/census/live.rs	eq	shell	compares both summaries directly, including the clocks and register aggregate
+rust/crates/fold-persisted/src/census/live.rs	try_decode	shell	maps each missing field from summary::read to INVALID_SNAPSHOT before opening the aggregate
 rust/crates/fold-persisted/src/census/register.rs	aggregate_from_proto	shell	reads the stored totals and counters; has_every_total decides whether they are all there
 rust/crates/fold-persisted/src/census/register.rs	aggregate_to_proto	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/census/register.rs	birth_from_proto	shell	reads a stored birth; entry_start decides whether it says where it starts

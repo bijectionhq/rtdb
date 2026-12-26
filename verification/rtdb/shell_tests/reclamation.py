@@ -49,6 +49,19 @@ class ReclamationShellTests(ShellCase):
             ("Ok(lower)", "Ok(predecessor.max(lower))"),
         )
 
+    def test_live_summary_keeps_the_two_clocks_separate(self):
+        for law, original, mutant in (
+            ("the live summary stores both clocks and the encoded aggregate",
+             "self.time().0, self.moment_time().0", "self.time().0, self.time().0"),
+            ("the live summary restores only the three fields the reader returned",
+             "snapshot.time, snapshot.moment_time", "snapshot.moment_time, snapshot.time"),
+            ("the live summary restores only the three fields the reader returned",
+             "moment_time: Timestamp(moment)", "moment_time: Timestamp(time)"),
+            ("live equality compares the summaries before rows are installed",
+             "self.0.summary() == other.0.summary()", "self.time() == other.time()"),
+        ):
+            self.check_rejected_replacements("adopted-census", law, original, (mutant,))
+
     def test_inherited_census_requires_the_exact_predecessor_and_issuer_bounds(self):
         for law, original, mutant in (
             ("only binary row ids and signed amounts enter the measured counter",

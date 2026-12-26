@@ -1642,11 +1642,12 @@ rust/crates/fold-persisted/src/census/fold.rs	rust/crates/fold-persisted	kernel	
 rust/crates/fold-persisted/src/census/fold_step.rs	rust/crates/fold-persisted	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w14_c01_steps
 rust/crates/fold-persisted/src/census/held.rs	rust/crates/fold-persisted	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	census_rows
 rust/crates/fold-persisted/src/census/hidden.rs	rust/crates/fold-persisted	kernel	2	1	1	0	0	0	0	0	0	0	2	0	settled_values
-rust/crates/fold-persisted/src/census/live.rs	rust/crates/fold-persisted	kernel	10	0	0	5	0	3	0	2	0	0	0	0	-
+rust/crates/fold-persisted/src/census/live.rs	rust/crates/fold-persisted	kernel+test	11	0	0	5	0	0	0	5	1	0	0	0	-
 rust/crates/fold-persisted/src/census/overwrite.rs	rust/crates/fold-persisted	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	timeline_overwrite
 rust/crates/fold-persisted/src/census/register.rs	rust/crates/fold-persisted	kernel+test	34	0	0	6	0	0	0	23	5	0	0	0	-
 rust/crates/fold-persisted/src/census/register_step.rs	rust/crates/fold-persisted	kernel	11	8	0	0	0	0	0	0	0	3	8	0	w20_c06_steps
 rust/crates/fold-persisted/src/census/restated.rs	rust/crates/fold-persisted	kernel+test	4	2	0	0	0	0	0	0	2	0	2	0	timeline_overwrite
+rust/crates/fold-persisted/src/census/summary.rs	rust/crates/fold-persisted	kernel	3	2	0	0	0	0	0	0	0	1	2	0	census_rows
 rust/crates/fold-persisted/src/census/sums.rs	rust/crates/fold-persisted	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	census_rows
 rust/crates/fold-persisted/src/census/tests.rs	rust/crates/fold-persisted	test	17	0	0	0	0	0	0	0	17	0	0	0	-
 rust/crates/fold-persisted/src/census/timeline.rs	rust/crates/fold-persisted	kernel	20	0	0	6	0	0	0	14	0	0	0	0	-

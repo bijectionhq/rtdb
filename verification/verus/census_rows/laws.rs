@@ -135,4 +135,20 @@ fn counter_membership(binary: bool, value: Option<i64>, count: usize, target: us
     }
 }
 
+/// M59 at the protobuf field boundary. The aggregate is carried intact, even when the clocks differ.
+fn summary_round_trip<A>(time: i64, moment: i64, aggregate: A) {
+    let ghost original = aggregate;
+    let (t, m, a) = crate::summary::write(time, moment, aggregate);
+    let read = crate::summary::read(t, m, a);
+    assert(read == Ok((time, moment, original)));
+}
+
+fn summary_canonical<A>(time: Option<i64>, moment: Option<i64>, aggregate: Option<A>) {
+    let ghost original = (time, moment, aggregate);
+    if let Ok((t, m, a)) = crate::summary::read(time, moment, aggregate) {
+        let fields = crate::summary::write(t, m, a);
+        assert(fields == original);
+    }
+}
+
 }

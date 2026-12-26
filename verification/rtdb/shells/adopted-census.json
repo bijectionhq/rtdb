@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/fold-persisted/src/census/live.rs"],
+      "require": {
+        "the live summary stores both clocks and the encoded aggregate": "let \\(time, moment_time, aggregate\\) = summary::write\\(self\\.time\\(\\)\\.0, self\\.moment_time\\(\\)\\.0, aggregate_to_proto\\(self\\.aggregate\\(\\)\\)\\);\\s*Ok\\(proto::LiveRowsSnapshot \\{ time, moment_time, aggregate \\}\\.encode_to_vec\\(\\)\\)",
+        "the live summary restores only the three fields the reader returned": "let \\(time, moment, aggregate\\) = summary::read\\(snapshot\\.time, snapshot\\.moment_time, snapshot\\.aggregate\\)\\s*\\.map_err\\([^;]+\\)\\?;\\s*Ok\\(Self::new\\(CensusFold::from\\(CensusSummary \\{\\s*time: Timestamp\\(time\\),\\s*moment_time: Timestamp\\(moment\\),\\s*aggregate: aggregate_from_proto\\(aggregate\\)\\?,\\s*\\}\\)\\)\\)",
+        "live equality compares the summaries before rows are installed": "fn eq\\(&self, other: &Self\\) -> bool \\{ self\\.0\\.summary\\(\\) == other\\.0\\.summary\\(\\) \\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/fold-persisted/src/census/change.rs"
       ],

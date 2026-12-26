@@ -19,6 +19,8 @@ mod restated;
 #[allow(clippy::arithmetic_side_effects, reason = "Verus proves every sum in range.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sums;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod summary;
 mod timeline;
 
 pub use change::{CountedChange, CountedPut, MeasuredImage};

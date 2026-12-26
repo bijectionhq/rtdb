@@ -3,12 +3,17 @@
   "caller_sources": [
     "rust/crates/fold-persisted/src/census.rs",
     "rust/crates/fold-persisted/src/census/fold.rs",
+    "rust/crates/fold-persisted/src/census/live.rs",
     "rust/crates/fold-persisted/src/census/change.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::summary::read": "rust/crates/fold-persisted/src/census/summary.rs",
+    "proof::summary::write": "rust/crates/fold-persisted/src/census/summary.rs",
+    "proof::laws::summary_round_trip": "verification/verus/census_rows/laws.rs",
+    "proof::laws::summary_canonical": "verification/verus/census_rows/laws.rs",
     "proof::sums::plus": "rust/crates/fold-persisted/src/census/sums.rs",
     "proof::sums::without": "rust/crates/fold-persisted/src/census/sums.rs",
     "proof::sums::a_row_comes_and_goes": "rust/crates/fold-persisted/src/census/sums.rs",
@@ -26,6 +31,26 @@
     "proof::laws::a_restore_takes_the_slots_of_a_commit": "verification/verus/census_rows/laws.rs"
   },
   "controls": {
+    "omit_live_moment": {
+      "defect": "The stored summary omits the moment clock.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/census/summary.rs", "find": "    (Some(time), Some(moment), Some(aggregate))", "replace": "    (Some(time), None, Some(aggregate))"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/census/summary.rs", "function": "write", "category": "postcondition not satisfied"}]
+    },
+    "absent_live_time_defaults_to_zero": {
+      "defect": "An absent row clock becomes an explicitly stored zero.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/census/summary.rs", "find": "let Some(time) = time else { return Err(Missing::Time) };", "replace": "let time = match time { Some(t) => t, None => 0i64 };"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/census/summary.rs", "function": "read", "category": "postcondition not satisfied"}]
+    },
+    "live_moment_read_as_time": {
+      "defect": "Read both clocks from the moment field.",
+      "mutate": [{"file": "verification/verus/census_rows/laws.rs", "find": "let read = crate::summary::read(t, m, a);", "replace": "let read = crate::summary::read(m, m, a);"}],
+      "expect": [{"file": "verification/verus/census_rows/laws.rs", "function": "summary_round_trip", "category": "assertion failed"}]
+    },
+    "live_time_written_as_moment": {
+      "defect": "An accepted summary loses the independent moment when rewritten.",
+      "mutate": [{"file": "verification/verus/census_rows/laws.rs", "find": "let fields = crate::summary::write(t, m, a);", "replace": "let fields = crate::summary::write(t, t, a);"}],
+      "expect": [{"file": "verification/verus/census_rows/laws.rs", "function": "summary_canonical", "category": "assertion failed"}]
+    },
     "missing_amount_removes_the_slot": {
       "defect": "A binary row loses its named counters in the absence of an integer amount.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/census/counter_slots.rs", "find": "if !binary { return None; }", "replace": "if !binary || value.is_none() { return None; }"}],
