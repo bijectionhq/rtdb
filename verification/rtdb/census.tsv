@@ -4356,8 +4356,8 @@ rust/crates/typed-memory/src/memory/place_census.rs	rust/crates/typed-memory	ker
 rust/crates/typed-memory/src/memory/points.rs	rust/crates/typed-memory	kernel+test	6	0	0	0	0	2	0	2	2	0	0	0	-
 rust/crates/typed-memory/src/memory/predecessor.rs	rust/crates/typed-memory	kernel+test	79	0	0	6	0	0	1	71	1	0	0	0	-
 rust/crates/typed-memory/src/memory/predecessor_step.rs	rust/crates/typed-memory	kernel	15	15	0	0	0	0	0	0	0	0	15	0	w11_ttqel_steps
-rust/crates/typed-memory/src/memory/purge.rs	rust/crates/typed-memory	kernel+test	121	0	0	5	0	12	0	102	1	1	0	0	-
-rust/crates/typed-memory/src/memory/purge_step.rs	rust/crates/typed-memory	kernel	20	19	1	0	0	0	0	0	0	0	20	0	w24_c01_steps;w9_typed_mem_steps
+rust/crates/typed-memory/src/memory/purge.rs	rust/crates/typed-memory	kernel+test	121	0	0	5	0	9	0	105	1	1	0	0	-
+rust/crates/typed-memory/src/memory/purge_step.rs	rust/crates/typed-memory	kernel	23	19	4	0	0	0	0	0	0	0	23	0	w24_c01_steps;w9_typed_mem_steps
 rust/crates/typed-memory/src/memory/reads.rs	rust/crates/typed-memory	kernel	10	0	0	0	0	3	0	7	0	0	0	0	-
 rust/crates/typed-memory/src/memory/retention.rs	rust/crates/typed-memory	kernel+test	84	0	0	13	0	9	0	57	2	3	0	0	-
 rust/crates/typed-memory/src/memory/retention_step.rs	rust/crates/typed-memory	kernel	16	14	0	0	0	0	0	0	0	2	14	0	w7_typed_mem_steps
@@ -4371,7 +4371,7 @@ rust/crates/typed-memory/src/memory/stats.rs	rust/crates/typed-memory	kernel+tes
 rust/crates/typed-memory/src/memory/stats/stats_step.rs	rust/crates/typed-memory	kernel	13	13	0	0	0	0	0	0	0	0	13	0	w15_c10_steps
 rust/crates/typed-memory/src/memory/submissions.rs	rust/crates/typed-memory	kernel	28	0	0	4	0	5	0	19	0	0	0	0	-
 rust/crates/typed-memory/src/memory/submissions_step.rs	rust/crates/typed-memory	kernel	10	7	1	0	0	0	0	0	0	2	8	0	w7_typed_mem_steps
-rust/crates/typed-memory/src/memory/tests.rs	rust/crates/typed-memory	test	386	0	0	0	0	0	0	0	386	0	0	0	-
+rust/crates/typed-memory/src/memory/tests.rs	rust/crates/typed-memory	test	387	0	0	0	0	0	0	0	387	0	0	0	-
 rust/crates/typed-memory/src/memory/tests/decided_submits.rs	rust/crates/typed-memory	test	33	0	0	0	0	0	0	0	33	0	0	0	-
 rust/crates/typed-memory/src/memory/tests/erased_everywhere.rs	rust/crates/typed-memory	test	32	0	0	0	0	0	0	0	32	0	0	0	-
 rust/crates/typed-memory/src/memory/tests/keyed_lane_law.rs	rust/crates/typed-memory	test	16	0	0	0	0	0	0	0	16	0	0	0	-

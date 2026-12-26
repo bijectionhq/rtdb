@@ -3,6 +3,25 @@ import RTDB.Read.FamilyIntake
 
 namespace RTDB.Link.family_member
 
+theorem link_history_retained (owners : Nat) :
+    history_retained owners ↔ RTDB.Read.FamilyIntake.retainedHistory owners := by
+  simp [history_retained, RTDB.Read.FamilyIntake.retainedHistory]
+
+theorem link_registered_root (parent : Option Bool) :
+    registered_root parent ↔ RTDB.Read.FamilyIntake.registeredRoot parent := by
+  simp [registered_root, RTDB.Read.FamilyIntake.registeredRoot]
+
+theorem link_direct_child (owners : Nat) (sameParent : Bool) (birth : Option Nat) (cut : Nat) :
+    direct_child owners sameParent birth cut ↔
+      RTDB.Read.FamilyIntake.directChild owners sameParent birth cut := by
+  simp [direct_child, RTDB.Read.FamilyIntake.directChild, RTDB.Read.FamilyIntake.retainedHistory, and_assoc]
+
+#print axioms link_history_retained
+#print axioms link_registered_root
+#print axioms link_direct_child
+#print axioms RTDB.Read.FamilyIntake.unique_direct_birth
+#print axioms RTDB.Read.FamilyIntake.absent_has_no_root
+
 theorem link_resumes (sameContext : Bool) (issued head : Nat) (inRange : Bool) :
     resumes sameContext issued head inRange ↔
       RTDB.Read.FamilyIntake.pendingResume sameContext issued head inRange := by

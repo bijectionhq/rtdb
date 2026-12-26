@@ -61,6 +61,31 @@ pub fn member_is_open(terminal: bool, strong_count: usize) -> bool {
     !terminal && strong_count > 0
 }
 
+/// A sealed member can still hold its history. Only the last owner releases it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (owners > 0)))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.retainedHistory
+pub fn history_retained(owners: usize) -> bool {
+    owners != 0
+}
+
+/// Absence from the directory is distinct from a recorded member with no parent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (parent == Some(false))))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.registeredRoot
+pub fn registered_root(parent: Option<bool>) -> bool {
+    matches!(parent, Some(false))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (owners > 0 && same_parent && birth == Some(cut)),
+))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.directChild
+pub fn direct_child(owners: usize, same_parent: bool, birth: Option<u64>, cut: u64) -> bool {
+    history_retained(owners) && same_parent && match birth {
+        Some(at) => at == cut,
+        None => false,
+    }
+}
+
 /// Checks whether `Family::detach_snapshot` can take the O(1) standalone-root fast path.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (members_len == 1usize && contains_id),

@@ -95882,9 +95882,11 @@
         "rtdb_typed_memory::memory::predecessor_step::unit_binding_closed_at_anchor": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
         "rtdb_typed_memory::memory::purge_step::cut_needs_payload_purge": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::detach_is_singleton": "rust/crates/typed-memory/src/memory/purge_step.rs",
+        "rtdb_typed_memory::memory::purge_step::direct_child": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::erase_deadline_origin": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::erase_status_is_pending": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::full_snapshot_erase_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
+        "rtdb_typed_memory::memory::purge_step::history_retained": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::inherits_decision_step": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::member_is_open": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::probe_binding_issued_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
@@ -95894,6 +95896,7 @@
         "rtdb_typed_memory::memory::purge_step::recall_keeps_names_keys": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::reflect_mask_applies": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::reflect_skip_up_to_date": "rust/crates/typed-memory/src/memory/purge_step.rs",
+        "rtdb_typed_memory::memory::purge_step::registered_root": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::release_key_expired": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::series_forget_flags": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::settled_observed_time_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
@@ -97438,6 +97441,24 @@
           "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
           "find": "pub fn unlabelled_write_admitted(admits_unlabelled: bool) -> bool {\n    admits_unlabelled\n}",
           "replace": "pub fn unlabelled_write_admitted(admits_unlabelled: bool) -> bool {\n    true\n}"
+        },
+        "family_history_lost_at_one_owner": {
+          "function": "rtdb_typed_memory::memory::purge_step::history_retained",
+          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+          "find": "    owners != 0",
+          "replace": "    owners > 1"
+        },
+        "family_root_unregistered": {
+          "function": "rtdb_typed_memory::memory::purge_step::registered_root",
+          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+          "find": "matches!(parent, Some(false))",
+          "replace": "!matches!(parent, Some(true))"
+        },
+        "family_child_wrong_parent": {
+          "function": "rtdb_typed_memory::memory::purge_step::direct_child",
+          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+          "find": "history_retained(owners) && same_parent && match birth",
+          "replace": "history_retained(owners) && match birth"
         },
         "w9_prg_cut_purge_ignores_series": {
           "function": "rtdb_typed_memory::memory::purge_step::cut_needs_payload_purge",

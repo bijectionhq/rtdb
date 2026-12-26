@@ -308,7 +308,7 @@ impl Family {
             return Err(super::snapshot::invalid());
         }
         for (id, member) in detached.members.iter_mut() {
-            if (member.lease.strong_count() > 0) != histories.contains_key(id) {
+            if purge_step::history_retained(member.lease.strong_count()) != histories.contains_key(id) {
                 return Err(super::snapshot::invalid());
             }
             member.lease = lease(id);
@@ -344,7 +344,8 @@ impl Family {
     /// What `issuer`, and each live member that `erase` reached, did for the units up to `erase`. An earlier erase of the same
     /// unit can have taken a version, and then `erase` finds none.
     fn settled<'f>(&'f self, issuer: DatabaseId, erase: &'f CommittedErase) -> impl Iterator<Item = (Timestamp, &'f PurgeWork)> {
-        let live = move |id: DatabaseId| id == issuer || self.members.get(&id).is_some_and(|member| member.lease.strong_count() > 0);
+        let live = move |id: DatabaseId| id == issuer
+            || self.members.get(&id).is_some_and(|member| purge_step::history_retained(member.lease.strong_count()));
         self.erases.values().filter(move |other| other.sequence <= erase.sequence && !other.units.is_disjoint(&erase.units))
             .flat_map(|other| &other.members)
             .filter(move |(id, _)| erase.members.contains_key(id) && live(**id))
@@ -573,7 +574,7 @@ impl Family {
     }
 
     pub(super) fn is_root(&self, id: DatabaseId) -> bool {
-        self.members.get(&id).is_some_and(|member| member.parent.is_none())
+        purge_step::registered_root(self.members.get(&id).map(|member| member.parent.is_some()))
     }
 
     fn awaiting(&self) -> impl Iterator<Item = [u8; 16]> + '_ {
@@ -755,7 +756,10 @@ impl Family {
 
     pub(super) fn live_child_of(&self, child: DatabaseId, parent: DatabaseId, at: Version) -> bool {
         self.members.get(&child).is_some_and(|entry| {
-            entry.lease.strong_count() > 0 && entry.parent == Some((parent, at))
+            purge_step::direct_child(
+                entry.lease.strong_count(), entry.parent.is_some_and(|(id, _)| id == parent),
+                entry.parent.map(|(_, birth)| birth.0), at.0,
+            )
         })
     }
 
@@ -1474,6 +1478,6 @@ impl Family {
 
     /// The directory owns birth order and the erase ledger owns each member's physical parent cut.
     pub(super) fn snapshot_parents(&self) -> impl Iterator<Item = (DatabaseId, Option<(DatabaseId, Version)>, bool)> + '_ {
-        self.members.iter().map(|(id, member)| (*id, member.parent, member.lease.strong_count() > 0))
+        self.members.iter().map(|(id, member)| (*id, member.parent, purge_step::history_retained(member.lease.strong_count())))
     }
 }

@@ -1,5 +1,26 @@
 [
   {
+    "name": "sole_history_owner_lost",
+    "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "find": "out == (owners > 0)",
+    "replace": "out == (owners > 1)",
+    "theorem": "link_history_retained"
+  },
+  {
+    "name": "root_has_parent",
+    "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "find": "out == (parent == Some(false))",
+    "replace": "out == (parent == Some(true))",
+    "theorem": "link_registered_root"
+  },
+  {
+    "name": "unowned_successor",
+    "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "find": "out == (owners > 0 && same_parent && birth == Some(cut))",
+    "replace": "out == (same_parent && birth == Some(cut))",
+    "theorem": "link_direct_child"
+  },
+  {
     "name": "pending_mark_issued_in_the_future",
     "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
     "find": "same_context && cut <= head && in_range",

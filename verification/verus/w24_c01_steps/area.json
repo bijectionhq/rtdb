@@ -4,7 +4,8 @@
     "rust/crates/cell-membership/src/peer_protocol.rs",
     "rust/crates/cell-records/src/records/routes/feed.rs",
     "rust/crates/host/src/metric_export/otlp/mod.rs",
-    "rust/crates/typed-memory/src/memory/family/transition.rs"
+    "rust/crates/typed-memory/src/memory/family/transition.rs",
+    "rust/crates/typed-memory/src/memory/purge.rs"
   ],
   "flags": [
     "--edition",
@@ -47,6 +48,10 @@
     "proof::transition_step::marked_by": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::same_reading": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::purge_step::member_is_open": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "proof::purge_step::history_retained": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "proof::purge_step::registered_root": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "proof::purge_step::direct_child": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "proof::laws::a_direct_child_has_one_retained_birth": "verification/verus/w24_c01_steps/laws.rs",
     "proof::laws::an_absent_reading_has_no_restore_target": "verification/verus/w24_c01_steps/laws.rs",
     "proof::otlp_step::first_buckets_hold_no_more": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
     "proof::laws::a_length_has_one_header": "verification/verus/w24_c01_steps/laws.rs",
@@ -60,6 +65,21 @@
     "proof::laws::an_archived_page_stays_archived": "verification/verus/w24_c01_steps/laws.rs"
   },
   "controls": {
+    "sole_owner_forgets_history": {
+      "defect": "The last remaining owner vanishes from a detached family.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","find":"    owners != 0","replace":"    owners > 1"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","function":"history_retained","category":"postcondition not satisfied"}]
+    },
+    "absent_member_is_root": {
+      "defect": "An unregistered database passes root admission.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","find":"matches!(parent, Some(false))","replace":"!matches!(parent, Some(true))"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","function":"registered_root","category":"postcondition not satisfied"}]
+    },
+    "child_precedes_split": {
+      "defect": "A live child forked before the requested cut passes successor admission.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","find":"Some(at) => at == cut","replace":"Some(at) => at <= cut"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","function":"direct_child","category":"postcondition not satisfied"}]
+    },
     "restore_undoes_cap": {
       "defect": "A restore invalidates the selected cap itself.",
       "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"link.span().contains(position)","replace":"link.cap.0 == position || link.span().contains(position)"}],

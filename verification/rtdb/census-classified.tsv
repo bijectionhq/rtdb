@@ -30712,10 +30712,12 @@ rust/crates/typed-memory/src/memory/purge.rs	holds_erased	shell	thin memory purg
 rust/crates/typed-memory/src/memory/purge.rs	independent	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	inherits_decision	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	is_duplicate_feed_winner	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
+rust/crates/typed-memory/src/memory/purge.rs	is_root	shell	projects presence and parentage from the directory for registered_root
 rust/crates/typed-memory/src/memory/purge.rs	join	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	latest	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	latest_pending	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	lineage	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
+rust/crates/typed-memory/src/memory/purge.rs	live_child_of	shell	looks up the child and passes its lease count, parent identity and recorded birth to direct_child
 rust/crates/typed-memory/src/memory/purge.rs	mask_cover	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	names_keys_at	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	newest_first	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
@@ -30756,6 +30758,7 @@ rust/crates/typed-memory/src/memory/purge.rs	settle_inherited	shell	thin memory 
 rust/crates/typed-memory/src/memory/purge.rs	settle_issued	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	settled	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	settled_closed_units	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
+rust/crates/typed-memory/src/memory/purge.rs	snapshot_parents	shell	iterates recorded edges and asks history_retained whether their weak leases are live
 rust/crates/typed-memory/src/memory/purge.rs	stage_inherited_reactions	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	standing	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	state_has_masked_armings	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step

@@ -2,6 +2,28 @@ import Std
 
 namespace RTDB.Read.FamilyIntake
 
+def retainedHistory (owners : Nat) : Prop := 0 < owners
+
+def registeredRoot (parent : Option Bool) : Prop := parent = some false
+
+def directChild (owners : Nat) (sameParent : Bool) (birth : Option Nat) (cut : Nat) : Prop :=
+  retainedHistory owners ∧ sameParent = true ∧ birth = some cut
+
+/-- A successor can close only the exact parent cut at which it was born.
+Dropping its last owner invalidates the edge without making the member a root. -/
+theorem unique_direct_birth {owners cut other : Nat} {sameParent : Bool} {birth : Option Nat}
+    (child : directChild owners sameParent birth cut) :
+    retainedHistory owners ∧ sameParent = true ∧
+      (directChild owners sameParent birth other ↔ cut = other) ∧
+      ¬ directChild 0 sameParent birth cut ∧ ¬ registeredRoot (some birth.isSome) := by
+  obtain ⟨alive, same, rfl⟩ := child
+  refine ⟨alive, same, ?_, ?_, ?_⟩
+  · simp [directChild, alive, same]
+  · simp [directChild, retainedHistory]
+  · simp [registeredRoot]
+
+theorem absent_has_no_root : ¬ registeredRoot none := by simp [registeredRoot]
+
 def holdsHead (found : Option Nat) (head : Nat) : Prop := found = some head
 
 def takesTurn (rewind keep : Bool) : Prop := rewind = true ∨ keep = true

@@ -59,6 +59,16 @@ fn a_sealed_database_never_closes_again(leases: usize) {
     assert(!available);
 }
 
+fn a_direct_child_has_one_retained_birth(owners: usize, parent: bool, at: u64, other: u64) {
+    let active = purge_step::history_retained(owners);
+    let root = purge_step::registered_root(Some(true));
+    let absent = purge_step::registered_root(None);
+    let child = purge_step::direct_child(owners, parent, Some(at), other);
+    let missing = purge_step::direct_child(owners, parent, None, other);
+    assert(!root && !absent && !missing);
+    assert(child == (active && parent && at == other));
+}
+
 fn an_absent_reading_has_no_restore_target(selected: Option<i64>) {
     let found = transition_step::same_reading(None, selected);
     assert(!found);

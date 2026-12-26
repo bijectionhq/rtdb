@@ -1341,6 +1341,30 @@ fn an_erase_before_the_basis_is_no_evidence_against_a_later_guard() {
 }
 
 #[test]
+fn a_direct_child_requires_a_retained_history_at_the_exact_parent_cut() {
+    let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut parent, 1, vec![definition()]);
+    let child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch(None)).unwrap();
+    let root = DatabaseId(parent.id);
+    let leaf = DatabaseId(child.id);
+    {
+        let family = parent.erasures.lock().unwrap();
+        assert!(family.is_root(root));
+        assert!(!family.is_root(leaf));
+        assert!(!family.is_root(DatabaseId([3; 16])));
+        assert!(family.live_child_of(leaf, root, Version(parent.head)));
+        assert!(!family.live_child_of(leaf, root, Version(parent.head - 1)));
+        assert!(!family.live_child_of(leaf, leaf, Version(parent.head)));
+    }
+    drop(child);
+    let family = parent.erasures.lock().unwrap();
+    assert!(!family.live_child_of(leaf, root, Version(parent.head)));
+    assert!(!family.is_root(leaf));
+    assert!(family.snapshot_parents().any(|(id, edge, live)|
+        id == leaf && edge == Some((root, Version(parent.head))) && !live));
+}
+
+#[test]
 fn a_member_settling_an_ancestor_erase_retires_the_basis_only_at_the_erased_places() {
     let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut parent, 1, vec![definition()]);
