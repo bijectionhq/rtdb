@@ -29,13 +29,15 @@
     "proof::fold_step::runs_at_bind": "rust/crates/eval/src/fold_step.rs",
     "proof::fold_step::evaluates_call": "rust/crates/eval/src/fold_step.rs",
     "proof::fold_step::evaluates_cast": "rust/crates/eval/src/fold_step.rs",
-    "proof::settlement_step::inherits": "rust/crates/fold-persisted/src/history/settlement_step.rs",
-    "proof::settlement_step::archived_run": "rust/crates/fold-persisted/src/history/settlement_step.rs",
-    "proof::settlement_step::came_with_birth": "rust/crates/fold-persisted/src/history/settlement_step.rs",
-    "proof::settlement_step::catalog_file": "rust/crates/fold-persisted/src/history/settlement_step.rs",
-    "proof::settlement_step::is_free": "rust/crates/fold-persisted/src/history/settlement_step.rs",
-    "proof::settlement_step::asks_archive": "rust/crates/fold-persisted/src/history/settlement_step.rs",
-    "proof::settlement_step::awaits": "rust/crates/fold-persisted/src/history/settlement_step.rs",
+    "proof::decision::Held::archived": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+    "proof::decision::Held::file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+    "proof::decision::Held::waits_for": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+    "proof::decision::archive_waits": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+    "proof::decision::free": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+    "proof::decision::defer_offload": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+    "proof::decision::top": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+    "proof::decision::decide": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+    "proof::decision::Settled::at": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
     "proof::text_erase_step::mark_version": "rust/crates/tx/src/text_erase_step.rs",
     "proof::text_erase_step::asks_partials": "rust/crates/tx/src/text_erase_step.rs",
     "proof::text_erase_step::still_held": "rust/crates/tx/src/text_erase_step.rs",
@@ -58,6 +60,26 @@
     "proof::laws::one_lost_history_corrects_nothing": "verification/verus/w25_c03_steps/laws.rs"
   },
   "controls": {
+    "archived_runs_skip_the_birth_edge": {
+      "defect": "An archive on the inherited cut is classified as local.",
+      "mutate": [{"file": "verification/verus/w25_c03_steps/laws.rs", "find": "decision::Held::archived(through, Some(birth))", "replace": "decision::Held::archived(through, None)"}],
+      "expect": [{"file": "verification/verus/w25_c03_steps/laws.rs", "function": "files_and_runs_agree_on_the_parent", "category": "assertion failed"}]
+    },
+    "a_gap_before_the_inherited_cut": {
+      "defect": "A missing edge leaves a gap in inherited coverage.",
+      "mutate": [{"file": "verification/verus/w25_c03_steps/laws.rs", "find": "decision::archive_waits(first, Some(birth), None, Some(edge))", "replace": "decision::archive_waits(first, Some(birth), None, None)"}],
+      "expect": [{"file": "verification/verus/w25_c03_steps/laws.rs", "function": "what_the_parent_owns_has_no_gap", "category": "assertion failed"}]
+    },
+    "offload_ignores_the_current_cap": {
+      "defect": "A run through a cap no longer defers an offload that would block settlement.",
+      "mutate": [{"file": "verification/verus/w25_c03_steps/laws.rs", "find": "decision::defer_offload(through, birth, cap, edge, ask)", "replace": "decision::defer_offload(through, birth, None, edge, ask)"}],
+      "expect": [{"file": "verification/verus/w25_c03_steps/laws.rs", "function": "the_archive_is_asked_only_where_it_decides", "category": "assertion failed"}]
+    },
+    "an_unrelated_offload_waits": {
+      "defect": "A run beyond every cap delays offload.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/settlement/decision.rs", "find": "{ !blocked() } else { false }", "replace": "{ !blocked() } else { true }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/settlement/decision.rs", "function": "defer_offload", "category": "postcondition not satisfied"}]
+    },
     "w25_c03_visit_asks_cohort": {
       "defect": "Asks the cohort of an erase and not that of a row.",
       "mutate": [

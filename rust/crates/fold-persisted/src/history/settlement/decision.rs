@@ -130,6 +130,20 @@ pub(super) fn archive_waits(through: u64, birth: Option<u64>, cap: Option<u64>, 
     Held::archived(through, birth).waits_for(cap, edge)
 }
 
+/// Delay only an offload that would newly prevent settlement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires call_requires(blocked, ()),
+    ensures
+        !archive_waits_spec(through as nat, natural(birth), natural(cap), edge is Some) ==> !out,
+        archive_waits_spec(through as nat, natural(birth), natural(cap), edge is Some)
+            ==> call_ensures(blocked, (), !out),
+))]
+pub(super) fn defer_offload<Blocked: FnOnce() -> bool>(
+    through: u64, birth: Option<u64>, cap: Option<u64>, edge: Option<u64>, blocked: Blocked,
+) -> bool {
+    if archive_waits(through, birth, cap, edge) { !blocked() } else { false }
+}
+
 /// Only a head with neither a cap nor an edge can skip loading the catalog.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (caps@.len() == 0 && edge is None)))]
 pub(super) fn free(caps: &[u64], edge: Option<u64>) -> bool {
@@ -219,6 +233,15 @@ mod tests {
         assert_eq!(decide(&[], Some(7), &[Held::archived(4, Some(4))]), Settlement::Waiting);
         assert_eq!(decide(&[], Some(7), &[Held::file(9, 0)]), Settlement::Waiting);
         assert_eq!(decide(&[], Some(7), &[Held::file(0, 9)]), Settlement::Settled(Settled { at: 7 }));
+    }
+
+    #[test]
+    fn only_a_new_blocker_needs_to_delay_offload() {
+        assert!(!defer_offload(5, Some(4), None, Some(7), || unreachable!()));
+        assert!(defer_offload(4, Some(4), None, Some(7), || false));
+        assert!(!defer_offload(4, Some(4), None, Some(7), || true));
+        assert!(defer_offload(8, None, Some(8), None, || false));
+        assert!(!defer_offload(8, None, Some(8), None, || true));
     }
 
     #[test]

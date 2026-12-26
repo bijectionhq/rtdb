@@ -17,6 +17,7 @@
     "proof::decision::Held::archived": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
     "proof::decision::Held::file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
     "proof::decision::archive_waits": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+    "proof::decision::defer_offload": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
     "proof::decision::free": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
     "proof::decision::decide": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
     "proof::decision::top": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
@@ -24,6 +25,11 @@
     "proof::decision::Settled::at": "rust/crates/fold-persisted/src/history/settlement/decision.rs"
   },
   "controls": {
+    "an_existing_blocker_delays_offload": {
+      "defect": "The caller delays only when the archive already blocks settlement.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/settlement/decision.rs", "find": "{ !blocked() } else { false }", "replace": "{ blocked() } else { false }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/settlement/decision.rs", "function": "defer_offload", "category": "postcondition not satisfied"}]
+    },
     "archive_at_birth_is_local": {
       "defect": "The last inherited run becomes local at the selected parent cut.",
       "mutate": [{

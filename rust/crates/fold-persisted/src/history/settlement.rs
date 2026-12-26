@@ -63,7 +63,8 @@ impl HeadState {
     pub fn offload_awaits_settlement(&self, through: Version) -> bool {
         let (top, edge) = (decision::top(&self.caps()), self.birth());
         let birth = self.meta.inherited_birth_version().map(|version| version.0);
-        decision::archive_waits(through.0, birth, top, edge)
-            && !self.held_archive().any(|held| held.waits_for(top, edge))
+        decision::defer_offload(through.0, birth, top, edge, || {
+            self.held_archive().any(|held| held.waits_for(top, edge))
+        })
     }
 }

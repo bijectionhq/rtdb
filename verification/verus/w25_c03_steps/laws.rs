@@ -1,9 +1,38 @@
 //! Composition of the decisions as their production callers chain them.
 
-use crate::{fold_step, text_erase_step, visit_step};
+use crate::{decision, fold_step, text_erase_step, visit_step};
 use vstd::prelude::*;
 
 verus! {
+
+/// A file admitted at birth and an archived run on or below the cut both belong to the parent.
+fn files_and_runs_agree_on_the_parent(through: u64, birth: u64, cap: Option<u64>, edge: Option<u64>)
+    requires through <= birth,
+{
+    let file = decision::Held::file(through, 0);
+    let run = decision::Held::archived(through, Some(birth));
+    assert(run == file);
+    let file_waits = file.waits_for(cap, edge);
+    let run_waits = run.waits_for(cap, edge);
+    assert(file_waits == run_waits);
+}
+
+/// Every earlier archived coordinate needs the same birth edge as the inherited run.
+fn what_the_parent_owns_has_no_gap(first: u64, last: u64, birth: u64, edge: u64)
+    requires first <= last, last <= birth,
+{
+    let waits = decision::archive_waits(first, Some(birth), None, Some(edge));
+    assert(waits);
+}
+
+fn the_archive_is_asked_only_where_it_decides(
+    through: u64, birth: Option<u64>, cap: Option<u64>, edge: Option<u64>, blocked: bool,
+) {
+    let candidate = decision::archive_waits(through, birth, cap, edge);
+    let ask = || -> (answer: bool) ensures answer == blocked { blocked };
+    let delay = decision::defer_offload(through, birth, cap, edge, ask);
+    assert(delay <==> candidate && !blocked);
+}
 
 /// The cohort is asked exactly where its answer can change what the event is.
 proof fn a_cohort_is_asked_only_where_it_decides(erase: bool)

@@ -34085,6 +34085,7 @@
         "rtdb_fold_persisted::history::settlement::decision::Settled::at": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
         "rtdb_fold_persisted::history::settlement::decision::archive_waits": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
         "rtdb_fold_persisted::history::settlement::decision::decide": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+        "rtdb_fold_persisted::history::settlement::decision::defer_offload": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
         "rtdb_fold_persisted::history::settlement::decision::free": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
         "rtdb_fold_persisted::history::settlement::decision::top": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
         "rtdb_fold_persisted::history::signed_line::begun": "rust/crates/fold-persisted/src/history/signed_line.rs",
@@ -41227,6 +41228,12 @@
           "file": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
           "find": "    previous.is_none()\n}",
           "replace": "    match previous { Some(0) | None => true, Some(_) => false }\n}"
+        },
+        "the_archive_that_already_blocks_settlement_holds_offload": {
+          "function": "rtdb_fold_persisted::history::settlement::decision::defer_offload",
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "find": "{ !blocked() } else { false }",
+          "replace": "{ blocked() } else { false }"
         },
         "a_revocation_disappears_from_the_observation": {
           "function": "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::preserves",

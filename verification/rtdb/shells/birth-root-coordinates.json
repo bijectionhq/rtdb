@@ -40,6 +40,7 @@
       "require": {
         "a settlement drops a birth edge at the version of its root": "fn\\s*birth\\(\\&self\\)\\s*\\->\\s*Option<u64>\\s*\\{\\s*self\\.meta\\.fork_edge\\(\\)\\.map\\(\\|edge\\|\\s*edge\\.frontier\\.0\\)\\s*\\}",
         "the settling decision asks everything the live head can open": "decision::decide\\(&caps,\\s*edge,\\s*&self\\.held\\(\\)\\.await\\?\\)",
+        "offload checks the existing archive against the candidate cap and edge": "let \\(top, edge\\) = \\(decision::top\\(&self\\.caps\\(\\)\\), self\\.birth\\(\\)\\);\\s*let birth = self\\.meta\\.inherited_birth_version\\(\\)\\.map\\(\\|version\\| version\\.0\\);\\s*decision::defer_offload\\(through\\.0, birth, top, edge, \\|\\| \\{\\s*self\\.held_archive\\(\\)\\.any\\(\\|held\\| held\\.waits_for\\(top, edge\\)\\)\\s*\\}\\)",
         "everything a head can open includes its cold archive": "let\\s*mut\\s*held:\\s*Vec<Held>\\s*=\\s*self\\.held_archive\\(\\)\\.collect\\(\\);"
       }
     },
