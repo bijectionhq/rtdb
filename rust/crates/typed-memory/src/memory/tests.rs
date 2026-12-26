@@ -14,6 +14,7 @@ use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
 
 mod decided_submits;
 mod erased_everywhere;
+mod keyed_lane_law;
 mod stepped_pages;
 
 fn complete<F: Future>(future: F) -> F::Output {
