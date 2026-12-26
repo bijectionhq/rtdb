@@ -8,7 +8,7 @@ restrict_below_projection	rule_shapes::restrict_below_projection	Failures.Step.r
 select_constants_below_join	rule_shapes::select_constants_below_join	Failures.Step.selectBelowInner	is_steady
 select_below_join	rule_shapes::select_below_join	Failures.Step.selectBelowJoinLeft Failures.Step.selectBelowJoinRight Failures.Step.selectBelowKept	is_steady
 select_into_condition	rule_shapes::select_into_condition	Failures.Step.innerIsCross Failures.Step.selectIntoCondition	is_steady
-select_below_unnest	rule_shapes::select_below_unnest	Failures.Step.selectBelowExpand	is_steady
+select_below_unnest	rule_shapes::select_below_unnest	Failures.Step.selectBelowExpand Failures.Step.selectBelowOuterExpand	is_steady
 select_in_scan	rule_shapes::select_in_scan	Failures.Step.mergeSelections	is_steady
 select_membership	rule_shapes::select_membership	Failures.Step.selectMembership	is_steady
 condition_below_join	rule_shapes::condition_below_join	Failures.Step.restateCondition Failures.Step.conditionIntoLeft Failures.Step.conditionIntoRight Failures.Step.crossIsInner	is_steady

@@ -579,6 +579,21 @@ theorem faithful_slice (offset : Nat) (fetch : Option Nat) {a b : Fallible Row} 
 /-- Production's `infallible`: a truth value for each row. -/
 def Never (p : Test Row) : Prop := ∀ r, p r ≠ none
 
+/-- Like `unnest_step::row_output`, outer expansion emits the parent with absent child columns
+when the list is empty. -/
+def outerExpansion (source : Row → List Row) (absent : Row → Row) (a : Row) : List Row :=
+  match source a with
+  | [] => [absent a]
+  | b :: rest => b :: rest
+
+omit [DecidableEq Row] in
+theorem outer_expansion_has_output (source : Row → List Row) (absent : Row → Row) (a : Row) :
+    ∃ b, b ∈ outerExpansion source absent a := by
+  unfold outerExpansion
+  cases source a with
+  | nil => exact ⟨absent a, List.mem_cons_self⟩
+  | cons b rest => exact ⟨b, List.mem_cons_self⟩
+
 /-- `Step new old` puts `new` in the place of `old`. The names are those of `Plan.Rule`. -/
 inductive Step : Fallible Row → Fallible Row → Prop where
   /-- The projection then computes fewer rows. -/
@@ -637,6 +652,11 @@ inductive Step : Fallible Row → Fallible Row → Prop where
   | selectBelowExpand (source : Row → List Row) (p own : Test Row) (never : Never own)
       (reads : ∀ a, ∀ b ∈ source a, p b = own a) (q : Fallible Row) :
       Step (.expand source (.select own q)) (.select p (.expand source q))
+  /-- An outer UNNEST gives the upper predicate a witness for every input, including a failed test. -/
+  | selectBelowOuterExpand (source : Row → List Row) (absent : Row → Row) (p own : Test Row)
+      (reads : ∀ a, ∀ b ∈ outerExpansion source absent a, p b = own a) (q : Fallible Row) :
+      Step (.expand (outerExpansion source absent) (.select own q))
+        (.select p (.expand (outerExpansion source absent) q))
   | selectBelowSort (le : Row → Row → Bool) (trans : ∀ a b c, le a b = true → le b c = true → le a c = true)
       (total : ∀ a b, (le a b || le b a) = true) (p : Test Row) (never : Never p) (q : Fallible Row) :
       Step (.sort le (.select p q)) (.select p (.sort le q))
@@ -828,6 +848,15 @@ theorem step_faithful {new old : Fallible Row} (step : Step new old) : Faithful 
     rintro (h | ⟨_, r, _, _, e⟩)
     · exact Or.inl h
     · exact absurd e (never r)
+  | selectBelowOuterExpand source absent p own reads q =>
+    refine ⟨rule_refines (.selectBelowExpand (outerExpansion source absent)
+      (fun r => value (p r)) (fun r => value (own r))
+      (fun a b m => congrArg value (reads a b m)) q.settled), ?_⟩
+    rintro (h | ⟨x, a, hx, ma, e⟩)
+    · exact Or.inl h
+    · obtain ⟨b, mb⟩ := outer_expansion_has_output source absent a
+      exact Or.inr ⟨x.flatMap (outerExpansion source absent), b, ⟨x, hx, List.Perm.refl _⟩,
+        List.mem_flatMap.mpr ⟨a, ma, mb⟩, (reads a b mb).trans e⟩
   | selectBelowSort le trans total p never q =>
     refine ⟨rule_refines (.selectBelowSort le trans total (fun r => value (p r)) q.settled), ?_⟩
     rintro (h | ⟨_, r, _, _, e⟩)
@@ -970,6 +999,19 @@ private def divides : Test Nat := fun n => if n = 0 then none else some (some tr
 /-- `n <> 0`, which has a value for every row. -/
 private def positive : Test Nat := fun n => some (some (n != 0))
 
+/-- Inner UNNEST on an empty list leaves no output on which the original division could fail. -/
+theorem a_failing_selection_cannot_cross_an_empty_expansion :
+    ¬ Faithful (.expand (fun _ => []) (.select divides (.rows [0])))
+      (.select divides (.expand (fun _ => []) (.rows [0]))) := by
+  intro law
+  have fails : (Fallible.expand (fun _ => []) (.select divides (.rows [0]))).Fails :=
+    Or.inr ⟨[0], 0, List.Perm.refl _, List.mem_singleton.mpr rfl, rfl⟩
+  rcases law.failures fails with h | ⟨_, r, ⟨x, _, perm⟩, m, _⟩
+  · exact h
+  · have member : r ∈ x.flatMap (fun _ => ([] : List Nat)) := (List.Perm.mem_iff perm).mp m
+    obtain ⟨_, _, empty⟩ := List.mem_flatMap.mp member
+    exact nomatch empty
+
 /-- Without `Never`, `swapSelections` is no step: the query passes the row 0 to no division, and the plan divides by it. -/
 theorem a_failing_selection_does_not_move_below_another :
     ¬ Faithful (.select positive (.select divides (.rows [0]))) (.select divides (.select positive (.rows [0]))) := by
@@ -1026,6 +1068,8 @@ theorem a_failing_condition_does_not_move_below_a_join_without_pairs (make : Opt
 #print axioms empty_build_probe_error
 #print axioms discarding_a_residual_exposes_a_failure
 #print axioms unknown_vetoes_failed_keys
+#print axioms outer_expansion_has_output
+#print axioms a_failing_selection_cannot_cross_an_empty_expansion
 #print axioms step_faithful
 #print axioms steps_faithful
 #print axioms a_query_with_an_answer_keeps_it

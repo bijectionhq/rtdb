@@ -75625,6 +75625,18 @@
         "rtdb_plan::tests_beneath::split_candidates": "rust/crates/plan/src/tests_beneath.rs"
       },
       "controls": {
+        "an_outer_unnest_loses_its_absent_row_witness": {
+          "function": "rtdb_plan::rule_shapes::select_below_unnest",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "!moves_below(!query.test.total, !query.outer)",
+          "replace": "!moves_below(!query.test.total, true)"
+        },
+        "an_element_test_runs_on_the_parent": {
+          "function": "rtdb_plan::rule_shapes::select_below_unnest",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "!query.test.binds_left || !moves_below(!query.test.total, !query.outer)",
+          "replace": "!moves_below(!query.test.total, !query.outer)"
+        },
         "plan_membership_unsigned_key": {
           "function": "rtdb_plan::tests_beneath::scalar_domain",
           "file": "rust/crates/plan/src/tests_beneath.rs",

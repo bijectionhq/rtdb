@@ -523,7 +523,8 @@ pub(crate) fn select_into_condition(query: &Arc<Relation>) -> Result<Option<Rewr
     Ok(Some(Rewrite::to(query, materialize(built)?)))
 }
 
-/// `Rule.selectBelowExpand`: the predicate reads only the row that is expanded.
+/// `Failures.Step.selectBelowExpand` requires a total predicate on the parent.
+/// `selectBelowOuterExpand` also permits a partial one because every parent contributes a row.
 pub(crate) fn select_below_unnest(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     let RelationNode::Filter { input: expansion, predicate } = query.node() else { return Ok(None) };
     let RelationNode::Unnest { input, outer, .. } = expansion.node() else { return Ok(None) };

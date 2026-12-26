@@ -426,7 +426,7 @@ pub open spec fn restricted_below_projection<P, T>(new: Built<P, T, (), ()>, que
     &&& new == (Built::OverSelect { node: query.projection, input: query.input, below: weaker.expr, above: Some(query.test.expr) })
 }
 
-/// Lean `Rule.selectBelowExpand`.
+/// Lean `Failures.Step.selectBelowExpand` or `selectBelowOuterExpand` when each parent has an output.
 pub open spec fn selected_below_expansion<P, T>(new: Built<P, T, (), ()>, query: SelectExpand<P, T>) -> bool {
     &&& query.test.is_steady && query.test.binds_left && (query.test.total || query.outer)
     &&& new == (Built::OverSelect { node: query.expansion, input: query.input, below: query.test.expr, above: None })
@@ -1096,7 +1096,10 @@ pub fn restrict_below_projection<P, T>(query: RestrictProject<P, T>) -> Option<B
 }
 
 /// A selection on the row that is expanded. Without `outer`, a row whose list has no element is left out.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Some(plan) ==> selected_below_expansion(plan, query)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (query.test.is_steady && query.test.binds_left && (query.test.total || query.outer)),
+    out matches Some(plan) ==> selected_below_expansion(plan, query),
+))]
 pub fn select_below_unnest<P, T>(query: SelectExpand<P, T>) -> Option<Built<P, T, (), ()>> {
     if !query.test.is_steady || !query.test.binds_left || !moves_below(!query.test.total, !query.outer) { return None; }
     Some(Built::OverSelect { node: query.expansion, input: query.input, below: query.test.expr, above: None })

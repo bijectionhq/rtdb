@@ -360,6 +360,32 @@
         }
       ]
     },
+    "an_outer_unnest_loses_its_absent_row_witness": {
+      "defect": "The rule refuses a steady, parent-only predicate that can fail even though outer UNNEST keeps every parent.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/rule_shapes.rs",
+        "find": "!moves_below(!query.test.total, !query.outer)",
+        "replace": "!moves_below(!query.test.total, true)"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/rule_shapes.rs",
+        "function": "select_below_unnest",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "an_element_test_runs_on_the_parent": {
+      "defect": "The selection reads a child column before an outer or inner UNNEST has produced it.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/rule_shapes.rs",
+        "find": "!query.test.binds_left || !moves_below(!query.test.total, !query.outer)",
+        "replace": "!moves_below(!query.test.total, !query.outer)"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/rule_shapes.rs",
+        "function": "select_below_unnest",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_failing_selection_moves_below_an_unnest": {
       "defect": "1 / a > 1 runs for a row whose list is empty.",
       "mutate": [
