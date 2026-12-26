@@ -42,6 +42,42 @@ theorem link_selection_omitted (held selected live : Nat)
   have allSelected : selected = held := by omega
   cases held <;> simp_all [selection_omitted, FeedReplaced.says]
 
+theorem link_selection_expired (held selected live : Nat)
+    (withinSelection : live ≤ selected) (withinHistory : selected ≤ held) :
+    selection_expired selected live ↔
+      FeedReplaced.says (.written false) held selected live = .expired := by
+  by_cases expired : live < selected
+  · simp [selection_expired, FeedReplaced.says, expired] <;> omega
+  by_cases omitted : selected < held
+  · simp [selection_expired, FeedReplaced.says, expired, omitted] <;> omega
+  by_cases empty : held = 0 <;>
+    simp [selection_expired, FeedReplaced.says, expired, omitted, empty] <;> omega
+
+theorem link_replacement_empty (held selected live : Nat)
+    (withinSelection : live ≤ selected) (withinHistory : selected ≤ held) :
+    replacement_empty held ↔
+      FeedReplaced.says (.written false) held selected live = .nothing := by
+  by_cases expired : live < selected
+  · simp [replacement_empty, FeedReplaced.says, expired] <;> omega
+  by_cases omitted : selected < held
+  · simp [replacement_empty, FeedReplaced.says, expired, omitted] <;> omega
+  by_cases empty : held = 0 <;>
+    simp [replacement_empty, FeedReplaced.says, expired, omitted, empty] <;> omega
+
+theorem link_replacement_complete (held selected live : Nat)
+    (withinSelection : live ≤ selected) (withinHistory : selected ≤ held) :
+    replacement_complete held live ↔
+      FeedReplaced.says (.written false) held selected live = .shown := by
+  by_cases expired : live < selected
+  · simp [replacement_complete, FeedReplaced.says, expired] <;> omega
+  by_cases omitted : selected < held
+  · simp [replacement_complete, FeedReplaced.says, expired, omitted] <;> omega
+  by_cases empty : held = 0 <;>
+    simp [replacement_complete, FeedReplaced.says, expired, omitted, empty] <;> omega
+
+#print axioms link_selection_expired
+#print axioms link_replacement_empty
+#print axioms link_replacement_complete
 #print axioms link_selection_omitted
 #print axioms link_is_owed
 #print axioms link_is_within

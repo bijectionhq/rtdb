@@ -33,5 +33,26 @@
     "find": "after < floor || (after_time < floor_time && dropped)",
     "replace": "after < floor || (after > 0 && after_time < floor_time && dropped)",
     "theorem": "link_is_expired"
+  },
+  {
+    "name": "a_live_selection_is_expired",
+    "file": "rust/crates/typed/src/changes/replaced.rs",
+    "find": "    live < selected\n}",
+    "replace": "    live <= selected\n}",
+    "theorem": "link_selection_expired"
+  },
+  {
+    "name": "a_single_replacement_is_empty",
+    "file": "rust/crates/typed/src/changes/replaced.rs",
+    "find": "    held == 0\n}",
+    "replace": "    held == 1\n}",
+    "theorem": "link_replacement_empty"
+  },
+  {
+    "name": "an_empty_history_is_shown",
+    "file": "rust/crates/typed/src/changes/replaced.rs",
+    "find": "    held > 0 && live == held\n}",
+    "replace": "    live == held\n}",
+    "theorem": "link_replacement_complete"
   }
 ]

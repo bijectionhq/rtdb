@@ -50,6 +50,21 @@ pub enum Replaced {
 #[cfg(verus_keep_ghost)]
 verus! {
 // lean-link: feed_delivery = RTDB.Read.FeedReplaced.says
+pub open spec fn replacement_complete(held: usize, live: usize) -> bool {
+    held > 0 && live == held
+}
+
+// lean-link: feed_delivery = RTDB.Read.FeedReplaced.says
+pub open spec fn replacement_empty(held: usize) -> bool {
+    held == 0
+}
+
+// lean-link: feed_delivery = RTDB.Read.FeedReplaced.says
+pub open spec fn selection_expired(selected: usize, live: usize) -> bool {
+    live < selected
+}
+
+// lean-link: feed_delivery = RTDB.Read.FeedReplaced.says
 pub open spec fn selection_omitted(held: usize, selected: usize, live: usize) -> bool {
     live == selected && selected < held
 }
@@ -62,9 +77,9 @@ pub open spec fn selection_omitted(held: usize, selected: usize, live: usize) ->
         out is NotStated <==> origin is Unstated,
         out is PutAgain <==> origin is Again,
         out is Masked <==> origin == (PutOrigin::Written { masked: true }),
-        out is Nothing <==> origin == (PutOrigin::Written { masked: false }) && held == 0,
-        out is Shown <==> origin == (PutOrigin::Written { masked: false }) && held > 0 && live == held,
-        out is Expired <==> origin == (PutOrigin::Written { masked: false }) && live < selected,
+        out is Nothing <==> origin == (PutOrigin::Written { masked: false }) && replacement_empty(held),
+        out is Shown <==> origin == (PutOrigin::Written { masked: false }) && replacement_complete(held, live),
+        out is Expired <==> origin == (PutOrigin::Written { masked: false }) && selection_expired(selected, live),
         out is Unselected <==> origin == (PutOrigin::Written { masked: false }) && selection_omitted(held, selected, live),
 ))]
 pub fn replaced(origin: PutOrigin, held: usize, selected: usize, live: usize) -> Replaced {
