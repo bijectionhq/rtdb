@@ -64,6 +64,8 @@
     "proof::laws::a_due_entry_stays_due": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::swapping_the_first_different_bytes_reverses_their_order": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::equal_identifiers_tie_at_the_end": "verification/verus/w26_c11_steps/laws.rs",
+    "proof::laws::lexical_tie_is_byte_equality": "verification/verus/w26_c11_steps/laws.rs",
+    "proof::laws::only_the_same_preference_ties": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::encoding_reserves_the_fixed_room_even_for_no_bytes": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::a_full_buffer_cannot_lose_its_charge_to_overhead": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::no_held_successor_is_a_cold_transition": "verification/verus/w26_c11_steps/laws.rs",
@@ -73,6 +75,19 @@
     "proof::laws::a_witness_preserves_the_requested_start": "verification/verus/w26_c11_steps/laws.rs"
   },
   "controls": {
+    "equal_scores_always_tie": {
+      "defect": "The caller treats workers with different identities as equal whenever their scores tie.",
+      "mutate": [{
+        "file": "verification/verus/w26_c11_steps/laws.rs",
+        "find": "assert((order is Equal) == (a@ == b@ && first@ == second@));",
+        "replace": "assert((order is Equal) == (a@ == b@));"
+      }],
+      "expect": [{
+        "file": "verification/verus/w26_c11_steps/laws.rs",
+        "function": "only_the_same_preference_ties",
+        "category": "assertion failed"
+      }]
+    },
     "witness_skips_the_first_version": {
       "defect": "The witness excludes the first included version by advancing its lower bound.",
       "mutate": [{"file":"verification/verus/w26_c11_steps/laws.rs","find":"occupied::witness_after(after, found)","replace":"occupied::witness_after(first, found)"}],

@@ -1314,8 +1314,9 @@ rust/crates/domain/src/principal_revocation.rs	rust/crates/domain	kernel+test	31
 rust/crates/domain/src/principal_revocation/revocation_step.rs	rust/crates/domain	kernel	2	0	1	0	0	0	0	0	0	1	1	0	-
 rust/crates/domain/src/publication.rs	rust/crates/domain	kernel+test	4	0	0	0	0	0	0	3	1	0	0	0	-
 rust/crates/domain/src/publication/header.rs	rust/crates/domain	kernel	2	1	0	0	0	0	0	0	0	1	1	0	byte_fields
-rust/crates/domain/src/rendezvous.rs	rust/crates/domain	kernel+test	6	0	0	0	0	1	0	1	4	0	0	0	-
+rust/crates/domain/src/rendezvous.rs	rust/crates/domain	kernel+test	8	0	0	0	0	0	0	4	4	0	0	0	-
 rust/crates/domain/src/rendezvous/prefix.rs	rust/crates/domain	kernel	1	1	0	0	0	0	0	0	0	0	1	0	byte_fields
+rust/crates/domain/src/rendezvous_step.rs	rust/crates/domain	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w26_c11_steps
 rust/crates/domain/src/revision.rs	rust/crates/domain	kernel+test	6	0	0	2	0	0	0	3	1	0	0	0	-
 rust/crates/domain/src/tenant.rs	rust/crates/domain	kernel+test	49	0	0	10	0	0	0	32	5	2	0	0	-
 rust/crates/domain/src/tenant/layout.rs	rust/crates/domain	kernel	2	0	1	0	0	0	0	0	0	1	1	0	-

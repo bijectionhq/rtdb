@@ -1,6 +1,7 @@
 //! Composition laws for the steps used at the six call sites.
 
 use crate::end_step::After;
+use crate::rendezvous_step::{Relation, at_boundary, boundary, lexical, reversed};
 use crate::{binding_step, compared_step, occupied, removals_step, rendezvous_step};
 use vstd::prelude::*;
 
@@ -27,6 +28,35 @@ proof fn equal_identifiers_tie_at_the_end(id: Seq<u8>)
     ensures rendezvous_step::lexical(id, id, rendezvous_step::Relation::Equal),
 {
     assert(rendezvous_step::boundary(id, id, id.len() as int));
+}
+
+/// Prefix equality alone does not tie two worker names of different lengths.
+proof fn lexical_tie_is_byte_equality(a: Seq<u8>, b: Seq<u8>, order: Relation)
+    requires lexical(a, b, order),
+    ensures (order is Equal) == (a == b),
+{
+    let i = choose|i: int| #[trigger] boundary(a, b, i) && order == at_boundary(a, b, i);
+    if i < a.len() && i < b.len() {
+        assert(a[i] != b[i]);
+    } else if order is Equal {
+        assert(i == a.len() && i == b.len());
+        assert(a =~= b);
+    }
+}
+
+/// The ordering of cached preferences agrees with structural equality in both directions.
+fn only_the_same_preference_ties(a: &[u8], b: &[u8], first: &[u8], second: &[u8]) {
+    let order = rendezvous_step::preference(a, b, first, second);
+    proof {
+        if lexical(a@, b@, reversed(order)) && !(order is Equal) {
+            lexical_tie_is_byte_equality(a@, b@, reversed(order));
+            assert(a@ != b@);
+        } else {
+            lexical_tie_is_byte_equality(a@, b@, Relation::Equal);
+            lexical_tie_is_byte_equality(first@, second@, order);
+        }
+        assert((order is Equal) == (a@ == b@ && first@ == second@));
+    }
 }
 
 proof fn encoding_reserves_the_fixed_room_even_for_no_bytes(value: usize)

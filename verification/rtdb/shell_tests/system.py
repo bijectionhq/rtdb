@@ -23,6 +23,23 @@ class SystemShellTests(ShellCase):
                 original, (mutant,),
             )
 
+    def test_rendezvous_preserves_the_preference_and_all_workers(self):
+        for law, original, mutant in (
+            ("the comparator projects both scores and worker identities in order",
+             "other.worker.as_bytes()", "self.worker.as_bytes()"),
+            ("the comparator projects both scores and worker identities in order",
+             "Relation::Before => Ordering::Less", "Relation::Before => Ordering::Greater"),
+            ("partial comparison agrees with total comparison",
+             "Some(self.cmp(other))", "Some(other.cmp(self))"),
+            ("every worker is sorted by its own score and identifier",
+             "workers.iter().collect()", "workers.iter().skip(1).collect()"),
+            ("every worker is sorted by its own score and identifier",
+             "score(domain, key, id(worker))", "score(domain, key, key)"),
+            ("every worker is sorted by its own score and identifier",
+             "worker: id(worker).to_owned()", "worker: key.to_owned()"),
+        ):
+            self.check_rejected_replacements("domain-rendezvous", law, original, (mutant,))
+
     def test_stored_token_case_and_neighboring_characters(self):
         for law, original, mutant in (
             ("token characters use the ASCII classes and the pinned alphanumeric ranges",

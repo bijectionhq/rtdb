@@ -97,6 +97,13 @@ mod tests {
         assert!(key(8, "a") < key(8, "ab"));
         assert!(key(8, "ab") < key(8, "é"));
         assert!(key(8, "a") == key(8, "a"));
+        let keys = [key(8, ""), key(8, "a"), key(8, "a\0"), key(8, "é"), key(9, "a"), key(8, "a")];
+        for a in &keys {
+            for b in &keys {
+                assert_eq!(a.cmp(b) == Ordering::Equal, a == b);
+                assert_eq!(a.partial_cmp(b), Some(b.cmp(a).reverse()));
+            }
+        }
     }
 
     #[test]

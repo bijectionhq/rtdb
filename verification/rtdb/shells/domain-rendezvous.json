@@ -3,6 +3,9 @@
     {
       "paths": ["rust/crates/domain/src/rendezvous.rs"],
       "require": {
+        "the comparator projects both scores and worker identities in order": "impl Ord for Preference \\{\\s*fn cmp\\(&self, other: &Self\\) -> Ordering \\{\\s*match rendezvous_step::preference\\(&self\\.score, &other\\.score, self\\.worker\\.as_bytes\\(\\), other\\.worker\\.as_bytes\\(\\)\\) \\{\\s*Relation::Before => Ordering::Less,\\s*Relation::Equal => Ordering::Equal,\\s*Relation::After => Ordering::Greater,\\s*\\}\\s*\\}\\s*\\}",
+        "partial comparison agrees with total comparison": "impl PartialOrd for Preference \\{\\s*fn partial_cmp\\(&self, other: &Self\\) -> Option<Ordering> \\{\\s*Some\\(self\\.cmp\\(other\\)\\)\\s*\\}\\s*\\}",
+        "every worker is sorted by its own score and identifier": "pub fn rank<'a, W>\\(domain: &\\[u8\\], key: &str, workers: &'a \\[W\\], id: impl Fn\\(&W\\) -> &str\\) -> Vec<&'a W> \\{\\s*let mut ranked: Vec<_> = workers\\.iter\\(\\)\\.collect\\(\\);\\s*ranked\\.sort_by_cached_key\\(\\|worker\\| Preference \\{\\s*score: score\\(domain, key, id\\(worker\\)\\),\\s*worker: id\\(worker\\)\\.to_owned\\(\\),\\s*\\}\\);\\s*ranked\\s*\\}",
         "the score frames the complete domain, key and worker by byte length in that order": "pub fn score\\(domain: &\\[u8\\], key: &str, worker: &str\\) -> \\[u8; 32\\] \\{\\s*let mut hasher = Sha256::new\\(\\);\\s*hasher\\.update\\(length_prefix\\(domain\\.len\\(\\)\\)\\);\\s*hasher\\.update\\(domain\\);\\s*hasher\\.update\\(length_prefix\\(key\\.len\\(\\)\\)\\);\\s*hasher\\.update\\(key\\.as_bytes\\(\\)\\);\\s*hasher\\.update\\(length_prefix\\(worker\\.len\\(\\)\\)\\);\\s*hasher\\.update\\(worker\\.as_bytes\\(\\)\\);\\s*hasher\\.finalize\\(\\)\\.into\\(\\)\\s*\\}"
       }
     }
