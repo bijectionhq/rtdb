@@ -571,6 +571,10 @@ mod part_tests {
     #[test]
     fn a_full_part_takes_no_other_row_and_an_empty_one_always_takes_a_version() {
         let unit = |_| b"gone".as_slice();
+        assert_eq!(versions_that_fit(12, 1, 3, 4, 2), Some(2));
+        assert_eq!(versions_that_fit(11, 1, 3, 4, 2), None);
+        assert_eq!(versions_that_fit(11, 0, 3, 4, 3), Some(2));
+        assert_eq!(versions_that_fit(u64::MAX, u64::MAX, 1, 1, 1), None);
         let mut room = PartRoom { budget: 1, spent: 0 };
         let (named, _, whole) = room.take(4, &row(history(0..2, unit), BTreeSet::new()), &BTreeSet::new()).unwrap();
         assert_eq!((named.len(), whole), (1, false));

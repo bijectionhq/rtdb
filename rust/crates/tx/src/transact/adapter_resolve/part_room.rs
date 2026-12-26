@@ -46,6 +46,17 @@ pub(super) fn charge_versions(spent: u64, row: u64, each: u64, named: u64) -> u6
     requires each > 0, versions > 0,
     ensures
         out is None ==> spent > 0,
+        {
+            let rest = if spent + row > budget { 0int } else { budget - spent - row };
+            let capacity = rest / each;
+            if capacity >= versions {
+                out == Some(versions)
+            } else if spent > 0 {
+                out is None
+            } else {
+                out matches Some(named) && named as int == (if capacity == 0 { 1int } else { capacity })
+            }
+        },
         out matches Some(named) ==> {
             &&& 0 < named <= versions
             &&& named < versions ==> spent == 0

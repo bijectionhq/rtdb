@@ -295,6 +295,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_part_refuses_an_exact_fit": {
+      "defect": "A nonempty part defers a row that exactly fits its remaining bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "    if room < versions as u64 {",
+          "replace": "    if room <= versions as u64 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "function": "versions_that_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_uses_only_one_slot": {
+      "defect": "The first row is split after one version even though more fit.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "        return Some(room as usize);",
+          "replace": "        return Some(1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "function": "versions_that_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
