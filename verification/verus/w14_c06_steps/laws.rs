@@ -60,4 +60,14 @@ proof fn only_empty_words_are_silent_without_a_filter(empty: bool, listed: bool)
 {
 }
 
+/// All encodable byte strings round-trip, even before UTF-8 and analyzer validation.
+fn declaration_round_trip(history: bool, name: &[u8])
+    requires name@.len() <= u8::MAX,
+{
+    let bytes = text_step::write_header(history, name);
+    let decoded = text_step::read_header(&bytes);
+    assert(decoded is Ok);
+    assert(decoded matches Ok(fields) && fields.0 == history && fields.1@ == name@);
+}
+
 }

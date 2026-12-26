@@ -66663,7 +66663,9 @@
         "rtdb_text::text_step::in_ranges": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::is_apostrophe": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::none_counted": "rust/crates/text/src/text_step.rs",
-        "rtdb_text::text_step::placed": "rust/crates/text/src/text_step.rs"
+        "rtdb_text::text_step::placed": "rust/crates/text/src/text_step.rs",
+        "rtdb_text::text_step::read_header": "rust/crates/text/src/text_step.rs",
+        "rtdb_text::text_step::write_header": "rust/crates/text/src/text_step.rs"
       },
       "controls": {
         "a_box_widens_again": {
@@ -66762,11 +66764,23 @@
           "find": "            Self::Not(operand) => !operand.matches(frequencies, phrases),",
           "replace": "            Self::Not(operand) => operand.matches(frequencies, phrases),"
         },
-        "a_search_declaration_requires_another_version": {
+        "a_search_declaration_forgets_its_history": {
           "function": "rtdb_text::spec::declaration",
           "file": "rust/crates/text/src/spec.rs",
+          "find": "Ok(fields) => return Ok(fields),",
+          "replace": "Ok(fields) => return Ok((false, fields.1)),"
+        },
+        "a_search_declaration_requires_another_version": {
+          "function": "rtdb_text::text_step::read_header",
+          "file": "rust/crates/text/src/text_step.rs",
           "find": "if bytes.len() < 3 || bytes[0] != 1 {",
           "replace": "if bytes.len() < 3 || bytes[0] != 2 {"
+        },
+        "a_search_declaration_loses_its_name_length": {
+          "function": "rtdb_text::text_step::write_header",
+          "file": "rust/crates/text/src/text_step.rs",
+          "find": "out.push(name.len() as u8);",
+          "replace": "out.push(0);"
         },
         "a_search_declaration_tolerates_trailing_bytes": {
           "function": "rtdb_text::text_step::analyzer_extent",
