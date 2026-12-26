@@ -44,6 +44,16 @@ pub(crate) fn only_a_crossing_path_trusts_the_home(private: bool, target: u64, h
     assert(out is Err);
 }
 
+/// An admitted call across pools never drops the feature that made that route legal.
+fn a_crossing_carries_its_feature(target: u64, home: u64, feature: Option<u64>) {
+    let route = authorizing_pool(false, feature.is_some(), &target, Some(&home));
+    if let Ok(pool) = route {
+        let header = crate::ingress_step::relay_requirement(*pool != target, feature);
+        assert(home != target ==> header is Some && header == feature);
+        assert(home == target ==> header is None);
+    }
+}
+
 /// A call that names no home is authorized on the pool that serves it.
 pub(crate) fn a_plain_call_is_authorized_on_its_target(crosses: bool, target: u64) {
     let out = authorizing_pool(false, crosses, &target, None);

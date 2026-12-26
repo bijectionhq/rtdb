@@ -396,7 +396,7 @@ fn admit_route<B>(
     }))?;
     let key = client.authorize(authorized_pool, now).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
     *request.headers_mut() = metadata.into_headers();
-    if authorized_pool != &target.pool && let Some(feature) = feature {
+    if let Some(feature) = ingress_step::relay_requirement(authorized_pool != &target.pool, feature) {
         request.headers_mut().append("x-rtdb-require", http::HeaderValue::from_static(feature));
     }
     set_routed_client(request.headers_mut(), &target.pool, authorized_pool, key, remote);

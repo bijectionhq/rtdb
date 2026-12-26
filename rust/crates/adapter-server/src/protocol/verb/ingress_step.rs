@@ -46,6 +46,14 @@ pub(crate) fn authorizing_pool<'a, P>(
     }
 }
 
+/// The serving pool must understand the home pool's feature only when the two differ.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if different { feature } else { None },
+))]
+pub(crate) fn relay_requirement<F>(different: bool, feature: Option<F>) -> Option<F> {
+    if different { feature } else { None }
+}
+
 /// The state of the write of a call that was handed on and has no answer. `changes` is `None` for a path with no verb.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
