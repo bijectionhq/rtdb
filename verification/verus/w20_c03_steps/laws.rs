@@ -5,6 +5,21 @@ use crate::{backfill_span, backfill_step, due_step, id_step, receipt_step, repla
 
 verus! {
 
+fn a_comparison_has_no_first_side(left: backfill_step::Operand, right: backfill_step::Operand) {
+    let forward = backfill_step::holds_constant(left, right);
+    let reversed = backfill_step::holds_constant(right, left);
+    assert(forward == reversed);
+}
+
+/// Capping the prefix at the address bound preserves the charge of the whole column.
+fn a_capped_sum_may_be_taken_in_parts(prior: usize, name: usize, overhead: usize) {
+    let whole = backfill_span::named_bytes(prior, name, overhead);
+    let prefix = backfill_span::named_bytes(prior, name, 0);
+    let split = backfill_span::named_bytes(prefix, 0, overhead);
+    assert(whole == split);
+    assert(whole == usize::MAX <==> prior + name + overhead >= usize::MAX);
+}
+
 fn one_element_membership_tests_the_same_operand_as_equality(value: backfill_step::Operand) {
     let constant = backfill_step::is_constant(value);
     let listed = backfill_step::list_test(backfill_step::Operand::Column, false, constant);

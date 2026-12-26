@@ -369,6 +369,16 @@
         }
       ]
     },
+    "plan_order_starts_at_zero": {
+      "defect": "Resolve an ordering position without accounting for the partition keys.",
+      "mutate": [{"file":"verification/verus/w20_c05_steps/laws.rs","find":"physical_step::order_slot(position, partition)","replace":"physical_step::order_slot(position, 0)"}],
+      "expect": [{"file":"verification/verus/w20_c05_steps/laws.rs","function":"an_order_key_is_found_again_behind_the_partition","category":"assertion failed"}]
+    },
+    "plan_reverses_growth_arguments": {
+      "defect": "Swap the red zone and the new stack size at the call site.",
+      "mutate": [{"file":"verification/verus/w20_c05_steps/laws.rs","find":"let (reserve, segment) = physical_step::stack_growth();","replace":"let (segment, reserve) = physical_step::stack_growth();"}],
+      "expect": [{"file":"verification/verus/w20_c05_steps/laws.rs","function":"a_new_segment_lies_outside_its_own_red_zone","category":"assertion failed"}]
+    },
     "plan_replays_computed_projection": {
       "defect": "A computed expression can run twice on a replay.",
       "mutate": [{"file":"rust/crates/plan/src/physical_step.rs","find":"positional: true, child: Some(input)","replace":"positional: _, child: Some(input)"}],

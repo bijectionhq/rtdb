@@ -72,6 +72,16 @@
     "proof::laws::an_unheld_table_hides_no_version": "verification/verus/w20_c03_steps/laws.rs"
   },
   "controls": {
+    "backfill_swapped_comparison_loses_operand": {
+      "defect": "Check the right expression twice when the comparison is reversed.",
+      "mutate": [{"file":"verification/verus/w20_c03_steps/laws.rs","find":"let reversed = backfill_step::holds_constant(right, left);","replace":"let reversed = backfill_step::holds_constant(right, right);"}],
+      "expect": [{"file":"verification/verus/w20_c03_steps/laws.rs","function":"a_comparison_has_no_first_side","category":"assertion failed"}]
+    },
+    "backfill_double_charges_prefix": {
+      "defect": "Charge the name again after splitting the retained bytes.",
+      "mutate": [{"file":"verification/verus/w20_c03_steps/laws.rs","find":"backfill_span::named_bytes(prefix, 0, overhead)","replace":"backfill_span::named_bytes(prefix, name, overhead)"}],
+      "expect": [{"file":"verification/verus/w20_c03_steps/laws.rs","function":"a_capped_sum_may_be_taken_in_parts","category":"assertion failed"}]
+    },
     "backfill_computed_operand_is_constant": {
       "defect": "A computed expression can substitute for a fixed literal or parameter.",
       "mutate": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","find":"matches!(operand, Operand::Literal | Operand::Parameter)","replace":"matches!(operand, Operand::Literal | Operand::Parameter | Operand::Computed)"}],

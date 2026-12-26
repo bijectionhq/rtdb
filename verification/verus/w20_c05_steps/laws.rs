@@ -24,6 +24,19 @@ fn every_reported_answer_gets_one_work_receipt(queries: usize, answers: usize, w
     assert(whole ==> work == answers && answers == queries);
 }
 
+fn an_order_key_is_found_again_behind_the_partition(partition: usize, index: usize) {
+    if let Some(position) = partition.checked_add(index) {
+        let slot = physical_step::order_slot(position, partition);
+        assert(slot == Some(index));
+    }
+}
+
+fn a_new_segment_lies_outside_its_own_red_zone() {
+    let (reserve, segment) = physical_step::stack_growth();
+    assert(0 < reserve < segment);
+    assert(segment - reserve == 15 * reserve);
+}
+
 fn replay_cannot_evaluate_a_temporal_bound(stored: bool, plain: bool, predicates: usize, valid: bool, system: bool) {
     let eligible = physical_step::scan_candidate(stored, plain, predicates);
     let source = if eligible {
