@@ -210,8 +210,26 @@ impl FamilyState {
         while retired.len() < limit {
             let Some((id, pending, _)) = self.families.due_reservation(LocalClock::External(lower), |_, _| None)
                 else { break };
+            let claim = pending
+                .key
+                .map(|key| {
+                    let source = self.families.fork_source(id).ok_or_else(|| invalid("missing fork source"))?;
+                    Ok::<_, io::Error>(rtdb_history::fence_evidence::ForkClaim {
+                        key,
+                        feed_key: self.families.feed_key(id),
+                        source: rtdb_history::fence_evidence::ForkSource {
+                            parent: source.database,
+                            filtered: self.families.filter_digest(id).is_some(),
+                            cut: rtdb_value::coord::TerminalCut {
+                                position: source.position,
+                                time_micros: source.time.map(|t| t.0),
+                            },
+                        },
+                    })
+                })
+                .transpose()?;
             let child = self.members.get_mut(&id).ok_or_else(|| invalid("missing reserved child"))?;
-            let result = self.families.expire_fork(id, pending.key, ForkReservation::Born(child), lower).map_err(io::Error::other)?;
+            let result = self.families.expire_fork(id, claim, ForkReservation::Born(child), lower).map_err(io::Error::other)?;
             require!(matches!(result, Discard::Closed(closed) if closed.birth.is_some()), "reservation changed during maintenance");
             self.members.remove(&id);
             retired.push(id);
