@@ -107,6 +107,39 @@ pub(super) fn overdue(since: Option<u64>, now: u64, limit: u64) -> bool {
     }
 }
 
+/// How the listener must handle its timer after recording progress.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Alarm {
+    Cancel,
+    Expire,
+    Arm(u64),
+}
+
+/// Only a pending wait before its deadline needs a timer. Deduct time already spent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Cancel) <==> (since is None),
+        (out is Expire) <==> late(since, now, limit),
+        out matches Alarm::Arm(spent) ==> match since {
+            Some(start) => if now < start { spent == 0 } else { spent + start == now && spent < limit },
+            None => false,
+        },
+))]
+pub(super) fn alarm(since: Option<u64>, now: u64, limit: u64) -> Alarm {
+    match since {
+        None => Alarm::Cancel,
+        Some(start) => {
+            if overdue(since, now, limit) {
+                Alarm::Expire
+            } else {
+                Alarm::Arm(elapsed(start, now))
+            }
+        }
+    }
+}
+
 /// An unrestricted listener needs no ALPN. Otherwise one configured protocol must match byte for byte.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> allowed@.len() == 0 || match negotiated {

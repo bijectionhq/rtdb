@@ -22,7 +22,8 @@
     "proof::listen_step::clock_nanos": "rust/crates/net/src/listen/listen_step.rs",
     "proof::laws::alarm_budget": "verification/verus/listen_step/laws.rs",
     "proof::listen_step::capacity": "rust/crates/net/src/listen/listen_step.rs",
-    "proof::listen_step::elapsed": "rust/crates/net/src/listen/listen_step.rs"
+    "proof::listen_step::elapsed": "rust/crates/net/src/listen/listen_step.rs",
+    "proof::listen_step::alarm": "rust/crates/net/src/listen/listen_step.rs"
   },
   "controls": {
     "missing_negotiated_protocol": {
@@ -208,6 +209,40 @@
         {
           "file": "rust/crates/net/src/listen/listen_step.rs",
           "function": "elapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pending_wait_restarted": {
+      "defect": "The timer is armed with the full budget on a later poll.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "Alarm::Arm(elapsed(start, now))",
+          "replace": "Alarm::Arm(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "function": "alarm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "finished_wait_expires": {
+      "defect": "A peer is timed out after it made progress.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "None => Alarm::Cancel,",
+          "replace": "None => Alarm::Expire,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "function": "alarm",
           "category": "postcondition not satisfied"
         }
       ]
