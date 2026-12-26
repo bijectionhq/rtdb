@@ -2058,7 +2058,7 @@ rust/crates/format/src/ordered_atom_step.rs	rust/crates/format	kernel+test	7	5	0
 rust/crates/format/src/ordered_index_key.rs	rust/crates/format	kernel+test	18	0	0	1	0	5	0	3	9	0	0	0	-
 rust/crates/format/src/ordered_index_key/family.rs	rust/crates/format	kernel	3	2	0	0	0	0	0	0	0	1	2	0	sql_key_order;w19_c14_steps;w20_c16_steps
 rust/crates/format/src/ordered_index_key_step.rs	rust/crates/format	kernel	8	7	1	0	0	0	0	0	0	0	8	0	w19_c14_steps;w20_c16_steps
-rust/crates/format/src/packed_bits.rs	rust/crates/format	kernel+test	13	10	0	0	0	0	0	0	3	0	10	0	arrow_allocation;arrow_slice_rules;column_values;packed_bits
+rust/crates/format/src/packed_bits.rs	rust/crates/format	kernel+test	13	10	0	0	0	0	0	0	3	0	10	0	arrow_allocation;arrow_slice_rules;column_values;packed_bits;w23_c07_steps
 rust/crates/format/src/packed_cells.rs	rust/crates/format	kernel+test	14	12	0	0	0	0	0	0	2	0	12	0	column_values;packed_cells
 rust/crates/format/src/page_bounds.rs	rust/crates/format	kernel+test	12	6	1	0	0	0	0	0	5	0	7	0	page_bounds
 rust/crates/format/src/page_directory.rs	rust/crates/format	kernel+test	45	0	0	5	0	1	0	30	9	0	0	0	-
@@ -2132,9 +2132,9 @@ rust/crates/format/src/timeseries/retraction_frame.rs	rust/crates/format	kernel+
 rust/crates/format/src/timeseries/row_masks.rs	rust/crates/format	kernel+test	11	5	1	0	0	0	0	0	4	1	6	0	retraction_cut
 rust/crates/format/src/timeseries/series_step.rs	rust/crates/format	kernel	14	13	0	0	0	0	0	0	0	1	13	0	w9_ffcb_steps
 rust/crates/format/src/timeseries/value_tag.rs	rust/crates/format	kernel	3	2	0	0	0	0	0	0	0	1	2	0	column_values;ts_value_tag
-rust/crates/format/src/trie/bloom.rs	rust/crates/format	kernel+test	12	0	0	4	0	0	0	3	5	0	0	0	-
-rust/crates/format/src/trie/filter_frame.rs	rust/crates/format	kernel	4	3	0	0	0	0	0	0	0	1	3	0	packed_bits
-rust/crates/format/src/trie/filter_step.rs	rust/crates/format	kernel	8	8	0	0	0	0	0	0	0	0	8	0	packed_bits
+rust/crates/format/src/trie/bloom.rs	rust/crates/format	kernel+test	13	0	0	5	0	0	0	2	6	0	0	0	-
+rust/crates/format/src/trie/filter_frame.rs	rust/crates/format	kernel	5	4	0	0	0	0	0	0	0	1	4	0	packed_bits;w23_c07_steps
+rust/crates/format/src/trie/filter_step.rs	rust/crates/format	kernel	8	8	0	0	0	0	0	0	0	0	8	0	packed_bits;w23_c07_steps
 rust/crates/format/src/trie/insert_step.rs	rust/crates/format	kernel	6	1	4	0	0	0	0	0	0	1	5	0	trie_insert
 rust/crates/format/src/trie/leaf_find_step.rs	rust/crates/format	kernel+test	3	1	1	0	0	0	0	0	1	0	2	0	trie_leaf_merge
 rust/crates/format/src/trie/leaf_merge_step.rs	rust/crates/format	kernel+test	4	1	1	0	0	0	0	0	2	0	2	0	trie_leaf_merge

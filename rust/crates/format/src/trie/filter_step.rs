@@ -120,7 +120,7 @@ pub proof fn same_filter(before: PackedBits, after: PackedBits, low: u64, high: 
     out.0 == spec_u64_from_le_bytes(id@.take(8)),
     out.1 == spec_u64_from_le_bytes(id@.skip(8)),
 ))]
-fn halves(id: &[u8; 16]) -> (u64, u64) {
+pub(super) fn halves(id: &[u8; 16]) -> (u64, u64) {
     let low = [id[0], id[1], id[2], id[3], id[4], id[5], id[6], id[7]];
     let high = [id[8], id[9], id[10], id[11], id[12], id[13], id[14], id[15]];
     #[cfg(verus_keep_ghost)]

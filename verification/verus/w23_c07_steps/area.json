@@ -13,13 +13,32 @@
   ],
   "required_functions": {
     "proof::claims_step::may_claim": "rust/crates/cell-due/src/due_runner/claims/claims_step.rs",
-    "proof::bloom_step::split": "rust/crates/format/src/trie/bloom/bloom_step.rs",
-    "proof::bloom_step::places": "rust/crates/format/src/trie/bloom/bloom_step.rs",
-    "proof::bloom_step::stated_bits": "rust/crates/format/src/trie/bloom/bloom_step.rs",
+    "proof::filter_step::halves": "rust/crates/format/src/trie/filter_step.rs",
+    "proof::filter_step::place": "rust/crates/format/src/trie/filter_step.rs",
+    "proof::filter_frame::bits_for": "rust/crates/format/src/trie/filter_frame.rs",
+    "proof::filter_frame::stated_bits": "rust/crates/format/src/trie/filter_frame.rs",
+    "proof::filter_frame::write_filter": "rust/crates/format/src/trie/filter_frame.rs",
+    "proof::laws::halves_of_a_stored_iid": "verification/verus/w23_c07_steps/laws.rs",
+    "proof::laws::allocated_and_stated_bits_agree": "verification/verus/w23_c07_steps/laws.rs",
     "proof::laws::halves_tell_every_number_apart": "verification/verus/w23_c07_steps/laws.rs",
     "proof::laws::any_two_halves_are_of_a_number": "verification/verus/w23_c07_steps/laws.rs"
   },
   "controls": {
+    "repeats_the_low_word": {
+      "defect": "The stored high IID word is ignored.",
+      "mutate": [{"file":"rust/crates/format/src/trie/filter_step.rs","find":"(u64::from_le_bytes(low), u64::from_le_bytes(high))","replace":"(u64::from_le_bytes(low), u64::from_le_bytes(low))"}],
+      "expect": [{"file":"rust/crates/format/src/trie/filter_step.rs","function":"halves","category":"postcondition not satisfied"}]
+    },
+    "probe_past_last_bit": {
+      "defect": "A probe lands just past the last bit.",
+      "mutate": [{"file":"rust/crates/format/src/trie/filter_step.rs","find":"(hash % (size as u64)) as usize","replace":"size"}],
+      "expect": [{"file":"rust/crates/format/src/trie/filter_step.rs","function":"place","category":"postcondition not satisfied"}]
+    },
+    "states_zero_bits": {
+      "defect": "A nonempty filter reports zero bits.",
+      "mutate": [{"file":"rust/crates/format/src/trie/filter_frame.rs","find":"{ marks.len() as u32 }","replace":"{ 0 }"}],
+      "expect": [{"file":"rust/crates/format/src/trie/filter_frame.rs","function":"stated_bits","category":"postcondition not satisfied"}]
+    },
     "w23_c07_claims_may_claim": {
       "defect": "Lets a node that drains claim another due item.",
       "mutate": [

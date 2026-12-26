@@ -184,6 +184,13 @@ pub fn read_filter(input: &[u8]) -> Result<PackedBits, Misread> {
     }
 }
 
+/// The count both the public size and the stored header report.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires marks.size() <= MAX_BITS,
+    ensures out == marks.size(),
+))]
+pub(super) fn stated_bits(marks: &PackedBits) -> u32 { marks.len() as u32 }
+
 /// The stored form of `marks`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires marks.well(), marks.size() <= MAX_BITS,
@@ -194,7 +201,7 @@ pub fn write_filter(marks: &PackedBits) -> Vec<u8> {
     #[cfg(verus_keep_ghost)]
     proof! { marks.its_words_are_the_one_form(); }
     let mut out = Vec::with_capacity(4 + 8 * words.len());
-    field::put_u32(&mut out, marks.len() as u32);
+    field::put_u32(&mut out, stated_bits(marks));
     let mut at = 0usize;
     #[cfg(verus_keep_ghost)]
     proof! { assert(out@ =~= stored(marks.size() as u32, words@.take(0))); }

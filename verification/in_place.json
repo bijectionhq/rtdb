@@ -37231,6 +37231,7 @@
         "rtdb_format::timeseries::value_tag::read_tag": "rust/crates/format/src/timeseries/value_tag.rs",
         "rtdb_format::timeseries::value_tag::tag_of": "rust/crates/format/src/timeseries/value_tag.rs",
         "rtdb_format::trie::filter_frame::bits_for": "rust/crates/format/src/trie/filter_frame.rs",
+        "rtdb_format::trie::filter_frame::stated_bits": "rust/crates/format/src/trie/filter_frame.rs",
         "rtdb_format::trie::filter_frame::laid_out_length": "rust/crates/format/src/trie/filter_frame.rs",
         "rtdb_format::trie::filter_frame::one_more_word": "rust/crates/format/src/trie/filter_frame.rs",
         "rtdb_format::trie::filter_frame::read_filter": "rust/crates/format/src/trie/filter_frame.rs",
@@ -37864,6 +37865,13 @@
           "file": "rust/crates/format/src/trie/filter_step.rs",
           "find": "    admits_entry(marks, low, high)",
           "replace": "    admits_entry(marks, low, low)"
+        },
+        "iid_states_the_word_count": {
+          "function": "rtdb_format::trie::filter_frame::stated_bits",
+          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "find": "{ marks.len() as u32 }",
+          "replace": "{ (marks.len() / 64) as u32 }",
+          "defect": "Reports the number of complete words as the number of bits."
         },
         "iid_reverses_words": {
           "function": "rtdb_format::trie::filter_step::halves",

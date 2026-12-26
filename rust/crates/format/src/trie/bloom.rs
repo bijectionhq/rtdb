@@ -1,6 +1,6 @@
 use rtdb_value::{error::Result, id::Iid};
 
-use super::{filter_frame::{Misread, bits_for, read_filter, write_filter}, filter_step::{admits_iid, mark_iid}};
+use super::{filter_frame::{Misread, bits_for, read_filter, stated_bits, write_filter}, filter_step::{admits_iid, mark_iid}};
 use crate::packed_bits::PackedBits;
 
 /// An IID membership filter over one page. It never denies an IID that was inserted (`filter_step`). It has at least one bit.
@@ -16,7 +16,7 @@ impl Bloom {
     }
 
     /// At most `MAX_BITS`.
-    pub fn bits(&self) -> u32 { self.marks.len() as u32 }
+    pub fn bits(&self) -> u32 { stated_bits(&self.marks) }
 
     pub fn insert(&mut self, iid: &Iid) {
         mark_iid(&mut self.marks, &iid.0);
@@ -54,6 +54,16 @@ mod tests {
         bytes[..8].copy_from_slice(&scattered.to_le_bytes());
         bytes[8..].copy_from_slice(&seed.to_le_bytes());
         Iid(bytes)
+    }
+
+    #[test]
+    fn reported_size_is_the_stored_header_at_both_capacity_limits() {
+        for entries in [0, usize::MAX] {
+            let filter = Bloom::with_capacity(entries);
+            let bytes = filter.to_bytes();
+            assert!(bytes.starts_with(&filter.bits().to_le_bytes()));
+            assert_eq!(Bloom::from_bytes(&bytes).unwrap().bits(), bits_for(entries));
+        }
     }
 
     #[test]
