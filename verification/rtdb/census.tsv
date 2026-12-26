@@ -2986,7 +2986,7 @@ rust/crates/plan/src/apply_push.rs	rust/crates/plan	kernel+test	4	0	1	0	0	0	0	0	
 rust/crates/plan/src/apply_shapes.rs	rust/crates/plan	kernel	13	6	2	0	0	0	0	0	0	5	8	0	apply_shapes
 rust/crates/plan/src/backfill.rs	rust/crates/plan	kernel+test	33	0	0	3	0	16	0	0	14	0	0	0	-
 rust/crates/plan/src/backfill_span.rs	rust/crates/plan	kernel	4	4	0	0	0	0	0	0	0	0	4	0	backfill_span
-rust/crates/plan/src/bound_reach.rs	rust/crates/plan	kernel+test	8	4	0	0	0	0	0	0	3	1	4	0	bound_reach
+rust/crates/plan/src/bound_reach.rs	rust/crates/plan	kernel+test	10	5	0	0	0	0	0	0	4	1	5	0	bound_reach
 rust/crates/plan/src/can_fail.rs	rust/crates/plan	kernel+test	43	0	0	3	0	0	0	29	10	1	0	0	-
 rust/crates/plan/src/can_fail_step.rs	rust/crates/plan	kernel	16	15	0	0	0	0	0	0	0	1	15	0	w16_c09_steps
 rust/crates/plan/src/catalog.rs	rust/crates/plan	kernel+test	111	0	0	16	0	0	0	86	2	7	0	0	-

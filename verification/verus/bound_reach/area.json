@@ -11,6 +11,7 @@
     "proof::bound_reach::beneath": "rust/crates/plan/src/bound_reach.rs",
     "proof::laws::a_page_reads_no_later_row": "verification/verus/bound_reach/laws.rs",
     "proof::laws::a_filter_wants_every_row": "verification/verus/bound_reach/laws.rs",
+    "proof::bound_reach::row_count": "rust/crates/plan/src/bound_reach.rs",
     "proof::bound_reach::literal_rows": "rust/crates/plan/src/bound_reach.rs",
     "proof::bound_reach::scan_rows": "rust/crates/plan/src/bound_reach.rs"
   },
@@ -96,6 +97,40 @@
         {
           "file": "verification/verus/bound_reach/laws.rs",
           "function": "a_filter_wants_every_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "negative_count_clamped_to_zero": {
+      "defect": "A negative page operand is resolved to zero and the index stops early.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "if count < 0 || count > usize::MAX as i128",
+          "replace": "if count < 0 { Some(0) } else if count > usize::MAX as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "function": "row_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maximum_count_refused": {
+      "defect": "An exact machine-width maximum is rejected even when the other operand is zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "if count < 0 || count > usize::MAX as i128",
+          "replace": "if count < 0 || count >= usize::MAX as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "function": "row_count",
           "category": "postcondition not satisfied"
         }
       ]

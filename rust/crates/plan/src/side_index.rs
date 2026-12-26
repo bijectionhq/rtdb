@@ -97,7 +97,7 @@ pub fn attach_claims(
 
 fn literal_top_k(offset: Option<&Expr>, fetch: Option<&Expr>) -> Option<usize> {
     let rows = |expr: &Expr| match expr {
-        Expr::Literal(value) => usize::try_from(rtdb_value::numeric::integer(value)?).ok(),
+        Expr::Literal(value) => rtdb_value::numeric::integer(value),
         _ => None,
     };
     literal_rows(offset.map(rows), fetch.and_then(rows))

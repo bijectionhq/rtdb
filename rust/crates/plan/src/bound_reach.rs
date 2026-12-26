@@ -57,22 +57,39 @@ pub fn beneath(step: Step, wanted: Option<usize>) -> Option<usize> {
     }
 }
 
-/// An omitted offset starts at zero. An unresolved offset cannot bound a scan.
+/// A signed or unsigned SQL integer bounds a page only if it fits without truncation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Some <==> (fetch is Some && (offset is None || (offset->0) is Some)
+        out is Some <==> (0 <= count && count <= usize::MAX),
+        out matches Some(rows) ==> rows == count,
+))]
+fn row_count(count: i128) -> Option<usize> {
+    if count < 0 || count > usize::MAX as i128 { None } else { Some(count as usize) }
+}
+
+/// An omitted offset starts at zero.
+/// An unresolved offset cannot bound a scan.
+/// Check both operands before adding so a negative one cannot cancel an oversized one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (fetch is Some && 0 <= fetch->0
+            && (offset is None || ((offset->0) is Some && 0 <= (offset->0)->0))
             && (if offset is None { 0int } else { (offset->0)->0 as int }) + fetch->0 <= usize::MAX),
         out is Some ==> out->0 == (if offset is None { 0int } else { (offset->0)->0 as int }) + fetch->0,
 ))]
-pub fn literal_rows(offset: Option<Option<usize>>, fetch: Option<usize>) -> Option<usize> {
+pub fn literal_rows(offset: Option<Option<i128>>, fetch: Option<i128>) -> Option<usize> {
     let start = match offset {
         None => 0,
         Some(None) => return None,
         Some(Some(rows)) => rows,
     };
-    match fetch {
-        None => None,
-        Some(count) => rows_wanted(start, count),
+    let count = match fetch {
+        None => return None,
+        Some(count) => count,
+    };
+    match (row_count(start), row_count(count)) {
+        (Some(skip), Some(take)) => rows_wanted(skip, take),
+        _ => None,
     }
 }
 
@@ -94,11 +111,22 @@ mod tests {
     }
 
     #[test]
+    fn signed_page_operands_must_fit_individually() {
+        let max = usize::MAX as i128;
+        assert_eq!(literal_rows(Some(Some(-1)), Some(max + 1)), None);
+        assert_eq!(literal_rows(Some(Some(max + 1)), Some(-1)), None);
+        assert_eq!(literal_rows(Some(Some(0)), Some(max)), Some(usize::MAX));
+        assert_eq!(literal_rows(Some(Some(max)), Some(0)), Some(usize::MAX));
+        assert_eq!(literal_rows(None, Some(i128::MAX)), None);
+        assert_eq!(literal_rows(Some(Some(i128::MIN)), Some(0)), None);
+    }
+
+    #[test]
     fn only_a_resolved_page_and_an_unrestricted_scan_bound_the_index() {
         assert_eq!(literal_rows(None, Some(4)), Some(4));
         assert_eq!(literal_rows(Some(None), Some(4)), None);
         assert_eq!(literal_rows(Some(Some(5)), None), None);
-        assert_eq!(literal_rows(Some(Some(usize::MAX)), Some(1)), None);
+        assert_eq!(literal_rows(Some(Some(usize::MAX as i128)), Some(1)), None);
         let wanted = literal_rows(Some(Some(5)), Some(4));
         assert_eq!(scan_rows(0, false, wanted), Some(9));
         assert_eq!(scan_rows(0, true, wanted), None);
