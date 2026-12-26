@@ -52132,6 +52132,9 @@
         "rtdb_query_operators::expressions::expressions_step::slot_bytes": "rust/crates/query-operators/src/expressions/expressions_step.rs",
         "rtdb_query_operators::expressions::expressions_step::stage_span": "rust/crates/query-operators/src/expressions/expressions_step.rs",
         "rtdb_query_operators::expressions::expressions_step::window_end": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+        "rtdb_query_operators::flat_keys::cell::KeyCell::hash": "rust/crates/query-operators/src/flat_keys/cell.rs",
+        "rtdb_query_operators::flat_keys::cell::place_word": "rust/crates/query-operators/src/flat_keys/cell.rs",
+        "rtdb_query_operators::flat_keys::cell::plain_layout": "rust/crates/query-operators/src/flat_keys/cell.rs",
         "rtdb_query_operators::flat_scan::integers_against": "rust/crates/query-operators/src/flat_scan.rs",
         "rtdb_query_operators::flat_scan::integers_beside": "rust/crates/query-operators/src/flat_scan.rs",
         "rtdb_query_operators::flat_scan::packed_against": "rust/crates/query-operators/src/flat_scan.rs",
@@ -52873,6 +52876,24 @@
           "file": "rust/crates/query-operators/src/slot_table.rs",
           "find": "    hash ^ (hash >> 33)",
           "replace": "    hash"
+        },
+        "flat_null_hashes_as_false": {
+          "function": "rtdb_query_operators::flat_keys::cell::KeyCell::hash",
+          "file": "rust/crates/query-operators/src/flat_keys/cell.rs",
+          "find": "Self::Null => 0x9e37_79b9_7f4a_7c15,",
+          "replace": "Self::Null => 0x1319_8a2e_0370_7344,"
+        },
+        "flat_place_uses_zero": {
+          "function": "rtdb_query_operators::flat_keys::cell::place_word",
+          "file": "rust/crates/query-operators/src/flat_keys/cell.rs",
+          "find": "Some((number as u32) + 1)",
+          "replace": "Some(number as u32)"
+        },
+        "flat_discards_metadata": {
+          "function": "rtdb_query_operators::flat_keys::cell::plain_layout",
+          "file": "rust/crates/query-operators/src/flat_keys/cell.rs",
+          "find": "    rows == expected && same_type && metadata == 0",
+          "replace": "    rows == expected && same_type"
         },
         "replay_drops_header": {
           "function": "rtdb_query_operators::batch_shape::retain_page",

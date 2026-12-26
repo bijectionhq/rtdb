@@ -1,6 +1,7 @@
 {
   "summary": "The hash table behind GROUP BY and equi-joins over flat keys: a search answers with a stored cell that its owner accepts, or it proves that no cell under the hash is accepted, and growth keeps every cell. A cell is stored only where the slot is still free: the code asks again when it stores, so a second search between the two costs a refusal and no key. That the vacancy came from this table since it last grew stays a premise.",
   "caller_sources": [
+    "rust/crates/query-operators/src/flat_keys.rs",
     "rust/crates/query-operators/src/group_table.rs",
     "rust/crates/query-operators/src/join_storage.rs",
     "rust/crates/query-operators/src/vectorized_join.rs"
@@ -9,6 +10,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::cell::KeyCell::hash": "rust/crates/query-operators/src/flat_keys/cell.rs",
+    "proof::cell::place_word": "rust/crates/query-operators/src/flat_keys/cell.rs",
+    "proof::cell::plain_layout": "rust/crates/query-operators/src/flat_keys/cell.rs",
+    "proof::laws::equal_cells_share_a_hash": "verification/verus/slot_table/laws.rs",
     "proof::slot_table::counted": "rust/crates/query-operators/src/slot_table.rs",
     "proof::slot_table::counted_one_more": "rust/crates/query-operators/src/slot_table.rs",
     "proof::slot_table::counted_none": "rust/crates/query-operators/src/slot_table.rs",
@@ -35,6 +40,45 @@
     "proof::slot_table::Vacancy::hash": "rust/crates/query-operators/src/slot_table.rs"
   },
   "controls": {
+    "flat_null_hashes_as_false": {
+      "defect": "Give a missing field the same group hash contribution as a false field.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/flat_keys/cell.rs",
+        "find": "Self::Null => 0x9e37_79b9_7f4a_7c15,",
+        "replace": "Self::Null => 0x1319_8a2e_0370_7344,"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/flat_keys/cell.rs",
+        "function": "hash",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "flat_place_uses_zero": {
+      "defect": "Store the first row as the reserved empty slot.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/flat_keys/cell.rs",
+        "find": "Some((number as u32) + 1)",
+        "replace": "Some(number as u32)"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/flat_keys/cell.rs",
+        "function": "place_word",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "flat_discards_metadata": {
+      "defect": "Read an extension column under its physical layout alone.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/flat_keys/cell.rs",
+        "find": "    rows == expected && same_type && metadata == 0",
+        "replace": "    rows == expected && same_type"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/flat_keys/cell.rs",
+        "function": "plain_layout",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "word_omits_final_mix": {
       "defect": "word omits final mix",
       "mutate": [

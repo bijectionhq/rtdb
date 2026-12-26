@@ -19,35 +19,16 @@ use rtdb_value::logical::{LogicalType, TimeUnit};
 pub(crate) use crate::key_kind::KeyKind;
 use crate::key_kind;
 use crate::reduction::without_nullability;
-use crate::slot_table::{bytes_hash, word_hash};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cell;
+pub(crate) use cell::KeyCell;
 
 impl KeyKind {
     pub(crate) fn of(logical: &LogicalType) -> Option<Self> {
         match without_nullability(logical) {
             LogicalType::Scalar(scalar) => key_kind::of_type(scalar),
             _ => None,
-        }
-    }
-}
-
-/// One key cell.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum KeyCell<'a> {
-    Null,
-    I64(i64),
-    Bool(bool),
-    Bytes(&'a [u8]),
-}
-
-impl KeyCell<'_> {
-    #[inline]
-    pub(crate) fn hash(self) -> u64 {
-        match self {
-            Self::Null => 0x9e37_79b9_7f4a_7c15,
-            Self::I64(value) => word_hash(value as u64),
-            Self::Bool(false) => 0x1319_8a2e_0370_7344,
-            Self::Bool(true) => 0x243f_6a88_85a3_08d3,
-            Self::Bytes(bytes) => bytes_hash(bytes),
         }
     }
 }
@@ -60,7 +41,7 @@ impl Place {
     /// `None` for a number that does not fit.
     #[inline]
     pub(crate) fn new(number: usize) -> Option<Self> {
-        u32::try_from(number).ok()?.checked_add(1).and_then(NonZeroU32::new).map(Self)
+        cell::place_word(number).and_then(NonZeroU32::new).map(Self)
     }
 
     #[inline]
@@ -133,7 +114,9 @@ fn integers<T: ArrowPrimitiveType<Native = i64>>(array: &dyn Array) -> Option<Ke
 /// The array of a column that is `len` flat cells of its declared type, and its logical type.
 pub(crate) fn flat(column: &Column, len: usize) -> Option<(&dyn Array, Option<&LogicalType>)> {
     let Column::Arrow { array, field, logical } = column else { return None };
-    if array.len() != len || array.data_type() != field.data_type() || !field.metadata().is_empty() { return None; }
+    if !cell::plain_layout(array.len(), len, array.data_type() == field.data_type(), field.metadata().len()) {
+        return None;
+    }
     let logical = logical.as_ref();
     if logical.is_some_and(|logical| matches!(without_nullability(logical), LogicalType::Nothing)) { return None; }
     Some((array.as_ref(), logical))
@@ -143,4 +126,31 @@ pub(crate) fn flat(column: &Column, len: usize) -> Option<(&dyn Array, Option<&L
 pub(crate) fn words<T: ArrowPrimitiveType>(array: &dyn Array) -> Option<(&[T::Native], Option<&NullBuffer>)> {
     let array = array.as_any().downcast_ref::<PrimitiveArray<T>>()?;
     Some((array.values(), array.nulls().filter(|nulls| nulls.null_count() > 0)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn occupied_places_round_trip_without_using_the_empty_word() {
+        for number in [0, 1, u32::MAX as usize - 1] {
+            assert_eq!(Place::new(number).map(Place::number), Some(number));
+        }
+        assert_eq!(Place::new(u32::MAX as usize), None);
+        assert_eq!(Place::new(usize::MAX), None);
+    }
+
+    #[test]
+    fn flat_cells_hash_by_value_and_need_an_unambiguous_layout() {
+        let held = b"key".to_vec();
+        assert_eq!(KeyCell::Bytes(&held).hash(), KeyCell::Bytes(b"key").hash());
+        assert_ne!(KeyCell::Null.hash(), KeyCell::Bool(false).hash());
+        assert_ne!(KeyCell::Bool(false).hash(), KeyCell::Bool(true).hash());
+        assert_eq!(KeyCell::I64(-1).hash(), crate::slot_table::word_hash(u64::MAX));
+        assert!(cell::plain_layout(0, 0, true, 0));
+        assert!(!cell::plain_layout(1, 2, true, 0));
+        assert!(!cell::plain_layout(1, 1, false, 0));
+        assert!(!cell::plain_layout(1, 1, true, 1));
+    }
 }

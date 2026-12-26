@@ -1,9 +1,24 @@
 //! What an owner of keys gets from a table of its cells.
 
+use crate::cell::{KeyCell, cell_hash};
 use crate::slot_table::SlotTable;
 use vstd::prelude::*;
 
 verus! {
+
+/// Grouping compares bytes by content even when the two pages have different storage.
+proof fn equal_cells_share_a_hash(left: KeyCell<'_>, right: KeyCell<'_>)
+    requires
+        match (left, right) {
+            (KeyCell::Null, KeyCell::Null) => true,
+            (KeyCell::I64(a), KeyCell::I64(b)) => a == b,
+            (KeyCell::Bool(a), KeyCell::Bool(b)) => a == b,
+            (KeyCell::Bytes(a), KeyCell::Bytes(b)) => a@ == b@,
+            _ => false,
+        },
+    ensures cell_hash(left) == cell_hash(right),
+{
+}
 
 /// A search for a stored cell ends at it, though the walk may meet cells of other hashes.
 fn a_stored_cell_is_found(table: &SlotTable<u64>, of: Ghost<spec_fn(u64) -> u32>, hash: u32, cell: u64) -> (found: Option<u64>)
