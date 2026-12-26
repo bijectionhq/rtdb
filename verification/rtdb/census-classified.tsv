@@ -15555,6 +15555,9 @@ rust/crates/format/src/trie/metadata.rs	select_point_pages	shell	keeps the pages
 rust/crates/format/src/trie/metadata.rs	summarize	shell	joins the bounds of each header
 rust/crates/format/src/trie/metadata.rs	summarize_derived	shell	join_summary of summary_step joins each input
 rust/crates/format/src/trie/metadata.rs	try_summarize	shell	joins the bounds of each header until one fails
+rust/crates/format/src/trie/published.rs	from	shell	Both From implementations project publication fields into prost, forwarding versioned objects to version::write and placing terminal allocation bytes and ETag in the terminal message.
+rust/crates/format/src/trie/published.rs	physical_version	shell	Lends optional prost fields to version::read and clones the admitted identity and its namespace attributes.
+rust/crates/format/src/trie/published.rs	record_format	shell	Maps each DataFormat variant to the identically named prost encoding.
 rust/crates/format/src/vector_index_spec.rs	decode	shell	maps the two read_checked failures to catalog diagnostics and converts the admitted recall bits to binary64
 rust/crates/format/src/vector_index_spec.rs	encode	shell	passes dimensions, method and binary64 bits to write_checked and reports a refused declaration
 rust/crates/format/src/zone_map.rs	arrow_cell_as_label_bytes	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary

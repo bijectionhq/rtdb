@@ -1,10 +1,18 @@
-//! What the steps of the six production callers give together.
+//! What the steps of the production callers give together.
 
 use crate::{control_members_step, metadata_step, paged_step, scalar_list_step, turns_step, unnest_step};
 use crate::turns_step::{TicketCheck, TicketHistory, TicketStatus};
 use vstd::prelude::*;
 
 verus! {
+
+/// Each published version returns exactly its bucket, encoded object key and provider version.
+fn published_version_round_trip<T, E>(bucket: T, key: T, version: T) -> (out: Option<(T, T, T)>)
+    ensures out == Some((bucket, key, version)),
+{
+    let stored = crate::version::write::<T, E>(bucket, key, version);
+    crate::version::read(stored)
+}
 
 /// A caller that names a seat neither writes nor removes a record of a data pool.
 proof fn a_seat_touches_no_record<T>()

@@ -3,6 +3,9 @@
 use super::proto;
 use crate::DataFormat;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod version;
+
 impl proto::TrieMetadata {
     pub fn record_format(&mut self, format: DataFormat) {
         use proto::trie_metadata::Encoding;
@@ -16,8 +19,8 @@ impl proto::TrieMetadata {
 impl From<rtdb_value::position::PhysicalObjectVersion> for proto::PublishedObjectVersion {
     fn from(object: rtdb_value::position::PhysicalObjectVersion) -> Self {
         let rtdb_value::position::PhysicalObjectVersion { namespace, key, version } = object;
-        Self { bucket: Some(namespace.bucket), endpoint: namespace.endpoint, region: namespace.region,
-            key: Some(key), version: Some(version), terminal: None }
+        let version::Fields { bucket, key, version, terminal } = version::write(namespace.bucket, key, version);
+        Self { bucket, endpoint: namespace.endpoint, region: namespace.region, key, version, terminal }
     }
 }
 
@@ -38,12 +41,39 @@ impl From<rtdb_value::position::PhysicalObjectPublication> for proto::PublishedO
 
 impl proto::PublishedObjectVersion {
     pub fn physical_version(&self) -> Option<rtdb_value::position::PhysicalObjectVersion> {
-        if self.terminal.is_some() { return None; }
+        let (bucket, key, version) = version::read(version::Fields {
+            bucket: self.bucket.as_ref(), key: self.key.as_ref(),
+            version: self.version.as_ref(), terminal: self.terminal.as_ref(),
+        })?;
         Some(rtdb_value::position::PhysicalObjectVersion {
             namespace: rtdb_value::position::ObjectNamespace {
-                bucket: self.bucket.clone()?, endpoint: self.endpoint.clone(), region: self.region.clone(),
+                bucket: bucket.clone(), endpoint: self.endpoint.clone(), region: self.region.clone(),
             },
-            key: self.key.clone()?, version: self.version.clone()?,
+            key: key.clone(), version: version.clone(),
         })
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_physical_version_survives_the_wire_only_with_all_fields_and_no_terminal() {
+    use prost::Message;
+    use rtdb_value::position::{ObjectNamespace, PhysicalObjectVersion};
+    use proto::PublishedObjectVersion;
+
+    let object = PhysicalObjectVersion {
+        namespace: ObjectNamespace { bucket: "b".into(), endpoint: Some("host".into()), region: None },
+        key: "a%2Fb".into(), version: "v".into(),
+    };
+    let bytes = PublishedObjectVersion::from(object.clone()).encode_to_vec();
+    let stored = PublishedObjectVersion::decode(bytes.as_slice()).unwrap();
+    assert_eq!(stored.physical_version(), Some(object));
+    for incomplete in [
+        PublishedObjectVersion { bucket: None, ..stored.clone() },
+        PublishedObjectVersion { key: None, ..stored.clone() },
+        PublishedObjectVersion { version: None, ..stored.clone() },
+        PublishedObjectVersion { terminal: Some(proto::TerminalPublication::default()), ..stored },
+    ] {
+        assert_eq!(incomplete.physical_version(), None);
     }
 }

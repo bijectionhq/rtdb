@@ -37915,6 +37915,8 @@
         "rtdb_format::trie::partition_step::base4_bucket": "rust/crates/format/src/trie/partition_step.rs",
         "rtdb_format::trie::partition_step::compare_base4_path": "rust/crates/format/src/trie/partition_step.rs",
         "rtdb_format::trie::partition_step::group_base4_rows": "rust/crates/format/src/trie/partition_step.rs",
+        "rtdb_format::trie::published::version::read": "rust/crates/format/src/trie/published/version.rs",
+        "rtdb_format::trie::published::version::write": "rust/crates/format/src/trie/published/version.rs",
         "rtdb_format::trie::reach_step::a_shown_version_is_read": "rust/crates/format/src/trie/reach_step.rs",
         "rtdb_format::trie::reach_step::a_version_that_ends_a_match_is_read": "rust/crates/format/src/trie/reach_step.rs",
         "rtdb_format::trie::reach_step::all_known": "rust/crates/format/src/trie/reach_step.rs",
@@ -40473,6 +40475,18 @@
           "file": "rust/crates/format/src/ipc/flight_step.rs",
           "find": "    width != 0 && bytes % width == 0\n",
           "replace": "    width != 0\n"
+        },
+        "w20_c08_published_ambiguous": {
+          "function": "rtdb_format::trie::published::version::read",
+          "file": "rust/crates/format/src/trie/published/version.rs",
+          "find": "Some(version), None) => Some((bucket, key, version))",
+          "replace": "Some(version), _) => Some((bucket, key, version))"
+        },
+        "w20_c08_published_swapped": {
+          "function": "rtdb_format::trie::published::version::write",
+          "file": "rust/crates/format/src/trie/published/version.rs",
+          "find": "key: Some(key), version: Some(version)",
+          "replace": "key: Some(version), version: Some(key)"
         },
         "w20_c08_metadata_last_recency": {
           "function": "rtdb_format::trie::metadata::metadata_step::last_recency",
