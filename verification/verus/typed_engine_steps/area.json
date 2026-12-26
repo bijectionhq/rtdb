@@ -7,6 +7,7 @@
     "rust/crates/typed/src/read.rs",
     "rust/crates/typed-memory/src/memory.rs",
     "rust/crates/typed-memory/src/memory/epochs.rs",
+    "rust/crates/typed-memory/src/memory/points.rs",
     "rust/crates/typed-memory/src/memory/reads.rs",
     "rust/crates/typed-memory/src/memory/state.rs"
   ],
@@ -14,6 +15,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::memory_step::point_bucket": "rust/crates/typed-memory/src/memory/memory_step.rs",
+    "proof::memory_step::point_split_due": "rust/crates/typed-memory/src/memory/memory_step.rs",
+    "proof::laws::point_split_moves_one_slot": "verification/verus/typed_engine_steps/laws.rs",
+    "proof::laws::point_split_load_boundary": "verification/verus/typed_engine_steps/laws.rs",
     "proof::memory_step::epoch_arrival": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::memory_step::epoch_gates_erasure": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::laws::epoch_arrival_covers_live_instants": "verification/verus/typed_engine_steps/laws.rs",
@@ -118,6 +123,16 @@
     "proof::submit_step::valid_sweep_key_parts": "rust/crates/typed/src/submit/submit_step.rs"
   },
   "controls": {
+    "memory_point_opens_slot_too_soon": {
+      "defect": "The next slot routes beyond the live vector instead of to its low partner.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "if slot < count { slot } else { slot - half }", "replace": "if slot <= count { slot } else { slot - half }"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "point_bucket", "category": "postcondition not satisfied"}]
+    },
+    "memory_point_splits_at_capacity": {
+      "defect": "The index splits with exactly eight rows per bucket.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "    rows > count * 8", "replace": "    rows >= count * 8"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "point_split_due", "category": "postcondition not satisfied"}]
+    },
     "memory_epoch_arrival_at_expiry": {
       "defect": "A put whose expiry equals the first valid instant advances a value bucket.",
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "Some(deadline) => start < deadline,", "replace": "Some(deadline) => start <= deadline,"}],

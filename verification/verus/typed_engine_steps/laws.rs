@@ -11,6 +11,33 @@ use vstd::prelude::*;
 
 verus! {
 
+/// At a split only the newly opened slot moves, and it comes from the bucket being split.
+/// On a width change the old mask is the low half of this same slot range.
+pub fn point_split_moves_one_slot(slot: usize, count: usize, half: usize)
+    requires
+        half <= count < 2 * half,
+        count < usize::MAX,
+        slot < 2 * half,
+{
+    let before = crate::memory_step::point_bucket(slot, count, half);
+    let source = crate::memory_step::point_bucket(count, count, half);
+    let after = crate::memory_step::point_bucket(slot, count + 1, half);
+    assert(source < count);
+    if slot == count {
+        assert(before == source && after == count);
+    } else {
+        assert(before == after);
+    }
+}
+
+pub fn point_split_load_boundary(count: usize)
+    requires 8 * count < usize::MAX,
+{
+    let full = crate::memory_step::point_split_due(count * 8, count);
+    let over = crate::memory_step::point_split_due(count * 8 + 1, count);
+    assert(!full && over);
+}
+
 /// No visible instant escapes the arrival charge. Expiry at the start is already too late.
 pub fn epoch_arrival_covers_live_instants(start: i64, instant: i64, end: i64)
     requires start <= instant < end,

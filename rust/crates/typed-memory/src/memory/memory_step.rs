@@ -27,6 +27,28 @@ pub fn epoch_gates_erasure(legal_hold: bool, live_binding: Option<bool>) -> bool
     legal_hold || matches!(live_binding, Some(false))
 }
 
+/// The high half of the hash range is opened one bucket at a time.
+/// A slot still awaiting its split belongs to its low partner.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires half <= count,
+    ensures
+        slot < count ==> out == slot,
+        slot >= count ==> out as int + half as int == slot,
+        slot < 2 * half ==> out < count,
+))]
+pub fn point_bucket(slot: usize, count: usize, half: usize) -> usize {
+    if slot < count { slot } else { slot - half }
+}
+
+/// A full bucket budget admits the last row without splitting.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 8 * count <= usize::MAX,
+    ensures out == (8 * count < rows),
+))]
+pub fn point_split_due(rows: usize, count: usize) -> bool {
+    rows > count * 8
+}
+
 /// Access gate for `global_generations_at`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

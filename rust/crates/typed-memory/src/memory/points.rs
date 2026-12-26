@@ -1,6 +1,6 @@
 //! Linear hashing over copy-on-write SwissTables. A split touches one bucket,
 //! so retaining a cut never forces a copy of the complete point index.
-use super::EventList;
+use super::{EventList, memory_step};
 use std::{collections::HashMap, hash::{BuildHasher, RandomState}, sync::Arc};
 
 type Bucket = HashMap<Vec<u8>, EventList>;
@@ -16,7 +16,7 @@ impl Points {
         let count = self.buckets.len();
         let width = count.next_power_of_two();
         let slot = self.hash.hash_one(key) as usize & (width - 1);
-        if slot < count { slot } else { slot - width / 2 }
+        memory_step::point_bucket(slot, count, width / 2)
     }
 
     pub(super) fn get(&self, key: &[u8]) -> Option<(&Vec<u8>, &EventList)> {
@@ -26,9 +26,10 @@ impl Points {
     pub(super) fn insert(&mut self, key: Vec<u8>, events: EventList, rows: usize) {
         if self.buckets.is_empty() {
             self.buckets.push_back(Arc::default());
-        } else if rows > self.buckets.len() * 8 {
+        } else if memory_step::point_split_due(rows, self.buckets.len()) {
             let next = self.buckets.len();
-            let split = next - (next + 1).next_power_of_two() / 2;
+            // Route the newly opened slot through the old bucket count to find its former owner.
+            let split = memory_step::point_bucket(next, next, (next + 1).next_power_of_two() / 2);
             self.buckets.push_back(Arc::default());
             let mut low = Bucket::new();
             let mut high = Bucket::new();

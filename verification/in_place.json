@@ -64679,6 +64679,8 @@
         "rtdb_typed_memory::memory::memory_step::is_told_no_more": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::lane_within_selection": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::placement_admitted": "rust/crates/typed-memory/src/memory/memory_step.rs",
+        "rtdb_typed_memory::memory::memory_step::point_bucket": "rust/crates/typed-memory/src/memory/memory_step.rs",
+        "rtdb_typed_memory::memory::memory_step::point_split_due": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::publication_check": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::receipt_stays_comparable": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::receipt_undone_by_restore": "rust/crates/typed-memory/src/memory/memory_step.rs",
@@ -64857,6 +64859,18 @@
           "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
           "find": "    if unrestricted {\n        MaskedPutAction::ErasedClearBefore",
           "replace": "    if true {\n        MaskedPutAction::ErasedClearBefore"
+        },
+        "memory_point_opens_slot_too_soon": {
+          "function": "rtdb_typed_memory::memory::memory_step::point_bucket",
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "if slot < count { slot } else { slot - half }",
+          "replace": "if slot <= count { slot } else { slot - half }"
+        },
+        "memory_point_splits_at_capacity": {
+          "function": "rtdb_typed_memory::memory::memory_step::point_split_due",
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "    rows > count * 8",
+          "replace": "    rows >= count * 8"
         },
         "memory_points_index_rebuilds_existing": {
           "function": "rtdb_typed_memory::memory::memory_step::should_build_points_index",
