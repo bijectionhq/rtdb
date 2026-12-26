@@ -53,6 +53,8 @@ pub mod term;
 
 pub mod seek { pub use crate::term; }
 
+#[path = "../../../rust/crates/typed/src/filter/byte_match.rs"]
+pub mod byte_match;
 pub mod leaf;
 
 #[path = "../../../rust/crates/typed/src/query/tuple_expr/alike.rs"]

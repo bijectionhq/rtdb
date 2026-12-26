@@ -4144,13 +4144,14 @@ rust/crates/typed/src/fence/reseal.rs	rust/crates/typed	kernel+test	10	0	0	0	0	5
 rust/crates/typed/src/fence/spans.rs	rust/crates/typed	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	fence_mark
 rust/crates/typed/src/fence/tests.rs	rust/crates/typed	test	14	0	0	0	0	0	0	0	14	0	0	0	-
 rust/crates/typed/src/filter.rs	rust/crates/typed	kernel+test	119	0	0	9	0	0	0	79	23	8	0	0	-
+rust/crates/typed/src/filter/byte_match.rs	rust/crates/typed	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	filter_meaning
 rust/crates/typed/src/filter/cells.rs	rust/crates/typed	kernel	23	0	0	0	0	0	0	22	0	1	0	0	-
 rust/crates/typed/src/filter/cells/cells_step.rs	rust/crates/typed	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w17_c08_steps
 rust/crates/typed/src/filter/filter_step.rs	rust/crates/typed	kernel	23	17	0	0	0	0	0	0	0	6	17	0	typed_fold_core_steps
 rust/crates/typed/src/filter/instants.rs	rust/crates/typed	kernel+test	6	0	4	0	0	0	0	0	2	0	4	0	-
 rust/crates/typed/src/filter/kernels.rs	rust/crates/typed	kernel	10	9	1	0	0	0	0	0	0	0	10	0	filter_meaning
 rust/crates/typed/src/filter/kind.rs	rust/crates/typed	kernel	10	8	0	0	0	0	0	0	0	2	8	0	filter_meaning;query_names
-rust/crates/typed/src/filter/leaf.rs	rust/crates/typed	kernel	5	0	0	2	0	3	0	0	0	0	0	0	-
+rust/crates/typed/src/filter/leaf.rs	rust/crates/typed	kernel	3	0	0	2	0	1	0	0	0	0	0	0	-
 rust/crates/typed/src/filter/mask.rs	rust/crates/typed	kernel	3	0	3	0	0	0	0	0	0	0	3	0	-
 rust/crates/typed/src/filter/meaning.rs	rust/crates/typed	kernel	20	10	9	0	0	0	0	0	0	1	19	0	filter_meaning
 rust/crates/typed/src/filter/named.rs	rust/crates/typed	kernel+test	4	0	0	1	0	1	0	0	1	1	0	0	-

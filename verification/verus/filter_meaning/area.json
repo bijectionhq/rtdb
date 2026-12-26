@@ -17,6 +17,8 @@
     "--verify-module",
     "leaf",
     "--verify-module",
+    "byte_match",
+    "--verify-module",
     "value_order",
     "--verify-module",
     "kernels",
@@ -35,6 +37,8 @@
     "rust/crates/typed/src/query/tuple_expr.rs"
   ],
   "required_functions": {
+    "proof::byte_match::bytes_begin": "rust/crates/typed/src/filter/byte_match.rs",
+    "proof::byte_match::same_bytes": "rust/crates/typed/src/filter/byte_match.rs",
     "proof::meaning::one_ties": "rust/crates/typed/src/filter/meaning.rs",
     "proof::expiry::a_test_follows_the_instants": "verification/verus/filter_meaning/expiry.rs",
     "proof::expiry::only_a_missing_expiry_is_null": "verification/verus/filter_meaning/expiry.rs",
@@ -100,6 +104,16 @@
     "proof::cells::member": "verification/verus/filter_meaning/cells.rs"
   },
   "controls": {
+    "equal_length_units_are_the_same": {
+      "defect": "A unit of the same length as the one sought is accepted even when its bytes differ.",
+      "mutate": [{"file": "rust/crates/typed/src/filter/byte_match.rs", "find": "left.len() == right.len() && matches!(lex_native::compare(left, right), Ordering::Equal)", "replace": "left.len() == right.len()"}],
+      "expect": [{"file": "rust/crates/typed/src/filter/byte_match.rs", "function": "same_bytes", "category": "postcondition not satisfied"}]
+    },
+    "only_proper_prefixes": {
+      "defect": "An id no longer begins with its complete bytes.",
+      "mutate": [{"file": "rust/crates/typed/src/filter/byte_match.rs", "find": "if prefix.len() > bytes.len()", "replace": "if prefix.len() >= bytes.len()"}],
+      "expect": [{"file": "rust/crates/typed/src/filter/byte_match.rs", "function": "bytes_begin", "category": "postcondition not satisfied"}]
+    },
     "the_first_listed_value_alone_is_compared": {
       "defect": "A value matches a list only where the first listed value ties with it.",
       "mutate": [
@@ -759,7 +773,7 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/filter/meaning.rs",
-          "find": "(Value::Id(id), Value::Binary(prefix)) => leaf::bytes_begin(id.as_slice(), prefix.as_slice()),",
+          "find": "(Value::Id(id), Value::Binary(prefix)) => byte_match::bytes_begin(id.as_slice(), prefix.as_slice()),",
           "replace": "(Value::Id(_), Value::Binary(_)) => false,"
         }
       ],

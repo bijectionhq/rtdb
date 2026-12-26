@@ -6102,6 +6102,10 @@ rust/crates/typed/src/filter.rs	subject_order	verus	keep	r-w1-core	The order of 
 rust/crates/typed/src/filter.rs	three_valued	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg (link three_valued)	inferred	active
 rust/crates/typed/src/filter.rs	typed_fold_core_steps	verus	keep	r-w1-core	TYPED-FOLD-CORE-STEPS-1..8: pure verified erasure-mask, filter-admission, maintained-relational, and judge decision steps (typed_fold_core_steps)	inferred	active
 rust/crates/typed/src/filter.rs	valid_selection	verus	keep	r-w4-query	RTDB.Query.IndexBounds: an index window meets the stored slices of exactly the versions that a valid-time selection admits	design	active
+rust/crates/typed/src/filter/byte_match.rs	filter_meaning	verus	keep	r-w4-query	Byte prefix and unit equality agree with the row and column predicates (filter_meaning)	design	active
+rust/crates/typed/src/filter/byte_match.rs	filter_needs	verus	keep	r-w4-query	Byte prefix tests shared with the evaluator used by filter_needs	design	active
+rust/crates/typed/src/filter/byte_match.rs	filter_shape	verus	keep	r-w4-query	Byte prefix tests shared with the evaluator used by filter_shape	design	active
+rust/crates/typed/src/filter/byte_match.rs	id_bounds	verus	keep	r-w4-query	Byte prefix tests shared with the evaluator used by id_bounds	design	active
 rust/crates/typed/src/filter/cells.rs	filter_meaning	verus	keep	r-w4-query	RTDB.Query.Relational (conj, disj, neg, membership, admits; link three_valued): FILTER-1, a filter keeps a row exactly where its three-valued truth over the row's columns is true	design	active
 rust/crates/typed/src/filter/cells.rs	w17_c08_steps	verus	keep	r-w1-core	W17-C08: Pure decisions for change pages, read tokens, filter cells, civil dates and clocks, the rows of trie leaves, and the arguments of search scalars. (w17_c08_steps)	inferred	active
 rust/crates/typed/src/filter/cells/cells_step.rs	w17_c08_steps	verus	keep	r-w1-core	W17-C08: Pure decisions for change pages, read tokens, filter cells, civil dates and clocks, the rows of trie leaves, and the arguments of search scalars. (w17_c08_steps)	design	active

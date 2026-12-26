@@ -1,6 +1,5 @@
-//! The parts of a filter's meaning that `meaning.rs` takes from the library: the value behind a reader's answer, and whether
-//! texts and bytes begin or equal each other. The Verus area `filter_meaning` replaces this file with a specification of the
-//! same functions.
+//! A reader's value, its canonical order and the standard library's text prefix test.
+//! The Verus area `filter_meaning` supplies these contracts and mounts the byte predicates directly.
 
 use std::{borrow::Borrow, cmp::Ordering};
 
@@ -19,7 +18,3 @@ impl<V: Borrow<Value>> Cell for V {
 pub(super) fn compare(left: &Value, right: &Value) -> Ordering { compare_values(left, right) }
 
 pub(super) fn text_begins(text: &str, prefix: &str) -> bool { text.starts_with(prefix) }
-
-pub(super) fn bytes_begin(bytes: &[u8], prefix: &[u8]) -> bool { bytes.starts_with(prefix) }
-
-pub(super) fn same_bytes(left: &[u8], right: &[u8]) -> bool { left == right }

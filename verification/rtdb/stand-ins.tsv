@@ -64,9 +64,7 @@ verification/verus/filter_meaning/cells.rs	cells::units	model	law	The list array
 verification/verus/filter_meaning/cells.rs	cells::unsupported	model	law	It only names a refusal
 verification/verus/filter_meaning/cells.rs	cells::valid	model	law	The null bits of an array say which rows hold a value, and a batch without the column holds none
 verification/verus/filter_meaning/leaf.rs	leaf::Cell	model	law	`value` gives the value that the cell holds, and the same one each time
-verification/verus/filter_meaning/leaf.rs	leaf::bytes_begin	model	law	`starts_with` of a slice is a prefix of bytes
 verification/verus/filter_meaning/leaf.rs	leaf::compare	model	law	It is `compare_values`, which is proved
-verification/verus/filter_meaning/leaf.rs	leaf::same_bytes	model	law	`==` of two slices says whether they hold the same bytes
 verification/verus/filter_meaning/leaf.rs	leaf::text_begins	model	law	`starts_with` of a text is a prefix of characters
 verification/verus/filter_meaning/proof.rs	filter::Column	model	crate	A field is named by a text and here by a number. Two names are equal exactly when the numbers are
 verification/verus/filter_needs/proof.rs	filter::Column	model	crate	A field is named by a text and here by a number. Two names are equal exactly when the numbers are

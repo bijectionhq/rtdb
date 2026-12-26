@@ -23,6 +23,8 @@ use super::model::{ColumnType, MAX_FILTER_TERMS, Row, TableDef, TableName, Valid
 pub(crate) mod instants;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod filter_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod byte_match;
 mod cells;
 mod kernels;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -53,6 +53,8 @@ pub mod term;
 
 pub mod seek { pub use crate::term; }
 
+#[path = "../../../rust/crates/typed/src/filter/byte_match.rs"]
+pub mod byte_match;
 #[path = "../filter_meaning/leaf.rs"]
 pub mod leaf;
 

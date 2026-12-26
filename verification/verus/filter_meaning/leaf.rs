@@ -46,18 +46,4 @@ pub fn text_begins(text: &str, prefix: &str) -> (out: bool)
     unimplemented!()
 }
 
-#[verifier::external_body]
-pub fn bytes_begin(bytes: &[u8], prefix: &[u8]) -> (out: bool)
-    ensures out == begins(bytes@, prefix@),
-{
-    unimplemented!()
-}
-
-#[verifier::external_body]
-pub fn same_bytes(left: &[u8], right: &[u8]) -> (out: bool)
-    ensures out == (left@ == right@),
-{
-    unimplemented!()
-}
-
 }

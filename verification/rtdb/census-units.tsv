@@ -83,7 +83,7 @@ rust/crates/text	kernel	218	43	0	12	0	33	0	80	42	8	32.74	43	25.60	0
 rust/crates/text-epochs	kernel	237	21	0	22	0	15	1	133	36	9	22.40	21	10.94	0
 rust/crates/trust	kernel	710	127	13	98	0	6	3	261	155	47	46.85	140	27.56	0
 rust/crates/tx	kernel	4486	779	118	281	0	369	1	1562	1181	195	37.88	882	28.36	0
-rust/crates/typed	kernel	7384	1626	189	549	0	592	4	2685	1198	541	41.88	1811	32.08	0
+rust/crates/typed	kernel	7385	1628	189	549	0	590	4	2685	1199	541	41.91	1813	32.12	0
 rust/crates/typed-memory	kernel	1696	182	5	63	0	103	2	709	581	51	23.50	187	17.58	2
 rust/crates/unit-store	kernel	1312	166	7	93	0	122	0	451	393	80	31.70	167	19.90	0
 rust/crates/value	kernel	3076	865	142	255	0	382	0	742	507	183	52.89	1005	42.12	14
@@ -96,4 +96,4 @@ rust/vendor/arrow-ipc	trusted	1226	0	0	0	977	0	0	0	202	47	0.00	0	0.00	0
 rust/vendor/rustls	trusted	2360	0	0	0	1811	0	0	0	455	94	0.00	0	0.00	0
 TOTAL	-	101460	15621	1088	5885	2982	7821	435	33811	28339	5478	33.40	16555	24.47	30
 # RTDB: covered 22594/67643 in scope = 33.40% [contract with a planted error 16555/67643 = 24.47%; decisions covered 22594/33832 = 66.78%; shells reviewed 33811/67643 = 49.98%] (verified 15621, linked 1088, glue 5885; trusted 2982, open 7821, schedule 435, reviewed shell 33811; out of scope 28339; types 5478); kernel tier 22594/64662 = 34.94%; Verus-only twins 0; unused links 0; order and time 435 (modelled 434, only tested 0, none 1; steps proved 0); assumed of our own code 30; contracts for types that no law names 0; contracts on arguments that not every caller gives 0; in-place contracts that no run names 432, named by a run of older source 0; contracts only assumed 0; beside the total, in packages that a rule keeps out of every production build (rust/crates/conformance, rust/crates/sim): 198 functions, covered 14, open 184
-# trust that is in no row: axioms 2 (in shipped files 2, in files of the proofs 0); external bodies in stand-ins 24, in 4 files; assumed contracts of library functions 1
+# trust that is in no row: axioms 2 (in shipped files 2, in files of the proofs 0); external bodies in stand-ins 22, in 4 files; assumed contracts of library functions 1

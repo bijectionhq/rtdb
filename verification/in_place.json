@@ -64388,6 +64388,8 @@
         "rtdb_typed::fence::reseal::resealed": "rust/crates/typed/src/fence/reseal.rs",
         "rtdb_typed::fence::reseal::touches": "rust/crates/typed/src/fence/reseal.rs",
         "rtdb_typed::fence::spans::sealed_runs": "rust/crates/typed/src/fence/spans.rs",
+        "rtdb_typed::filter::byte_match::bytes_begin": "rust/crates/typed/src/filter/byte_match.rs",
+        "rtdb_typed::filter::byte_match::same_bytes": "rust/crates/typed/src/filter/byte_match.rs",
         "rtdb_typed::filter::cells::cells_step::arrow_scale": "rust/crates/typed/src/filter/cells/cells_step.rs",
         "rtdb_typed::filter::cells::cells_step::is_settled": "rust/crates/typed/src/filter/cells/cells_step.rs",
         "rtdb_typed::filter::cells::cells_step::member_span": "rust/crates/typed/src/filter/cells/cells_step.rs",

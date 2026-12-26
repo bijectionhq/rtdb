@@ -13,6 +13,7 @@ use crate::filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey};
 use crate::model::Value;
 use crate::ordered_merge::position::settle;
 use crate::seek::term::holds;
+use super::byte_match;
 use super::leaf::{self, Cell};
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -581,8 +582,8 @@ fn listed(left: &Value, values: &[Value], want: bool) -> bool {
 fn starts_with(value: &Value, prefix: &Value) -> bool {
     match (value, prefix) {
         (Value::Utf8(text), Value::Utf8(prefix)) => leaf::text_begins(text.as_str(), prefix.as_str()),
-        (Value::Binary(bytes), Value::Binary(prefix)) => leaf::bytes_begin(bytes.as_slice(), prefix.as_slice()),
-        (Value::Id(id), Value::Binary(prefix)) => leaf::bytes_begin(id.as_slice(), prefix.as_slice()),
+        (Value::Binary(bytes), Value::Binary(prefix)) => byte_match::bytes_begin(bytes.as_slice(), prefix.as_slice()),
+        (Value::Id(id), Value::Binary(prefix)) => byte_match::bytes_begin(id.as_slice(), prefix.as_slice()),
         _ => false,
     }
 }

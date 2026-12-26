@@ -11,7 +11,7 @@ use crate::filter::{Column, Compare};
 use crate::model::{F64, Value};
 use crate::seek::term::holds;
 use super::cells::{self, Cells, Units};
-use super::{leaf, meaning::is_null};
+use super::{byte_match, leaf, meaning::is_null};
 
 pub(super) use super::cells::{Mask, Page, Result, both, either, filled, flipped, settled, unsupported};
 
@@ -234,11 +234,11 @@ fn beginning(cells: &Cells<'_>, at: usize, prefix: &Value) -> Option<bool> {
             None => None,
         },
         (Cells::Bytes(own), Value::Binary(prefix)) => match cells::bytes(*own, at) {
-            Some(bytes) => Some(leaf::bytes_begin(bytes, prefix.as_slice())),
+            Some(bytes) => Some(byte_match::bytes_begin(bytes, prefix.as_slice())),
             None => None,
         },
         (Cells::Ids(own), Value::Binary(prefix)) => match cells::bytes(*own, at) {
-            Some(id) => Some(leaf::bytes_begin(id, prefix.as_slice())),
+            Some(id) => Some(byte_match::bytes_begin(id, prefix.as_slice())),
             None => None,
         },
         _ => None,
@@ -301,7 +301,7 @@ fn lists(units: &Units<'_>, at: usize, unit: &[u8]) -> bool {
     ))]
     while i < end {
         if let Some(own) = cells::member(units, i) {
-            if leaf::same_bytes(own, unit) {
+            if byte_match::same_bytes(own, unit) {
                 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! { assert(units.is(i as int, unit@)); }
                 return true;
