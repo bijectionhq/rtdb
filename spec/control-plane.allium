@@ -2056,6 +2056,9 @@ rule DeclareLostWaitsQuietWindowAndCleansUpOnNotLost {
     -- What was written after the surviving point is not in the successor, also when a legal hold covers it. The operator states what they found about holds. RTDB records the answer with the principal and the time, and it releases nothing. Collection waits for a decision.
     -- Once the successor is rooted or has ended, nothing else needs the lost database, and the owner of the legal holds has decided about exactly this loss, collection destroys the segment keys of the lost log. Without a decision they stay.
     -- The decision comes through DecideLossHolds, and ReadLossHolds answers how it stands. Each needs an access bit of its own, which gives nothing else, in a grant that covers exactly the lost database, and a caller in its audience. The right to read decides nothing. No other access gives either, and the configured operator is refused. Until somebody decides, what is left stays. The birth record and the record of the loss stay for ever.
+    -- ReadLossHolds reports NothingLeft for an empty pass, which leaves the custodian's work open for a late claim.
+    -- SealedEmpty ends that work after both claims barriers and permanent disposal settlement for that loss, read before the still-empty record.
+    -- It grants no release and proves no physical destruction.
     -- A copy of the bucket or of a keeper's disk made before is ciphertext, which nobody can read after that.
     -- Kept is not readable: no RTDB command reads the kept commits back. Whoever needs them saves them as readable data before the declaration.
     when: LossDeclared(db)

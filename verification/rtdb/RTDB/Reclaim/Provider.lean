@@ -775,6 +775,60 @@ theorem a_write_that_the_list_misses_is_never_sent {marks : EndMark → Closing}
     (missed : (marks w.kind.endedBy).listed ≤ w.announced) : ¬ sends marks w := fun sent =>
   Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (whatever_is_stored_was_listed sent) missed)
 
+/-- The state persisted for a lost database. An empty observation can precede a late claim. -/
+inductive LossRecord
+  | waiting | nothingLeft | decided
+deriving DecidableEq
+
+/-- What the custodian still owes. Only a custodian decision grants release. -/
+inductive CustodyAnswer
+  | pending | sealedEmpty | decided
+deriving DecidableEq
+
+/-- `CollectionRecords::custody_question` reads permanent disposal evidence and both
+    admission marks for the lost database, then the record. The receipt must cover the
+    durable log position, even when the version known to the custodian differs. -/
+def custodyQuestion (covered writers erases : Bool) : LossRecord → CustodyAnswer
+  | .waiting => .pending
+  | .nothingLeft => if covered && writers && erases then .sealedEmpty else .pending
+  | .decided => .decided
+
+theorem custody_decided_iff (covered writers erases : Bool) (record : LossRecord) :
+    custodyQuestion covered writers erases record = .decided ↔ record = .decided := by
+  cases record <;> cases covered <;> cases writers <;> cases erases <;> decide
+
+theorem pending_until_sealed (covered writers erases : Bool) :
+    custodyQuestion covered writers erases .nothingLeft = .pending ↔
+      covered = false ∨ writers = false ∨ erases = false := by
+  cases covered <;> cases writers <;> cases erases <;> decide
+
+/-- The receipt's obligation is limited to the announcements its final lists saw.
+    `needs` means that the object could still require a custodian decision. A late
+    physical write can exist. The claim preceding it has already been accounted for. -/
+def SettlementCovers (marks : EndMark → Closing) (needs : StoredWrite → Prop) : Prop :=
+  ∀ w, w.announced < (marks w.kind.endedBy).listed → ¬ needs w
+
+theorem sealed_empty_excludes_late_obligations {marks : EndMark → Closing}
+    {needs : StoredWrite → Prop} {covered writers erases : Bool} {record : LossRecord}
+    (receipt : covered = true → writers = true → erases = true → SettlementCovers marks needs)
+    (sealed : custodyQuestion covered writers erases record = .sealedEmpty)
+    (w : StoredWrite) (sent : sends marks w) : ¬ needs w := by
+  cases record with
+  | waiting | decided => simp [custodyQuestion] at sealed
+  | nothingLeft =>
+    have all : covered = true ∧ writers = true ∧ erases = true := by
+      cases covered <;> cases writers <;> cases erases <;> simp [custodyQuestion] at sealed ⊢
+    exact receipt all.1 all.2.1 all.2.2 w (whatever_is_stored_was_listed sent)
+
+/-- A scan at 1 missed an admitted upload, even though its bytes only arrive
+    after both the mark at 4 and its final listing at 5. -/
+theorem an_empty_observation_misses_a_late_writer :
+    ∃ (marks : EndMark → Closing) (w : StoredWrite), 1 < w.announced ∧
+      sends marks w ∧ (marks w.kind.endedBy).listed < w.stored ∧
+      custodyQuestion false true true .nothingLeft = .pending :=
+  ⟨fun _ => ⟨4, 5, by decide⟩, ⟨.epoch, 2, 3, 6⟩, by decide,
+    ⟨⟨by decide, by decide⟩, by decide⟩, by decide, rfl⟩
+
 /-- The jobs of an ended database go on while a relative can need them: `free` is when none can any more, and their mark is not
 written before it. -/
 theorem an_erase_that_a_relative_needs_is_not_refused {marks : EndMark → Closing} {w : StoredWrite} {free : Nat}

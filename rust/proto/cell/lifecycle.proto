@@ -1032,10 +1032,14 @@ message LossHoldState {
   // RTDB found nothing of the remains any more, so it waits for no decision. This frees nothing: what a slow writer stores
   // later stays, the operator is told, and a decision is then judged and recorded as in `waiting`.
   message NothingLeft { sint64 since_micros = 1; }
+  // Both claims barriers stand and disposal has settled. The custodian owes no decision.
+  // This is neither a decision nor evidence that all physical bytes are gone.
+  message SealedEmpty {}
   oneof state {
     Waiting waiting = 1;
     Decided decided = 2;
     NothingLeft nothing_left = 3;
+    SealedEmpty sealed_empty = 4;
   }
 }
 

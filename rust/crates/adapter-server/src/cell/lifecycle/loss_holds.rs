@@ -72,7 +72,7 @@ fn decided(decision: &LossHoldDecision, since_micros: i64) -> proto::loss_hold_s
 }
 
 fn wire_holds(cell: &Cell, holds: &LossHolds) -> proto::LossHolds {
-    use proto::loss_hold_state::{NothingLeft, State, Waiting};
+    use proto::loss_hold_state::{NothingLeft, SealedEmpty, State, Waiting};
 
     let LossNamed { database, successor, end_version } = holds.loss;
     proto::LossHolds {
@@ -88,6 +88,7 @@ fn wire_holds(cell: &Cell, holds: &LossHolds) -> proto::LossHolds {
             LossHoldState::Waiting { since_micros } => State::Waiting(Waiting { since_micros: *since_micros }),
             LossHoldState::Decided { decision, since_micros } => State::Decided(decided(decision, *since_micros)),
             LossHoldState::NothingLeft { since_micros } => State::NothingLeft(NothingLeft { since_micros: *since_micros }),
+            LossHoldState::SealedEmpty => State::SealedEmpty(SealedEmpty {}),
         }) }),
     }
 }

@@ -2704,6 +2704,7 @@ async fn a_file_that_a_slow_writer_claims_after_the_loss_was_closed_as_empty_sti
     }
     let closed = records.loss_holds(CHILD).await.unwrap().unwrap();
     assert_eq!(closed.state, LossHoldState::NothingLeft { since_micros: 20 });
+    assert_eq!(records.custody_question(CHILD).await.unwrap(), Some(closed), "the late file still needs a decision");
 
     let decision = LossHoldDecision::Released { statement: [7; 32] };
     let decided = records.decide_loss_holds(closed.loss, decision, 30).await.unwrap().unwrap().unwrap();

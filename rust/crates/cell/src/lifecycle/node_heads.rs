@@ -417,7 +417,7 @@ impl HeadAuthority for NodeHeads {
         self.seats.recorded_forks(db).await
     }
 
-    async fn loss_holds(&self, db: Db) -> Result<Option<LossHolds>> { self.losses().loss_holds(db.0).await }
+    async fn loss_holds(&self, db: Db) -> Result<Option<LossHolds>> { self.losses().custody_question(db.0).await }
 
     async fn decide_loss_holds(&self, named: LossNamed, decision: LossHoldDecision) -> Result<LossHoldsAnswer> {
         crate::lifecycle::may_stand();

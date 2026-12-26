@@ -80,6 +80,9 @@ pub enum LossHoldState {
     /// Every keeper of the lost segment holds nothing of it or is recorded as destroyed, and a pass found no object outside
     /// the log, so nobody has to decide. An object that comes later stays, and a decision can still be recorded for it.
     NothingLeft { since_micros: i64 },
+    /// Read projection only. Both admission marks stand and the empty disposal settled.
+    /// No custodian decision is due. This grants no release and says nothing of physical bytes.
+    SealedEmpty,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,7 +172,7 @@ impl LossHolds {
         let standing = match self.state {
             LossHoldState::Decided { decision: standing, .. } if standing == decision => Standing::Repeated,
             LossHoldState::Decided { decision, since_micros } => Standing::Other((decision, since_micros)),
-            LossHoldState::NothingLeft { .. } => Standing::NothingLeft,
+            LossHoldState::NothingLeft { .. } | LossHoldState::SealedEmpty => Standing::NothingLeft,
             LossHoldState::Waiting { .. } => Standing::Waiting,
         };
         let reading = match decision {
@@ -208,7 +211,7 @@ impl LossHolds {
     fn recorded(&self) -> Recorded {
         let stage = match self.state {
             LossHoldState::Waiting { .. } => Stage::Waiting,
-            LossHoldState::NothingLeft { .. } => Stage::NothingLeft,
+            LossHoldState::NothingLeft { .. } | LossHoldState::SealedEmpty => Stage::NothingLeft,
             LossHoldState::Decided { .. } => Stage::Decided,
         };
         Recorded { stage, end: self.end_at, end_version: self.loss.end_version.0 }
@@ -223,6 +226,7 @@ impl LossHolds {
     }
 
     fn encode(&self) -> Result<Bytes> {
+        if matches!(self.state, LossHoldState::SealedEmpty) { return Err(malformed_retirement()); }
         serde_json::to_vec(&StoredLossHolds {
             format: COLLECTION_FORMAT, successor: self.loss.successor, end_at: self.end_at,
             end_version: self.loss.end_version, above_end: self.above_end, state: self.state,
@@ -231,7 +235,9 @@ impl LossHolds {
 
     fn decode(database: Uuid, bytes: &[u8]) -> Result<Self> {
         let stored: StoredLossHolds = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
-        if stored.format != COLLECTION_FORMAT { return Err(malformed_retirement()); }
+        if stored.format != COLLECTION_FORMAT || matches!(stored.state, LossHoldState::SealedEmpty) {
+            return Err(malformed_retirement());
+        }
         Ok(Self {
             loss: LossNamed { database, successor: stored.successor, end_version: stored.end_version },
             end_at: stored.end_at, above_end: stored.above_end, state: stored.state,
@@ -271,6 +277,23 @@ impl CollectionRecords<'_> {
     /// The recorded wait or decision about the loss of `database`. `None` before a pass opened the wait.
     pub async fn loss_holds(&self, database: Uuid) -> Result<Option<LossHolds>> {
         Ok(self.tagged_loss_holds(database).await?.map(|(record, _)| record))
+    }
+
+    /// The custodian can stop asking when the final sweep accounted for all admitted claims. Both marks and the
+    /// completion receipt are permanent. Read the loss *after* them so a decision which enabled that sweep wins.
+    /// The receipt names the lost log's End, which can exceed its durable position, never the successor's version.
+    pub async fn custody_question(&self, database: Uuid) -> Result<Option<LossHolds>> {
+        let settled = self.disposal_settled(database).await?;
+        let fenced = settled.is_some()
+            && ending::is_closed(self.store, database, EndMark::Writers).await?
+            && ending::is_closed(self.store, database, EndMark::Erases).await?;
+        let Some(mut held) = self.loss_holds(database).await? else { return Ok(None) };
+        if let Some(receipt) = settled
+            && fenced && receipt.end >= held.end_at && matches!(held.state, LossHoldState::NothingLeft { .. })
+        {
+            held.state = LossHoldState::SealedEmpty;
+        }
+        Ok(Some(held))
     }
 
     async fn tagged_loss_holds(&self, database: Uuid) -> Result<Option<(LossHolds, Tag)>> {
@@ -532,6 +555,33 @@ mod tests {
         assert_eq!(record.overdue(5 + LOSS_HOLDS_ALERT_MICROS - 1), None);
         assert_eq!(record.overdue(5 + LOSS_HOLDS_ALERT_MICROS), Some(5));
         assert_eq!(record.nothing_left(6).overdue(i64::MAX), None);
+    }
+
+    #[tokio::test]
+    async fn the_custodian_needs_both_permanent_marks_and_the_settled_disposal_after_an_empty_pass() {
+        let (store, retirement) = rtdb_unit_store::memory::units_and_retirement();
+        let records = CollectionRecords::new(&store);
+        let empty = waiting(AboveEnd::Unknown).nothing_left(6);
+        let db = LOSS.database;
+        let key = CollectionKey::LossHolds { database: db }.encode().unwrap();
+        assert!(matches!(store.create(&key, empty.encode().unwrap()).await.unwrap(), CreateOutcome::Created(_)));
+        let read = async || records.custody_question(db).await.unwrap().unwrap();
+        assert_eq!(read().await, empty);
+        ending::close(&store, db, EndMark::Writers).await.unwrap();
+        records.prepare_declared_loss_completion(db, 10, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
+        assert_eq!(read().await, empty, "ready is not settled");
+        assert!(records.finish_disposal(db, &retirement).await.unwrap().is_some());
+        assert_eq!(read().await, empty, "the erase mark is missing");
+        ending::close(&store, db, EndMark::Erases).await.unwrap();
+        let sealed = read().await;
+        assert_eq!(sealed.state, LossHoldState::SealedEmpty);
+        assert!(sealed.encode().is_err());
+        assert!(!sealed.decided());
+        assert_eq!(records.loss_holds(db).await.unwrap(), Some(empty));
+        let decision = LossHoldDecision::Released { statement: [9; 32] };
+        let decided = records.decide_loss_holds(LOSS, decision, 12).await.unwrap().unwrap().unwrap();
+        assert_eq!(read().await, decided);
+        assert!(decided.decided());
     }
 
     #[test]
