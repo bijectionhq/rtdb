@@ -59,6 +59,22 @@ mod tests {
         let read_error = decode_status_anomaly(&anomaly(cut_read.clone())).unwrap();
         assert_eq!(read_error.effect(), OutcomeEffect::NotApplied);
 
+        for tag in [None, Some(0), Some(-1), Some(i32::MAX)] {
+            let mut wire = detail(cut_read.clone());
+            match tag {
+                None => wire.diagnostics = None,
+                Some(number) => wire.diagnostics.as_mut().unwrap().effect = number,
+            }
+            let replaced = with_error_detail(anomaly(cut_read.clone()), wire);
+            assert_eq!(replaced.metadata().get_all_bin(error_codec::ERROR_HEADER).iter().count(), 1);
+            let first = decode_status_anomaly(&replaced).unwrap();
+            assert_eq!(first.effect(), OutcomeEffect::MayHaveApplied);
+            let forwarded = decode_status_anomaly(&anomaly(first)).unwrap();
+            assert_eq!(forwarded.kind, cut_read.kind);
+            assert_eq!(forwarded.effect(), OutcomeEffect::MayHaveApplied);
+            assert_eq!(forwarded.retry(), Retry::ResolveFirst);
+        }
+
         let refusal = cut_read.with_prior_use_unknown();
         assert_eq!(detail(refusal.clone()).diagnostics.unwrap().effect, WireEffect::MayHaveApplied as i32);
         let decoded = decode_status_anomaly(&anomaly(refusal)).unwrap();

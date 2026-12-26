@@ -60,6 +60,7 @@
     "proof::cure::Remedy::repeat": "rust/crates/value/src/error/cure.rs",
     "proof::laws::a_kind_crosses": "verification/verus/error_table/laws.rs",
     "proof::laws::an_effect_crosses": "verification/verus/error_table/laws.rs",
+    "proof::laws::canonical_effect_preserves_doubt": "verification/verus/error_table/laws.rs",
     "proof::laws::an_unsaid_effect_is_unknown": "verification/verus/error_table/laws.rs",
     "proof::laws::a_remedy_crosses": "verification/verus/error_table/laws.rs",
     "proof::laws::remedy_bytes_cross": "verification/verus/error_table/laws.rs",
@@ -509,6 +510,11 @@
         }
       ]
     },
+    "relay_replaces_unknown_with_definite": {
+      "defect": "A relay supplies the definite tag instead of the canonicalized outcome.",
+      "mutate": [{"file":"verification/verus/error_table/laws.rs","find":"marks_prior_use_unknown(native, Some(canonical))","replace":"marks_prior_use_unknown(native, Some(1i32))"}],
+      "expect": [{"file":"verification/verus/error_table/laws.rs","function":"canonical_effect_preserves_doubt","category":"assertion failed"}]
+    },
     "the_reader_promises_nothing_of_the_effect": {
       "defect": "The reader of the effect promises nothing.",
       "mutate": [
@@ -532,6 +538,11 @@
         {
           "file": "verification/verus/error_table/laws.rs",
           "function": "an_unsaid_effect_is_unknown",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "canonical_effect_preserves_doubt",
           "category": "assertion failed"
         }
       ]

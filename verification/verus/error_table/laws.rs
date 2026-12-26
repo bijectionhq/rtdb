@@ -76,6 +76,18 @@ fn an_unsaid_effect_is_unknown(effect: Option<i32>)
     assert(read is MayHaveApplied);
 }
 
+/// Rewriting a missing or unknown effect to its canonical tag preserves the prior-use decision.
+fn canonical_effect_preserves_doubt(native: OutcomeEffect, tag: Option<i32>) {
+    let first = crate::table::marks_prior_use_unknown(native, tag);
+    let read = effect_told(tag);
+    let canonical = effect_number(read);
+    let next = crate::table::marks_prior_use_unknown(native, Some(canonical));
+    assert(first == next);
+    assert(canonical == 1 <==> tag == Some(1i32));
+    assert(tag != Some(1i32) ==> canonical == 2);
+    assert((native is MayHaveApplied || next) <==> native is MayHaveApplied || tag != Some(1i32));
+}
+
 /// The remedy that was written is the remedy that is read.
 fn a_remedy_crosses(remedy: Remedy) -> (read: Option<Remedy>)
     ensures read == Some(remedy),

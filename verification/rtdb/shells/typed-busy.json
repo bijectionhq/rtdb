@@ -45,8 +45,17 @@
       }
     },
     {
+      "paths": ["rust/crates/wire/src/grpc.rs"],
+      "require": {
+        "a status replaces any prior detail with the supplied encoded error": "fn with_error_detail\\(mut status: Status, detail: Error\\) -> Status \\{\\s*status\\.metadata_mut\\(\\)\\.insert_bin\\(\\s*crate::error_codec::ERROR_HEADER,\\s*MetadataValue::from_bytes\\(&detail\\.encode_to_vec\\(\\)\\),\\s*\\);\\s*status\\s*\\}",
+        "the relay reads the same binary header through the canonical error decoder": "fn decode_status_anomaly\\(status: &Status\\) -> Option<Anomaly> \\{\\s*status\\s*\\.metadata\\(\\)\\s*\\.get_bin\\(crate::error_codec::ERROR_HEADER\\)\\s*\\.and_then\\(\\|value\\| value\\.to_bytes\\(\\)\\.ok\\(\\)\\)\\s*\\.and_then\\(\\|bytes\\| error_codec::decode_error_bytes\\(&bytes\\)\\.ok\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/wire/src/error_codec.rs"],
       "require": {
+        "the error writes the actual effect including doubt from a prior attempt": "effect: table::effect_number\\(native\\.effect\\(\\)\\),",
+        "missing and unknown effects reach the prior-use decision unchanged": "if table::marks_prior_use_unknown\\(anomaly\\.effect\\(\\), wire\\.diagnostics\\.as_ref\\(\\)\\.map\\(\\|diagnostics\\| diagnostics\\.effect\\)\\) \\{\\s*anomaly = anomaly\\.with_prior_use_unknown\\(\\);\\s*\\}",
         "native gRPC errors carry the producer's Busy code": "busy_code: native\\.busy_code\\(\\)\\.map\\(str::to_owned\\),",
         "relayed gRPC errors retain the producer's Busy code": "if let Some\\(code\\) = &wire\\.busy_code \\{\\s*anomaly = anomaly\\.with_busy_code\\(code\\.clone\\(\\)\\);"
       }
