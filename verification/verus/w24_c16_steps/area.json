@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for founder authority, domain cells, wall time, owner counters, family erase retries and place selectors.",
+  "summary": "Pure decisions for founder authority, domain cells, wall time, owner counters, family erase retries and place selectors. A nonempty batch of whole-place ranges yields exactly the distinct places, while one partial range refuses the batch.",
   "caller_sources": [
     "rust/crates/tx/src/founder_authority.rs",
     "rust/crates/value/src/domain.rs",
@@ -70,8 +70,12 @@
     "proof::range::begins": "rust/crates/value/src/place/range.rs",
     "proof::range::place_key_range": "rust/crates/value/src/place/range.rs",
     "proof::range::place_of_range": "rust/crates/value/src/place/range.rs",
+    "proof::range::one_more_range": "rust/crates/value/src/place/range.rs",
+    "proof::range::places_are_ordered": "rust/crates/value/src/place/range.rs",
+    "proof::range::places_of_ranges": "rust/crates/value/src/place/range.rs",
     "proof::laws::a_range_selects_exactly_its_place": "verification/verus/w24_c16_steps/laws.rs",
     "proof::laws::a_whole_place_round_trips": "verification/verus/w24_c16_steps/laws.rs",
+    "proof::laws::every_accepted_range_names_a_member": "verification/verus/w24_c16_steps/laws.rs",
     "proof::place_step::owned_key": "rust/crates/value/src/place_step.rs",
     "proof::place_step::has_ranges": "rust/crates/value/src/place_step.rs",
     "proof::place_step::starts_at_place": "rust/crates/value/src/place_step.rs",
@@ -95,6 +99,45 @@
     "proof::laws::a_family_digest_includes_the_length_and_every_byte": "verification/verus/w24_c16_steps/laws.rs"
   },
   "controls": {
+    "a_partial_range_yields_the_decoded_prefix": {
+      "defect": "A feed is restricted to the places before the first malformed range.",
+      "mutate": [{
+        "file": "rust/crates/value/src/place/range.rs",
+        "find": "proof! { assert(!complete(ranges@[at as int])); }\n            return None;",
+        "replace": "proof! { assert(!complete(ranges@[at as int])); }\n            return Some(places);"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/place/range.rs",
+        "function": "places_of_ranges",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "the_set_gets_the_start_key_as_its_place": {
+      "defect": "The stored place includes the two length bytes from its storage key.",
+      "mutate": [{
+        "file": "rust/crates/value/src/place/range.rs",
+        "find": "key.extend_from_slice(place);",
+        "replace": "key.extend_from_slice(ranges[at].0.as_slice());"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/place/range.rs",
+        "function": "places_of_ranges",
+        "category": "assertion failed"
+      }]
+    },
+    "an_accepted_range_names_no_member": {
+      "defect": "The caller treats an accepted place as absent from the returned set.",
+      "mutate": [{
+        "file": "verification/verus/w24_c16_steps/laws.rs",
+        "find": "assert(places.deep_view().contains(place@));",
+        "replace": "assert(!places.deep_view().contains(place@));"
+      }],
+      "expect": [{
+        "file": "verification/verus/w24_c16_steps/laws.rs",
+        "function": "every_accepted_range_names_a_member",
+        "category": "assertion failed"
+      }]
+    },
     "the_expected_end_witnesses_itself": {
       "defect": "The reader skips the upper bound supplied by the caller.",
       "mutate": [{

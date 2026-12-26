@@ -110712,6 +110712,7 @@
         "rtdb_value::place::place_step::starts_at_place": "rust/crates/value/src/place_step.rs",
         "rtdb_value::place::range::place_key_range": "rust/crates/value/src/place/range.rs",
         "rtdb_value::place::range::place_of_range": "rust/crates/value/src/place/range.rs",
+        "rtdb_value::place::range::places_of_ranges": "rust/crates/value/src/place/range.rs",
         "rtdb_value::place::selector::Selector::check": "rust/crates/value/src/place/selector.rs",
         "rtdb_value::place::selector::Selector::overlaps": "rust/crates/value/src/place/selector.rs",
         "rtdb_value::place::selector::family_of": "rust/crates/value/src/place/selector.rs",
@@ -111880,6 +111881,12 @@
           "file": "rust/crates/value/src/place/range.rs",
           "find": "place_step::ends_at_successor(expected, given)",
           "replace": "place_step::ends_at_successor(expected, expected)"
+        },
+        "a_place_set_keeps_the_length_bytes": {
+          "function": "rtdb_value::place::range::places_of_ranges",
+          "file": "rust/crates/value/src/place/range.rs",
+          "find": "key.extend_from_slice(place);",
+          "replace": "key.extend_from_slice(ranges[at].0.as_slice());"
         },
         "a_place_is_its_own_family": {
           "function": "rtdb_value::place::selector::family_of",

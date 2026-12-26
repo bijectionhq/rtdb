@@ -1,8 +1,6 @@
 //! A typed row's storage key: its place and its id. A row's identity is both, so the same id at two places names two
 //! rows, and places group into families by their bytes up to the member separator.
 
-use std::collections::BTreeSet;
-
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key;
@@ -14,10 +12,11 @@ pub use key::{row_key_into, split_key};
 #[cfg(verus_keep_ghost)]
 pub use key::{is_at, row_key_spec};
 
+#[allow(clippy::indexing_slicing, reason = "The range index stays below the length of the slice.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod range;
 
-pub use range::place_key_range;
+pub use range::{place_key_range, places_of_ranges};
 #[cfg(verus_keep_ghost)]
 pub use range::holds;
 
@@ -41,18 +40,6 @@ pub fn with_row_key<R>(place: &[u8], id: &[u8], lookup: impl FnOnce(&[u8]) -> R)
         row_key_into(place, id, key);
         lookup(key)
     })
-}
-
-/// The places `ranges` select (SHARD-v2 R58): `Some` only where every range is exactly one place's key range
-/// ([`place_key_range`]), which is what a feed over explicit places reads; any other range selects keys, not places, so the
-/// feed is bounded by every owner. `None` for no ranges.
-pub fn places_of_ranges(ranges: &[(Vec<u8>, Option<Vec<u8>>)]) -> Option<BTreeSet<Vec<u8>>> {
-    if !place_step::has_ranges(ranges.len()) { return None; }
-    let mut places = BTreeSet::new();
-    for range in ranges {
-        places.insert(range::place_of_range(range)?.to_vec());
-    }
-    Some(places)
 }
 
 impl Selector {
@@ -86,6 +73,8 @@ impl Selector {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
     #[test]
@@ -112,6 +101,21 @@ mod tests {
         assert_eq!(places_of_ranges(&[(row_key(b"a", b"x"), None)]), None, "a range that starts inside a place is a key range");
         assert_eq!(places_of_ranges(&[(row_key(b"a", &[]), None)]), None, "a place's range ends at its prefix's successor");
         assert_eq!(places_of_ranges(&[range(b"a"), (Vec::new(), None)]), None, "one key range among places selects keys");
+    }
+
+    #[test]
+    fn repeated_ranges_keep_one_member_and_a_partial_range_refuses_every_order() {
+        let last = vec![0xff; 65535];
+        let mut ranges = [b"a\0".as_slice(), &last, b"", b"a", b"a\0", &last].map(|name| place_key_range(name).unwrap());
+        let names = BTreeSet::from([Vec::new(), b"a".to_vec(), b"a\0".to_vec(), last]);
+        assert_eq!(places_of_ranges(&ranges).as_ref(), Some(&names));
+        ranges.reverse();
+        assert_eq!(places_of_ranges(&ranges).as_ref(), Some(&names));
+        ranges[0].1 = Some(Vec::new());
+        for _ in 0..ranges.len() {
+            assert_eq!(places_of_ranges(&ranges), None);
+            ranges.rotate_left(1);
+        }
     }
 
     fn places(places: &[&[u8]]) -> Selector { Selector::Places(places.iter().map(|place| place.to_vec()).collect()) }

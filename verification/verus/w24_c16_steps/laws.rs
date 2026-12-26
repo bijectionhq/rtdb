@@ -1,8 +1,8 @@
 //! Composition laws for the register, typed values, clocks and resolution records.
 
 use crate::{declared, domain_step, effects_step, founder_authority_step, owner_counters_step, place_step, resolve_step};
-use crate::{key::{is_at, one_row, row_key_spec}, range::{holds, place_key_range, place_of_range, whole_range}};
-use vstd::prelude::*;
+use crate::{key::{is_at, one_row, row_key_spec}, range::{complete, holds, place_key_range, place_of_range, places_of_ranges, selected, whole_range}};
+use vstd::{prelude::*, view::DeepView};
 
 verus! {
 
@@ -112,6 +112,17 @@ fn a_whole_place_round_trips(place: &[u8])
     let found = place_of_range(&range);
     assert(whole_range(range, place@));
     assert(found matches Some(named) && named@ == place@);
+}
+
+/// The place of any accepted range is present even when the same place occurs elsewhere.
+fn every_accepted_range_names_a_member(ranges: &[(Vec<u8>, Option<Vec<u8>>)], at: usize, place: &[u8])
+    requires
+        at < ranges@.len(), whole_range(ranges@[at as int], place@),
+        forall|i: int| 0 <= i < ranges@.len() ==> complete(#[trigger] ranges@[i]),
+{
+    let places = places_of_ranges(ranges).unwrap();
+    assert(selected(ranges@, ranges@.len() as int, place@));
+    assert(places.deep_view().contains(place@));
 }
 
 proof fn a_family_digest_includes_the_length_and_every_byte(family: Seq<u8>)

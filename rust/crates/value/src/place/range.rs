@@ -6,10 +6,11 @@
 use super::key::{is_at, one_row, row_key_spec};
 use super::{key::{row_key_into, split_key}, place_step};
 use crate::index_key::successor;
+use std::collections::BTreeSet;
 #[cfg(verus_keep_ghost)]
-use crate::{index_key::{below_successor, extends, extension_is_not_before, successor_spec}, lex};
+use crate::{byte_order_keys::byte_strings_are_ordered, index_key::{below_successor, extends, extension_is_not_before, successor_spec}, lex};
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_deep_eq}, prelude::*, std_specs::btree::*, view::DeepView};
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -115,6 +116,107 @@ pub(super) fn place_of_range(range: &(Vec<u8>, Option<Vec<u8>>)) -> Option<&[u8]
         assert(exact == whole_range(*range, place@));
     }
     if exact { Some(place) } else { None }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn complete(range: (Vec<u8>, Option<Vec<u8>>)) -> bool {
+    exists|place: Seq<u8>| #[trigger] whole_range(range, place)
+}
+
+/// The first `n` ranges include the whole of `place`.
+pub open spec fn selected(ranges: Seq<(Vec<u8>, Option<Vec<u8>>)>, n: int, place: Seq<u8>) -> bool {
+    exists|i: int| 0 <= i < n && #[trigger] whole_range(ranges[i], place)
+}
+
+proof fn one_more_range(ranges: Seq<(Vec<u8>, Option<Vec<u8>>)>, at: int, place: Seq<u8>)
+    requires 0 <= at < ranges.len(), whole_range(ranges[at], place),
+    ensures forall|name: Seq<u8>| #[trigger] selected(ranges, at + 1, name) == (selected(ranges, at, name) || name == place),
+{
+    assert forall|name: Seq<u8>| #[trigger] selected(ranges, at + 1, name) == (selected(ranges, at, name) || name == place) by {
+        if selected(ranges, at + 1, name) {
+            let i = choose|i: int| 0 <= i < at + 1 && #[trigger] whole_range(ranges[i], name);
+            if i == at {
+                one_row(name, Seq::empty(), place, Seq::empty());
+            } else {
+                assert(selected(ranges, at, name));
+            }
+        }
+        if selected(ranges, at, name) {
+            let i = choose|i: int| 0 <= i < at && #[trigger] whole_range(ranges[i], name);
+            assert(0 <= i < at + 1);
+            assert(selected(ranges, at + 1, name));
+        }
+        if name == place { assert(whole_range(ranges[at], name)); }
+    }
+}
+
+/// Place identity is byte equality, independent of the allocation used for the owned name.
+proof fn places_are_ordered()
+    ensures obeys_cmp::<Vec<u8>>(), obeys_cmp_deep_eq::<Vec<u8>>(),
+{
+    byte_strings_are_ordered();
+    assert forall|name: Vec<u8>| #[trigger] name.deep_view() == name@ by {
+        assert(name.deep_view() =~= name@);
+    }
+    reveal(vstd::laws_cmp::obeys_cmp_partial_ord);
+    reveal(vstd::laws_cmp::obeys_cmp_ord);
+    reveal(obeys_cmp_deep_eq);
+}
+}
+
+/// A feed can restrict its owners only for a nonempty collection of whole places (SHARD-v2 R58).
+/// Each distinct name appears once, including when its range occurs several times.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> ranges@.len() > 0 && forall|i: int| 0 <= i < ranges@.len() ==> complete(#[trigger] ranges@[i]),
+        out matches Some(places) ==> {
+            &&& btree_set_inv(&places)
+            &&& forall|name: Seq<u8>| #[trigger] places.deep_view().contains(name) == selected(ranges@, ranges@.len() as int, name)
+        },
+))]
+pub fn places_of_ranges(ranges: &[(Vec<u8>, Option<Vec<u8>>)]) -> Option<BTreeSet<Vec<u8>>> {
+    if !place_step::has_ranges(ranges.len()) { return None; }
+    let mut places = BTreeSet::<Vec<u8>>::new();
+    let mut at = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        places_are_ordered();
+        assert(places.deep_view() =~= Set::<Seq<u8>>::empty());
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            0 < ranges@.len(), at <= ranges@.len(),
+            forall|i: int| 0 <= i < at ==> complete(#[trigger] ranges@[i]),
+            btree_set_inv(&places), obeys_cmp::<Vec<u8>>(), obeys_cmp_deep_eq::<Vec<u8>>(),
+            forall|name: Seq<u8>| #[trigger] places.deep_view().contains(name) == selected(ranges@, at as int, name),
+        decreases ranges@.len() - at,
+    ))]
+    while at < ranges.len() {
+        let Some(place) = place_of_range(&ranges[at]) else {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(!complete(ranges@[at as int])); }
+            return None;
+        };
+        let mut key = Vec::with_capacity(place.len());
+        key.extend_from_slice(place);
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = places; }
+        let _fresh = places.insert(key);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(key.deep_view() =~= place@);
+            lemma_btree_set_insert_ensures_if_obeys_cmp_deep_eq(&before, &places, key, _fresh);
+            assert(whole_range(ranges@[at as int], place@));
+            assert(complete(ranges@[at as int]));
+            one_more_range(ranges@, at as int, place@);
+            assert forall|name: Seq<u8>| #[trigger] places.deep_view().contains(name) == selected(ranges@, at + 1, name) by {
+                assert(before.deep_view().contains(name) == selected(ranges@, at as int, name));
+            }
+        }
+        at += 1;
+    }
+    Some(places)
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
