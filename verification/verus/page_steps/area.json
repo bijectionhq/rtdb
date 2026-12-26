@@ -33,7 +33,7 @@
     },
     "grow_by_only_two": {
       "defect": "A step makes progress but doubles instead of quadrupling the allotted keys.",
-      "mutate": [{"file": "rust/crates/typed/src/ordered_merge/step_parts.rs", "find": "{ keys * 4 }", "replace": "{ keys * 2 }"}],
+      "mutate": [{"file": "rust/crates/typed/src/ordered_merge/step_parts.rs", "find": "else { keys * 4 }", "replace": "else { keys * 2 }"}],
       "expect": [{"file": "rust/crates/typed/src/ordered_merge/step_parts.rs", "function": "grown", "category": "postcondition not satisfied"}]
     },
     "a_later_stop_is_taken": {
@@ -143,8 +143,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
-          "find": "{ keys * 4 }",
-          "replace": "{ keys }"
+          "find": "else { keys * 4 }",
+          "replace": "else { keys }"
         }
       ],
       "expect": [
