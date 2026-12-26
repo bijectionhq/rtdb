@@ -571,7 +571,7 @@ impl Spec {
             starts.push(offset);
             offset = offset.checked_add(batch.len).ok_or_else(size_error)?;
         }
-        let index = if batch_join_step::can_use_flat_index(self.build_keys.len(), self.probe_keys.len(), self.theta.is_empty(), self.residual.is_none())
+        let index = if batch_join_step::can_use_flat_index(self.build_keys.len(), self.probe_keys.len(), self.theta.is_empty(), self.residual.is_some())
             && let Some(&build_key) = self.build_keys.first()
             && let Some(flat) = FlatJoinIndex::try_build(&batches, build_key, rows, context)?
         {
@@ -591,7 +591,7 @@ impl Spec {
         let in_bounds = self.build_keys.iter().all(|&position| position < self.widths[0])
             && self.probe_keys.iter().all(|&position| position < self.widths[1]);
         batch_join_step::direct_anti_equality_ok(
-            self.kind == JoinKind::Anti, self.build_keys.is_empty(), self.theta.is_empty(), self.residual.is_none(), in_bounds,
+            self.kind == JoinKind::Anti, self.build_keys.is_empty(), self.theta.is_empty(), self.residual.is_some(), in_bounds,
         )
     }
 

@@ -560,7 +560,7 @@ impl PoolView {
     pub fn is_fresh(&self, now: Millis) -> bool { is_snapshot_fresh(self.refresh_by(), now) }
 
     pub fn coverage(&self) -> CensusCoverage {
-        if membership_step::coverage_complete(self.records.len(), self.summary.leases.len(), self.summary.coverage.is_complete()) {
+        if membership_step::coverage_complete(self.records.len(), self.summary.leases.len(), !matches!(self.summary.coverage, CensusCoverage::Incomplete)) {
             self.summary.coverage
         } else {
             CensusCoverage::Incomplete

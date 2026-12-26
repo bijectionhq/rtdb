@@ -1677,8 +1677,6 @@ impl rtdb_maintenance::jobs::JobWriter for &WriterHandle {
 #[cfg(test)]
 mod local_head_tests {
     use super::*;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod ports_step;
     use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
 
     #[tokio::test]

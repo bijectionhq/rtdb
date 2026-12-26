@@ -334,6 +334,66 @@ impl Stand {
         self.tail.first().unwrap_or(&self.segment).genesis.base
     }
 
+    /// Whether `page` opens the first position of a segment that continues `stood` through one or more empty
+    /// intervening segments already retained in this stand. Every intervening segment must start at `page.base`
+    /// (so it holds zero records before the next segment), carry `chain_base(id)` at `stood.last()`, and name
+    /// the preceding segment's end digest in its genesis predecessor back to `stood`.
+    pub(crate) fn continues_across_empty(
+        &self,
+        stood: logkeeper_contract::Tail,
+        page: &logkeeper_contract::AcceptedPage,
+    ) -> bool {
+        if page.segment == stood.segment() || page.opening().last() != stood.last() {
+            return false;
+        }
+        if page.base.0 == 0 || page.base.0 - 1 != stood.last().0 {
+            return false;
+        }
+        let Some(prev) = page.previous else { return false };
+        if prev.segment() == stood.segment() {
+            return false;
+        }
+        let Some(before) = (if self.segment.id == page.segment {
+            Some(self.tail.as_slice())
+        } else {
+            self.tail
+                .iter()
+                .position(|segment| segment.id == page.segment)
+                .and_then(|pos| self.tail.get(..pos))
+        }) else {
+            return false;
+        };
+        let mut target = (prev.segment(), prev.last(), prev.chain());
+        let mut crossed = false;
+        for candidate in before.iter().rev() {
+            if target.0 == stood.segment()
+                && target.1 == stood.last()
+                && logkeeper_contract::digest_eq(&target.2, &stood.chain())
+            {
+                return crossed;
+            }
+            if candidate.id != target.0 || candidate.genesis.base != page.base || target.1 != stood.last() {
+                return false;
+            }
+            if !logkeeper_contract::digest_eq(&target.2, &logkeeper_contract::chain_base(candidate.id)) {
+                return false;
+            }
+            let Some(next) = (match &candidate.genesis.predecessor {
+                logkeeper_contract::Predecessor::Segment { id, end, chain, .. } => Some((*id, *end, *chain)),
+                logkeeper_contract::Predecessor::Checkpoint(cp) => Some((cp.genesis().id(), cp.through, cp.chain)),
+                logkeeper_contract::Predecessor::Empty | logkeeper_contract::Predecessor::Root { .. } => None,
+            }) else {
+                return false;
+            };
+            target = next;
+            crossed = true;
+        }
+        crossed
+            && target.0 == stood.segment()
+            && target.1 == stood.last()
+            && logkeeper_contract::digest_eq(&target.2, &stood.chain())
+    }
+
     /// Re-evaluate the retained certificate at use. Ownership survives eviction,
     /// but the predecessor end cannot be recovered from a later successor.
     fn prior_roll(&self, from: SegmentId) -> WriteResult<Lsn> {

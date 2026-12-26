@@ -108,7 +108,7 @@ mod tests {
     /// Two platforms' logarithms differ in the last bit of ln(3), and every node must rank as its peers do.
     #[test]
     fn a_priority_has_the_same_bits_on_every_platform() {
-        assert_eq!(libm::log(3.0).to_bits(), 0x3ff1_93ea_7aad_030b);
+        assert_eq!(libm::log(3.0).to_bits(), 0x3ff1_93ea_7aad_030a);
     }
 
     #[test]

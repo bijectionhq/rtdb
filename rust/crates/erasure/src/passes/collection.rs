@@ -3134,7 +3134,9 @@ impl Reclamation<'_> {
                     continue;
                 }
                 RootCustody::Held => continue,
-                RootCustody::Unheld => {}
+                RootCustody::Unheld(since) => {
+                    if let Some(since) = since { unneeded = unneeded.earliest(since); }
+                }
             }
             let issuers: BTreeSet<Uuid> = claims_of_key.iter().filter_map(|claim| match claim.claimant {
                 Claimant::EraseJob { issuer, .. } => Some(issuer),

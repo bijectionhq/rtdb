@@ -183,6 +183,7 @@ impl HostedCell {
         let domain = StorageDomain::new("test").unwrap();
         let recorder = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let incidents: Arc<dyn rtdb_observe::IncidentSink> = recorder.clone();
+        let due_store = rtdb_cell_due::due_store::DueStore::new(spaces.registers.clone());
         let registers = Registers::new(spaces.registers);
         let collection = Arc::new(rtdb_cell::erasure_bridge::DomainCollection::new(
             ByReachability::new(key_retirement),
@@ -201,10 +202,17 @@ impl HostedCell {
             Registers::in_memory(), domain.as_str().to_owned(),
             Arc::clone(units.keys().clock()),
         );
+        let scope = CellLogs::scope();
         let ports = PoolPorts {
             masking_marks: Some(masking_marks),
             fence_registers: Some(Arc::new(HostedFenceRegisters::new(registers.objects().clone()))),
-            row_deadline_store: Some(rtdb_row_deadlines::DeadlineStore::memory_over(registers.objects().clone())),
+            row_deadline_store: Some(due_store.deadlines().clone()),
+            due_reporter: Some(rtdb_cell_due::due_runner::CellDueReporter::new(
+                due_store,
+                Cell::new(scope.cell.as_str()),
+                rtdb_store::register::Pool::new(scope.pool.name.as_str()),
+                "hosted-cell",
+            )),
             ..PoolPorts::isolated()
         };
         let opener = DatabaseOpener::new(OpenerParts {

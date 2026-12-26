@@ -1540,7 +1540,7 @@ mod copy_target_tests {
     fn copy_target_keeps_quoted_names_and_normalizes_unquoted_names() {
         let quoted = Identifier { text: "MixedCase".into(), quoted: true };
         let unquoted = Identifier { text: "DOCS".into(), quoted: false };
-        let (table, format) = CopyTarget(vec![quoted, unquoted]).resolve(Some(CopyFormat::ArrowStream)).unwrap();
+        let (table, format) = CopyTarget(vec![quoted, unquoted]).resolve(Some(CopyFormat::ArrowStream), &["public".into()]).unwrap();
         assert_eq!(table, TableRef::new("MixedCase", "docs"));
         assert_eq!(format, CopyFormat::ArrowStream);
     }

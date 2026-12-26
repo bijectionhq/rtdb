@@ -347,7 +347,9 @@ async fn a_damaged_head_of_a_retirement_journal_is_told() {
     let head = format!("{}/lineage/{}/erase-retirement/test/head", rtdb_blob::FamilySpace::Register.prefix(), DATABASE.simple());
     store.create(&ObjectKey::new(head).unwrap(), Bytes::from_static(b"no head")).await.unwrap();
     for told in 1..=2 {
-        let refused = cell.erasure.active_erases(DATABASE).await.unwrap_err();
+        let Err(refused) = cell.erasure.active_erases(DATABASE).await else {
+            panic!("expected damaged retirement journal head to refuse");
+        };
         assert_eq!(refused.code, rtdb_erase_ledger::errors::ERASE_LEDGER);
         assert_eq!(short(), told);
     }
@@ -1012,7 +1014,7 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     assert!(matches!(pass.root_custody(&family, CHILD, &key).await.unwrap(), super::RootCustody::Held));
     records.withdraw_root_register(CHILD).await.unwrap();
     family.refresh(CHILD).await.unwrap();
-    assert!(matches!(pass.root_custody(&family, CHILD, &other_key).await.unwrap(), super::RootCustody::Unheld));
+    assert!(matches!(pass.root_custody(&family, CHILD, &other_key).await.unwrap(), super::RootCustody::Unheld(_)));
     assert_eq!(super::read_cut(&store, CHILD).await.unwrap().published.last().map(|root| root.0), None, "a listed object cannot resurrect a withdrawn observation");
 }
 

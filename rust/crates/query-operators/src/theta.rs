@@ -389,8 +389,8 @@ fn a_numeric_join_comparison_is_the_one_a_filter_makes() {
     for left in &values {
         for right in &values {
             let (l, r) = (ThetaNumber::from_value(left).unwrap(), ThetaNumber::from_value(right).unwrap());
-            assert_eq!(l.compare(r), compare_predicate_values(left, right, ZoneId::utc()).unwrap(), "{left:?} against {right:?}");
-            assert_eq!(l.compare(r).is_eq(), rtdb_lang::sql_eq(left, right, &scope).unwrap() == Some(true), "{left:?} = {right:?}");
+            assert_eq!(l.compare(r), compare_predicate_values(left, right, ZoneId::utc()).unwrap().into(), "{left:?} against {right:?}");
+            assert_eq!(l.compare(r) == Order::Equal, rtdb_lang::sql_eq(left, right, &scope).unwrap() == Some(true), "{left:?} = {right:?}");
         }
     }
 }

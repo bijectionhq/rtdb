@@ -1072,7 +1072,11 @@ impl SegmentLog {
         };
         // The page proves its rows, not that they are the ones asked for.
         if page.segment != segment.id || page.from != from { return Err(SegmentLogError::Corrupted); }
-        let mut tail = stood.unwrap_or_else(|| page.opening());
+        let mut tail = match stood {
+            Some(stood) if stand.continues_across_empty(stood, &page) => page.opening(),
+            Some(stood) => stood,
+            None => page.opening(),
+        };
         tail.advance(&page).map_err(log_error)?;
         let mut records = Vec::with_capacity(page.records.len());
         let mut ends = Vec::with_capacity(page.records.len());

@@ -658,17 +658,18 @@ impl SeatLifecycle<'_> {
         let database = &mut *self.database;
         let version = head.version;
         let epoch = WriterEpoch(version.0);
-        let (root, through, way) = match head.value {
+        let (root, below, through, way) = match head.value {
             cold @ Head::Cold(..) => {
                 let root = ColdImage::of_cold_head(&cold).ok_or_else(rtdb_log::no_writer)?;
                 rtdb_fold_persisted::durable_roots::restore_birth_object(
                     database.store.as_ref(), log.database(), epoch.0, &root,
                 ).await?;
                 let through = root.through;
-                (root, through, crate::recovery::Way::parked(version))
+                (root, through, through, crate::recovery::Way::parked(version))
             }
             Head::Hot { segment: id, writer, genesis } => {
                 if writer != genesis.writer { return Err(rtdb_log::no_writer()); }
+                let below = genesis.predecessor_end();
                 let segment = logkeeper_contract::SegmentRef { id, genesis };
                 let looked = crate::recovery::look(&log, database.store.as_ref(), version, &segment).await?;
                 let monotonic = Arc::clone(&database.options.monotonic);
@@ -676,7 +677,7 @@ impl SeatLifecycle<'_> {
                     log: log.clone(), writer: Arc::new(Seat::reading(segment, looked.tail, move || monotonic.now().into_std())),
                     epoch, witnessed: Arc::clone(&database.seat.witnessed),
                 });
-                (looked.root, looked.through, looked.way)
+                (looked.root, below, looked.through, looked.way)
             }
             Head::End { .. } => return Err(rtdb_log::no_writer()),
         };
@@ -685,8 +686,17 @@ impl SeatLifecycle<'_> {
         database.hold_birth_erases(opening.root.root())?;
         database.seat.opening_root = Some(OpeningRoot { looked: true, ..opening });
         database.install_committed(state, observed).await?;
+        if seat_step::look_needs_catch_up(database.require_prefix()?.head.0, below.0) {
+            database.catch_up(below).await?;
+        }
         if seat_step::look_needs_catch_up(database.require_prefix()?.head.0, through.0) {
-            database.catch_up(through).await?;
+            match database.catch_up(through).await {
+                Ok(()) => {}
+                // Logkeeper refuses page reads on a fenced segment until a successor head records its fenced end;
+                // let the seal proceed so `open_writer` replays the certified suffix immediately after.
+                Err(error) if error.code == rtdb_log::errors::WRITER_FENCED => {}
+                Err(error) => return Err(error),
+            }
         }
         Ok(way)
     }

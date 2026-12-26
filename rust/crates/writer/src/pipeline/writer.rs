@@ -1291,9 +1291,21 @@ impl WriterHandle {
         }
         let offered = self.monotonic.now();
         work.timing = submission_time::WriteTime::offered(offered);
+        // `Writer::run` can drop `input` while `prepare_work` awaits. Sending through a reserved
+        // `tokio::sync::mpsc::Permit` onto a closed channel parks `work` (and its `oneshot::Sender`)
+        // inside the channel buffer until the last `Sender` (this `WriterHandle`) is dropped,
+        // self-deadlocking `result.await`.
+        if self.input.is_closed() {
+            return Err(self.unsent(asked::Asked::Write));
+        }
         send_boxed_work(slot, work);
-        // Ownership crossed the FIFO. Losing the sender can race publication.
-        let reply = result.await.map_err(|_| lost(asked::Loss::Unanswered(asked::Asked::Write)))?;
+        // Ownership crossed the FIFO. Losing the sender can race publication; racing against
+        // `self.input.closed()` also breaks a concurrent close right before `send_boxed_work`.
+        let reply = tokio::select! {
+            biased;
+            res = result => res.map_err(|_| lost(asked::Loss::Unanswered(asked::Asked::Write)))?,
+            () = self.input.closed() => return Err(lost(asked::Loss::Unanswered(asked::Asked::Write))),
+        };
         tracing::debug!(target: "rtdb::writer::commit",
             admission_to_reply_us = self.monotonic.now().saturating_duration_since(started).as_micros() as u64,
             prefetch_us = offered.saturating_duration_since(preparing).as_micros() as u64,

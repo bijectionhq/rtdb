@@ -788,10 +788,10 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
     index.iter()
         .filter_map(|(key, entry)| Some((key, entry, DueMarker::from_index(&marker.pool, marker.subject(), key)?)))
         .find(|(_, entry, armed)| {
-            let named = matches!(marker.kind, DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth | DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion);
+            let named = matches!(marker.kind, DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth | DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion | DueKind::RowExpiry);
             armed.kind == marker.kind && answers(
                 named && armed.id == marker.id, untokened, entry.body.deadline == body.deadline,
-                marker.at == 0 && marker.kind.pays_all_owed(), armed.id != armed.subject(),
+                (marker.at == 0 || body.waits.is_some()) && marker.kind.pays_all_owed(), armed.id != armed.subject(),
             )
         })
         .map(|(key, entry, armed)| (key.clone(), armed, entry.clone()))
@@ -973,7 +973,9 @@ impl DueRegisters<'_> {
                 && let Some((armed_item, armed, mut entry)) = armed_occurrence(&index.value, marker, &item, &body)
             {
                 // A claimed, waiting or failing item is indexed later than its deadline, and its own turn comes soon.
-                let owes_now = marker.at == 0 && marker.kind.pays_all_owed();
+                // A delayed arm (`DatabaseDue::after`, carrying `body.waits`) also signals new owed work and must
+                // bring forward a pass that a prior succeeded act postponed (e.g. for a distant receipt horizon).
+                let owes_now = (marker.at == 0 || body.waits.is_some()) && marker.kind.pays_all_owed();
                 let as_asked = entry.body.deadline == armed.at;
                 let forward = brings_forward(schedule == ArmSchedule::Advance, owes_now, as_asked, entry.body.claim.is_some(), marker.at < armed.at);
                 let unbound = marker.kind == DueKind::Unbound;
@@ -2858,7 +2860,9 @@ mod tests {
         let write = rtdb_store::register::WriteId::from_uuid(uuid::Uuid::from_u128(1)).unwrap();
         assert_eq!(
             rtdb_store::register::encode_envelope_with_id(DUE_FORMAT, write, &claim).unwrap().as_slice(),
-            br#"{"format":8,"write":"00000000-0000-0000-0000-000000000001","value":{"node":"n","shard":"0011","rearmed":false}}"#,
+            format!(
+                r#"{{"format":{DUE_FORMAT},"write":"00000000-0000-0000-0000-000000000001","value":{{"node":"n","shard":"0011","rearmed":false}}}}"#,
+            ).as_bytes(),
         );
         assert_ne!(
             encode_envelope(DUE_FORMAT, &claim).unwrap(),
@@ -2923,6 +2927,32 @@ mod tests {
             let again = timers.retime_fire(&claim.work, 20, 86_400_000, Attempt::Succeeded).await.unwrap().unwrap();
             assert_eq!(again.work.marker.at, 20, "the act read before the arm that met its claim: {kind:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_delayed_maintenance_arm_brings_forward_a_postponed_pass() {
+        let registers = DueStore::in_memory();
+        let pool = Pool::new("p");
+        let timers = registers.timers();
+        let node = NodeId::new("n");
+        let initial = crate::database_dues::DatabaseDue::after(&pool, db(7), DueKind::Maintenance, 0, 4_000, "n");
+        timers.arm_database_due(&pool, &initial).await.unwrap();
+        let work = timers.due(&pool, &initial.marker.prefix(), 4_000, 8).await.unwrap().pop().unwrap();
+        let claim = timers.retime(&work, 4_000, 64_000, Attempt::Claim { by: &node }).await.unwrap().unwrap();
+        let postponed = timers.retime_fire(&claim.work, 4_010, 2_400_000, Attempt::Succeeded).await.unwrap().unwrap();
+        assert_eq!(postponed.work.marker.at, 2_400_000);
+
+        // Fresh writes arm a delayed maintenance pass: it must pull the 40-minute postponed pass forward.
+        let sooner = crate::database_dues::DatabaseDue::after(&pool, db(7), DueKind::Maintenance, 5_000, 4_000, "n");
+        timers.arm_database_due(&pool, &sooner).await.unwrap();
+        let held = timers.markers_of(&pool, initial.marker.subject()).await.unwrap();
+        assert_eq!(held.iter().map(|m| m.at).collect::<Vec<_>>(), [9_000]);
+
+        // An arm for a later time keeps the earlier scheduled pass.
+        let later = crate::database_dues::DatabaseDue::after(&pool, db(7), DueKind::Maintenance, 6_000, 4_000, "n");
+        timers.arm_database_due(&pool, &later).await.unwrap();
+        let held = timers.markers_of(&pool, initial.marker.subject()).await.unwrap();
+        assert_eq!(held.iter().map(|m| m.at).collect::<Vec<_>>(), [9_000]);
     }
 
     #[tokio::test]

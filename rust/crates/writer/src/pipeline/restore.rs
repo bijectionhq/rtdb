@@ -762,12 +762,12 @@ impl Forks<'_> {
     }
 
     /// The sections of the record of an awake `restore`: what it undoes, the census over it and the staged rows that it lets go.
-    async fn awake_sections(
-        &self, writer_epoch: AppendAuthority, at_lsn: Lsn, restore: &Restore, time: Timestamp, stored_census: &super::StoredCensus,
+    async fn awake_sections<K>(
+        &self, writer_epoch: AppendAuthority, at_lsn: Lsn, restore: &Restore<K>, time: Timestamp, stored_census: &super::StoredCensus,
     ) -> Result<rtdb_history::Entry> {
         let (position, at_version) = (restore.position, Version(restore.at));
         let restored_section = rtdb_history::lineage::Restored {
-            cap: restore.cap.0, position: Version(position), at: Lsn(restore.through), root: restore.root, kept: None, scope_change: None,
+            cap: restore.cap.0, position: Version(position), at: rtdb_value::coord::Lsn(restore.through), root: restore.root, kept: None, scope_change: None,
             marker_commit_micros: time.0,
             previous_marker: restore.previous_marker.map(Version),
         };

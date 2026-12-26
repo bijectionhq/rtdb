@@ -848,7 +848,7 @@ async fn a_second_drop_order_never_changes_the_end_that_the_first_one_made() {
     let order = |predecessor: logkeeper_contract::HeadVersion, released: u8| Bytes::from(serde_json::json!({
         "predecessor": predecessor.0,
         "evidence": { "Named": { "scope": "Ordinary", "record": { "holds": { "ordered": {
-            "restore": null, "decision": { "released": { "statement": [released; 32], "fence_version": null } },
+            "restore": null, "decision": { "released": { "statement": vec![released; 32], "fence_version": null } },
         } } } } },
     }).to_string());
 

@@ -189,7 +189,7 @@ fn present_recovery_basis(head: &Versioned<Head>, newest: &durable_roots::RootRe
 }
 
 /// The roots that open fork edges pin and those that births name, from the whole list of births.
-async fn lineage_protected_roots(
+pub(super) async fn lineage_protected_roots(
     store: &UnitStore, db: Uuid,
 ) -> Result<Listing<(BTreeSet<(u64, [u8; 32])>, BTreeSet<(u64, [u8; 32])>)>> {
     let lineage = Dated::read(rtdb_lineage::lineage::lineage(store, db)).await?;

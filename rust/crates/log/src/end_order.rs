@@ -103,10 +103,10 @@ mod tests {
 
     #[test]
     fn a_record_names_its_release_with_the_restore_and_the_quarantine_and_any_other_order_by_itself() {
-        let released = json!({ "released": { "statement": [5; 32], "fence_version": null } });
-        let quarantined = json!({ "Quarantined": { "version": 3, "evidence_digest": [6; 32] } });
+        let released = json!({ "released": { "statement": vec![5u8; 32], "fence_version": null } });
+        let quarantined = json!({ "Quarantined": { "version": 3, "evidence_digest": vec![6u8; 32] } });
         let named = |restore, decision, scope| stated_order(&record(restore, decision, scope)).unwrap().unwrap();
-        assert_eq!(named(json!([4; 32]), released.clone(), quarantined), EndOrder::on_release(&[5; 32], Some(&[4; 32]), Some(&[6; 32])));
+        assert_eq!(named(json!(vec![4u8; 32]), released.clone(), quarantined), EndOrder::on_release(&[5; 32], Some(&[4; 32]), Some(&[6; 32])));
         assert_eq!(named(Value::Null, released, json!("Ordinary")), EndOrder::on_release(&[5; 32], None, None));
 
         let none = |position: u64| json!({ "none_stands": { "database": "x", "position": position, "fence_version": 2 } });
@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn a_head_that_shows_another_order_than_its_record_names_none() {
-        let released = |by: u8| record(Value::Null, json!({ "released": { "statement": [by; 32], "fence_version": null } }), json!("Ordinary"));
+        let released = |by: u8| record(Value::Null, json!({ "released": { "statement": vec![by; 32], "fence_version": null } }), json!("Ordinary"));
         let shows = |end_order| HeadAnnex {
             end_order, control_digest: Some(ControlDigest { kind: ControlKind::Terminal, digest: [1; 32] }), ..HeadAnnex::default()
         }.encode().unwrap();

@@ -590,7 +590,7 @@ impl PreparedSql {
         }
         record_prepare_notices(&context, claim.is_some(), self.notices());
         let fast = statement_step::parameter_projection_fast_path(
-            columnar, claim.is_none(), self.data.options.parameter_types.is_empty(), query.is_parameter_projection(),
+            columnar, claim.is_some(), self.data.options.parameter_types.is_empty(), query.is_parameter_projection(),
         );
         if fast && let Some(cursor) = query.execute_parameter_projection(Arc::clone(&context), &arguments, types).await.map_err(|error| ended.ended_by(error))? {
             return Ok(cursor);

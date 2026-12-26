@@ -94,7 +94,7 @@ mod tests {
 
     #[test]
     fn a_rows_units_are_the_binary_entries_of_its_units_cell() {
-        let cell = Value::List(ListValue::try_from_cells([Ok(Value::Binary(b"a".to_vec())), Ok(Value::Binary(b"b".to_vec()))].into_iter()).unwrap());
+        let cell = Value::list(vec![Value::Binary(b"a".to_vec()), Value::Binary(b"b".to_vec())]);
         assert_eq!(row_units(Some(&cell)), vec![b"a".to_vec(), b"b".to_vec()]);
         assert!(row_units(None).is_empty());
         assert!(row_units(Some(&Value::Utf8("a".into()))).is_empty());

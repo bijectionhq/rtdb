@@ -2003,6 +2003,16 @@ async fn typed_batches(world: &World) {
                 Ok((receipt, _)) => {
                     return matches!(receipt.adapter, Some(Evidence::Applied { .. })).then_some(receipt.system_time.0);
                 }
+                Err(error) if error.code == rtdb_tx::errors::ERASE_STAMP_PENDING => {
+                    if let Some(wait) = error.retry_after() {
+                        tokio::time::sleep(wait.saturating_add(Duration::from_millis(1))).await;
+                        world.sync_keeper_clock();
+                    } else {
+                        world.placed.cell.pass_writes();
+                    }
+                    last = Some(error);
+                    continue;
+                }
                 Err(error) => last = Some(error),
             }
             world.retry_writer(attempt).await;
@@ -2010,12 +2020,42 @@ async fn typed_batches(world: &World) {
         panic!("seed {}: the writer never answered a typed batch: {last:?}", world.seed)
     }
 
-    async fn rows(world: &World, at: i64) -> Vec<String> {
+    async fn rows(world: &World, at: i64) -> Option<Vec<String>> {
         // A batch can define the table again, so no plan is kept.
         world.reads.lock().unwrap().remove(ROWS);
-        let mut rows: Vec<_> = world.read(ROWS, Some(at)).await.iter().map(|row| format!("{row:?}")).collect();
-        rows.sort();
-        rows
+        let mut last = None;
+        const ATTEMPTS: u64 = 27;
+        for attempt in 0..ATTEMPTS {
+            let mut rows = Vec::new();
+            let mut snapshot = None;
+            match world.snapshot_batches(ROWS, &[at], &mut snapshot, |batch| {
+                let schema = batch.schema_ref();
+                for row in 0..batch.num_rows() {
+                    let values: Vec<Value> = schema
+                        .fields()
+                        .iter()
+                        .enumerate()
+                        .map(|(column, field)| read_value(field, batch.column(column).as_ref(), row).unwrap())
+                        .collect();
+                    rows.push(format!("{values:?}"));
+                }
+            }).await {
+                Ok(()) => {
+                    rows.sort();
+                    return Some(rows);
+                }
+                Err(error) if error.code == rtdb_fold_core::errors::ERASED_ASSERTION => return None,
+                Err(error) => {
+                    world.check_writer.notify_one();
+                    last = Some(error);
+                }
+            }
+            if attempt + 1 < ATTEMPTS {
+                tokio::time::sleep(backoff::delay(5, attempt)).await;
+                world.sync_keeper_clock();
+            }
+        }
+        panic!("seed {}: read never completed: {ROWS} at [{at}]: {last:?}", world.seed)
     }
 
     /// A writer opened over the records of `batches`, every change in them has an operation that asks for it, and the head holds
@@ -2101,7 +2141,7 @@ async fn typed_batches(world: &World) {
                 replayable.clear();
             }
             1 | 2 => {
-                let before = if batches.defined { rows(world, at).await } else { Vec::new() };
+                let before = if batches.defined { rows(world, at).await } else { None };
                 let changes = rng.chance(500);
                 world.restart_changing(|| {
                     if changes && other_build.take().is_none() { other_build = Some(OtherBuild::enter()); }

@@ -20,7 +20,7 @@ impl Rooted {
 pub(super) enum RootCustody {
     Covered(Rooted),
     Held,
-    Unheld,
+    Unheld(Option<ReadSince>),
 }
 
 impl Reachability<'_> {
@@ -61,13 +61,22 @@ impl Reclamation<'_> {
     /// Keep the tag on a provisional object so fencing its writer leaves an orphan candidate.
     pub(super) async fn root_custody(&self, family: &Reachability<'_>, db: Uuid, key: &ObjectKey) -> Result<RootCustody> {
         if !key.is_under(&durable_roots::roots_prefix_key(db)?) {
-            return Ok(RootCustody::Unheld);
+            return Ok(RootCustody::Unheld(None));
         }
+        // Descendant birth references and open fork edges can keep a historical root object after
+        // the owner's root register has moved past it.
+        let store = self.storage.store().as_ref();
+        let protected = root_objects::lineage_protected_roots(store, db).await?;
+        let protected_since = protected.since();
+        let (fork_edge_roots, birth_roots) = protected.into_value();
         // The name says which root this is. An object of a root that nothing holds goes even when it cannot be read.
         if let Some((at, catalog)) = durable_roots::root_key_identity(db, key)
-            && !family.root_set.published.contains(&(at, catalog)) && !family.root_set.live.contains(&(db, at, catalog))
+            && !family.root_set.published.contains(&(at, catalog))
+            && !family.root_set.live.contains(&(db, at, catalog))
+            && !fork_edge_roots.contains(&(at, catalog))
+            && !birth_roots.contains(&(at, catalog))
         {
-            return Ok(RootCustody::Unheld);
+            return Ok(RootCustody::Unheld(Some(protected_since)));
         }
         let bytes = match self.storage.store().read_object(key, ObjectRead::Fresh).await {
             Ok(bytes) => bytes,
@@ -87,7 +96,6 @@ impl Reclamation<'_> {
             rtdb_fold_persisted::durable_roots::ColdRoot::Root(root) => {
                 let identity = history_floor::root_identity(&root);
                 if family.root_set.published.contains(&identity) {
-                    let store = self.storage.store().as_ref();
                     let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else {
                         return Ok(RootCustody::Held);
                     };
@@ -98,8 +106,14 @@ impl Reclamation<'_> {
                         if inventory.selected().map(|(_, held)| held) != Some(&root) { return Ok(RootCustody::Held); }
                     }
                     RootCustody::Covered(Rooted(key.clone()))
-                } else if family.root_set.live.contains(&(db, identity.0, identity.1)) { RootCustody::Held }
-                else { RootCustody::Unheld }
+                } else if family.root_set.live.contains(&(db, identity.0, identity.1))
+                    || fork_edge_roots.contains(&identity)
+                    || birth_roots.contains(&identity)
+                {
+                    RootCustody::Held
+                } else {
+                    RootCustody::Unheld(Some(protected_since))
+                }
             }
             rtdb_fold_persisted::durable_roots::ColdRoot::Fork(_) | rtdb_fold_persisted::durable_roots::ColdRoot::Empty { .. }
             | rtdb_fold_persisted::durable_roots::ColdRoot::Imported(_) => RootCustody::Covered(Rooted(key.clone())),
@@ -113,7 +127,7 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let Some(root) = durable_roots::root_key_identity(db, key) else {
             // A birth root is needed until the database publishes one of its own.
-            return Ok(if family.root_set.published.is_empty() { RootCustody::Held } else { RootCustody::Unheld });
+            return Ok(if family.root_set.published.is_empty() { RootCustody::Held } else { RootCustody::Unheld(None) });
         };
         // The register is read after the object was found missing. A root that is not published can still wait for its upload.
         let published = async || -> Result<Option<RootRegister>> {
@@ -123,7 +137,7 @@ impl Reclamation<'_> {
         };
         let Some(register) = published().await? else { return Ok(RootCustody::Held) };
         let inventory = RootInventory::at(store, db, &register, Some(root)).await?;
-        if inventory.selected().is_some() { return Ok(RootCustody::Unheld); }
+        if inventory.selected().is_some() { return Ok(RootCustody::Unheld(None)); }
         // A root leaves the register before its object goes, so one that still stands there has lost its object. A damaged copy
         // is told where it is read.
         if inventory.unopened(db, Some(root)).is_none() && published().await?.is_some() {

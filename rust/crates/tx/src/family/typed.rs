@@ -1719,7 +1719,7 @@ mod tests {
     use prost::Message;
     use rtdb_index::total::Overflow;
     use bytes::Bytes;
-    use rtdb_typed::{filter::KeysetSide, model::F32, submit::{Key, RowDeadlineAddress}};
+    use rtdb_typed::{filter::KeysetSide, model::{F32, FieldType}, submit::{Key, RowDeadlineAddress}};
 
     use super::*;
 
@@ -1929,7 +1929,7 @@ mod tests {
                 let mut silent = bound.clone();
                 let flags = &mut silent.bindings[0];
                 if first { flags.must_exist = None } else { flags.attach_only = None }
-                let silent = proto::Mutation { kind: Some(proto::mutation::Kind::PutBound(silent)) };
+                let silent = proto::Mutation { bound_debits: Vec::new(), kind: Some(proto::mutation::Kind::PutBound(silent)) };
                 assert_eq!(mutation_of(silent).unwrap_err().code, invalid("").code, "a lost flag is not read as false");
             }
             bound.bindings[0].proposed_unit.as_mut().unwrap()[8..16].copy_from_slice(b"RTDBIND1");
@@ -2291,7 +2291,7 @@ mod definition_round_trip {
         });
         def.indexes.push(IndexDef {
             name: "total".into(),
-            kind: IndexKind::Total { group_by: Vec::new(), sums: vec!["amount".into()], keeps_erased: false, overflow: Overflow::Clamp, on_expire: Default::default(), bound: None, },
+            kind: IndexKind::Total { group_by: Vec::new(), sums: vec!["amount".into()], keeps_erased: false, overflow: rtdb_index::total::Overflow::Clamp, on_expire: Default::default(), bound: None, },
         });
         let bytes = table_def(&def, None).encode_to_vec();
         let decoded = table_def_of(Some(proto::TypedTableDef::decode(bytes.as_slice()).unwrap())).unwrap();

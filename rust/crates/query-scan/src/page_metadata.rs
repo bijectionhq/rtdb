@@ -186,7 +186,7 @@ impl PageTest {
             // A URI equals every other spelling of itself, and the page records spellings.
             Value::Uri(_) => Self::Always,
             Value::List(items) | Value::FixedSizeList(items) =>
-                Self::elements(compared.name, items.iter().map(|item| item.as_ref()), seed)?,
+                Self::elements(compared.name, items.iter(), seed)?,
             value => Self::equal(compared, value, seed)?,
         })
     }
@@ -212,10 +212,12 @@ impl PageTest {
     }
 
     /// The test of a column that equals a list of these `items`, or holds each of them.
-    fn elements<'value>(column: &str, items: impl Iterator<Item = &'value Value>, seed: StatsSeed) -> Result<Self> {
+    fn elements(column: &str, items: impl Iterator<Item = impl AsRef<Value>>, seed: StatsSeed) -> Result<Self> {
         let is_units = column == COL_UNITS;
         let mut tests = Vec::new();
-        for item in items.filter(|item| !matches!(item, Value::Uri(_))) {
+        for item in items {
+            let item = item.as_ref();
+            if matches!(item, Value::Uri(_)) { continue; }
             let Some(bytes) = byte_slice(item) else { continue };
             tests.push(Self::Column(ColumnTest::ListElementByteEq {
                 column: column.to_owned(),

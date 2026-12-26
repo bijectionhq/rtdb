@@ -1034,6 +1034,7 @@ impl Committed {
     fn install_publication(&mut self, admitted: AdmittedRoot) -> Result<()> {
         let AdmittedRoot { at: lsn, publish, install } = admitted;
         self.opened_before_publish = false;
+        self.cut = None;
         let Some(AdmittedImage { mut image, cover, window, fresh }) = install else { return Ok(()) };
         let head = self.transactions.head();
         let root = ObjectRef {
@@ -1044,7 +1045,6 @@ impl Committed {
             let installed = head.with_checkpoint_image(&image, publish.t_through, window, root_reader_pin(head, &publish));
             self.transactions.rebase(installed)?;
         }
-        self.cut = None;
         self.unrooted_publication = None;
         self.since_root = SinceRoot {
             delta_base: Some(Arc::clone(self.transactions.head().catalog())),
@@ -1059,7 +1059,7 @@ impl Committed {
     /// Whether the newest root still covers both the catalog and the head metadata.
     pub fn names_newest_root(&self) -> bool {
         replay_step::names_newest_root_state(
-            self.root_publishes.is_some(), self.cut.is_none(),
+            self.root_publishes.is_some(), self.cut.is_some(),
             self.catalog_dirty_since_root(), self.since_root.metadata.is_some(),
         )
     }
@@ -2409,14 +2409,17 @@ impl Committed {
                 SectionFamily::FlushCut => {
                     let cut: rtdb_fold_persisted::sections::FlushCut = section.decode()?;
                     let position = frame_version.0;
-                    let action = segment.replay(&cut, physical, frame_version, self.rooted_through(), self.opened_before_publish)
+                    let action = segment.replay(
+                        &cut, physical, frame_version, self.rooted_through(),
+                        self.opened_before_publish || self.rooted_catalog(lsn),
+                    )
                         .map_err(|why| match why {
                             Misplaced::OwnFirst => invalid("A writer cuts its own tip only after its segment's first record"),
                             Misplaced::Exhausted => rtdb_log::segment_log::log_exhausted(),
                             Misplaced::NotAdjacent => invalid("A boundary cut is not the record after the boundary it names"),
                             Misplaced::NotFirst => invalid("A boundary cut is not the first record of a segment that continues a sealed one"),
                         })?;
-                    self.opened_before_publish = matches!(action, CutReplay::Opening);
+                    self.opened_before_publish = self.opened_before_publish && matches!(action, CutReplay::Opening);
                     if matches!(action, CutReplay::Pending) {
                         // An own tip and a sealed boundary are both the record before the cut.
                         let consumed = self.consumed_at(Lsn(rtdb_value::counter::previous_or_first(physical.0)));
