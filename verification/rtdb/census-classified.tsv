@@ -20003,26 +20003,12 @@ rust/crates/query-operators/src/batch_join.rs	value	shell	thin batch hash/disk/r
 rust/crates/query-operators/src/batch_join.rs	without_rows_or	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	write_spilled_build	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	write_spilled_probe	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
-rust/crates/query-operators/src/batches.rs	build	shell	buffers set inputs within the per-side budget and builds the right index
-rust/crates/query-operators/src/batches.rs	disk_run	shell	resumes the current set run or opens the next hash partition
-rust/crates/query-operators/src/batches.rs	expand_column	shell	evaluates list children and reserves the storage bounded by batches_step
-rust/crates/query-operators/src/batches.rs	expand_expression	shell	evaluates list children and reserves the storage bounded by batches_step
-rust/crates/query-operators/src/batches.rs	list_child	shell	evaluates list children and reserves the storage bounded by batches_step
-rust/crates/query-operators/src/batches.rs	new	shell	binds the cursor layout and its observation context
-rust/crates/query-operators/src/batches.rs	next	shell	applies join_sides membership to rows or distinct keys
-rust/crates/query-operators/src/batches.rs	next_batch	shell	advances the current cursor and returns the selected batch
-rust/crates/query-operators/src/batches.rs	observing	shell	binds the cursor layout and its observation context
-rust/crates/query-operators/src/batches.rs	partition	shell	writes or opens hash partitions and rebuilds the seed index
-rust/crates/query-operators/src/batches.rs	prepare	shell	buffers set inputs within the per-side budget and builds the right index
-rust/crates/query-operators/src/batches.rs	read_partition	shell	writes or opens hash partitions and rebuilds the seed index
-rust/crates/query-operators/src/batches.rs	scalar_child	shell	converts list and set values to an owned column under the memory budget
-rust/crates/query-operators/src/batches.rs	select	shell	builds or applies the predicate and retains the distinct state
-rust/crates/query-operators/src/batches.rs	selected	shell	builds or applies the predicate and retains the distinct state
-rust/crates/query-operators/src/batches.rs	set_selection	shell	applies join_sides membership to rows or distinct keys
-rust/crates/query-operators/src/batches.rs	skip_offset	shell	delegates page skips to the cursor and checks the skipped count with RowSlice
-rust/crates/query-operators/src/batches.rs	stream	shell	uses batches_step spill thresholds and hands memory exhaustion to partitioning
-rust/crates/query-operators/src/batches.rs	try_stream	shell	uses batches_step spill thresholds and hands memory exhaustion to partitioning
-rust/crates/query-operators/src/batches.rs	validate_set_types	shell	delegates field comparisons to the plan type checker
+rust/crates/query-operators/src/batches.rs	build	shell	Feeds the right cursor into BatchKeyIndex and opens the left-side seen index
+rust/crates/query-operators/src/batches.rs	observing	shell	Reports the union-all columnar flag and returns the cursor unchanged
+rust/crates/query-operators/src/batches.rs	partition	shell	Writes existing pages as seeds and streams the pending batch and unread input into a separate partition source
+rust/crates/query-operators/src/batches.rs	prepare	shell	Buffers both inputs with side_budget and hands buffered inputs to the in-memory builder or partition writer
+rust/crates/query-operators/src/batches.rs	select	shell	Forwards batch fields and predicate bits to BatchKeyIndex::distinct without an additional key filter
+rust/crates/query-operators/src/batches.rs	validate_set_types	shell	Delegates each paired field type to rtdb_plan::validate_equality_types
 rust/crates/query-operators/src/compiled.rs	declared	shell	Passes relation, width and mode to declared_parameter_types and wraps the result in Arc.
 rust/crates/query-operators/src/compiled.rs	emit	shell	Forwards the physical node, parameter types, memory and mode to EmittedRelation::emit.
 rust/crates/query-operators/src/compiled.rs	projection_has_computation	shell	Returns the supplied projection decision through the query’s OnceLock.
