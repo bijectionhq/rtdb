@@ -78,27 +78,44 @@ impl CellRange {
 
     /// The range `[start, end)`, refused where it is empty.
     pub fn new(start: u64, end: Option<u64>) -> Result<Self> {
-        if end.is_some_and(|end| end <= start) {
-            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, "A cell range ends after it starts")
-                .with_context("start", start.into()));
-        }
-        Ok(Self { start, end })
+        Self::checked(start, end).map_err(|error| error.with_context("start", start.into()))
     }
 
     /// The exclusive end bound the (place, coordinate) pair `(place, coordinate)` names, in its one canonical spelling:
     /// the pair `(p, 2^32)`, the end of place `p`'s cells, is `(p + 1, 0)`, and `(2^32 - 1, 2^32)` is the top of the cell
     /// space, `None`. `coordinate` is at most `2^32`.
     pub fn end_bound(place: u32, coordinate: u64) -> Result<Option<u64>> {
-        if coordinate > PLACE_CELLS {
-            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, "A cell coordinate is at most 2^32")
-                .with_context("coordinate", coordinate.into()));
-        }
-        Ok(Self::narrow((u128::from(place) << 32) + u128::from(coordinate)))
+        Self::checked_end(place, coordinate).map_err(|error| error.with_context("coordinate", coordinate.into()))
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CellRange {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> start < end_of(end),
+        out matches Ok(range) ==> range.stands() && range.start == start && range.end == end,
+        out matches Err(error) ==> error.raised_by(rtdb_value::errors::INVALID_CELL_RANGE),
+    ))]
+    fn checked(start: u64, end: Option<u64>) -> Result<Self> {
+        let range = Self { start, end };
+        if range.end_wide() <= u128::from(start) {
+            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, "A cell range ends after it starts"));
+        }
+        Ok(range)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> coordinate <= 0x1_0000_0000,
+        out matches Ok(end) ==> end_of(end) == place * 0x1_0000_0000 + coordinate,
+        out matches Err(error) ==> error.raised_by(rtdb_value::errors::INVALID_CELL_RANGE),
+    ))]
+    fn checked_end(place: u32, coordinate: u64) -> Result<Option<u64>> {
+        if coordinate > PLACE_CELLS {
+            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, "A cell coordinate is at most 2^32"));
+        }
+        Ok(Self::narrow(u128::from(place) * u128::from(PLACE_CELLS) + u128::from(coordinate)))
+    }
+
     /// The cells of this place: `[p << 32, (p + 1) << 32)`. `None` at `Home`, which has none and cannot be split.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match (place, out) {
         (Place::Home, _) => out is None,
@@ -246,6 +263,17 @@ mod tests {
         assert_eq!(range.end_parts(), (6, 0), "a range ending at a place's end is written (p + 1, 0)");
         assert_eq!(CellRange::ALL.end_parts(), (PLACE_CELLS, 0));
         assert_eq!(CellRange::new(4, Some(4)).unwrap_err().code, rtdb_value::errors::INVALID_CELL_RANGE);
+    }
+
+    #[test]
+    fn the_last_cell_stands_alone_and_rejections_keep_the_offending_bound() {
+        let last = CellRange::new(u64::MAX, None).unwrap();
+        assert_eq!(last.end_parts(), (PLACE_CELLS, 0));
+        assert!(last.contains(Cell::At(u64::MAX)));
+        let backwards = CellRange::new(u64::MAX, Some(1)).unwrap_err();
+        assert_eq!(backwards.context.get("start").and_then(|v| v.as_u64()), Some(u64::MAX));
+        let outside = CellRange::end_bound(u32::MAX, PLACE_CELLS + 1).unwrap_err();
+        assert_eq!(outside.context.get("coordinate").and_then(|v| v.as_u64()), Some(PLACE_CELLS + 1));
     }
 
     #[test]

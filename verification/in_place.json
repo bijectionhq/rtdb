@@ -17133,6 +17133,8 @@
       },
       "required": {
         "rtdb_domain::audience_step::admits": "rust/crates/domain/src/audience_step.rs",
+        "rtdb_domain::cell::CellRange::checked": "rust/crates/domain/src/cell.rs",
+        "rtdb_domain::cell::CellRange::checked_end": "rust/crates/domain/src/cell.rs",
         "rtdb_domain::cell::CellRange::contains": "rust/crates/domain/src/cell.rs",
         "rtdb_domain::cell::CellRange::covers": "rust/crates/domain/src/cell.rs",
         "rtdb_domain::cell::CellRange::end_parts": "rust/crates/domain/src/cell.rs",
@@ -17294,6 +17296,18 @@
           "file": "rust/crates/domain/src/principal_revocation.rs",
           "find": "Some(known) => known.same(row),",
           "replace": "Some(_) => true,"
+        },
+        "a_cell_range_accepts_equal_bounds": {
+          "function": "rtdb_domain::cell::CellRange::checked",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "if range.end_wide() <= u128::from(start) {",
+          "replace": "if range.end_wide() < u128::from(start) {"
+        },
+        "a_cell_range_refuses_the_end_of_a_place": {
+          "function": "rtdb_domain::cell::CellRange::checked_end",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "if coordinate > PLACE_CELLS {",
+          "replace": "if coordinate >= PLACE_CELLS {"
         },
         "a_common_part_starts_with_the_earlier_range": {
           "function": "rtdb_domain::cell::CellRange::intersect",
