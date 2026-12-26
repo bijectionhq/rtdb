@@ -16357,6 +16357,8 @@
         "rtdb_erasure::passes::erasure::member_due::due": "rust/crates/erasure/src/passes/erasure/member_due.rs",
         "rtdb_erasure::passes::erasure::member_due::review": "rust/crates/erasure/src/passes/erasure/member_due.rs",
         "rtdb_erasure::passes::erasure::member_due::wake": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+        "rtdb_erasure::passes::erasure::named_rows::asks_live_end": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+        "rtdb_erasure::passes::erasure::named_rows::retains_name": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::named_rows::has_its_version": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::named_rows::holds_erase": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::named_rows::is_standing": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
@@ -16473,6 +16475,18 @@
         "rtdb_erasure::settlement::source_region::purge_standing": "rust/crates/erasure/src/settlement/source_region.rs"
       },
       "controls": {
+        "named_rows_asks_live_end": {
+          "function": "rtdb_erasure::passes::erasure::named_rows::asks_live_end",
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "find": "Some(named) => named, None => true",
+          "replace": "Some(named) => named, None => false"
+        },
+        "named_rows_retains_name": {
+          "function": "rtdb_erasure::passes::erasure::named_rows::retains_name",
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "find": "Some(live) => !live, None => true",
+          "replace": "Some(live) => !live, None => false"
+        },
         "a_blocked_erase_is_finished": {
           "function": "rtdb_erasure::passes::erasure::pass_state::PassState::finish",
           "file": "rust/crates/erasure/src/passes/erasure/pass_state.rs",

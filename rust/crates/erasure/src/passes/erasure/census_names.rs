@@ -20,7 +20,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{id::{EntityId, Iid, TableRef}, place::Selector};
 
 use super::super::collection::current_roots_unbounded;
-use super::{named_rows::{Ended, NamedEnd, counted_row_stands, holds_erase, identifies_place}, *};
+use super::{named_rows::{Ended, NamedEnd, asks_live_end, counted_row_stands, holds_erase, identifies_place, retains_name}, *};
 
 /// How many index entries one step of a review holds against their rows.
 const ENTRY_PAGE: usize = 256;
@@ -133,10 +133,10 @@ fn without_live_row(
 ) -> BTreeSet<CensusEntry> {
     let mut named = BTreeSet::new();
     for (name, table, iids) in counters {
-        if !live.is_some_and(|live| live.has_row(table, iids)) { named.insert(CensusEntry::Counter((*name).to_owned())); }
+        if retains_name(live.map(|live| live.has_row(table, iids))) { named.insert(CensusEntry::Counter((*name).to_owned())); }
     }
     for (name, table, place) in groups {
-        if !live.is_some_and(|live| live.at_place(table, place)) { named.insert(CensusEntry::Group(name.to_owned())); }
+        if retains_name(live.map(|live| live.at_place(table, place))) { named.insert(CensusEntry::Group(name.to_owned())); }
     }
     named
 }
@@ -234,9 +234,9 @@ impl Collector {
         for (table, ends) in named {
             let index = TableName::new(&table.schema, &table.table).map(|table| seek::Index::Expires.of(&table))
                 .ok_or_else(|| corrupt(format!("The live expiry index names {table}, no typed table")))?;
-            let took = |key: &[u8], at: i64| erased.is_none_or(|erased| {
-                rtdb_value::place::split_key(key).is_none_or(|(place, id)| erased.names(&index, &seek::expires_key(place, at, id)))
-            });
+            let took = |key: &[u8], at: i64| asks_live_end(erased.and_then(|erased| {
+                rtdb_value::place::split_key(key).map(|(place, id)| erased.names(&index, &seek::expires_key(place, at, id)))
+            }));
             for ends in ends.chunks(ENTRY_PAGE) {
                 if self.has_ended_row(member, head, &buffers, table, ends, took).await? { return Ok(true); }
             }
@@ -335,6 +335,16 @@ mod tests {
     use rtdb_value::{id::{KEY_PLACE_COLUMN, PlacementClass}, place::row_key, time::Interval};
 
     use super::*;
+
+    #[test]
+    fn unknown_evidence_keeps_names_and_asks_expiry_entries() {
+        assert!(retains_name(None));
+        assert!(retains_name(Some(false)));
+        assert!(!retains_name(Some(true)));
+        assert!(asks_live_end(None));
+        assert!(asks_live_end(Some(true)));
+        assert!(!asks_live_end(Some(false)));
+    }
 
     fn table() -> TableRef { TableRef::new("app", "totals") }
 

@@ -141,3 +141,16 @@ pub(super) fn holds_erase(entries: &[NamedEnd]) -> Option<usize> {
     }
     None
 }
+
+/// Only a positive sighting in the current root releases a counter or a group.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> sighting == Some(true)))]
+pub(super) fn retains_name(sighting: Option<bool>) -> bool {
+    match sighting { Some(live) => !live, None => true }
+}
+
+/// Live expiry entries require review even when the ledger cannot identify the rows it reached
+/// or the row key cannot be split. Only a known exclusion can skip the review.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> taken == Some(false)))]
+pub(super) fn asks_live_end(taken: Option<bool>) -> bool {
+    match taken { Some(named) => named, None => true }
+}
