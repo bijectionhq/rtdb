@@ -23,7 +23,7 @@ use rtdb_log::roll_bytes;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod relief_step;
-use relief_step::{LoadFacts, quiet_probe_goes, relieved};
+use relief_step::{LoadFacts, quiet_probe_goes, reaches_roll, relieved};
 pub(super) use relief_step::Relief;
 
 /// The pressure the writer last saw, kept in the seat across the writers it installs.
@@ -67,12 +67,13 @@ impl LogLoad {
     /// The facts of the relief decision. Below a sixteenth of the quota this database is not what fills it: an append too
     /// large for the free part was refused, and stays refused.
     fn facts(&self) -> LoadFacts {
+        let threshold = self.quota.map(roll_bytes);
         LoadFacts {
             work: self.work, sealed: self.sealed, cut: self.cut, live: self.live, flushed: self.flushed,
             crowded: self.crowded, noted: self.noted,
-            full: self.quota.is_some_and(|quota| self.segment >= roll_bytes(quota)),
+            full: reaches_roll(self.segment, threshold),
             share: relief_step::has_share(self.segment, self.quota),
-            heavy: self.quota.is_some_and(|quota| self.retained >= roll_bytes(quota)),
+            heavy: reaches_roll(self.retained, threshold),
         }
     }
 
@@ -153,15 +154,18 @@ impl super::WriterCore {
                 below
             }
         };
-        let segment = retained.saturating_sub(below);
-        let watched = pressure.noted.is_some() || quota.is_some_and(|quota| segment >= roll_bytes(quota));
+        let segment = relief_step::segment_bytes(retained, below);
+        let watched = pressure.noted.is_some() || reaches_roll(segment, quota.map(roll_bytes));
         let mut load = LogLoad {
             quota, retained, segment,
             work: watched && state.holds_work_from(base),
             sealed: !stand.tail.is_empty(),
             cut: state.cut.is_some(),
             live: state.transactions.head().live().latest_completed_tx().is_some(),
-            flushed: pressure.noted.is_none_or(|noted| state.newest_root().is_some_and(|root| root.root_publish.through.0 >= noted.head.0)),
+            flushed: relief_step::pressure_flushed(
+                pressure.noted.map(|noted| noted.head.0),
+                state.newest_root().map(|root| root.root_publish.through.0),
+            ),
             crowded,
             noted: pressure.noted.is_some(),
         };
@@ -234,6 +238,10 @@ mod tests {
         assert_eq!(load.relief(true), Some(Relief::Roll));
         assert_eq!(LogLoad { flushed: false, ..load }.relief(true), Some(Relief::Cut));
         assert_eq!(LogLoad { segment: 9, ..load }.relief(true), None);
+        assert!(!relief_step::pressure_flushed(Some(7), None));
+        assert!(!relief_step::pressure_flushed(Some(7), Some(6)));
+        assert!(relief_step::pressure_flushed(Some(7), Some(7)));
+        assert!(relief_step::pressure_flushed(None, None));
         assert!(!relief_step::has_share(0, Some(1)));
         assert!(relief_step::has_share(1, Some(1)));
         assert!(relief_step::has_share(0, None));
@@ -241,6 +249,9 @@ mod tests {
 
     #[test]
     fn a_segment_rolls_by_its_own_bytes_once_no_cut_is_pending() {
+        assert_eq!(relief_step::segment_bytes(5, 6), 0);
+        assert!(!reaches_roll(relief_step::segment_bytes(10, 7), Some(4)));
+        assert!(reaches_roll(relief_step::segment_bytes(10, 6), Some(4)));
         let below = LogLoad { retained: (1 << 18) - 1, segment: (1 << 18) - 1, ..CALM };
         assert_eq!(below.relief(false), None);
         let due = LogLoad { retained: 1 << 18, segment: 1 << 18, ..CALM };

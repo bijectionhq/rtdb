@@ -26,6 +26,21 @@ fn the_share_boundary_preserves_both_cuts(load: LoadFacts, segment: u64, quota: 
     assert(after == Some(Relief::Cut));
 }
 
+/// Counting the active bytes and comparing the published head must never skip a live cut.
+fn an_uncovered_full_segment_waits_for_its_root(
+    load: LoadFacts, retained: u64, below: u64, limit: u64, head: u64, published: Option<u64>,
+)
+    requires
+        load.live, load.work, load.noted, below + limit <= retained,
+        published matches Some(at) ==> at < head,
+{
+    let bytes = crate::relief_step::segment_bytes(retained, below);
+    let full = crate::relief_step::reaches_roll(bytes, Some(limit));
+    let flushed = crate::relief_step::pressure_flushed(Some(head), published);
+    let step = crate::relief_step::projected_relief(LoadFacts { full, flushed, ..load }, true);
+    assert(step == Some(Relief::Cut));
+}
+
 /// A pending cut is never superseded.
 proof fn a_pending_cut_is_published_first(load: LoadFacts)
     requires load.cut,

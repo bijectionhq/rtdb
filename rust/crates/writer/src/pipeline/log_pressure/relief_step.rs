@@ -159,3 +159,39 @@ pub fn projected_relief(load: LoadFacts, after_cut: bool) -> Option<Relief> {
         relief(load)
     }
 }
+
+/// Retained bytes below the active base cannot make the active segment due.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        below <= retained ==> out + below == retained,
+        below > retained ==> out == 0,
+))]
+pub fn segment_bytes(retained: u64, below: u64) -> u64 {
+    if below <= retained { retained - below } else { 0 }
+}
+
+/// The same inclusive boundary governs watching a segment, rolling it, and dropping sealed bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (threshold matches Some(limit) && limit <= bytes),
+))]
+pub fn reaches_roll(bytes: u64, threshold: Option<u64>) -> bool {
+    match threshold {
+        Some(limit) => bytes >= limit,
+        None => false,
+    }
+}
+
+/// Pressure remains uncovered until a published root reaches the noted head.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match noted {
+        None => true,
+        Some(head) => published matches Some(at) && head <= at,
+    }),
+))]
+pub fn pressure_flushed(noted: Option<u64>, published: Option<u64>) -> bool {
+    match (noted, published) {
+        (None, _) => true,
+        (Some(head), Some(at)) => at >= head,
+        (Some(_), None) => false,
+    }
+}

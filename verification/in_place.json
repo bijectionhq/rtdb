@@ -64574,6 +64574,9 @@
         "rtdb_writer::pipeline::log_budget::LogBudget::taking": "rust/crates/writer/src/pipeline/log_budget.rs",
         "rtdb_writer::pipeline::log_headroom::limit": "rust/crates/writer/src/pipeline/log_headroom.rs",
         "rtdb_writer::pipeline::log_headroom::stock": "rust/crates/writer/src/pipeline/log_headroom.rs",
+        "rtdb_writer::pipeline::log_pressure::relief_step::reaches_roll": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+        "rtdb_writer::pipeline::log_pressure::relief_step::segment_bytes": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+        "rtdb_writer::pipeline::log_pressure::relief_step::pressure_flushed": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::has_share": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::projected_relief": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::exhausted": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
@@ -65191,6 +65194,24 @@
         "rtdb_writer::speculation::speculation_step::speculative_prefix_fits": "rust/crates/writer/src/speculation/speculation_step.rs"
       },
       "controls": {
+        "log_relief_an_exact_segment_waits": {
+          "function": "rtdb_writer::pipeline::log_pressure::relief_step::reaches_roll",
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "Some(limit) => bytes >= limit,",
+          "replace": "Some(limit) => bytes > limit,"
+        },
+        "log_relief_sealed_bytes_force_a_roll": {
+          "function": "rtdb_writer::pipeline::log_pressure::relief_step::segment_bytes",
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "{ retained - below }",
+          "replace": "{ retained }"
+        },
+        "log_relief_an_absent_root_releases_pressure": {
+          "function": "rtdb_writer::pipeline::log_pressure::relief_step::pressure_flushed",
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "(Some(_), None) => false,",
+          "replace": "(Some(_), None) => true,"
+        },
         "fresh_cut_a_hot_reader_uses_an_unready_prefix": {
           "function": "rtdb_writer::pipeline::fresh::confirm_step::confirm_reader",
           "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",

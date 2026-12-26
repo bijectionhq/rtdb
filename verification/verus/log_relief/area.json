@@ -18,7 +18,11 @@
     "proof::laws::pressure_stands_while_a_step_could_free_bytes": "verification/verus/log_relief/laws.rs",
     "proof::laws::a_question_delays_no_relief": "verification/verus/log_relief/laws.rs",
     "proof::relief_step::has_share": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-    "proof::relief_step::projected_relief": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs"
+    "proof::relief_step::projected_relief": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::pressure_flushed": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::segment_bytes": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::reaches_roll": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::laws::an_uncovered_full_segment_waits_for_its_root": "verification/verus/log_relief/laws.rs"
   },
   "controls": {
     "a_roll_skips_the_early_cut": {
@@ -180,6 +184,57 @@
         {
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
           "function": "projected_relief",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_absent_root_releases_pressure": {
+      "defect": "A segment rolls while the noted head has no published root.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "(Some(_), None) => false,",
+          "replace": "(Some(_), None) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "function": "pressure_flushed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sealed_bytes_force_a_roll": {
+      "defect": "The next segment inherits the sealed bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "{ retained - below }",
+          "replace": "{ retained }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "function": "segment_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exact_segment_waits": {
+      "defect": "The segment misses the roll at the exact limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "Some(limit) => bytes >= limit,",
+          "replace": "Some(limit) => bytes > limit,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "function": "reaches_roll",
           "category": "postcondition not satisfied"
         }
       ]
