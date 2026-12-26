@@ -25,7 +25,7 @@ impl CellLimits {
     /// Constructs cell limits from a millisecond writer silence window `quiet_ms`.
     pub const fn from_quiet_ms(quiet_ms: u64, quota_bytes: u64, max_record_bytes: usize) -> Self {
         Self {
-            quiet_micros: quiet_ms.saturating_mul(1_000),
+            quiet_micros: crate::segment_step::silence_micros(quiet_ms),
             quota_bytes,
             max_record_bytes,
             clock_bounds: ClockBounds::DEFAULT,
@@ -45,7 +45,7 @@ impl CellLimits {
     pub const fn quiet(self) -> Duration { Duration::from_micros(self.quiet_micros) }
 
     /// Whole milliseconds of writer silence `q` (for Logkeeper APIs expressed in milliseconds).
-    pub const fn quiet_ms(self) -> u64 { self.quiet_micros / 1_000 }
+    pub const fn quiet_ms(self) -> u64 { crate::segment_step::silence_millis(self.quiet_micros) }
 }
 
 /// The Logkeeper backstop of a database's unpublished-bytes bound U (SHARD-v2 R59).
@@ -93,6 +93,9 @@ mod tests {
         assert_eq!(limits.quiet_micros, 5_000_000);
         assert_eq!(limits.quota_bytes, 1 << 30);
         assert_eq!(limits.max_record_bytes, 1 << 20);
+        let last = u64::MAX / 1_000;
+        assert_eq!(CellLimits::from_quiet_ms(last, 1, 1).quiet_ms(), last);
+        assert_eq!(CellLimits::from_quiet_ms(last + 1, 1, 1).quiet_ms(), last);
         assert_eq!(CellLimits::from_quiet_ms(u64::MAX, 1, 1).quiet_micros, u64::MAX);
     }
 

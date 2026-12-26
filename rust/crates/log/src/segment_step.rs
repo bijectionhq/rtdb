@@ -441,3 +441,19 @@ pub(crate) fn covers_escrow(quota: u64, unpublished: u64) -> bool {
         quota >= 4 ==> 4 * out <= quota < 4 * (out + 1),
 ))]
 pub const fn roll_bytes(quota: u64) -> u64 { if quota < 4 { 1 } else { quota / 4 } }
+
+/// Cap the silence interval at the last representable microsecond.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if ms * 1_000 <= u64::MAX { ms * 1_000 } else { u64::MAX as int }),
+))]
+pub(crate) const fn silence_micros(ms: u64) -> u64 {
+    ms.saturating_mul(1_000)
+}
+
+/// Keeper configuration uses completed milliseconds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out * 1_000 <= us < (out + 1) * 1_000,
+))]
+pub(crate) const fn silence_millis(us: u64) -> u64 {
+    us / 1_000
+}

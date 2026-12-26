@@ -17543,6 +17543,9 @@ rust/crates/log/src/keeper/read_only.rs	key	shell	forwards the identity digest f
 rust/crates/log/src/keeper/read_only.rs	node	shell	forwards the node id from the wrapped port
 rust/crates/log/src/keeper/read_only.rs	refused	shell	boxes the fixed out-of-scope reply
 rust/crates/log/src/keeper/read_only.rs	sign	shell	passes the call to the inner port
+rust/crates/log/src/limits.rs	backstop	shell	turns covers_escrow refusal into the quota anomaly and diagnostic
+rust/crates/log/src/limits.rs	from_quiet_ms	shell	packages silence_micros with supplied byte limits and default clock bounds
+rust/crates/log/src/limits.rs	quiet_ms	shell	forwards the configured microsecond count to silence_millis
 rust/crates/log/src/lost_end.rs	accounts_for	shell	compares the endpoint, member counts and store coverage through loss evidence
 rust/crates/log/src/lost_end.rs	append	shell	checks successor membership and passes the evidence to extends
 rust/crates/log/src/lost_end.rs	begin	shell	starts an empty successor list and appends the first loss

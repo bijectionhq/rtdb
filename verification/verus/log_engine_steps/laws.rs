@@ -69,4 +69,11 @@ proof fn idle_floor_rejects_overflow(proven_us: i64, min_floor: Option<i64>)
 {
 }
 
+/// The silence window survives a keeper configuration round trip up to saturation.
+fn silence_round_trip(ms: u64) {
+    let micros = silence_micros(ms);
+    let whole = silence_millis(micros);
+    assert(whole == (if ms <= u64::MAX / 1_000 { ms } else { u64::MAX / 1_000 }));
+}
+
 }

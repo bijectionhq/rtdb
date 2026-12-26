@@ -2723,7 +2723,7 @@ rust/crates/log/src/keeper/faulty.rs	rust/crates/log	out-of-scope	21	0	0	0	0	0	0
 rust/crates/log/src/keeper/read_only.rs	rust/crates/log	kernel	10	0	0	1	0	3	0	6	0	0	0	0	-
 rust/crates/log/src/keeper/tier.rs	rust/crates/log	kernel	20	0	0	5	0	12	0	0	0	3	0	0	-
 rust/crates/log/src/keeper/tier/tests.rs	rust/crates/log	test	112	0	0	0	0	0	0	0	112	0	0	0	-
-rust/crates/log/src/limits.rs	rust/crates/log	kernel+test	9	0	0	2	0	4	0	0	3	0	0	0	-
+rust/crates/log/src/limits.rs	rust/crates/log	kernel+test	9	0	0	3	0	1	0	2	3	0	0	0	-
 rust/crates/log/src/log_address.rs	rust/crates/log	kernel+test	5	0	0	3	0	1	0	0	1	0	0	0	-
 rust/crates/log/src/lost_end.rs	rust/crates/log	kernel+test	35	0	0	12	0	15	0	0	8	0	0	0	-
 rust/crates/log/src/lost_end/evidence.rs	rust/crates/log	kernel	6	6	0	0	0	0	0	0	0	0	6	0	loss_evidence
@@ -2819,7 +2819,7 @@ rust/crates/log/src/segment_log/scan.rs	rust/crates/log	kernel+test	31	0	0	3	0	6
 rust/crates/log/src/segment_log/sealed.rs	rust/crates/log	kernel	17	0	0	14	0	3	0	0	0	0	0	0	-
 rust/crates/log/src/segment_log/send_step.rs	rust/crates/log	kernel	9	4	0	0	0	0	0	0	0	5	4	0	batch_send
 rust/crates/log/src/segment_log/served_step.rs	rust/crates/log	kernel	3	2	0	0	0	0	0	0	0	1	2	0	served_claim
-rust/crates/log/src/segment_step.rs	rust/crates/log	kernel	23	13	0	0	0	0	0	0	0	10	13	0	log_engine_steps
+rust/crates/log/src/segment_step.rs	rust/crates/log	kernel	25	15	0	0	0	0	0	0	0	10	15	0	log_engine_steps
 rust/crates/log/src/served.rs	rust/crates/log	kernel+test	66	0	0	5	0	0	1	35	23	2	0	0	-
 rust/crates/log/src/served/breaks.rs	rust/crates/log	kernel	6	6	0	0	0	0	0	0	0	0	6	0	served_break
 rust/crates/log/src/served/served_step.rs	rust/crates/log	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w14_c06_steps

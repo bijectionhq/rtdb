@@ -15,6 +15,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::segment_step::silence_micros": "rust/crates/log/src/segment_step.rs",
+    "proof::segment_step::silence_millis": "rust/crates/log/src/segment_step.rs",
+    "proof::laws::silence_round_trip": "verification/verus/log_engine_steps/laws.rs",
     "proof::segment_step::covers_escrow": "rust/crates/log/src/segment_step.rs",
     "proof::segment_step::roll_bytes": "rust/crates/log/src/segment_step.rs",
     "proof::scope_step::sweep_limits": "rust/crates/log/src/scope_step.rs",
@@ -76,6 +79,16 @@
     "proof::laws::idle_floor_rejects_overflow": "verification/verus/log_engine_steps/laws.rs"
   },
   "controls": {
+    "silence_unit_short": {
+      "defect": "Shorten the configured quiet period by a factor of ten.",
+      "mutate": [{"file": "rust/crates/log/src/segment_step.rs", "find": "    ms.saturating_mul(1_000)", "replace": "    ms.saturating_mul(100)"}],
+      "expect": [{"file": "rust/crates/log/src/segment_step.rs", "function": "silence_micros", "category": "postcondition not satisfied"}]
+    },
+    "round_silence_up": {
+      "defect": "Count a fractional millisecond as a completed one.",
+      "mutate": [{"file": "rust/crates/log/src/segment_step.rs", "find": "    us / 1_000", "replace": "    us.saturating_add(999) / 1_000"}],
+      "expect": [{"file": "rust/crates/log/src/segment_step.rs", "function": "silence_millis", "category": "postcondition not satisfied"}]
+    },
     "refuse_exact_escrow": {
       "defect": "Reject a cell quota equal to the unpublished bound.",
       "mutate": [{"file": "rust/crates/log/src/segment_step.rs", "find": "    quota >= unpublished", "replace": "    quota > unpublished"}],
