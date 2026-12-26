@@ -24,6 +24,7 @@ use dst_engine::{Allowed, Budget, From, Recording, Region, Report, Strategy, Tak
 const FRONTIER_SUITE: &str = "rtdb-cluster";
 const FRONTIER_HEADER: &str = "bijection/dst-run/1";
 const DEFAULT_FRONTIER_LIMIT: usize = 64;
+const DEFAULT_FRONTIER_PER_SEED: usize = 4;
 
 fn number<T: std::str::FromStr>(name: &str, otherwise: T) -> T {
     std::env::var(name).ok().and_then(|value| value.parse().ok()).unwrap_or(otherwise)
@@ -139,9 +140,36 @@ fn save_frontier(report: &Report, path: &Path, limit: usize) -> std::io::Result<
     Ok(merged.len())
 }
 
-fn explore(seed: u64, known: Vec<From>) -> Report {
-    let steps = number("RTDB_SIM_TREE_BUDGET", 9);
-    search(start, Strategy::Map, seed, Budget { steps, depth: DEPTH, states: 64, known, ..Budget::default() })
+fn select_seed_frontier(seed: u64, known: &[From], per_seed: usize) -> Vec<From> {
+    if known.is_empty() || per_seed == 0 {
+        return Vec::new();
+    }
+    if known.len() <= per_seed {
+        return known.to_vec();
+    }
+    let start = ((seed as usize).wrapping_mul(per_seed)) % known.len();
+    (0..per_seed).map(|offset| known[(start + offset) % known.len()].clone()).collect()
+}
+
+fn explore(seed: u64, known: &[From]) -> Report {
+    let explore_steps = number("RTDB_SIM_TREE_BUDGET", 12);
+    let per_seed = number("RTDB_SIM_TREE_FRONTIER_PER_SEED", DEFAULT_FRONTIER_PER_SEED);
+    let seed_known = select_seed_frontier(seed, known, per_seed);
+    let replay_steps: u64 = seed_known.iter().map(|from| u64::from(DEPTH.min(from.step))).sum();
+    let steps = replay_steps.saturating_add(explore_steps);
+    search(
+        start,
+        Strategy::Map,
+        seed,
+        Budget { steps, depth: DEPTH, states: 64, known: seed_known, ..Budget::default() },
+    )
+}
+
+#[test]
+fn eight_consecutive_failovers_publish_roots_and_reclaim_log_space() {
+    let outcome = tell(&start, &[], DEPTH, &Allowed::default());
+    assert_eq!(outcome.broken, None, "{:?}", outcome.story);
+    assert!(outcome.story.len() >= usize::try_from(DEPTH).unwrap(), "{:?}", outcome.story);
 }
 
 #[test]
@@ -167,7 +195,7 @@ fn sim_tree_seeded_fleet_sweep() {
     let began = Instant::now();
     let (mut all, mut failures) = (Report::default(), Vec::new());
     for &seed in &seeds {
-        let found = explore(seed, known.clone());
+        let found = explore(seed, &known);
         all.steps += found.steps;
         all.runs += found.runs;
         all.forks += found.forks;
@@ -207,6 +235,15 @@ fn sim_tree_seeded_fleet_sweep() {
             });
             ((*site).to_owned(), counts)
         }).collect();
+        let mut sometimes_hits: serde_json::Map<String, serde_json::Value> = all
+            .marks
+            .iter()
+            .map(|(mark, &runs)| ((*mark).to_owned(), serde_json::json!(runs)))
+            .collect();
+        let buggify_fires = all.sites.total_fires();
+        if buggify_fires > 0 {
+            sometimes_hits.insert("buggify_fired".to_owned(), serde_json::json!(buggify_fires));
+        }
         let disks = DISKS.lock().expect("no step panics while it adds");
         let receipt = serde_json::json!({
             "suite": "sim_tree",
@@ -220,7 +257,7 @@ fn sim_tree_seeded_fleet_sweep() {
             "states": all.states,
             "frontier_loaded": frontier_loaded,
             "frontier_saved": frontier_saved,
-            "sometimes_hits": all.marks,
+            "sometimes_hits": sometimes_hits,
             "coverage_min_seeds": 1,
             "required_gates": MUST,
             "simdisk_stats": {
@@ -234,7 +271,7 @@ fn sim_tree_seeded_fleet_sweep() {
                 "sector_tears_on_crash": disks.sector_tears_on_crash,
             },
             "buggify_compiled": rtdb_effects::buggify::is_compiled(),
-            "buggify_fires": all.sites.total_fires(),
+            "buggify_fires": buggify_fires,
             "buggify_sites": sites,
             "failures": failures,
         });
