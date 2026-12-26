@@ -5,6 +5,36 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_family_walk_keeps_the_whole_index_or_stops<T>(indexed: T, coverage: Option<bool>) {
+    let children = hold_step::capture_children(indexed, coverage);
+    assert(children is Some <==> coverage == Some(true));
+    assert(children matches Some(retained) ==> retained == indexed);
+}
+
+fn only_contention_retries_and_foreign_issuers_are_asked_once<E>(contended: bool, refusal: E, foreign: bool) {
+    let failed = hold_step::restore_failure(contended, refusal);
+    assert(failed is None <==> contended);
+    assert(failed matches Some(reason) ==> reason == refusal);
+    let first = hold_step::probe_issuer(foreign, true);
+    let second = hold_step::probe_issuer(foreign, false);
+    assert(first == foreign && !second);
+}
+
+fn a_hot_opening_requires_the_same_segment_and_a_strict_successor(
+    own: Option<u128>, fresh: u128, scoped: bool, held: u64, epoch: u64,
+) {
+    let pair = hold_step::CutPair::Hot(own, fresh);
+    let ok = hold_step::stream_settles(pair, scoped, Some(held), epoch, false);
+    assert(ok <==> own == Some(fresh) && scoped && held < epoch);
+}
+
+fn a_covered_lease_cannot_hide_a_new_head(stored: u64, fresh: u64, scoped: bool, lease: Option<u64>, epoch: u64) {
+    let cold = hold_step::stream_settles(hold_step::CutPair::Cold(stored, fresh), scoped, lease, epoch, true);
+    let changed = hold_step::stream_settles(hold_step::CutPair::Changed, scoped, lease, epoch, true);
+    assert(cold <==> stored == fresh);
+    assert(!changed);
+}
+
 /// Two puts of a shared row cost two copies on top of the original frame.
 fn repeated_row_charge(
     prior: usize, primary: usize, alternative: usize, row: usize, per_op: u32, limit: u32,

@@ -32,7 +32,7 @@ use crate::pipeline::{AppendAuthority, WriterCore};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hold_step;
-use hold_step::{Missed, PageSource};
+use hold_step::{CutPair, Missed, PageSource};
 
 /// Passive reader of the versions protected by a family hold (§2.10-H.2.1).
 /// Each capture opens the family members under their own record protection and drops the readers after use.
@@ -163,12 +163,13 @@ impl WriterCore {
                         tracing::warn!(code = %error.code, issuer = %standing, "A restore did not wake the standing hold's issuer");
                     }
                 }
-                Err(error) if error.code == rtdb_store::errors::CONTENDED => {}
                 Err(error) => {
-                    if let Err(release) = HoldFence::release_restore_party(store.as_ref(), family, issuer).await {
-                        tracing::warn!(code = %release.code, %issuer, "Could not release a failed restore's family party");
+                    if let Some(error) = hold_step::restore_failure(error.code == rtdb_store::errors::CONTENDED, error) {
+                        if let Err(release) = HoldFence::release_restore_party(store.as_ref(), family, issuer).await {
+                            tracing::warn!(code = %release.code, %issuer, "Could not release a failed restore's family party");
+                        }
+                        return Err(error);
                     }
-                    return Err(error);
                 }
             }
             if monotonic.now() >= until {
@@ -308,10 +309,11 @@ impl WriterCore {
                 .await?;
             match opened {
                 HoldOpen::Opened(instance) => break (fence, instance),
-                HoldOpen::Busy { issuer, foreign: true } if ended.insert(issuer) => {
+                HoldOpen::Busy { issuer, foreign } => {
+                    if !hold_step::probe_issuer(foreign, ended.insert(issuer)) { return Err(hold_fence::hold_busy()); }
                     if !self.settle_ended_issuer(issuer).await? { return Err(hold_fence::hold_busy()); }
                 }
-                HoldOpen::Wait { .. } | HoldOpen::Busy { .. } | HoldOpen::Overtaken => return Err(hold_fence::hold_busy()),
+                HoldOpen::Wait { .. } | HoldOpen::Overtaken => return Err(hold_fence::hold_busy()),
             }
         };
         if retry {
@@ -376,13 +378,10 @@ impl FamilyCapture {
             }
             let manifest = lineage::lineage(store, member).await?;
             let children = lineage::children(store, member).await?;
-            if manifest.has_pending_child_edit()
-                || manifest.edges.keys().any(|key| {
-                    Uuid::try_parse(key).map_or(true, |child| !children.contains(&child))
-                })
-            {
-                return Err(hold_fence::fenced());
-            }
+            let coverage = (!manifest.has_pending_child_edit()).then(|| {
+                manifest.edges.keys().all(|key| Uuid::try_parse(key).is_ok_and(|child| children.contains(&child)))
+            });
+            let children = hold_step::capture_children(children, coverage).ok_or_else(hold_fence::fenced)?;
             pending.extend(children);
             if member == database {
                 let read = self.erasure_reader.require_reading()?;
@@ -774,14 +773,17 @@ pub async fn settle_stream(
             }
             let fresh = probe.cut().await?;
             let through = fresh.position();
-            let same_head = match (&observed.value, fresh) {
-                (Head::Cold(image), FreshCut::Cold { .. }) => image.cut.through == through,
-                (head @ Head::Hot { .. }, FreshCut::Hot { segment, .. }) => head.segment().is_some_and(|own| own.id == segment),
-                _ => false,
+            let pair = match (&observed.value, fresh) {
+                (Head::Cold(image), FreshCut::Cold { .. }) => CutPair::Cold(image.cut.through.0, through.0),
+                (head @ Head::Hot { .. }, FreshCut::Hot { segment, .. }) =>
+                    CutPair::Hot(head.segment().map(|own| own.id.0), segment.0),
+                (Head::Cold(_), FreshCut::Hot { .. }) | (Head::Hot { .. }, FreshCut::Cold { .. })
+                | (Head::End { .. }, _) => CutPair::Changed,
             };
-            let fixed_tenure = matches!(observed.value, Head::Cold(_))
-                || (log.scoped_heads.is_some() && lease.is_some_and(|lease| lease.epoch < epoch));
-            if same_head && (fixed_tenure || HoldLease::settles(lease.as_ref(), instance, through)) {
+            if hold_step::stream_settles(
+                pair, log.scoped_heads.is_some(), lease.map(|held| held.epoch), epoch,
+                HoldLease::settles(lease.as_ref(), instance, through),
+            ) {
                 return Ok(SettledStream::Head { head: observed.value, epoch, through });
             }
             // H.19 G6: a lease of this tenure that outlived `HOLD_ARM_WAIT` is never settled by its age. Its live writer

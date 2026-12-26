@@ -36145,6 +36145,7 @@ rust/crates/writer/src/pipeline/erasure/held_copies.rs	takes_back	shell	held_cop
 rust/crates/writer/src/pipeline/erasure/held_copies.rs	write_held_copies	shell	erasure_step::write_copy_part and held_copies_step::is_last decide what each record carries
 rust/crates/writer/src/pipeline/erasure/held_copies.rs	write_one_part	shell	applies one record; a unit that another erase closed ends the copies, and any other refusal is handed on
 rust/crates/writer/src/pipeline/erasure/hold.rs	capture_blocked	shell	builds the value from its own arguments
+rust/crates/writer/src/pipeline/erasure/hold.rs	capture_family	shell	Walks the lineage only after capture_children accepts every manifest edge and records masked current and undone versions before sealing.
 rust/crates/writer/src/pipeline/erasure/hold.rs	capture_hold_head	shell	reads the undone intervals in the order that hold_step decides
 rust/crates/writer/src/pipeline/erasure/hold.rs	capture_undone_cut	shell	reads the undone intervals in the order that hold_step decides
 rust/crates/writer/src/pipeline/erasure/hold.rs	capture_undone_cuts	shell	reads the undone intervals in the order that hold_step decides
@@ -36158,6 +36159,7 @@ rust/crates/writer/src/pipeline/erasure/hold.rs	family_hold_mask_read	shell	copi
 rust/crates/writer/src/pipeline/erasure/hold.rs	family_member_address	shell	reads a settled member at its fenced cut; the fence decides what is settled
 rust/crates/writer/src/pipeline/erasure/hold.rs	mark	shell	reads the masking ledger and hands its answer on
 rust/crates/writer/src/pipeline/erasure/hold.rs	prepare_family_hold	shell	orders the store calls of one hold; the fence and the lease decide
+rust/crates/writer/src/pipeline/erasure/hold.rs	prepare_hold	shell	Uses probe_issuer once per foreign issuer, reuses retries and closes failed captures.
 rust/crates/writer/src/pipeline/erasure/hold.rs	read_family_member	shell	reads a settled member at its fenced cut; the fence decides what is settled
 rust/crates/writer/src/pipeline/erasure/hold.rs	read_restore_base	shell	reads a settled member at its fenced cut; the fence decides what is settled
 rust/crates/writer/src/pipeline/erasure/hold.rs	read_settled_member	shell	reads a settled member at its fenced cut; the fence decides what is settled
@@ -36169,6 +36171,7 @@ rust/crates/writer/src/pipeline/erasure/hold.rs	settle_hold_lease	shell	orders t
 rust/crates/writer/src/pipeline/erasure/hold.rs	settle_left_family_hold	shell	orders the store calls of one hold; the fence and the lease decide
 rust/crates/writer/src/pipeline/erasure/hold.rs	settle_previous_family_hold	shell	orders the store calls of one hold; the fence and the lease decide
 rust/crates/writer/src/pipeline/erasure/hold.rs	settle_subtree	shell	reads a settled member at its fenced cut; the fence decides what is settled
+rust/crates/writer/src/pipeline/erasure/hold.rs	take_restore_hold_party	shell	Uses restore_failure to release a noncontending failed party and also releases on timeout.
 rust/crates/writer/src/pipeline/erasure/hold.rs	takeover_blocked	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/erasure/hold.rs	turn_page	shell	reads the undone intervals in the order that hold_step decides
 rust/crates/writer/src/pipeline/erasure/hold.rs	unit_erased	shell	builds the value from its own arguments

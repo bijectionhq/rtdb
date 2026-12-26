@@ -291,14 +291,43 @@ class WriterShellTests(ShellCase):
             ("read(&path(lineage)).await, Err(Error::Punctured)",),
         )
 
+    def test_family_capture_cannot_skip_a_member_or_turn_a_failure_into_success(self):
+        trial = "an ended issuer's hold is out of the way of the next hold, once its mark is closed"
+        refusal = "a failed restore releases its party and returns the original noncontention failure"
+        record = "a fresh hold only attaches captured versions and closes its fence on capture failure"
+        for law, original, mutant in (
+            (trial, "probe_issuer(foreign, ended.insert(issuer))", "probe_issuer(foreign, true)"),
+            (refusal, "restore_failure(error.code == rtdb_store::errors::CONTENDED, error)", "restore_failure(true, error)"),
+            (record, "if retry {", "if !retry {"),
+            (record, "self.close_family_hold(&fence).await?;\n                Err(error)", "Err(error)"),
+        ):
+            self.check_rejected_replacements("hold-close-due", law, original, (mutant,))
+        index = "the family capture rejects duplicate members and incomplete or changing child indexes"
+        masks = "capture obtains complete masks and reads both current and undone versions before sealing"
+        for law, original, mutant in (
+            (index, "(!manifest.has_pending_child_edit()).then", "true.then"),
+            (index, "Uuid::try_parse(key).is_ok_and(|child|", "Uuid::try_parse(key).map_or(true, |child|"),
+            (index, "hold_step::capture_children(children, coverage)", "Some(children)"),
+            (masks, "if !read.erasures().left_out(None).is_empty()", "if false"),
+            (masks, "self.whole_masks_of(member, head.meta.descent()).await?", "Default::default()"),
+            (masks, "fence.seal_capture(store).await?;", ""),
+        ):
+            self.check_rejected_replacements("hold-fork-issuer-commits", law, original, (mutant,))
+
     def test_hold_takeover_and_private_rewind_mutants(self):
         """\u00a72.10-H-d2 (H.19 G6, G11 step 4): each law rejects its mutant."""
         for shell, law, original, mutants in (
             ('hold-stream-takeover', "G6 a lease of the head's tenure that outlived HOLD_ARM_WAIT asks the pool for a successor seat (\u00a72.10-H.19 G6)",
              'reporter.arm_hold_takeover(log.database(), asker).await?;', ('let _ = reporter;',)),
             ('hold-stream-takeover', "G6 a stalled lease settles only through the successor's tenure (d), never by its age (\u00a72.10-H.19 G6, HG3\u2032)",
-             'if same_head && (fixed_tenure || HoldLease::settles(lease.as_ref(), instance, through)) {',
-             ('if same_head && (fixed_tenure || taken_over || HoldLease::settles(lease.as_ref(), instance, through)) {',)),
+             'HoldLease::settles(lease.as_ref(), instance, through),',
+             ('taken_over || HoldLease::settles(lease.as_ref(), instance, through),',)),
+            ('hold-stream-takeover', "G6 a stalled lease settles only through the successor's tenure (d), never by its age (\u00a72.10-H.19 G6, HG3\u2032)",
+             'CutPair::Cold(image.cut.through.0, through.0)', ('CutPair::Cold(through.0, through.0)',)),
+            ('hold-stream-takeover', "G6 a stalled lease settles only through the successor's tenure (d), never by its age (\u00a72.10-H.19 G6, HG3\u2032)",
+             'CutPair::Hot(head.segment().map(|own| own.id.0), segment.0)', ('CutPair::Hot(Some(segment.0), segment.0)',)),
+            ('hold-stream-takeover', "G6 a stalled lease settles only through the successor's tenure (d), never by its age (\u00a72.10-H.19 G6, HG3\u2032)",
+             'pair, log.scoped_heads.is_some(), lease.map(|held| held.epoch), epoch,', ('pair, true, Some(0), epoch,',)),
             ('hold-stream-takeover', 'G6 the takeover is the pool\'s failover wake, due now (\u00a72.10-H.19 G6)',
              'DuePurpose::Awake { at_micros: 0 }', ('DuePurpose::Unbound { at_micros: 0 }',)),
             ('hold-private-rewind', 'G11 a rewind is gated after its seal, and a refused one returns the register to its base (\u00a72.10-H.19 G11 steps 1 and 4)',

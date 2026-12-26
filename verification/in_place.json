@@ -111182,9 +111182,13 @@
         "rtdb_writer::pipeline::erasure::held_copies::held_copies_step::takes_back": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
         "rtdb_writer::pipeline::erasure::held_copies::held_copies_step::unit_bytes": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
         "rtdb_writer::pipeline::erasure::held_copies::held_copies_step::with_subjects": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
+        "rtdb_writer::pipeline::erasure::hold::hold_step::capture_children": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
         "rtdb_writer::pipeline::erasure::hold::hold_step::follows_marker": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
         "rtdb_writer::pipeline::erasure::hold::hold_step::missed": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
         "rtdb_writer::pipeline::erasure::hold::hold_step::page_source": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+        "rtdb_writer::pipeline::erasure::hold::hold_step::probe_issuer": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+        "rtdb_writer::pipeline::erasure::hold::hold_step::restore_failure": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+        "rtdb_writer::pipeline::erasure::hold::hold_step::stream_settles": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
         "rtdb_writer::pipeline::erasure::hold::hold_step::undone": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
         "rtdb_writer::pipeline::erasure::hold::hold_step::went_back_over": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
         "rtdb_writer::pipeline::erasure::owed_run::OwedRun::step": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
@@ -113318,6 +113322,30 @@
           "file": "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs",
           "find": "pub(crate) fn whole_seconds(nanos: u64) -> u64 { nanos / 1_000_000_000 }",
           "replace": "pub(crate) fn whole_seconds(nanos: u64) -> u64 { nanos / 1_000_000 }"
+        },
+        "hold_capture_missing_child_allowed": {
+          "function": "rtdb_writer::pipeline::erasure::hold::hold_step::capture_children",
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "find": "Some(false) | None => None,",
+          "replace": "Some(false) => Some(indexed), None => None,"
+        },
+        "hold_capture_repeats_probe": {
+          "function": "rtdb_writer::pipeline::erasure::hold::hold_step::probe_issuer",
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "find": "    foreign && first",
+          "replace": "    foreign"
+        },
+        "hold_capture_contention_drops_party": {
+          "function": "rtdb_writer::pipeline::erasure::hold::hold_step::restore_failure",
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "find": "if !contended { Some(refusal) } else { None }",
+          "replace": "Some(refusal)"
+        },
+        "hold_capture_substitutes_hot_segment": {
+          "function": "rtdb_writer::pipeline::erasure::hold::hold_step::stream_settles",
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "find": "own == fresh && (successor || covered)",
+          "replace": "successor || covered"
         },
         "w14_c04_hold_follows_marker": {
           "function": "rtdb_writer::pipeline::erasure::hold::hold_step::follows_marker",

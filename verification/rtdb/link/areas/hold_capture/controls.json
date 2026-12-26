@@ -1,0 +1,37 @@
+[
+  {
+    "name": "a_pending_edit_supplies_children",
+    "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+    "find": "if coverage == Some(true) { Some(indexed) }",
+    "replace": "if coverage != Some(false) { Some(indexed) }",
+    "theorem": "link_capture_children_spec"
+  },
+  {
+    "name": "a_foreign_issuer_is_probed_twice",
+    "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+    "find": "first && foreign",
+    "replace": "foreign",
+    "theorem": "link_probe_issuer_spec"
+  },
+  {
+    "name": "a_noncontention_failure_is_swallowed",
+    "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+    "find": "if contended { None } else { Some(refusal) }",
+    "replace": "None",
+    "theorem": "link_restore_failure_spec"
+  },
+  {
+    "name": "a_current_opening_lease_is_already_fenced",
+    "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+    "find": "Some(old_epoch) => old_epoch < epoch",
+    "replace": "Some(old_epoch) => old_epoch <= epoch",
+    "theorem": "link_stream_settles_spec"
+  },
+  {
+    "name": "a_covered_lease_can_switch_segments",
+    "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+    "find": "observed == Some(segment)",
+    "replace": "true",
+    "theorem": "link_stream_settles_spec"
+  }
+]

@@ -22,7 +22,7 @@
         "rust/crates/writer/src/pipeline/erasure/hold.rs"
       ],
       "require": {
-        "HG3 the settle reads the lease after the instance is written and before the keeper cut, and an Opening lease settles only by (d) (\u00a72.10-H.8, H.19.3 HG3\u2032)": "let lease = HoldLease::read\\(store, family, log\\.database\\(\\)\\)\\.await\\?[\\s\\S]*?let fresh = probe\\.cut\\(\\)\\.await\\?;[\\s\\S]*?if same_head && \\(fixed_tenure \\|\\| HoldLease::settles\\(lease\\.as_ref\\(\\), instance, through\\)\\) \\{"
+        "HG3 the settle reads the lease after the instance is written and before the keeper cut, and an Opening lease settles only by (d) (\u00a72.10-H.8, H.19.3 HG3\u2032)": "let lease = HoldLease::read\\(store, family, log\\.database\\(\\)\\)\\.await\\?\\.map\\(\\|\\(lease, _\\)\\| lease\\);\\s*let \\(observed, WriterEpoch\\(epoch\\)\\) = match log\\.head_with_epoch\\(\\)\\.await \\{[\\s\\S]*?log\\.check_head\\(&observed\\.value\\)\\.map_err\\(rtdb_log::log_error\\)\\?;[\\s\\S]*?let fresh = probe\\.cut\\(\\)\\.await\\?;\\s*let through = fresh\\.position\\(\\);[\\s\\S]*?if hold_step::stream_settles\\(\\s*pair, log\\.scoped_heads\\.is_some\\(\\), lease\\.map\\(\\|held\\| held\\.epoch\\), epoch,\\s*HoldLease::settles\\(lease\\.as_ref\\(\\), instance, through\\),\\s*\\) \\{"
       }
     },
     {
