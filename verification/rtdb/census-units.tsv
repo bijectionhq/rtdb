@@ -11,7 +11,7 @@ rust/crates/azure	out-of-scope	124	0	0	0	0	0	0	0	124	0	-	0	-	0
 rust/crates/blob	kernel+out-of-scope	748	119	0	71	0	63	3	279	177	36	35.51	118	22.06	0
 rust/crates/budget	kernel	441	130	1	69	0	16	0	127	79	19	58.31	131	38.19	8
 rust/crates/catalog	kernel	958	156	8	117	0	35	0	415	194	33	38.44	164	22.44	0
-rust/crates/cell	kernel+out-of-scope	5996	927	50	236	0	263	59	2049	1873	539	33.84	943	26.31	0
+rust/crates/cell	kernel+out-of-scope	5998	927	51	236	0	254	59	2058	1874	539	33.86	944	26.33	0
 rust/crates/cell-due	kernel	844	131	2	39	1	92	20	258	246	55	31.68	132	24.31	0
 rust/crates/cell-membership	kernel	390	31	3	34	0	60	11	115	107	29	26.77	34	13.39	0
 rust/crates/cell-records	kernel+out-of-scope	2072	375	25	141	0	59	11	808	433	220	38.13	396	27.91	0

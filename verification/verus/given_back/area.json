@@ -21,7 +21,9 @@
     "proof::laws::a_refused_write_takes_only_its_own_doubt_away": "verification/verus/given_back/laws.rs",
     "proof::laws::a_sent_write_leaves_the_act_open": "verification/verus/given_back/laws.rs",
     "proof::laws::a_writer_that_somebody_uses_is_not_left": "verification/verus/given_back/laws.rs",
-    "proof::laws::a_slot_that_leaves_is_not_counted": "verification/verus/given_back/laws.rs"
+    "proof::laws::a_slot_that_leaves_is_not_counted": "verification/verus/given_back/laws.rs",
+    "proof::started_step::after_reply": "rust/crates/cell/src/lifecycle/started_step.rs",
+    "proof::laws::a_late_refusal_cannot_retract_an_intervening_write": "verification/verus/given_back/laws.rs"
   },
   "controls": {
     "a_full_count_goes_on": {
@@ -173,6 +175,57 @@
         {
           "file": "rust/crates/cell/src/lifecycle/started_step.rs",
           "function": "left_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_reply_takes_back_a_write": {
+      "defect": "An uncertain reply removes a write from the count.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+          "find": "if unwrote { unwritten(standing) } else { standing }",
+          "replace": "unwritten(standing)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+          "function": "after_reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "definite_reply_resets_prior_writes": {
+      "defect": "A definite refusal retracts every earlier write.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+          "find": "if unwrote { unwritten(standing) } else { standing }",
+          "replace": "if unwrote { 0 } else { standing }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+          "function": "after_reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "saturated_reply_decrements": {
+      "defect": "A saturated count is decremented even though further writes may have been sent.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+          "find": "if 0 < standing && standing < u32::MAX { standing - 1 }",
+          "replace": "if 0 < standing { standing - 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+          "function": "unwritten",
           "category": "postcondition not satisfied"
         }
       ]

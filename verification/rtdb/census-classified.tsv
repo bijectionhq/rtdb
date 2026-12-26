@@ -6281,7 +6281,16 @@ rust/crates/cell/src/lifecycle/seats/wake.rs	sealed_outside	shell	outside_of of 
 rust/crates/cell/src/lifecycle/seats/wake.rs	seat	shell	drives seat_run and maps its end
 rust/crates/cell/src/lifecycle/seats/wake.rs	take_at	shell	Way::is_of decides whether the look is of this head
 rust/crates/cell/src/lifecycle/seats/wake.rs	unseated	shell	one refusal for each end of seat_run
+rust/crates/cell/src/lifecycle/started.rs	aside	shell	installs a fresh task-local count for the duration of another order
+rust/crates/cell/src/lifecycle/started.rs	begun	shell	marks the current task as having begun when it is running for a caller
+rust/crates/cell/src/lifecycle/started.rs	default	shell	allocates the task tracker and the semaphore at the node limit
 rust/crates/cell/src/lifecycle/started.rs	finish	shell	closes the tracker and waits for its tasks; open callees: close (cell/src/lifecycle/seats.rs or cell/src/peer/node.rs)
+rust/crates/cell/src/lifecycle/started.rs	may_stand	shell	updates the task-local count by sent when the order has a caller
+rust/crates/cell/src/lifecycle/started.rs	nothing_stands	shell	clears the task-local count on a definitive settlement supplied by the caller
+rust/crates/cell/src/lifecycle/started.rs	ours	shell	projects only a definite Logkeeper refusal as a non-write to own_write
+rust/crates/cell/src/lifecycle/started.rs	own_write	shell	counts a send before polling and applies after_reply to the current count and the answer of the supplied non-write predicate
+rust/crates/cell/src/lifecycle/started.rs	to_its_end	shell	passes the act to run and drops any undeliverable answer inside its tracked task
+rust/crates/cell/src/lifecycle/started.rs	told	shell	maps errors through with_prior_use_unknown exactly when left_open holds
 rust/crates/cell/src/node_dues.rs	after_erase	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	after_erase_owed	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	archive_frontier_below	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step

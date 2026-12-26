@@ -358,8 +358,10 @@
       "require": {
         "what a failed act tells comes from the writes that it sent": "let act = async \\{ told\\(unless_left\\(act, left\\)\\.await\\) \\};\\s*BEGUN\\.scope\\(Cell::new\\(false\\), STANDING\\.scope\\(Cell::new\\(0\\), act\\)\\)\\.await",
         "an act with a write that can stand is told as open": "if left_open\\(STANDING\\.with\\(Cell::get\\)\\) \\{ ended\\.map_err\\(Anomaly::with_prior_use_unknown\\) \\} else \\{ ended \\}",
-        "a write of the order counts before it is sent": "async fn own_write<T>\\([^{]*\\{\\s*may_stand\\(\\);\\s*let answer = write\\.await;\\s*if unwrote\\(&answer\\) \\{",
-        "only a definite refusal takes a write to Logkeeper back": "own_write\\(self, \\|answer\\| matches!\\(answer, Err\\(WriteError::Definite\\(_\\)\\)\\)\\)\\.await"
+        "a write of the order counts before it is sent": "async fn own_write<T>\\([^{]*\\{\\s*may_stand\\(\\);\\s*let answer = write\\.await;\\s*let definite = unwrote\\(&answer\\);\\s*let _ = STANDING\\.try_with\\(\\|standing\\| standing\\.set\\(after_reply\\(standing\\.get\\(\\), definite\\)\\)\\);\\s*answer\\s*\\}",
+        "only a definite refusal takes a write to Logkeeper back": "own_write\\(self, \\|answer\\| matches!\\(answer, Err\\(WriteError::Definite\\(_\\)\\)\\)\\)\\.await",
+        "the order counts sends and isolates work done for other orders": "(?s)fn may_stand\\(\\) \\{ let _ = STANDING\\.try_with\\(\\|standing\\| standing\\.set\\(sent\\(standing\\.get\\(\\)\\)\\)\\); \\}.*?fn nothing_stands\\(\\) \\{ let _ = STANDING\\.try_with\\(\\|standing\\| standing\\.set\\(0\\)\\); \\}.*?fn aside<T>[^{}]+\\{ STANDING\\.scope\\(Cell::new\\(0\\), work\\)\\.await \\}",
+        "a begun act neither polls the departed caller nor stops for it": "let begun = BEGUN\\.with\\(Cell::get\\);\\s*let asked = begun \\|\\| left\\.as_mut\\(\\)\\.poll\\(cx\\)\\.is_pending\\(\\);\\s*if !goes_on\\(begun, asked\\) \\{\\s*return Poll::Ready\\(Err\\(dispatch_unavailable\\(\\)\\)\\);\\s*\\}\\s*act\\.as_mut\\(\\)\\.poll\\(cx\\)"
       }
     },
     {

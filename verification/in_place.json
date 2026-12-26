@@ -10418,6 +10418,7 @@
         "rtdb_cell::lifecycle::seats::wake::seating_step::lost_writer": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
         "rtdb_cell::lifecycle::seats::wake::seating_step::outside_of": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
         "rtdb_cell::lifecycle::seats::wake::seating_step::owes_seat": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
+        "rtdb_cell::lifecycle::started_step::after_reply": "rust/crates/cell/src/lifecycle/started_step.rs",
         "rtdb_cell::lifecycle::started_step::goes_on": "rust/crates/cell/src/lifecycle/started_step.rs",
         "rtdb_cell::lifecycle::started_step::left_open": "rust/crates/cell/src/lifecycle/started_step.rs",
         "rtdb_cell::lifecycle::started_step::sent": "rust/crates/cell/src/lifecycle/started_step.rs",
@@ -10759,6 +10760,36 @@
           "file": "rust/crates/cell/src/lifecycle/acts/pending_resume.rs",
           "find": "} else if version == successor_epoch && writer_epoch == successor_epoch && hot {",
           "replace": "} else if version == successor_epoch && hot {"
+        },
+        "unknown_reply_takes_back_a_write": {
+          "function": "rtdb_cell::lifecycle::started_step::after_reply",
+          "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+          "find": "if unwrote { unwritten(standing) } else { standing }",
+          "replace": "unwritten(standing)"
+        },
+        "definite_reply_resets_prior_writes": {
+          "function": "rtdb_cell::lifecycle::started_step::after_reply",
+          "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+          "find": "if unwrote { unwritten(standing) } else { standing }",
+          "replace": "if unwrote { 0 } else { standing }"
+        },
+        "first_write_ignored_at_delivery": {
+          "function": "rtdb_cell::lifecycle::started_step::left_open",
+          "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+          "find": "{ standing > 0 }",
+          "replace": "{ standing > 1 }"
+        },
+        "saturated_reply_decrements": {
+          "function": "rtdb_cell::lifecycle::started_step::unwritten",
+          "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+          "find": "if 0 < standing && standing < u32::MAX { standing - 1 }",
+          "replace": "if 0 < standing { standing - 1 }"
+        },
+        "sent_write_not_counted": {
+          "function": "rtdb_cell::lifecycle::started_step::sent",
+          "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+          "find": "if standing < u32::MAX { standing + 1 }",
+          "replace": "if 0 < standing && standing < u32::MAX { standing + 1 }"
         },
         "an_act_stops_in_the_middle": {
           "function": "rtdb_cell::lifecycle::started_step::goes_on",

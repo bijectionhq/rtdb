@@ -2,7 +2,7 @@ use vstd::prelude::*;
 
 use crate::left_step::is_left;
 use crate::slot_users::{entered, is_kept, left};
-use crate::started_step::{goes_on, left_open, sent, unwritten};
+use crate::started_step::{after_reply, goes_on, left_open, sent};
 
 verus! {
 
@@ -15,10 +15,21 @@ pub fn a_caller_stops_only_what_has_not_begun(begun: bool) {
 /// An act that sent a write and learned that it wrote nothing stands where it stood. An earlier write that can stand stays
 /// one, whatever is learned of a later write, and also where the count is full.
 pub fn a_refused_write_takes_only_its_own_doubt_away(standing: u32) {
-    let after = unwritten(sent(standing));
+    let after = after_reply(sent(standing), true);
     let open = left_open(after);
     assert(standing + 1 < u32::MAX ==> after == standing);
     assert(standing > 0 ==> open);
+}
+
+pub fn a_late_refusal_cannot_retract_an_intervening_write(standing: u32) {
+    let both = sent(sent(standing));
+    let after = after_reply(both, true);
+    let open = left_open(after);
+    assert(open);
+    let unknown = after_reply(after, false);
+    assert(unknown == after);
+    let full = after_reply(u32::MAX, true);
+    assert(full == u32::MAX);
 }
 
 /// Nothing but a write leaves an act open, and a write whose answer is not known does.

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "leaving_interrupts_a_started_act",
+    "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+    "find": "out == (begun || asked)",
+    "replace": "out == asked",
+    "theorem": "link_goes_on"
+  },
+  {
+    "name": "one_refusal_cancels_the_whole_order",
+    "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+    "find": "standing > 0 && (!unwrote || standing > 1)",
+    "replace": "standing > 0 && !unwrote",
+    "theorem": "link_doubt_remains"
+  }
+]

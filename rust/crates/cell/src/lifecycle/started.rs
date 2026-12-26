@@ -16,7 +16,7 @@ use tokio::sync::{Semaphore, oneshot};
 use tokio_util::task::TaskTracker;
 use tracing::Instrument as _;
 
-use super::{dispatch_unavailable, started_step::{goes_on, left_open, sent, unwritten}};
+use super::{dispatch_unavailable, started_step::{after_reply, goes_on, left_open, sent}};
 
 /// How many acts of callers run on a node at once. An act that runs on after its caller left keeps its place, so callers that
 /// ask and leave cannot pile up more. Of the acts on one database, its turn lets one at a time change anything.
@@ -42,9 +42,8 @@ pub(crate) fn begun() { let _ = BEGUN.try_with(|begun| begun.set(true)); }
 pub(crate) async fn own_write<T>(write: impl Future<Output = T>, unwrote: impl FnOnce(&T) -> bool) -> T {
     may_stand();
     let answer = write.await;
-    if unwrote(&answer) {
-        let _ = STANDING.try_with(|standing| standing.set(unwritten(standing.get())));
-    }
+    let definite = unwrote(&answer);
+    let _ = STANDING.try_with(|standing| standing.set(after_reply(standing.get(), definite)));
     answer
 }
 
@@ -240,6 +239,20 @@ mod tests {
             assert_eq!(end.await.is_ok(), begins);
             assert_eq!(acts.places.available_permits(), CALLERS_ACTS_AT_ONCE, "the place is given back");
         }
+    }
+
+    #[tokio::test]
+    async fn a_refusal_only_retracts_its_own_write_at_reply_time() {
+        STANDING.scope(Cell::new(0), async {
+            own_write(async { may_stand(); }, |_| true).await;
+            assert_eq!(STANDING.with(Cell::get), 1);
+            aside(own_write(async {}, |_| false)).await;
+            assert_eq!(STANDING.with(Cell::get), 1);
+            own_write(async { nothing_stands(); }, |_| true).await;
+            assert_eq!(STANDING.with(Cell::get), 0);
+        }).await;
+        assert_eq!(after_reply(u32::MAX, true), u32::MAX);
+        assert_eq!(after_reply(1, false), 1);
     }
 
     /// (Unrun.) The writes decide what a failure says, whatever kind of error ended the act.

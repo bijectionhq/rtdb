@@ -269,6 +269,21 @@ theorem an_equivocated_seat_never_serves (s : Selection) (order epoch : Nat)
 theorem a_failed_seat_never_serves (s : Selection) (order : Nat) (finish : Option (Sealed × Nat)) :
     resume s order none finish = none := by simp [resume]
 
+/-- A caller can withdraw an order only until its first effect. -/
+def mustContinue (begun asked : Bool) : Prop := begun = true ∨ asked = true
+
+/-- A reply can discharge the last outstanding write only by ruling it out. -/
+def openAfterReply (standing : Nat) (unwrote : Bool) : Prop :=
+  standing ≠ 0 ∧ (unwrote = true → standing ≠ 1)
+
+theorem a_second_write_keeps_the_order_open (standing : Nat) (other : 2 ≤ standing) (unwrote : Bool) :
+    openAfterReply standing unwrote := by
+  unfold openAfterReply
+  constructor
+  · omega
+  · intro _
+    omega
+
 /-! ## Controls
 
 Each control is the act with one ruling undone; the theorem exhibits the law it breaks. -/
