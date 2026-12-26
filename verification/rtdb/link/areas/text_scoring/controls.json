@@ -51,8 +51,15 @@
   {
     "name": "a_saturated_frequency_starts_over",
     "file": "rust/crates/text/src/score/score_step.rs",
-    "find": "if previous == u32::MAX { previous } else { previous + 1 }",
-    "replace": "if previous == u32::MAX { 0u32 } else { previous + 1 }",
+    "find": "if previous < u32::MAX { previous as nat + 1 } else { previous as nat }",
+    "replace": "if previous < u32::MAX { previous as nat + 1 } else { 0 }",
+    "theorem": "link_increment"
+  },
+  {
+    "name": "a_frequency_stops_one_token_too_late",
+    "file": "rust/crates/text/src/score/score_step.rs",
+    "find": "if previous < u32::MAX { previous as nat + 1 }",
+    "replace": "if previous <= u32::MAX { previous as nat + 1 }",
     "theorem": "link_increment"
   },
   {

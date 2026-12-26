@@ -8,8 +8,9 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn counted(previous: u32) -> int {
-    if previous < u32::MAX { previous + 1 } else { previous as int }
+// lean-link: text_scoring
+pub open spec fn counted(previous: u32) -> nat {
+    if previous < u32::MAX { previous as nat + 1 } else { previous as nat }
 }
 
 // lean-link: text_scoring = RTDB.Query.TextScoring.initial

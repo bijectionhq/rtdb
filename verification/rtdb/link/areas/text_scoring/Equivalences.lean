@@ -34,7 +34,7 @@ theorem link_first_match (scores : Bool) :
 
 theorem link_increment (previous : Nat) (fits : previous ≤ 4294967295) :
     increment previous = TextScoring.occurrences previous 1 := by
-  unfold increment TextScoring.occurrences
+  unfold increment counted TextScoring.occurrences
   split <;> omega
 
 theorem link_term_index (term frequency : Nat) :
