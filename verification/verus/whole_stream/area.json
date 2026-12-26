@@ -14,6 +14,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::step::answer_end_hint": "rust/crates/adapter-api/src/whole_stream/step.rs",
     "proof::step::answer_opens": "rust/crates/adapter-api/src/whole_stream/step.rs",
     "proof::step::answer_step": "rust/crates/adapter-api/src/whole_stream/step.rs",
     "proof::step::request_step": "rust/crates/adapter-api/src/whole_stream/step.rs",
@@ -54,6 +55,23 @@
         {
           "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
           "function": "answer_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_answer_delegates_its_end": {
+      "defect": "An open answer trusts transport EOF before receiving status.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
+          "find": "AnswerRead::Open => Some(false),",
+          "replace": "AnswerRead::Open => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
+          "function": "answer_end_hint",
           "category": "postcondition not satisfied"
         }
       ]

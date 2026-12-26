@@ -93,7 +93,7 @@ rust/crates/adapter-api/src/typed/work.rs	rust/crates/adapter-api	kernel+test	22
 rust/crates/adapter-api/src/typed/work/work_step.rs	rust/crates/adapter-api	kernel	6	5	0	0	0	0	0	0	0	1	5	0	query_work_admission
 rust/crates/adapter-api/src/typed_step.rs	rust/crates/adapter-api	kernel	24	18	0	0	0	0	0	0	0	6	18	0	w7_db_cell_sql_steps
 rust/crates/adapter-api/src/whole_stream.rs	rust/crates/adapter-api	kernel+test	22	0	0	1	0	7	4	0	10	0	0	0	-
-rust/crates/adapter-api/src/whole_stream/step.rs	rust/crates/adapter-api	kernel	7	3	0	0	0	0	0	0	0	4	3	0	whole_stream
+rust/crates/adapter-api/src/whole_stream/step.rs	rust/crates/adapter-api	kernel	8	4	0	0	0	0	0	0	0	4	4	0	whole_stream
 rust/crates/adapter-api/tests/database_end.rs	rust/crates/adapter-api	test	13	0	0	0	0	0	0	0	13	0	0	0	-
 rust/crates/adapter-api/tests/decode_memory.rs	rust/crates/adapter-api	test	9	0	0	0	0	0	0	0	9	0	0	0	-
 rust/crates/adapter-api/tests/messages.rs	rust/crates/adapter-api	test	2	0	0	0	0	0	0	0	2	0	0	0	-

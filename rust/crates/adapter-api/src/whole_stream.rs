@@ -16,7 +16,7 @@ use rtdb_value::error::{Anomaly, Code, Kind, UnavailableKind};
 use rtdb_wire::grpc::anomaly;
 use tonic::{client::GrpcService, codegen::{Bytes, Service, StdError, http}, server::NamedService};
 
-use step::{AnswerPart, AnswerRead, Given, RequestPart, answer_opens, answer_step, request_step};
+use step::{AnswerPart, AnswerRead, Given, RequestPart, answer_end_hint, answer_opens, answer_step, request_step};
 
 pub const ANSWER_CUT: Code = Code::new("rtdb.adapter/answer-cut", Kind::Unavailable(UnavailableKind::PeerIo));
 pub const REQUEST_CUT: Code = Code::new("rtdb.adapter/request-cut", Kind::Unavailable(UnavailableKind::PeerIo));
@@ -70,11 +70,7 @@ where
     }
 
     fn is_end_stream(&self) -> bool {
-        match self.read {
-            AnswerRead::Open => false,
-            AnswerRead::Told => self.body.as_ref().is_none_or(|body| body.is_end_stream()),
-            AnswerRead::Over => true,
-        }
+        answer_end_hint(self.read).unwrap_or_else(|| self.body.as_ref().is_none_or(|body| body.is_end_stream()))
     }
 
     fn size_hint(&self) -> SizeHint {

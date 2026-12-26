@@ -198,6 +198,7 @@
         "rtdb_adapter_api::typed_step::staged_overlay_kind": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::union_selector_kind": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::wkb_within_limit": "rust/crates/adapter-api/src/typed_step.rs",
+        "rtdb_adapter_api::whole_stream::step::answer_end_hint": "rust/crates/adapter-api/src/whole_stream/step.rs",
         "rtdb_adapter_api::whole_stream::step::answer_opens": "rust/crates/adapter-api/src/whole_stream/step.rs",
         "rtdb_adapter_api::whole_stream::step::answer_step": "rust/crates/adapter-api/src/whole_stream/step.rs",
         "rtdb_adapter_api::whole_stream::step::request_step": "rust/crates/adapter-api/src/whole_stream/step.rs"
@@ -268,6 +269,12 @@
           "file": "rust/crates/adapter-api/src/evidence/observation.rs",
           "find": "if self.now.micros_until(at) > self.max_ahead_micros { return Err(Stale::Ahead); }",
           "replace": ""
+        },
+        "an_open_answer_delegates_its_end": {
+          "function": "rtdb_adapter_api::whole_stream::step::answer_end_hint",
+          "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
+          "find": "AnswerRead::Open => Some(false),",
+          "replace": "AnswerRead::Open => None,"
         },
         "a_head_without_a_status_is_told": {
           "function": "rtdb_adapter_api::whole_stream::step::answer_opens",

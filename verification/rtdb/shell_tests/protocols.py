@@ -2749,6 +2749,8 @@ class ProtocolsShellTests(ShellCase):
              "whole_request(request.map(Body::new))", "request.map(Body::new)"),
             ("the cell ingress hands on only whole requests and answers",
              "Ok(rtdb_grpc::egress::fenced(response, fence, connection, clock))", "Ok(response)"),
+            ("only the verified hint can delegate to the body",
+             "answer_end_hint(self.read)", "None"),
             ("the bodies decide by the verified steps",
              "answer_step(this.read, part)", "(this.read, Given::Part)"),
         ):
