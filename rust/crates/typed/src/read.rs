@@ -173,20 +173,28 @@ impl From<Read> for Query {
 /// The canonical logical (place, id) keys of a row query on a placed table.
 pub fn point_keys(query: &Query, placed: bool) -> Option<Vec<(Vec<u8>, Vec<u8>)>> {
     let predicate = &query.predicate;
-    if !read_step::admits_point_key_query(
-        placed, predicate.table.is_legal_hold(), predicate.closed_places().is_some(),
-        matches!(query.shape, Shape::Rows { .. } | Shape::PrimaryRows { .. }),
-    ) {
-        return None;
-    }
-    let terms = match predicate.row_filter()? {
-        Filter::And(terms) => terms.as_slice(),
-        term => std::slice::from_ref(term),
-    };
-    let ids: BTreeSet<&Vec<u8>> = point_ids(terms)?.into_iter().collect();
+    let rows = matches!(query.shape, Shape::Rows { .. } | Shape::PrimaryRows { .. });
+    let ids: BTreeSet<_> = point_ids_for(predicate, placed, rows)?.into_iter().collect();
     Some(predicate.places.iter().flat_map(|place| {
         ids.iter().map(move |id| (place.clone(), (*id).clone()))
     }).collect())
+}
+
+fn point_ids_for(predicate: &Predicate, placed: bool, rows: bool) -> Option<Vec<&Vec<u8>>> {
+    if !read_step::admits_point_key_query(placed, predicate.table.is_legal_hold(), predicate.closed_places().is_some(), rows) {
+        return None;
+    }
+    point_ids(match predicate.row_filter()? {
+        Filter::And(terms) => terms.as_slice(),
+        term => std::slice::from_ref(term),
+    })
+}
+
+/// Use exactly the point-key and place-window rules that execute a single-place row page.
+pub(crate) fn primary_is_restricted(predicate: &Predicate, placed: bool) -> bool {
+    point_ids_for(predicate, placed, true).is_some() || predicate.places.first().is_some_and(|place| {
+        primary::place_range(predicate, place) != crate::seek::place_rows(place)
+    })
 }
 
 /// One logical row key and the R57 cell the pool binds it to at the read cut.

@@ -915,6 +915,52 @@ pub fn ordered_page(def: &TableDef, predicate: &Predicate, order: &[OrderKey], a
     Some(page)
 }
 
+/// Static access for a range whose caller may restore logical order after draining every page.
+/// A caller requiring a restricted seek can decline `Scan` before issuing the read.
+/// For a prescribed order use [`ordered_page`] directly. Neither plan establishes which rows exist.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RangeAccess {
+    PrimaryKeys,
+    Ordered {
+        order: Vec<OrderKey>,
+        index: String,
+        predicate_in_ranges: bool,
+    },
+    Scan,
+}
+
+/// Prefer a restricted primary key range or point set. Otherwise ask the ordered page planner to admit a restricted
+/// suffix order. Prefer more pinned fields, a bound on the next field, then a shorter key.
+/// Return the actual admitted index even when a different declaration suggested the order.
+pub fn range_access(def: &TableDef, predicate: &Predicate) -> RangeAccess {
+    if def.table != predicate.table || !crate::read::primary_order(predicate, &[]) {
+        return RangeAccess::Scan;
+    }
+    if crate::read::primary_is_restricted(predicate, def.place_by.is_some()) {
+        return RangeAccess::PrimaryKeys;
+    }
+    let Some(filter) = predicate.row_filter() else { return RangeAccess::Scan };
+    let mut candidates: Vec<_> = ordered_indexes(def).filter_map(|(_, columns)| {
+        let (sets, _, bounded) = restricted_columns(columns, filter)?;
+        let score = (sets.len(), bounded, std::cmp::Reverse(columns.len()));
+        // A nonempty suffix keeps a fully fixed key on the ordered path.
+        let leading = sets.len().min(columns.len().checked_sub(1)?);
+        Some((score, columns.get(leading..)?))
+    }).collect();
+    candidates.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+    for (_, suffix) in candidates {
+        let order: Vec<_> = suffix.iter().map(|name| OrderKey {
+            column: Column::Field(name.clone()), descending: false,
+        }).collect();
+        if let Some(page) = ordered_page(def, predicate, &order, None)
+            && page.window.is_restricted()
+        {
+            return RangeAccess::Ordered { order, index: page.index, predicate_in_ranges: page.predicate_in_ranges };
+        }
+    }
+    RangeAccess::Scan
+}
+
 /// Chooses the longest equality prefix, followed by a range on the next indexed column when the filter supplies one.
 /// A query without a usable leading constraint seeks its selected places.
 pub fn read_seek(def: &TableDef, filter: Option<&Filter>) -> ReadSeek {
@@ -926,15 +972,20 @@ pub fn read_seek(def: &TableDef, filter: Option<&Filter>) -> ReadSeek {
 pub fn read_seeks(def: &TableDef, filter: Option<&Filter>) -> Vec<ReadSeek> {
     let Some(filter) = filter else { return Vec::new() };
     let mut candidates: Vec<_> = ordered_indexes(def).filter_map(|(name, columns)| {
-        let (sets, next) = ordered_constraints(columns, Some(filter));
-        let bounded = seek_step::next_range_bounded(next.0.is_empty(), next.1.is_empty());
+        let (sets, next, bounded) = restricted_columns(columns, filter)?;
         let score = (sets.len(), bounded);
-        seek_step::read_seek_score_admitted(sets.len(), bounded).then(|| (score, ReadSeek::Ordered {
+        Some((score, ReadSeek::Ordered {
             index: name.to_owned(), arity: columns.len(), window: OrderedWindow { prefixes: pinned_prefixes(sets), next },
         }))
     }).collect();
     candidates.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
     candidates.into_iter().map(|(_, seek)| seek).collect()
+}
+
+fn restricted_columns(columns: &[String], filter: &Filter) -> Option<(Vec<BTreeSet<WrittenValue>>, KeyRange, bool)> {
+    let (sets, next) = ordered_constraints(columns, Some(filter));
+    let bounded = seek_step::next_range_bounded(next.0.is_empty(), next.1.is_empty());
+    seek_step::read_seek_score_admitted(sets.len(), bounded).then_some((sets, next, bounded))
 }
 
 fn ordered_constraints(columns: &[String], filter: Option<&Filter>) -> (Vec<BTreeSet<WrittenValue>>, KeyRange) {
@@ -1336,6 +1387,31 @@ mod tests {
         assert!(within(&range, &second));
         assert!(!within(&range, &entry(1, Some(0))));
         assert_eq!(ordered_tuple_key(place, [&Value::List(Vec::new())]), None);
+    }
+
+    #[test]
+    fn range_access_describes_the_admitted_page_and_prefers_primary_keys() {
+        let mut def = parts_table();
+        def.indexes.reverse();
+        let mut predicate = every_place(None);
+        predicate.table = def.table.clone();
+        predicate.places.insert(b"home".to_vec());
+        assert_eq!(range_access(&def, &predicate), RangeAccess::Scan);
+        let part = Filter::Compare { column: Column::Field("part".into()), op: Compare::Eq, value: Value::Binary(vec![1]) };
+        let rank = Filter::Compare { column: Column::Field("rank".into()), op: Compare::Gt, value: Value::Int64(3) };
+        let id = Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![1]) };
+        predicate.filter = Some(part.clone());
+        assert!(matches!(range_access(&def, &predicate), RangeAccess::Ordered { index, .. } if index == "by_part"));
+        predicate.filter = Some(Filter::And(vec![part.clone(), rank]));
+        let RangeAccess::Ordered { order, index, predicate_in_ranges } = range_access(&def, &predicate) else { panic!() };
+        assert_eq!(index, "by_part_rank");
+        assert_eq!(order, [OrderKey { column: Column::Field("rank".into()), descending: false }]);
+        let page = ordered_page(&def, &predicate, &order, None).unwrap();
+        assert_eq!(index, page.index);
+        assert!(page.window.is_restricted());
+        assert_eq!(predicate_in_ranges, page.predicate_in_ranges());
+        predicate.filter = Some(Filter::And(vec![part, id]));
+        assert_eq!(range_access(&def, &predicate), RangeAccess::PrimaryKeys);
     }
 
     #[test]

@@ -54,7 +54,7 @@ pub mod window;
 
 pub use aggregate::{AggregateMerger, MergedAggregate};
 pub use ranked::{
-    Nearness, RANKED_HIT_OVERHEAD_BYTES, Rank, RankedCursor, RankedPage, RankedPageMeta,
+    Nearness, RANKED_HIT_OVERHEAD_BYTES, Rank, RankedCursor, RankedHitKey, RankedPage, RankedPageMeta, RankedPageOrder,
     RankedPosition, RankedWindow, ReadFootprint, TextServed, VectorRoute, VectorServed,
     checked_described_bytes, checked_footprint_bytes, checked_keyset_bytes,
     checked_projected_hit_bytes, checked_ranked_cursor_bytes, checked_ranked_page_meta_bytes,

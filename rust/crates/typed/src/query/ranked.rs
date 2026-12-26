@@ -323,6 +323,13 @@ pub(crate) fn fused_order<'a>(
 }
 
 impl RankOrder {
+    fn limit(self, requested: u32) -> usize {
+        let most = ranked_step::ranked_order_max_hits(
+            matches!(self, Self::Spatial), MAX_ANSWER_ROWS as usize, MAX_RANKED_HITS,
+        );
+        crate::request_limit::request_limit(requested, most)
+    }
+
     fn compare_positions(self, left: &RankedPosition, right: &RankedPosition) -> Ordering {
         self.compare_position(
             left.rank(), left.table.as_ref(), (&left.id, &left.place), (left.version, left.ordinal, left.valid_from), right,
@@ -330,14 +337,17 @@ impl RankOrder {
     }
 
     fn compare_prefix(self, score: Rank, table: Option<&TableName>, id: &[u8], place: &[u8], other: &RankedPosition) -> Ordering {
-        let other_id = other.id.as_slice();
-        let other_place = other.place.as_slice();
+        self.compare_keys((score, table, id, place), (other.rank(), other.table.as_ref(), &other.id, &other.place))
+    }
+
+    fn compare_keys(self, left: RankKey<'_>, right: RankKey<'_>) -> Ordering {
+        let ((score, table, id, place), (other, owner, other_id, other_place)) = (left, right);
         match self {
-            Self::Ascending | Self::Spatial => (score, id, place).cmp(&(other.rank(), other_id, other_place)),
+            Self::Ascending | Self::Spatial => (score, id, place).cmp(&(other, other_id, other_place)),
             Self::Descending => crate::text::rank_prefix(score.score, id, place)
                 .cmp(&crate::text::rank_prefix(other.score, other_id, other_place)),
             Self::Fused => fused_order(score.score, table, place, id)
-                .cmp(&fused_order(other.score, other.table.as_ref(), other_place, other_id)),
+                .cmp(&fused_order(other.score, owner, other_place, other_id)),
         }
     }
 
@@ -356,6 +366,114 @@ impl RankOrder {
     ) -> Ordering {
         self.compare_prefix(score, table, id, place, other)
             .then_with(|| self.compare_suffix(version, ordinal, valid_from, other))
+    }
+}
+
+type RankKey<'a> = (Rank, Option<&'a TableName>, &'a [u8], &'a [u8]);
+
+/// The part of a hit visible after projection. Physical versions, ordinals and leaf cells
+/// are available only on the cursor and in the engine's own window.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct RankedHitKey<'a> {
+    pub score: F64,
+    pub table: Option<&'a TableName>,
+    pub id: &'a [u8],
+    pub place: &'a [u8],
+    pub valid_from: i64,
+}
+
+impl<'a> RankedHitKey<'a> {
+    fn of(position: &'a RankedPosition) -> Self {
+        Self {
+            score: position.score, table: position.table.as_ref(), id: &position.id,
+            place: &position.place, valid_from: position.valid_from,
+        }
+    }
+
+    fn key(self) -> RankKey<'a> { (self.score.into(), self.table, self.id, self.place) }
+}
+
+/// The order of a projected page at an adapter boundary.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RankedPageOrder {
+    Text,
+    Vector,
+    SpatialDistance,
+    SpatialRegion,
+    Fused,
+}
+
+impl RankedPageOrder {
+    pub fn spatial(area: &super::SpatialArea) -> Self {
+        match area {
+            super::SpatialArea::Within { .. } | super::SpatialArea::Intersects { .. } => Self::SpatialRegion,
+            super::SpatialArea::Near { .. } | super::SpatialArea::Knn { .. } => Self::SpatialDistance,
+        }
+    }
+
+    fn order(self) -> RankOrder {
+        match self {
+            Self::Text => RankOrder::Descending,
+            Self::Vector => RankOrder::Ascending,
+            Self::SpatialDistance | Self::SpatialRegion => RankOrder::Spatial,
+            Self::Fused => RankOrder::Fused,
+        }
+    }
+
+    /// The page limit applied by the native ranked window.
+    pub fn limit(self, requested: u32) -> usize { self.order().limit(requested) }
+
+    fn admits_key(self, hit: RankedHitKey<'_>) -> bool {
+        ranked_step::ranked_score_valid(hit.score.0.is_finite(), hit.score.0 >= 0.0)
+            && (self != Self::SpatialRegion || hit.score == F64(0.0))
+            && hit.table.is_some() == (self == Self::Fused)
+            && [hit.id.len(), hit.place.len()].into_iter().all(|len| (1..=crate::model::MAX_KEY_BYTES).contains(&len))
+    }
+
+    fn admits_position(self, at: &RankedPosition) -> bool {
+        (self == Self::SpatialRegion || at.cell == 0) && self.admits_key(RankedHitKey::of(at))
+    }
+
+    /// Check the full position even on an empty candidate page. The ranking seal binds the
+    /// individual position. Only the engine can recompute it on redemption with its plan inputs.
+    pub fn advances(self, after: Option<&RankedCursor>, next: &RankedCursor) -> bool {
+        self.admits_position(&next.position) && after.is_none_or(|prior| {
+            prior.cut == next.cut && prior.generation == next.generation
+                && self.admits_position(&prior.position)
+                && self.order().compare_positions(&next.position, &prior.position).is_gt()
+        })
+    }
+
+    /// Check page order and continuation together. A region can stop after a filtered candidate.
+    /// Its projected rows omit leaf cells, so their identities must be distinct but only the
+    /// engine can check their leaf order. Other pages must resume at their final visible hit.
+    pub fn admits_page<'a>(
+        self, after: Option<&'a RankedCursor>, rows: impl IntoIterator<Item = RankedHitKey<'a>>,
+        resume: Option<&RankedCursor>,
+    ) -> bool {
+        if after.is_some_and(|prior| !self.admits_position(&prior.position))
+            || resume.is_some_and(|next| !self.advances(after, next))
+        {
+            return false;
+        }
+        let previous = after.map(|prior| RankedHitKey::of(&prior.position));
+        if self == Self::SpatialRegion {
+            let mut seen = BTreeSet::new();
+            return rows.into_iter().all(|hit| {
+                self.admits_key(hit) && Some(hit) != previous && seen.insert((hit.id, hit.place, hit.valid_from))
+            });
+        }
+        let mut last: Option<RankedHitKey<'a>> = None;
+        for hit in rows {
+            if !self.admits_key(hit) || last.or(previous).is_some_and(|prior| {
+                !self.order().compare_keys(hit.key(), prior.key())
+                    .then_with(|| hit.valid_from.cmp(&prior.valid_from)).is_gt()
+            }) {
+                return false;
+            }
+            last = Some(hit);
+        }
+        resume.is_none_or(|next| last == Some(RankedHitKey::of(&next.position)))
     }
 }
 
@@ -468,14 +586,9 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         order: RankOrder, cut: Cut, generation: [u8; 32], ranking: [u8; 32], after: Option<After<'q>>,
         project: &'q Projection, limit: u32, footprint: ReadFootprint,
     ) -> Self {
-        let most = ranked_step::ranked_order_max_hits(
-            matches!(order, RankOrder::Spatial),
-            MAX_ANSWER_ROWS as usize,
-            MAX_RANKED_HITS,
-        );
         Self {
             order, cut, generation, ranking, after_approximate: false, after, project,
-            limit: crate::request_limit::request_limit(limit, most),
+            limit: order.limit(limit),
             footprint, page: no_hits(),
             max_page_bytes: None,
         }
@@ -929,6 +1042,47 @@ mod tests {
             assert_eq!(next.resume.as_ref().map(|cursor| cursor.position.cell), cell);
             after = next.resume;
         }
+    }
+
+    #[test]
+    fn projected_region_pages_require_progress_even_when_every_candidate_is_filtered() {
+        let cursor = |cell, id: u8| {
+            let position = RankedPosition {
+                table: None, score: F64(0.0), cell, id: vec![id], place: vec![1],
+                version: Version(u64::MAX), ordinal: u64::MAX, valid_from: i64::MAX,
+            };
+            RankedCursor {
+                cut: Cut::new([1; 16], 9), generation: GENERATION, ranking: position.binding(GENERATION, RANKING), position,
+            }
+        };
+        let prior = cursor(5, 2);
+        let admits = |next: &RankedCursor| RankedPageOrder::SpatialRegion.admits_page(Some(&prior), [], Some(next));
+        assert!(!admits(&prior));
+        assert!(!admits(&cursor(4, 3)));
+        assert!(admits(&cursor(5, 3)));
+        let mut next = cursor(6, 1);
+        assert_ne!(prior.ranking, next.ranking);
+        assert!(admits(&next));
+        next.cut = Cut::new([1; 16], 10);
+        assert!(!admits(&next));
+        next.cut = prior.cut;
+        next.generation[0] ^= 1;
+        assert!(!admits(&next));
+    }
+
+    #[test]
+    fn projected_continuations_keep_the_native_score_and_tie_order() {
+        let table = TableName::new("app", "docs").unwrap();
+        let first = RankedHitKey { score: F64(0.5), table: None, id: b"a", place: b"q", valid_from: 1 };
+        let second = RankedHitKey { score: F64(0.6), ..first };
+        assert!(RankedPageOrder::Text.admits_page(None, [second, first], None));
+        assert!(!RankedPageOrder::Text.admits_page(None, [first, second], None));
+        assert!(RankedPageOrder::Vector.admits_page(None, [first, second], None));
+        assert!(RankedPageOrder::SpatialDistance.admits_page(None, [first, second], None));
+        let one = RankedHitKey { table: Some(&table), ..first };
+        let two = RankedHitKey { id: b"b", place: b"p", ..one };
+        assert!(RankedPageOrder::Fused.admits_page(None, [two, one], None));
+        assert!(!RankedPageOrder::Fused.admits_page(None, [one, two], None));
     }
 
     #[test]

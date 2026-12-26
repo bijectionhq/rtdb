@@ -649,6 +649,11 @@ entity TypedRead {
     -- Right-side batches and run pages may size their row and disclosed-byte window adaptively from remaining disclosed headroom and observed row width in the request, always admitting at least one row so a single oversized row refuses rather than loops.
     -- After consecutive batches that each settled nothing, the next batch waits for a doubling number of runs, so hot keys add at most a logarithmic number of reads beyond their runs.
     -- The access is chosen from this request's admitted reads only, consults no statistic, never enters a position or seal and changes no pair, order, refusal or covered probe.
+    -- A complete single-place range that permits reordering may request a restricted access plan before reading.
+    -- The primary evaluator supplies the point and key-range bounds.
+    -- Otherwise the ordered planner prefers more pinned fields, a bound on the next field, then a shorter key and declaration order.
+    -- Only a restricted window admitted for the proposed order yields an ordered plan, naming the selected index and residual obligation.
+    -- The caller can refuse a scan, and restores logical order only after draining all pages.
     -- The ordered seek uses the longest leading prefix the filter's top-level conjunction pins by equality or membership.
     -- Ordering comparisons on the next column intersect into a half-open range within each prefix and each selected place.
     -- Float64 comparison bounds and keys use the same total order, with distinct signed zeros and one key for all NaNs after positive infinity.
@@ -787,6 +792,11 @@ entity TypedRead {
     -- A staged edit replaces the committed timeline at its selected key for this query alone.
     -- Staged additions obey the captured visibility declaration, valid selector and expiration at the cut.
     -- Text, vector and fused pages contain at most 128 rows, spatial pages at most 4,096.
+    -- A projected ranked continuation stays at the same cut and generation and strictly advances in the operator's complete position order.
+    -- The position seal changes with the individual position and the engine checks the binding when redeeming it.
+    -- A score-ordered page resumes at its final visible hit.
+    -- A spatial region may resume after an inspected candidate even when its projected page is empty.
+    -- The join continuation, its pending probe and every nested ranked cursor all name the answering cut.
     -- Text, vector and fused pages carry the whole-place footprint of the query even when empty.
     -- When the rank position names a committed hit, its row coordinate is the originating version followed by the ordinal within that version.
     -- A text read using published statistics records its posting ranges and the admitted (label, epoch) vector for each selected place and serving generation.

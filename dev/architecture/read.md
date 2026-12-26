@@ -333,6 +333,11 @@ For single-place id order in either direction it uses the same storage-key curso
 The seek includes the boundary key only when the cursor can continue within that row's valid slices.
 Valid starts within a storage key are ascending in either direction.
 The primary evaluator, covering planner and Store adapter use `read::primary_order` for that decision.
+For a complete single-place range, `seek::range_access` lets a caller accept a different physical order and restore logical order after draining every page.
+The same place bounds and point rules decide whether primary access restricts the range.
+An ordered choice reports the suffix order, the actual index admitted by `ordered_page` and whether the window enforces every filter term.
+This is a static plan, distinct from the execution evidence in `QueryWork`.
+A caller requiring restricted access can refuse `RangeAccess::Scan` before reading.
 `PrimaryColumnarPlan` borrows the admitted definition, predicate, cursor and projection together.
 ValidCoverage tracks maximal half-open runs by start for newest-first history, predecessor images, assertion repair and projected row hydration.
 An edit probes its predecessor and visits only overlapping or adjacent runs, including when a hidden version leaves no image.
@@ -893,6 +898,11 @@ The cursor binds the component selections, projection identities and ranks, and 
 A shared selection can carry one scored observation, and independent selections carry their component observations.
 Text cursors bind the section generation and candidate ranking after erasure and reader admission, so a change to that ranking requires a fresh read.
 Data Read and the typed evaluator use the same cut check for ranked cursors.
+Adapters use `RankedPageOrder::admits_page` to validate projected hits and strict progression in the native cursor order.
+The prior and next ranking seals bind different positions, so equality of those seals cannot establish continuity.
+The engine recomputes the binding on redemption.
+A region's projection omits leaf cells, leaving leaf membership and order with the engine.
+Even when no candidate survives projection, its continuation must advance past the prior position.
 A typed or SQL read that goes on from an earlier page hears `RankedContinuationStale` for each event that ends the page (`page_told`), and the log names the event.
 A ranked cursor naming a different exact cut of the same database returns `RankedContinuationStale` with definite non-application, including when the mismatch is detected before routing.
 Typed vector reads select candidates from signed entries at the pinned cut and resolve candidate rows by point.

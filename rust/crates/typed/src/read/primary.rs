@@ -680,7 +680,7 @@ fn narrow_place_range(range: KeyRange, place: &[u8], term: &Filter) -> KeyRange 
 }
 
 /// Intersect the explicit place's bounds with conjuncts on its id.
-fn place_range(predicate: &Predicate, place: &[u8]) -> KeyRange {
+pub(super) fn place_range(predicate: &Predicate, place: &[u8]) -> KeyRange {
     let mut range = seek::place_rows(place);
     let terms = match predicate.row_filter() {
         Some(Filter::And(terms)) => terms.as_slice(),

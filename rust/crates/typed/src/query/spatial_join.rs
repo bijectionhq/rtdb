@@ -69,10 +69,16 @@ pub struct JoinCursor {
 }
 
 impl JoinCursor {
-    /// Validates the cursor and the ranked cursors it holds against the read's cut and reader generation.
-    pub fn check(&self, cut: Cut, generation: [u8; 32]) -> rtdb_value::error::Result<()> {
+    /// Check the cut of the complete continuation, including both embedded rankings.
+    pub fn check_cut(&self, cut: Cut) -> rtdb_value::error::Result<()> {
         check_ranked_cut(self.cut, cut)?;
         for cursor in self.left.iter().chain(&self.right) { cursor.check_cut(cut)?; }
+        Ok(())
+    }
+
+    /// Validates the cursor and the ranked cursors it holds against the read's cut and reader generation.
+    pub fn check(&self, cut: Cut, generation: [u8; 32]) -> rtdb_value::error::Result<()> {
+        self.check_cut(cut)?;
         if !super::binding::same_digest(self.generation, generation) {
             return Err(super::page_ended());
         }
