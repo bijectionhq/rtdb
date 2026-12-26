@@ -5,6 +5,25 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Whether a clock is present makes no difference to the turn reservation.
+fn capacity_depends_only_on_freshness(fresh: bool, time: i64) {
+    let timed = transaction_step::prepare(fresh, Some(time));
+    let untimed = transaction_step::prepare(fresh, None::<i64>);
+    assert((timed is RequireTurn) == (untimed is RequireTurn));
+    if !fresh {
+        assert(timed is Witness && untimed is Ready);
+        if let transaction_step::Preparation::Witness(witness) = timed {
+            assert(witness == time);
+        }
+    }
+}
+
+fn release_counts_at_a_stationary_floor(resolved: usize, held: bool) {
+    let settled = transaction_step::settled_any(resolved);
+    let changed = transaction_step::advanced(settled, false, held);
+    assert(changed == (resolved > 0 || !held));
+}
+
 /// Whatever a later collection does, it takes back no progress that was made before it.
 proof fn no_collection_takes_progress_back(moved: bool, keys_retained: bool)
     ensures transaction_step::progressed(true, moved, keys_retained),

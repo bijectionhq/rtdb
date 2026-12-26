@@ -129,12 +129,15 @@ impl Families {
         let db = self.participant(id, members)?.view();
         let incoming = clock.witness(None);
         let route = db.retry_route(principal, key, incoming.map(|time| time.as_timestamp()));
-        if route == RetryRoute::Fresh { self.check_turn()?; }
         // A delayed clock reading cannot resurrect an expired attempt.
         // On a fresh admission the owner folds time inside the same journal
         // turn as the decision. Replay has no such mutable callback.
-        if let Some(lower) = transaction_step::carried_time(route == RetryRoute::Fresh, incoming) {
-            members.get_mut(&K::from(id)).ok_or_else(|| invalid("Missing family participant"))?.witness(lower)?;
+        match transaction_step::prepare(route == RetryRoute::Fresh, incoming) {
+            transaction_step::Preparation::RequireTurn => self.check_turn()?,
+            transaction_step::Preparation::Witness(lower) => {
+                members.get_mut(&K::from(id)).ok_or_else(|| invalid("Missing family participant"))?.witness(lower)?;
+            }
+            transaction_step::Preparation::Ready => {}
         }
         let owner = self.participant(id, members)?;
         let db = owner.view();

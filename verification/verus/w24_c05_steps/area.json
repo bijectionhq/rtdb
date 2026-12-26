@@ -17,6 +17,7 @@
     "proof::transaction_step::names_member": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
     "proof::transaction_step::is_purge_history": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
     "proof::transaction_step::carried_time": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+    "proof::transaction_step::prepare": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
     "proof::transaction_step::owes_progress": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
     "proof::transaction_step::settled_any": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
     "proof::transaction_step::advanced": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
@@ -24,12 +25,24 @@
     "proof::jobs_step::admitted": "rust/crates/host/src/jobs/jobs_step.rs",
     "proof::capture_step::chosen": "rust/crates/query/src/capture/capture_step.rs",
     "proof::laws::no_collection_takes_progress_back": "verification/verus/w24_c05_steps/laws.rs",
+    "proof::laws::capacity_depends_only_on_freshness": "verification/verus/w24_c05_steps/laws.rs",
+    "proof::laws::release_counts_at_a_stationary_floor": "verification/verus/w24_c05_steps/laws.rs",
     "proof::laws::progress_ignores_the_order_of_collections": "verification/verus/w24_c05_steps/laws.rs",
     "proof::laws::only_a_replay_carries_its_time_outside_the_decision": "verification/verus/w24_c05_steps/laws.rs",
     "proof::laws::a_failed_read_admits_no_writer": "verification/verus/w24_c05_steps/laws.rs",
     "proof::laws::no_other_entry_shadows_the_default": "verification/verus/w24_c05_steps/laws.rs"
   },
   "controls": {
+    "w24_c05_transaction_skip_reservation": {
+      "defect": "A fresh attempt lends out a member before checking turn capacity.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs", "find": "None if fresh => Preparation::RequireTurn,", "replace": "None if fresh => Preparation::Ready,"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs", "function": "prepare", "category": "postcondition not satisfied"}]
+    },
+    "w24_c05_transaction_drop_replay_time": {
+      "defect": "A retry skips the lower bound carried by its incoming clock.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs", "find": "Some(time) => Preparation::Witness(time),", "replace": "Some(_) => Preparation::Ready,"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs", "function": "prepare", "category": "postcondition not satisfied"}]
+    },
     "w24_c05_transaction_names_member": {
       "defect": "Takes another member for the one that was asked for.",
       "mutate": [

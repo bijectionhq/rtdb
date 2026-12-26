@@ -126,4 +126,33 @@ theorem reopened_lease {active liveParent inherited : Bool} {floor head cut born
 theorem full_image_needs_keys {count : Nat} {sameIds : Bool} (opening : fullRoster count sameIds) :
     count ≠ 0 ∧ sameIds = true := ⟨Nat.ne_of_gt opening.1, opening.2⟩
 
+def earlyWitness (fresh present : Bool) : Prop := fresh = false ∧ present = true
+
+theorem fresh_keeps_witness_inside (present : Bool) : ¬ earlyWitness true present := by
+  simp [earlyWitness]
+
+def namesMember (held asked : Nat) : Prop := held = asked
+
+def purgeHistory (held asked : Nat) (sameLedger : Bool) : Prop :=
+  held = asked ∧ sameLedger = true
+
+theorem collection_names_one_member {held asked other : Nat} {sameLedger : Bool}
+    (owner : purgeHistory held asked sameLedger) (otherName : namesMember held other) :
+    asked = other ∧ sameLedger = true := ⟨owner.1.symm.trans otherName, owner.2⟩
+
+def progressNeeded (pending : Bool) (targets : Nat) : Prop := pending = true ∨ 0 < targets
+
+def settlementChanged (resolved : Nat) : Prop := resolved ≠ 0
+
+def collectionChanged (before moved retained : Bool) : Prop :=
+  before = true ∨ moved = true ∨ retained = false
+
+/-- Releasing the last key is progress at a stationary floor.
+Neither an outstanding target nor an earlier settlement may be forgotten. -/
+theorem stationary_collection {targets resolved : Nat} (debt : 0 < targets) (retained : Bool) :
+    progressNeeded false targets ∧
+      (collectionChanged (decide (resolved ≠ 0)) false retained ↔
+        settlementChanged resolved ∨ retained = false) := by
+  exact ⟨Or.inr debt, by simp [collectionChanged, settlementChanged]⟩
+
 end RTDB.Read.FamilyIntake

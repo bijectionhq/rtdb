@@ -95113,6 +95113,7 @@
         "rtdb_typed_memory::memory::family::transaction::transaction_step::is_purge_history": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
         "rtdb_typed_memory::memory::family::transaction::transaction_step::names_member": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
         "rtdb_typed_memory::memory::family::transaction::transaction_step::owes_progress": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+        "rtdb_typed_memory::memory::family::transaction::transaction_step::prepare": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
         "rtdb_typed_memory::memory::family::transaction::transaction_step::settled_any": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
         "rtdb_typed_memory::memory::pending::pending_step::coordinate": "rust/crates/typed-memory/src/memory/pending_step.rs",
         "rtdb_typed_memory::memory::pending::pending_step::deferred_due": "rust/crates/typed-memory/src/memory/pending_step.rs",
@@ -96829,6 +96830,18 @@
           "find": "fn row_step(in_range: bool, one_table: bool) -> RowStep {\n    if in_range { RowStep::Visit } else if one_table { RowStep::End } else { RowStep::Skip }\n}",
           "replace": "fn row_step(in_range: bool, one_table: bool) -> RowStep {\n    if in_range { RowStep::Visit } else if !one_table { RowStep::End } else { RowStep::Skip }\n}",
           "defect": "Ends a walk of every table at the first row outside the range."
+        },
+        "w24_c05_transaction_skip_reservation": {
+          "function": "rtdb_typed_memory::memory::family::transaction::transaction_step::prepare",
+          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+          "find": "None if fresh => Preparation::RequireTurn,",
+          "replace": "None if fresh => Preparation::Ready,"
+        },
+        "w24_c05_transaction_drop_replay_time": {
+          "function": "rtdb_typed_memory::memory::family::transaction::transaction_step::prepare",
+          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+          "find": "Some(time) => Preparation::Witness(time),",
+          "replace": "Some(_) => Preparation::Ready,"
         },
         "w24_c05_transaction_advanced": {
           "function": "rtdb_typed_memory::memory::family::transaction::transaction_step::advanced",

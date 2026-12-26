@@ -81,4 +81,39 @@ theorem link_full_roster (count : Nat) (sameIds : Bool) :
 #print axioms RTDB.Read.FamilyIntake.reopened_lease
 #print axioms RTDB.Read.FamilyIntake.full_image_needs_keys
 
+theorem link_early_witness (fresh present : Bool) :
+    early_witness fresh present ↔ RTDB.Read.FamilyIntake.earlyWitness fresh present := by
+  cases fresh <;> simp [early_witness, RTDB.Read.FamilyIntake.earlyWitness]
+
+theorem link_names_member (held asked : Nat) :
+    names_member held asked ↔ RTDB.Read.FamilyIntake.namesMember held asked := by
+  simp [names_member, RTDB.Read.FamilyIntake.namesMember]
+
+theorem link_is_purge_history (held asked : Nat) (sameLedger : Bool) :
+    is_purge_history held asked sameLedger ↔ RTDB.Read.FamilyIntake.purgeHistory held asked sameLedger := by
+  simp [is_purge_history, RTDB.Read.FamilyIntake.purgeHistory]
+
+theorem link_owes_progress (pending : Bool) (targets : Nat) :
+    owes_progress pending targets ↔ RTDB.Read.FamilyIntake.progressNeeded pending targets := by
+  simp [owes_progress, RTDB.Read.FamilyIntake.progressNeeded]
+
+theorem link_settled_any (resolved : Nat) :
+    settled_any resolved ↔ RTDB.Read.FamilyIntake.settlementChanged resolved := by
+  simp [settled_any, RTDB.Read.FamilyIntake.settlementChanged]
+
+theorem link_progressed (before moved retained : Bool) :
+    progressed before moved retained ↔ RTDB.Read.FamilyIntake.collectionChanged before moved retained := by
+  cases before <;> cases moved <;> cases retained <;>
+    simp [progressed, RTDB.Read.FamilyIntake.collectionChanged]
+
+#print axioms link_early_witness
+#print axioms link_names_member
+#print axioms link_is_purge_history
+#print axioms link_owes_progress
+#print axioms link_settled_any
+#print axioms link_progressed
+#print axioms RTDB.Read.FamilyIntake.fresh_keeps_witness_inside
+#print axioms RTDB.Read.FamilyIntake.collection_names_one_member
+#print axioms RTDB.Read.FamilyIntake.stationary_collection
+
 end RTDB.Link.family_member

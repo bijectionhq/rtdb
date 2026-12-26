@@ -37695,7 +37695,7 @@ rust/crates/typed-memory/src/memory/family/transaction.rs	replayed	shell	maps th
 rust/crates/typed-memory/src/memory/family/transaction.rs	resolve	shell	has_pending_settlement decides whether finish runs
 rust/crates/typed-memory/src/memory/family/transaction.rs	stamp	shell	passes the held times to fresh_stamp; open callees: fresh_stamp (typed-memory/src/memory/retention.rs)
 rust/crates/typed-memory/src/memory/family/transaction.rs	submit	shell	gives each admission to its own answer
-rust/crates/typed-memory/src/memory/family/transaction.rs	transact	shell	retry_route names the route and transaction_step::carried_time decides whose time is folded; lends the member that the route allows
+rust/crates/typed-memory/src/memory/family/transaction.rs	transact	shell	Dispatches prepare to check capacity or fold the incoming witness and lends the member as retry_route permits.
 rust/crates/typed-memory/src/memory/pending.rs	binding	shell	hashes the selection, reader and erase mask that a watermark is sealed for
 rust/crates/typed-memory/src/memory/pending.rs	check_range	shell	names the refusal of a range; pending_step::range_admitted decides
 rust/crates/typed-memory/src/memory/pending.rs	due_visible	shell	asks for the authority of a reaction slot or of its row

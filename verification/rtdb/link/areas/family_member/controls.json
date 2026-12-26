@@ -96,5 +96,47 @@
     "find": "member <= intake && intake <= epoch",
     "replace": "member <= epoch && intake <= epoch",
     "theorem": "link_resume_allowed"
+  },
+  {
+    "name": "fold_fresh_witness_before_decision",
+    "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+    "find": "!fresh && present",
+    "replace": "present",
+    "theorem": "link_early_witness"
+  },
+  {
+    "name": "substitute_an_earlier_member",
+    "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+    "find": "out == (held == asked)",
+    "replace": "out == (held <= asked)",
+    "theorem": "link_names_member"
+  },
+  {
+    "name": "collect_from_a_different_ledger",
+    "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+    "find": "out == (held == asked && same_ledger)",
+    "replace": "out == (held == asked)",
+    "theorem": "link_is_purge_history"
+  },
+  {
+    "name": "forget_pending_key_targets",
+    "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+    "find": "out == (pending_members || key_targets > 0)",
+    "replace": "out == (pending_members)",
+    "theorem": "link_owes_progress"
+  },
+  {
+    "name": "lose_a_single_settlement",
+    "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+    "find": "out == (resolved != 0)",
+    "replace": "out == (resolved > 1)",
+    "theorem": "link_settled_any"
+  },
+  {
+    "name": "lose_stationary_key_release",
+    "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+    "find": "before || !keys_retained || moved",
+    "replace": "before || moved",
+    "theorem": "link_progressed"
   }
 ]
