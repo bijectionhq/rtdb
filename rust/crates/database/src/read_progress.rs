@@ -27,7 +27,7 @@ use tokio::time::Instant;
 
 use crate::replica::AppliedHead;
 pub use watched::WatchChange;
-use watch_step::{Address, Counts, Edge, Names, Places, Wake, count, follow, idle, named, translated, wakes};
+use watch_step::{Counts, Edge, Names, Places, Wake, count, follow, idle, named, translated, wakes};
 use wake_step::{any_wakes, woken};
 use watched::{Gaps, Look};
 
@@ -220,8 +220,10 @@ struct ChangePlaces {
     table: TableRef,
 }
 
-impl Address<Vec<u8>, Iid> for ChangePlaces {
-    fn address(&self, name: &Vec<u8>) -> Iid { self.keys.change_place(&self.table, name) }
+impl ChangePlaces {
+    fn address(&self) -> impl Fn(&Vec<u8>) -> Iid + '_ {
+        move |name| self.keys.change_place(&self.table, name)
+    }
 }
 
 impl WatchedPlaces {
@@ -230,7 +232,7 @@ impl WatchedPlaces {
         let named_matches = match (wake_is_yes, place) {
             (false, Some(place)) => named(&self.translated.get_or_init(|| {
                 let by = ChangePlaces { keys: keys.clone(), table: table.clone() };
-                let names = translated(&self.posted.names.keys().cloned().collect(), &by);
+                let names = translated(&self.posted.names.keys().cloned().collect(), &by.address());
                 Translated { by, names }
             }).names, &place),
             _ => false,
@@ -259,7 +261,7 @@ impl FeedWatch {
     pub fn place(&mut self, table: TableRef, place: &[u8], change: WatchChange) {
         self.amend(table, |places| {
             let edge = post(&mut places.posted.names, place.to_vec(), change);
-            if let Some(Translated { by, names }) = places.translated.get_mut() { follow(names, by, place.to_vec(), edge); }
+            if let Some(Translated { by, names }) = places.translated.get_mut() { follow(names, &by.address(), place.to_vec(), edge); }
         });
     }
 

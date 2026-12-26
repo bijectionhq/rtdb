@@ -82,7 +82,7 @@
       "mutate": [
         {
           "file": "rust/crates/database/src/read_progress/watch_step.rs",
-          "find": "        file(&mut out, by.address(name), copy);\n",
+          "find": "        file(&mut out, (*by)(name), copy);\n",
           "replace": ""
         }
       ],
@@ -99,7 +99,7 @@
       "mutate": [
         {
           "file": "rust/crates/database/src/read_progress/watch_step.rs",
-          "find": "Edge::Began => file(names, by.address(&name), name),",
+          "find": "Edge::Began => file(names, (*by)(&name), name),",
           "replace": "Edge::Began => {}"
         }
       ],

@@ -42,22 +42,6 @@ pub enum Edge {
     Stays,
 }
 
-#[cfg(not(verus_keep_ghost))]
-pub trait Placed<K, H> {}
-#[cfg(not(verus_keep_ghost))]
-impl<K, H, A> Placed<K, H> for A {}
-
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
-#[verifier::external]
-mod believed {
-    vstd::prelude::verus! {
-        #[verifier::external]
-        impl<K, H, A> super::Placed<K, H> for A {
-            uninterp spec fn address_of(&self, _name: K) -> H;
-        }
-    }
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -68,9 +52,9 @@ broadcast use {
     lemma_btree_map_insert_ensures_if_obeys_cmp_concrete_eq, lemma_btree_map_remove_ensures_if_obeys_cmp_concrete_eq,
 };
 
-/// Where a name lies.
-pub trait Placed<K, H> {
-    spec fn address_of(&self, name: K) -> H;
+/// The unique result of the caller's address function under `consistent`.
+pub open spec fn address_of<K, H, A: Fn(&K) -> H>(by: A, name: K) -> H {
+    choose|h: H| #[trigger] by.ensures((&name,), h)
 }
 
 /// Two keys compare equal under their order.
@@ -107,8 +91,10 @@ pub open spec fn copies<K: Ord + Clone>() -> bool {
 }
 
 /// Names that compare equal share one address.
-pub open spec fn consistent<K: Ord, H, A: Placed<K, H>>(by: A) -> bool {
-    forall|a: K, b: K| #[trigger] same(a, b) ==> by.address_of(a) == by.address_of(b)
+pub open spec fn consistent<K: Ord, H, A: Fn(&K) -> H>(by: A) -> bool {
+    &&& forall|name: &K| #[trigger] by.requires((name,))
+    &&& forall|name: &K, h: H| #[trigger] by.ensures((name,), h) ==> h == address_of(by, *name)
+    &&& forall|a: K, b: K| #[trigger] same(a, b) ==> address_of(by, a) == address_of(by, b)
 }
 
 pub open spec fn counted<K: Ord>(counts: Counts<K>) -> bool {
@@ -141,8 +127,8 @@ pub open spec fn among<K: Ord>(watched: Seq<K>, name: K) -> bool {
 }
 
 /// Exactly the watched names are filed, each under its address.
-pub open spec fn mirrors<K: Ord, H, A: Placed<K, H>>(names: Names<H, K>, counts: Counts<K>, by: A) -> bool {
-    forall|at: H, name: K| #[trigger] filed(names, at, name) == (has_count(counts, name) && at == by.address_of(name))
+pub open spec fn mirrors<K: Ord, H, A: Fn(&K) -> H>(names: Names<H, K>, counts: Counts<K>, by: A) -> bool {
+    forall|at: H, name: K| #[trigger] filed(names, at, name) == (has_count(counts, name) && at == address_of(by, name))
 }
 
 proof fn one_map_place<K: Ord, V>(map: BTreeMap<K, V>, key: K, held: K)
@@ -176,13 +162,6 @@ proof fn count_at<K: Ord>(counts: Counts<K>, key: K, held: K)
     assert(found == held);
 }
 
-}
-
-/// Gives the address of a name.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub trait Address<K, H>: Placed<K, H> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.address_of(*name)))]
-    fn address(&self, name: &K) -> H;
 }
 
 /// Counts a registration or its end. `None`, and nothing is changed, if the change ends what nobody registered or the count
@@ -422,9 +401,9 @@ fn strike<H: Ord, K: Ord>(names: &mut Names<H, K>, at: &H, name: &K) {
     requires plain::<H>(), ordered::<K>(), copies::<K>(), consistent(*by),
     ensures
         kept(out),
-        forall|h: H, n: K| #[trigger] filed(out, h, n) == (among(watched@, n) && h == by.address_of(n)),
+        forall|h: H, n: K| #[trigger] filed(out, h, n) == (among(watched@, n) && h == address_of(*by, n)),
 ))]
-pub fn translated<K: Ord + Clone, H: Ord, A: Address<K, H>>(watched: &Vec<K>, by: &A) -> Names<H, K> {
+pub fn translated<K: Ord + Clone, H: Ord, A: Fn(&K) -> H>(watched: &Vec<K>, by: &A) -> Names<H, K> {
     let mut out = BTreeMap::new();
     let mut at = 0;
     #[cfg(verus_keep_ghost)]
@@ -432,7 +411,7 @@ pub fn translated<K: Ord + Clone, H: Ord, A: Address<K, H>>(watched: &Vec<K>, by
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= watched@.len(), plain::<H>(), ordered::<K>(), copies::<K>(), consistent(*by), kept(out),
-            forall|h: H, n: K| #[trigger] filed(out, h, n) == (among(watched@.take(at as int), n) && h == by.address_of(n)),
+            forall|h: H, n: K| #[trigger] filed(out, h, n) == (among(watched@.take(at as int), n) && h == address_of(*by, n)),
         decreases watched@.len() - at,
     ))]
     while at < watched.len() {
@@ -440,7 +419,7 @@ pub fn translated<K: Ord + Clone, H: Ord, A: Address<K, H>>(watched: &Vec<K>, by
         let copy = name.clone();
         #[cfg(verus_keep_ghost)]
         proof! { assert(cloned(*name, copy)); assert(same(*name, copy)); }
-        file(&mut out, by.address(name), copy);
+        file(&mut out, (*by)(name), copy);
         #[cfg(verus_keep_ghost)]
         proof! {
             comparison::<K>();
@@ -458,10 +437,10 @@ pub fn translated<K: Ord + Clone, H: Ord, A: Address<K, H>>(watched: &Vec<K>, by
                     assert(before[i] == now[i]);
                 }
             }
-            assert forall|h: H, n: K| #[trigger] filed(out, h, n) == (among(now, n) && h == by.address_of(n)) by {
+            assert forall|h: H, n: K| #[trigger] filed(out, h, n) == (among(now, n) && h == address_of(*by, n)) by {
                 if same(n, *name) {
                     assert(same(n, copy));
-                    assert(by.address_of(n) == by.address_of(*name));
+                    assert(address_of(*by, n) == address_of(*by, *name));
                 }
                 if same(n, copy) {
                     assert(same(n, *name));
@@ -480,14 +459,14 @@ pub fn translated<K: Ord + Clone, H: Ord, A: Address<K, H>>(watched: &Vec<K>, by
     requires plain::<H>(), ordered::<K>(), consistent(*by), kept(*old(names)),
     ensures
         kept(*final(names)),
-        forall|h: H, n: K| #[trigger] filed(*final(names), h, n) == if h == by.address_of(name) && same(n, name) {
+        forall|h: H, n: K| #[trigger] filed(*final(names), h, n) == if h == address_of(*by, name) && same(n, name) {
             match edge { Edge::Began => true, Edge::Ended => false, Edge::Stays => filed(*old(names), h, n) }
         } else { filed(*old(names), h, n) },
 ))]
-pub fn follow<K: Ord, H: Ord, A: Address<K, H>>(names: &mut Names<H, K>, by: &A, name: K, edge: Edge) {
+pub fn follow<K: Ord, H: Ord, A: Fn(&K) -> H>(names: &mut Names<H, K>, by: &A, name: K, edge: Edge) {
     match edge {
-        Edge::Began => file(names, by.address(&name), name),
-        Edge::Ended => strike(names, &by.address(&name), &name),
+        Edge::Began => file(names, (*by)(&name), name),
+        Edge::Ended => strike(names, &(*by)(&name), &name),
         Edge::Stays => {}
     }
 }
@@ -533,20 +512,19 @@ mod tests {
     use WatchChange::{Register, Withdraw};
 
     /// Names that agree in their last digit share an address.
-    struct LastDigit;
-    impl Address<u32, u32> for LastDigit { fn address(&self, name: &u32) -> u32 { name % 10 } }
+    fn last_digit(name: &u32) -> u32 { name % 10 }
 
     #[test]
     fn a_name_keeps_its_address_while_a_registration_or_a_neighbour_stands() {
         let mut counts = Counts::new();
         assert_eq!(count(&mut counts, 13, Register), Some(Edge::Began));
         assert_eq!(count(&mut counts, 13, Register), Some(Edge::Stays));
-        let mut names = translated(&counts.keys().copied().collect(), &LastDigit);
+        let mut names = translated(&counts.keys().copied().collect(), &last_digit);
         let edge = count(&mut counts, 23, Register).unwrap();
-        follow(&mut names, &LastDigit, 23, edge);
+        follow(&mut names, &last_digit, 23, edge);
         for (name, stands) in [(13, true), (13, true), (23, false)] {
             let edge = count(&mut counts, name, Withdraw).unwrap();
-            follow(&mut names, &LastDigit, name, edge);
+            follow(&mut names, &last_digit, name, edge);
             assert_eq!(named(&names, &3), stands);
         }
         assert!(names.is_empty() && counts.is_empty());

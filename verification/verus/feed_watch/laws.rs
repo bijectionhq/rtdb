@@ -2,7 +2,7 @@ use vstd::{prelude::*, std_specs::btree::*};
 
 use crate::{
     watch_step::{
-        Address, Counts, Edge, Names, Places, Wake, among, comparison, consistent, copies, count, count_of, counted, filed, follow,
+        address_of, Counts, Edge, Names, Places, Wake, among, comparison, consistent, copies, count, count_of, counted, filed, follow,
         has_count, idle, kept, mirrors, named, ordered, plain, same, translated, wakes,
     },
     stretch::Stretch,
@@ -12,7 +12,7 @@ use crate::{
 verus! {
 
 /// A change of a watched name leaves exactly the watched names filed, each under its address.
-pub(crate) fn the_translation_follows<K: Ord + Clone, H: Ord, A: Address<K, H>>(
+pub(crate) fn the_translation_follows<K: Ord + Clone, H: Ord, A: Fn(&K) -> H>(
     counts: Counts<K>, names: Names<H, K>, by: &A, name: K, change: WatchChange,
 ) -> (out: (Counts<K>, Names<H, K>))
     requires ordered::<K>(), plain::<H>(), copies::<K>(), consistent(*by), counted(counts), kept(names), mirrors(names, counts, *by),
@@ -46,10 +46,10 @@ pub(crate) fn the_translation_follows<K: Ord + Clone, H: Ord, A: Address<K, H>>(
     }
     if let Some(edge) = edge { follow(&mut names, by, name, edge); }
     proof {
-        assert forall|at: H, n: K| #[trigger] filed(names, at, n) == (has_count(counts, n) && at == by.address_of(n)) by {
+        assert forall|at: H, n: K| #[trigger] filed(names, at, n) == (has_count(counts, n) && at == address_of(*by, n)) by {
             if same(n, name) {
                 assert(same(n, copy));
-                assert(by.address_of(n) == by.address_of(name));
+                assert(address_of(*by, n) == address_of(*by, name));
             }
         }
     }
@@ -57,13 +57,13 @@ pub(crate) fn the_translation_follows<K: Ord + Clone, H: Ord, A: Address<K, H>>(
 }
 
 /// A touch at a watched name wakes the feed, whatever else is watched and whichever other name ended meanwhile.
-pub(crate) fn a_watched_name_wakes<K: Ord + Clone, H: Ord, A: Address<K, H>>(
+pub(crate) fn a_watched_name_wakes<K: Ord + Clone, H: Ord, A: Fn(&K) -> H>(
     watched: Vec<K>, p: Places<K, H>, by: &A, own: K, other: K, at: H,
 ) -> (out: bool)
     requires
         ordered::<K>(), plain::<H>(), copies::<K>(), consistent(*by), counted(p.names), btree_map_inv(&p.digests),
         forall|n: K| #[trigger] among(watched@, n) == has_count(p.names, n),
-        has_count(p.names, own), !same(own, other), at == by.address_of(own),
+        has_count(p.names, own), !same(own, other), at == address_of(*by, own),
     ensures out,
 {
     let first = match wakes(&p, Some(&at)) { Wake::Yes => true, Wake::AskNames => false };
