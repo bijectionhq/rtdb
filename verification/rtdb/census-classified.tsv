@@ -55,7 +55,6 @@ rust/crates/adapter-api/src/evidence/certificate.rs	required	shell	refuses an ab
 rust/crates/adapter-api/src/evidence/certificate.rs	scan_predecessor	shell	keeps the digest and the opening of the delivered certificate
 rust/crates/adapter-api/src/evidence/certificate.rs	sealed_frame	shell	seal_inlined decides, and SealedFrame::decode reads the parts
 rust/crates/adapter-api/src/evidence/certificate.rs	stands_at_signed_time	shell	signed_time_stands decides
-rust/crates/adapter-api/src/evidence/certificate.rs	stated_opening	shell	reads the opening of the certificate, or that of the single log without one
 rust/crates/adapter-api/src/evidence/certificate.rs	succeeds_loss	shell	dispatches by the origin of the birth
 rust/crates/adapter-api/src/evidence/certificate.rs	told_cut	shell	hands the cut to Cut::told and names the refusal
 rust/crates/adapter-api/src/evidence/certificate.rs	unsupported_extension	shell	names the refusal of a cut that needs an installed verifier
@@ -136,7 +135,6 @@ rust/crates/adapter-api/src/evidence/reply.rs	inherited_cut	shell	inherited_cut_
 rust/crates/adapter-api/src/evidence/reply.rs	inherited_page	shell	inherited_page_frame and admit_writer decide; open callees: inherited_page_frame (adapter-api/src/evidence/certificate.rs), admit_writer (this file)
 rust/crates/adapter-api/src/lib.rs	counted	shell	states what `entries` answers
 rust/crates/adapter-api/src/lib.rs	entries	shell	folds the length of each list by `with_list`
-rust/crates/adapter-api/src/lib.rs	fmt	shell	prints the two fields that name no hold
 rust/crates/adapter-api/src/lib.rs	from	shell	one variant for each variant of its argument, by its own name
 rust/crates/adapter-api/src/lib.rs	held_conditions	shell	hands the lengths of its three lists to `conditions`
 rust/crates/adapter-api/src/lib.rs	named_database	shell	gives the id of the one variant that holds one
@@ -266,7 +264,6 @@ rust/crates/adapter-api/src/typed.rs	vector_shape	shell	thin wire-codec wrapper 
 rust/crates/adapter-api/src/typed.rs	within	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed/answer.rs	aggregate_groups	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	answer_to_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
-rust/crates/adapter-api/src/typed/answer.rs	carries_record	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	check_contributors	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	check_empty_range	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	check_evidence	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
@@ -302,7 +299,6 @@ rust/crates/adapter-api/src/typed/answer.rs	read_extra	shell	Typed answer codec:
 rust/crates/adapter-api/src/typed/answer.rs	sealed_answer_to_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	section_group	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	section_page	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
-rust/crates/adapter-api/src/typed/answer.rs	stated_footprints	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	text_served_from_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	values	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	vector_mode	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
@@ -17564,11 +17560,19 @@ rust/crates/net/src/listen.rs	accepted	shell	one atomic load
 rust/crates/net/src/listen.rs	alpn_mismatches	shell	one atomic load
 rust/crates/net/src/listen.rs	handshake_failures	shell	one atomic load
 rust/crates/net/src/listen.rs	refused_permits	shell	one atomic load
+rust/crates/net/src/tcp.rs	accept	shell	accepts a Tokio stream, requests TCP_NODELAY and wraps the peer address
+rust/crates/net/src/tcp.rs	bind	shell	applies the member family check and dispatches socket binding by address family
+rust/crates/net/src/tcp.rs	bind_ipv6	shell	configures an IPv6-only socket and hands the nonblocking listener to Tokio
+rust/crates/net/src/tcp.rs	bind_reuse_port	shell	checks member family and configures a nonblocking shared-port listener with socket2
+rust/crates/net/src/tcp.rs	dial	shell	checks the member address family and delegates the timed connect to Tokio
+rust/crates/net/src/tcp.rs	resolve	shell	runs lookup_host under the supplied timeout and checks the family of each member address
 rust/crates/net/src/tls/mod.rs	choose	shell	calls the chooser that the caller gave
 rust/crates/net/src/tls/mod.rs	hello	shell	reads the client hello from rustls
 rust/crates/net/src/tls/mod.rs	server_handshake	shell	runs the given handshake and copies the chain, name and protocol that rustls reports
 rust/crates/net/src/tls/mod.rs	terminate	shell	one server handshake through tokio-rustls
+rust/crates/net/src/tls/validation.rs	proved_key	shell	delegates certificate parsing and key digest calculation to rtdb_crypto
 rust/crates/net/src/tls/validation.rs	supported_verify_schemes	shell	passes the call to rustls
+rust/crates/net/src/tls/validation.rs	verify_path	shell	passes the provider, roots, intermediates, time and usage to webpki
 rust/crates/net/src/tls/validation.rs	verify_tls12_signature	shell	passes the call to rustls
 rust/crates/net/src/tls/validation.rs	verify_tls13_signature	shell	passes the call to rustls
 rust/crates/observe/src/catalog.rs	database_tag	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
@@ -28835,6 +28839,10 @@ rust/crates/value/src/zone.rs	tzdb_version	shell	reads one field
 rust/crates/value/src/zone.rs	unit	shell	reads one unit, or zero
 rust/crates/value/src/zone.rs	unknown_region	shell	certified: is_region_name decides which refusal is told
 rust/crates/value/src/zone.rs	utc	shell	puts each value in the field that names it
+rust/crates/wire/data.rs	check_footprints	shell	passes every stated footprint and the page observation to custody_observation::agrees
+rust/crates/wire/data.rs	fmt	shell	prints kind and versions without exposing a hold identifier
+rust/crates/wire/data.rs	sent	shell	projects the protobuf observation arms and missing fields into Sent
+rust/crates/wire/data.rs	told	shell	passes the three protobuf fields to told::cut::said
 rust/crates/wire/message_sizes.rs	*	out-of-scope	build-script helper included only by wire/build.rs and adapter-api/build.rs; never compiled into any shipped library
 rust/crates/wire/src/admission.rs	decode_proved_actor	shell	decodes prost v1::Actor fields using admission_rule::exact_bytes and CellName::try_from
 rust/crates/wire/src/admission.rs	decode_write_admission	shell	decodes canonical prost v1::WriteAdmission bytes and calls open_admission_body
@@ -28885,6 +28893,8 @@ rust/crates/wire/src/grpc/pool.rs	target	shell	passes the pool to set_target
 rust/crates/wire/src/grpc/pool.rs	target_family_member	shell	passes both pools to set_target
 rust/crates/wire/src/grpc/pool.rs	target_owner_feed	shell	passes both pools to set_target
 rust/crates/wire/src/lib.rs	from	shell	copies the encoded cut into the message
+rust/crates/wire/src/requirement.rs	accepts	shell	asks RevisionSet whether the served commit is a member
+rust/crates/wire/src/requirement.rs	new	shell	constructs a RevisionSet through its domain validator
 rust/crates/writer/src/due.rs	apply_report	shell	assembles keyed duties and delegates duplicate reduction to the join rule
 rust/crates/writer/src/due.rs	arm_after_erase	shell	forwards an invitation to the due reporter or returns the port's default response
 rust/crates/writer/src/due.rs	arm_erase	shell	forwards an invitation to the due reporter or returns the port's default response

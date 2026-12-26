@@ -4,6 +4,9 @@
 //! functions so wire plan evidence carries identical bounds, enum closure, and
 //! strategy-consistency guarantees across embedded and remote paths.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod work_step;
+
 use rtdb_typed::{
     planning::{
         MAX_REJECTED_ALTERNATIVES, PhysicalStrategy, PlanDomain, PlanReceipt, RejectedCandidate,
@@ -112,25 +115,13 @@ pub fn validate_plan_for_query_work(
             return false;
         }
     }
-    let joined_distance = has_join && plan.chosen == PhysicalStrategy::RankSpatialDistance;
-    if !exact {
-        if !(matches!(
-            plan.chosen,
-            PhysicalStrategy::RankVectorApproximate | PhysicalStrategy::RankFused
-        ) || joined_distance)
-            || exact_fallback.is_some()
-        {
-            return false;
-        }
-    } else if exact_fallback.is_some()
-        && !(matches!(
-            plan.chosen,
-            PhysicalStrategy::RankVectorExact | PhysicalStrategy::RankFused
-        ) || joined_distance)
-    {
-        return false;
-    }
-    true
+    work_step::precision(
+        exact, exact_fallback.is_some(), has_join,
+        plan.chosen == PhysicalStrategy::RankSpatialDistance,
+        plan.chosen == PhysicalStrategy::RankFused,
+        plan.chosen == PhysicalStrategy::RankVectorApproximate,
+        plan.chosen == PhysicalStrategy::RankVectorExact,
+    )
 }
 
 /// Validate a completed `ReadPage.work[i]` entry against its expected plan-presence rule:
@@ -161,11 +152,10 @@ pub fn validate_wire_read_query_work(
         return Err(invalid("exact fallback contradicts approximate query work"));
     }
     if let Some(join) = &work.join {
-        if access != AccessPath::Spatial
-            || executor != Some(Executor::TypedPages)
-            || join.left_rows_examined.checked_add(join.right_rows_examined) != Some(work.rows_examined)
-            || (join.right_probes == 0 && join.right_rows_examined > 0)
-        {
+        if !work_step::joined(
+            access == AccessPath::Spatial, executor == Some(Executor::TypedPages),
+            join.left_rows_examined, join.right_rows_examined, work.rows_examined, join.right_probes,
+        ) {
             return Err(invalid("query work join breakdown is inconsistent"));
         }
     }
@@ -194,14 +184,10 @@ pub fn validate_wire_read_query_work(
 /// Refused reads must never carry a plan receipt, join breakdown, submit work,
 /// returned rows, exact fallback reason, or index names.
 pub fn validate_wire_refusal_query_work(work: &proto::QueryWork) -> Result<AccessPath, Status> {
-    if work.submit.is_some()
-        || work.plan.is_some()
-        || work.join.is_some()
-        || work.rows_returned != 0
-        || work.exact_fallback != 0
-        || work.index.is_some()
-        || work.secondary_index.is_some()
-    {
+    if !work_step::refused(
+        work.submit.is_some(), work.plan.is_some(), work.join.is_some(), work.rows_returned,
+        work.exact_fallback, work.index.is_some(), work.secondary_index.is_some(),
+    ) {
         return Err(invalid("refusal query work carries forbidden completion fields"));
     }
     access_path_from_wire(work.access)
@@ -444,6 +430,14 @@ mod tests {
     use prost::Message;
 
     use super::*;
+
+    #[test]
+    fn join_totals_never_wrap_and_rows_need_a_probe() {
+        assert!(super::work_step::joined(true, true, u64::MAX, 0, u64::MAX, 0));
+        assert!(!super::work_step::joined(true, true, u64::MAX, 1, 0, 1));
+        assert!(!super::work_step::joined(true, true, 4, 1, 5, 0));
+        assert!(super::work_step::joined(true, true, 4, 1, 5, 1));
+    }
 
     #[test]
     fn plan_receipt_round_trips_all_domains_strategies_bases_and_reasons() {

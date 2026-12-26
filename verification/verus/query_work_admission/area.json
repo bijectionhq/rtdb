@@ -1,0 +1,118 @@
+{
+  "summary": "Joined row totals and probes, plan precision and completion evidence on refused reads.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/typed/work.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::work_step::joined": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::refused": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::precision": "rust/crates/adapter-api/src/typed/work/work_step.rs"
+  },
+  "controls": {
+    "query_work_unprobed": {
+      "defect": "Right rows without a probe pass admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": " && (probes != 0 || right == 0)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_missing_total": {
+      "defect": "The two sides need not add to the reported total.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": " && left.checked_add(right) == Some(total)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_secondary": {
+      "defect": "A refusal can disclose a secondary index.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": " || primary || secondary)",
+          "replace": " || primary)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_rows": {
+      "defect": "A refusal can report returned rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": " || rows != 0 || fallback",
+          "replace": " || fallback"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_standalone": {
+      "defect": "An unjoined distance plan can be approximate.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "let both = fused || (distance && join);",
+          "replace": "let both = fused || distance;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "precision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_fallback": {
+      "defect": "An approximate plan can claim an exact fallback.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "!fallback && (approximate || both)",
+          "replace": "approximate || both"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "precision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

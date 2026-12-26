@@ -2621,8 +2621,10 @@ class TransactionShellTests(ShellCase):
 
     def test_publication_ingress_preserves_the_admitted_target_and_submit_envelope(self):
         for law, original, replacement in (
+            ("the shared append envelope preserves publication rows and conditions",
+             "rows: self.rows, fence_claims: self.fence_claims,", "rows: vec![], fence_claims: self.fence_claims,"),
             ("hosted AdmitPublicationPart lowers its part through the Submit envelope",
-             "}, wire_bytes, memory).map_err(|error| match error {", "}, 0, memory).map_err(|error| match error {"),
+             "lower_publication_part(&request, wire_bytes, memory)", "lower_publication_part(&request, 0, memory)"),
             ("hosted AdmitPublicationPart lowers its part through the Submit envelope",
              "let part = lower_part(Verb::AdmitPublicationPart, target, part, wire_bytes, memory)?;",
              "let part = lower_part(Verb::AdmitPublicationPart, target, part, 0, memory)?;"),
@@ -5896,6 +5898,8 @@ class TransactionShellTests(ShellCase):
              ("expected_incarnation: None,",)),
             ("publication assembly carries one agreed incarnation to the deciding owner (R94)",
              "adapter.fences.expected_incarnation = Some(expected);", ("let _ = expected;",)),
+            ("the shared append envelope preserves publication rows and conditions",
+             "expect_global: self.expect_global,", ("expect_global: vec![],",)),
             ("stage and publish send global expectations through the shared append envelope (R94)",
              "part.expect_global.extend(expectations);",
              ("let _ = expectations;",)),

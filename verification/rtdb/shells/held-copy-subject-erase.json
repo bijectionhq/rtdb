@@ -124,7 +124,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-api/src/lib.rs"
+        "rust/crates/wire/data.rs"
       ],
       "require": {
         "the wire reply of an erase prints no hold": "impl std::fmt::Debug for held_losses::Loss \\{\\s*fn fmt\\([^\\n]*\\n\\s*f\\.debug_struct\\(\"Loss\"\\)\\.field\\(\"kind\", &self\\.kind\\)\\.field\\(\"versions\", &self\\.versions\\)\\.finish_non_exhaustive\\(\\)"
@@ -140,7 +140,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-api/build.rs"
+        "rust/crates/wire/adapter_bindings.rs"
       ],
       "require": {
         "the wire generator derives no Debug for a held loss": "config\\.skip_debug\\(\\[\"\\.rtdb\\.data\\.v1\\.HeldLosses\\.Loss\"\\]\\);"

@@ -5,6 +5,9 @@
         "rust/crates/adapter-api/src/carried.rs"
       ],
       "required": {
+        "rtdb_adapter_api::typed::work::work_step::joined": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::precision": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::refused": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::evidence::answer::answer_step::claim_items": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
         "rtdb_adapter_api::evidence::answer::answer_step::counters_byte": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
         "rtdb_adapter_api::evidence::answer::answer_step::is_claim": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
@@ -194,6 +197,42 @@
         "rtdb_adapter_api::whole_stream::step::request_step": "rust/crates/adapter-api/src/whole_stream/step.rs"
       },
       "controls": {
+        "query_work_unprobed": {
+          "function": "rtdb_adapter_api::typed::work::work_step::joined",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": " && (probes != 0 || right == 0)",
+          "replace": ""
+        },
+        "query_work_missing_total": {
+          "function": "rtdb_adapter_api::typed::work::work_step::joined",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": " && left.checked_add(right) == Some(total)",
+          "replace": ""
+        },
+        "query_work_secondary": {
+          "function": "rtdb_adapter_api::typed::work::work_step::refused",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": " || primary || secondary)",
+          "replace": " || primary)"
+        },
+        "query_work_rows": {
+          "function": "rtdb_adapter_api::typed::work::work_step::refused",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": " || rows != 0 || fallback",
+          "replace": " || fallback"
+        },
+        "query_work_standalone": {
+          "function": "rtdb_adapter_api::typed::work::work_step::precision",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "let both = fused || (distance && join);",
+          "replace": "let both = fused || distance;"
+        },
+        "query_work_fallback": {
+          "function": "rtdb_adapter_api::typed::work::work_step::precision",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "!fallback && (approximate || both)",
+          "replace": "approximate || both"
+        },
         "a_cancelled_request_is_whole": {
           "function": "rtdb_adapter_api::whole_stream::step::request_step",
           "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
@@ -1579,6 +1618,8 @@
         "rtdb_adapter_server::data::adapter_step::should_collect_read_witnesses": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::adapter_step::speculative_cursor_refused": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::publication_step::asks_at": "rust/crates/adapter-server/src/data/publication_step.rs",
+        "rtdb_adapter_server::data::publication_step::page_end": "rust/crates/adapter-server/src/data/publication_step.rs",
+        "rtdb_adapter_server::data::publication_step::terminal_update": "rust/crates/adapter-server/src/data/publication_step.rs",
         "rtdb_adapter_server::data::publication_step::is_asked": "rust/crates/adapter-server/src/data/publication_step.rs",
         "rtdb_adapter_server::data::service::call_step::carried": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::enters_scoped": "rust/crates/adapter-server/src/data/service/call_step.rs",
@@ -1868,6 +1909,7 @@
         "rtdb_adapter_server::protocol::status::status_step::status_before_handoff_is_unappended": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::verb_appended_nothing": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::authorizing_pool": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+        "rtdb_adapter_server::protocol::verb::ingress_step::answer": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::handed_on": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::key_claim": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::needs_witness": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
