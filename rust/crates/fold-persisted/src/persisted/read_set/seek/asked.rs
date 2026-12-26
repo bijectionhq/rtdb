@@ -21,6 +21,8 @@ pub(super) enum Asked {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     inside == (out is Row),
     out is Outside ==> ordered,
+    (out is Outside) == (!inside && ordered),
+    (out is Unordered) == (!inside && !ordered),
 ))]
 pub(super) const fn asked(inside: bool, ordered: bool) -> Asked {
     if inside { Asked::Row } else if ordered { Asked::Outside } else { Asked::Unordered }
@@ -30,7 +32,21 @@ pub(super) const fn asked(inside: bool, ordered: bool) -> Asked {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     !out ==> !(unknown && reads_some) && (!unknown ==> !reads_it),
     out ==> reads_some || reads_it,
+    unknown ==> out == reads_some,
+    !unknown ==> out == reads_it,
 ))]
 pub(super) const fn concerns(unknown: bool, reads_some: bool, reads_it: bool) -> bool {
     if unknown { reads_some } else { reads_it }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn an_unknown_label_keeps_every_nonempty_scope_and_an_unordered_miss_is_no_exclusion() {
+    assert_eq!(asked(true, false), Asked::Row);
+    assert_eq!(asked(false, false), Asked::Unordered);
+    assert_eq!(asked(false, true), Asked::Outside);
+    assert!(concerns(true, true, false));
+    assert!(!concerns(false, true, false));
+    assert!(!concerns(true, false, false));
+    assert!(concerns(false, true, true));
 }

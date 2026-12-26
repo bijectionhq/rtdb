@@ -1,6 +1,8 @@
 {
-  "summary": "Which stored changes a read shows. A read holds the files of a later head, so one function hides what came after its position or its time, shows every erase and the read's own staged writes, and another one lets a read stop only at a time that the history holds.",
+  "summary": "Which stored changes a read shows. A read holds the files of a later head, so one function hides what came after its position or its time, shows every erase and the read's own staged writes, and another one lets a read stop only at a time that the history holds. A timed cut and a snapshot agree at the floor. A seek may exclude a missing key only with an order and may discard an unknown batch label only for an empty scope.",
   "caller_sources": [
+    "rust/crates/fold-persisted/src/read.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/seek.rs",
     "rust/crates/fold-persisted/src/snapshot/snapshot.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
   ],
@@ -8,12 +10,31 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::floor_step::has_passed": "rust/crates/fold-persisted/src/read/floor_step.rs",
+    "proof::asked::asked": "rust/crates/fold-persisted/src/persisted/read_set/seek/asked.rs",
+    "proof::asked::concerns": "rust/crates/fold-persisted/src/persisted/read_set/seek/asked.rs",
+    "proof::laws::floor_and_snapshot_agree": "verification/verus/read_caps/laws.rs",
     "proof::read_caps::ReadCaps::admits": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
     "proof::read_caps::ReadCaps::lowered": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
     "proof::read_caps::check_time": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
     "proof::laws::a_cut_hides_what_came_after_it_and_no_erase": "verification/verus/read_caps/laws.rs"
   },
   "controls": {
+    "missing_cut_skips_the_floor": {
+      "defect": "A read with no recorded time survives a raised floor.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/read/floor_step.rs", "find": "None => floor != i64::MIN,", "replace": "None => false,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/read/floor_step.rs", "function": "has_passed", "category": "postcondition not satisfied"}]
+    },
+    "ordered_miss_refuses_the_read": {
+      "defect": "A comparable key outside the range is treated as unordered.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/seek/asked.rs", "find": "else if ordered { Asked::Outside }", "replace": "else if ordered { Asked::Unordered }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/seek/asked.rs", "function": "asked", "category": "postcondition not satisfied"}]
+    },
+    "every_known_label_matches": {
+      "defect": "A known but unread batch label matches every nonempty scope.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/seek/asked.rs", "find": "else { reads_it }", "replace": "else { reads_some }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/seek/asked.rs", "function": "concerns", "category": "postcondition not satisfied"}]
+    },
     "an_erase_above_the_cap_is_hidden": {
       "defect": "A read of an old cut answers a row that was erased later.",
       "mutate": [

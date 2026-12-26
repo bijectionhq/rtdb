@@ -1779,7 +1779,7 @@ rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs	rust/crates/fol
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	rust/crates/fold-persisted	kernel+test	51	0	0	0	0	1	0	44	4	2	0	0	-
 rust/crates/fold-persisted/src/persisted/read_set/scan/scan_step.rs	rust/crates/fold-persisted	kernel	13	11	0	0	0	0	0	0	0	2	11	0	w15_c02_steps
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	rust/crates/fold-persisted	kernel+test	42	0	0	4	0	0	0	36	2	0	0	0	-
-rust/crates/fold-persisted/src/persisted/read_set/seek/asked.rs	rust/crates/fold-persisted	kernel	3	0	0	0	0	2	0	0	0	1	0	0	-
+rust/crates/fold-persisted/src/persisted/read_set/seek/asked.rs	rust/crates/fold-persisted	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	read_caps
 rust/crates/fold-persisted/src/persisted/read_set/seek/counted.rs	rust/crates/fold-persisted	kernel	1	1	0	0	0	0	0	0	0	0	1	0	settled_values
 rust/crates/fold-persisted/src/persisted/read_set/seek/distinct.rs	rust/crates/fold-persisted	kernel	1	1	0	0	0	0	0	0	0	0	1	0	settled_values
 rust/crates/fold-persisted/src/persisted/read_set/seek/restored.rs	rust/crates/fold-persisted	kernel+test	2	0	0	0	0	1	0	0	1	0	0	0	-
@@ -1819,7 +1819,7 @@ rust/crates/fold-persisted/src/persisted/visible/start.rs	rust/crates/fold-persi
 rust/crates/fold-persisted/src/read.rs	rust/crates/fold-persisted	kernel+test	55	0	0	12	0	3	1	27	11	1	0	0	-
 rust/crates/fold-persisted/src/read/capture.rs	rust/crates/fold-persisted	kernel+test	72	0	0	26	0	0	0	31	14	1	0	0	-
 rust/crates/fold-persisted/src/read/capture/capture_step.rs	rust/crates/fold-persisted	kernel	9	7	0	0	0	0	0	0	0	2	7	0	w17_c03_steps
-rust/crates/fold-persisted/src/read/floor_step.rs	rust/crates/fold-persisted	kernel+test	2	0	0	0	0	1	0	0	1	0	0	0	-
+rust/crates/fold-persisted/src/read/floor_step.rs	rust/crates/fold-persisted	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	read_caps
 rust/crates/fold-persisted/src/read/partition_share.rs	rust/crates/fold-persisted	kernel+test	4	0	0	0	0	1	0	1	2	0	0	0	-
 rust/crates/fold-persisted/src/read/partition_share/share.rs	rust/crates/fold-persisted	kernel	2	0	0	0	0	1	0	0	0	1	0	0	-
 rust/crates/fold-persisted/src/read/read_step.rs	rust/crates/fold-persisted	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w16_c03_steps
