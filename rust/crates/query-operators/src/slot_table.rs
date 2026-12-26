@@ -490,9 +490,27 @@ impl<C: Copy> SlotTable<C> {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn mixed(word: u64) -> u64 {
+    let a = (word ^ (word >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9u64);
+    let b = (a ^ (a >> 27)).wrapping_mul(0x94d0_49bb_1331_11ebu64);
+    b ^ (b >> 31)
+}
+
+pub open spec fn prefix_hash(bytes: Seq<u8>, count: int) -> u64
+    decreases count,
+{
+    if count <= 0 { 0xcbf2_9ce4_8422_2325u64 }
+    else { (prefix_hash(bytes, count - 1) ^ (bytes[count - 1] as u64)).wrapping_mul(0x0000_0100_0000_01b3u64) }
+}
+
+pub open spec fn folded(hash: u64) -> u64 { hash ^ (hash >> 33) }
+}
+
 /// A hash of a word whose low bits depend on all of it.
 #[inline]
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == mixed(word)))]
 pub fn word_hash(word: u64) -> u64 {
     let word = (word ^ (word >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     let word = (word ^ (word >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
@@ -501,31 +519,36 @@ pub fn word_hash(word: u64) -> u64 {
 
 /// A hash of bytes.
 #[inline]
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == folded(prefix_hash(bytes@, bytes@.len() as int))))]
 pub fn bytes_hash(bytes: &[u8]) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     let mut at = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant at <= bytes@.len(),
+        invariant at <= bytes@.len(), hash == prefix_hash(bytes@, at as int),
         decreases bytes@.len() - at,
     ))]
     while at < bytes.len() {
         hash = (hash ^ bytes[at] as u64).wrapping_mul(0x0000_0100_0000_01b3);
         at = at + 1;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(prefix_hash(bytes@, at as int) ==
+                (prefix_hash(bytes@, at - 1) ^ (bytes@[at - 1] as u64)).wrapping_mul(0x0000_0100_0000_01b3u64));
+        }
     }
     hash ^ (hash >> 33)
 }
 
 /// The hash of a key of several parts, from the hash of the parts before and of the next one.
 #[inline]
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (((before << 5) | (before >> 59)).wrapping_mul(0x517c_c1b7_2722_0a95u64) ^ next)))]
 pub fn joined_hash(before: u64, next: u64) -> u64 {
     ((before << 5) | (before >> 59)).wrapping_mul(0x517c_c1b7_2722_0a95) ^ next
 }
 
 /// The hash a [`SlotTable`] keeps, from both halves of a wide one.
 #[inline]
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (((wide ^ (wide >> 32)) & 0xffff_ffff) as u32)))]
 pub fn slot_hash(wide: u64) -> u32 {
     let low = (wide ^ (wide >> 32)) & 0xffff_ffff;
     #[cfg(verus_keep_ghost)]

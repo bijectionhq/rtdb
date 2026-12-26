@@ -35,6 +35,74 @@
     "proof::slot_table::Vacancy::hash": "rust/crates/query-operators/src/slot_table.rs"
   },
   "controls": {
+    "word_omits_final_mix": {
+      "defect": "word omits final mix",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "    word ^ (word >> 31)",
+          "replace": "    word"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "word_hash",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bytes_omit_final_fold": {
+      "defect": "bytes omit final fold",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "    hash ^ (hash >> 33)",
+          "replace": "    hash"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "bytes_hash",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tuple_drops_next_key": {
+      "defect": "tuple drops next key",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "0x517c_c1b7_2722_0a95) ^ next",
+          "replace": "0x517c_c1b7_2722_0a95) ^ before"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "joined_hash",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "slot_drops_high_half": {
+      "defect": "slot drops high half",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "let low = (wide ^ (wide >> 32)) & 0xffff_ffff;",
+          "replace": "let low = wide & 0xffff_ffff;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "slot_hash",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "growth_forgets_a_cell": {
       "defect": "a cell is not found after the table has grown",
       "mutate": [

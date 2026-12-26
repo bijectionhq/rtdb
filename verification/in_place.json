@@ -42037,6 +42037,30 @@
           "find": "    let start = if has_marker { from.checked_add(MARKER) } else { Some(from) };",
           "replace": "    let start = if has_marker { Some(from) } else { Some(from) };"
         },
+        "word_omits_final_mix": {
+          "function": "rtdb_query_operators::slot_table::word_hash",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "    word ^ (word >> 31)",
+          "replace": "    word"
+        },
+        "bytes_omit_final_fold": {
+          "function": "rtdb_query_operators::slot_table::bytes_hash",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "    hash ^ (hash >> 33)",
+          "replace": "    hash"
+        },
+        "tuple_drops_next_key": {
+          "function": "rtdb_query_operators::slot_table::joined_hash",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "0x517c_c1b7_2722_0a95) ^ next",
+          "replace": "0x517c_c1b7_2722_0a95) ^ before"
+        },
+        "slot_drops_high_half": {
+          "function": "rtdb_query_operators::slot_table::slot_hash",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "let low = (wide ^ (wide >> 32)) & 0xffff_ffff;",
+          "replace": "let low = wide & 0xffff_ffff;"
+        },
         "the_walk_does_not_wrap": {
           "function": "rtdb_query_operators::slot_table::after",
           "file": "rust/crates/query-operators/src/slot_table.rs",

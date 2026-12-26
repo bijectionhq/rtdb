@@ -46,7 +46,6 @@ ensures	rust/crates/erasure/src/passes/collection/root_names/number_set.rs	accep
 ensures	rust/crates/fold-persisted/src/live/coverage.rs	accepted	Leaving::unpublished		Compiled only for tests or with `test-support`, which no Verus area sets.
 ensures	rust/crates/log/src/released_record.rs	accepted	ReleasedRecord::fixture		Compiled only for tests or with `test-fixtures`, which no Verus area sets.
 ensures	rust/crates/log/src/seat/held.rs	accepted	PacketsHeldNow::fixture		Compiled only for tests or with `test-fixtures`, which no Verus area sets.
-ensures	rust/crates/query-operators/src/slot_table.rs	accepted	bytes_hash joined_hash slot_hash word_hash		A hash promises nothing. `SlotTable` is proved for any hash that is a function of the key, and every find compares the keys. A poor hash costs time alone.
 ensures	rust/crates/value/src/error.rs	accepted	Kind::name Overload::code RouteRefusal::code		A name promises nothing. The law `the_codes_of_two_kinds_stay_apart` holds whatever the kinds are named, because a code holds its kind as well.
 ensures	verification/rtdb/dependencies/packet_cover/natives.rs	accepted	SegmentGenesis::id SegmentHeader::id chain_base verify_signature		Stands for the hash or the signature check of Logkeeper with that name. It promises nothing, so no proof takes anything from it.
 ensures	verification/verus/interest_keys/proof.rs	accepted	plain_components		It promises nothing and never answers here, so no proof takes anything from the numbers of a vector.
