@@ -10,7 +10,7 @@ mod fsst_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stream;
-use stream::{ESC, Piece, Symbol, WIDTH};
+use stream::{ESC, Symbol, WIDTH};
 
 #[derive(Debug)]
 pub struct FsstSymbolTable {
@@ -78,13 +78,10 @@ impl FsstSymbolTable {
         output
     }
 
-    fn visit(&self, mut encoded: &[u8], mut emit: impl FnMut(&[u8])) -> Option<()> {
+    fn visit<'a>(&'a self, mut encoded: &'a [u8], mut emit: impl FnMut(&[u8])) -> Option<()> {
         while !encoded.is_empty() {
-            let (piece, rest) = stream::read(encoded, self.symbols.len())?;
-            emit(match piece {
-                Piece::Literal(bytes) => bytes,
-                Piece::Symbol(slot) => self.symbols.get(slot)?.slice(),
-            });
+            let (piece, rest) = stream::resolve(encoded, &self.symbols)?;
+            emit(piece);
             encoded = rest;
         }
         Some(())
@@ -138,7 +135,7 @@ impl FsstStringColumn {
     }
 
     pub fn retained_bound(&self) -> usize {
-        self.data.capacity() + self.offsets.capacity() * size_of::<usize>() + 32768
+        fsst_step::retained_bytes(self.data.capacity(), self.offsets.capacity(), size_of::<usize>())
     }
 
     /// None invalidates the entire speculative selection, including earlier bits.
@@ -162,6 +159,10 @@ mod tests {
         assert!(masks[..255].iter().all(|&mask| mask == 0));
         let rows: &[&[u8]] = &[b"", b"abcdefgh", b"", b"", b"abcdefgh", b"\xff", b""];
         let column = FsstStringColumn::new(rows);
+        assert_eq!(column.retained_bound(), column.data.capacity() + column.offsets.capacity() * size_of::<usize>() + 32768);
+        assert_eq!(fsst_step::retained_bytes(usize::MAX - 32768, 0, 8), usize::MAX);
+        assert_eq!(fsst_step::retained_bytes(usize::MAX - 32768, 1, 8), usize::MAX);
+        assert_eq!(fsst_step::retained_bytes(0, usize::MAX, 8), usize::MAX);
         for (index, row) in rows.iter().enumerate() {
             assert_eq!(column.decode(index).as_deref(), Some(*row));
         }

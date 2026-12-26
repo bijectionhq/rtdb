@@ -1,4 +1,4 @@
-use crate::stream::{Piece, Symbol, advance, compared, emit, finished, read, token, write};
+use crate::stream::{Piece, Symbol, advance, compared, emit, finished, read, resolve, token, write};
 use vstd::prelude::*;
 
 verus! {
@@ -101,6 +101,31 @@ fn probe_restores_input(input: &[u8], width: usize, code: u8, slots: usize)
             },
             _ => assert(false),
         }
+    }
+}
+
+/// M59. An emitted dictionary reference expands to the bytes of its own slot.
+/// A literal is independent of every entry, including when it quotes the escape byte.
+fn emitted_bytes_use_the_row_dictionary(code: u8, first: u8, symbols: &[Symbol], tail: &[u8])
+    requires code == 255 || code < symbols@.len(),
+{
+    let mut bytes = Vec::<u8>::new();
+    write(&mut bytes, code, first);
+    bytes.extend_from_slice(tail);
+    assert(bytes@ =~= token(code, first) + tail@);
+    assert(bytes@[0] == code);
+    match resolve(bytes.as_slice(), symbols) {
+        Some((piece, rest)) => {
+            if code == 255 {
+                assert(piece@ =~= seq![first]);
+                assert(bytes@.skip(2) =~= tail@);
+            } else {
+                assert(piece@ == symbols@[code as int].contents());
+                assert(bytes@.skip(1) =~= tail@);
+            }
+            assert(rest@ == tail@);
+        },
+        None => assert(false),
     }
 }
 

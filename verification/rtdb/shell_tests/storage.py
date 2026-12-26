@@ -1259,6 +1259,12 @@ class StorageShellTests(ShellCase):
 
     def test_fsst_dictionary_tags_and_offsets(self):
         for law, original, mutant in (
+            ("FSST emits each resolved token from the local dictionary and advances by its exact tail",
+             "stream::resolve(encoded, &self.symbols)?", "stream::resolve(encoded, &[])?"),
+            ("FSST emits each resolved token from the local dictionary and advances by its exact tail",
+             "emit(piece);", "emit(rest);"),
+            ("FSST settlement uses both capacities and native offset width",
+             "self.offsets.capacity()", "self.offsets.len()"),
             ("FSST training spends a single sample budget on overlapping candidates",
              "fsst_step::unspent(budget, sample.len())", "fsst_step::SAMPLE"),
             ("FSST reserves the escape tag and registers every ranked symbol",

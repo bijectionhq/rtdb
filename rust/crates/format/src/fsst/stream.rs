@@ -180,6 +180,24 @@ pub(super) fn read(bytes: &[u8], slots: usize) -> Option<(Piece<'_>, &[u8])> {
     }
 }
 
+/// Decode against the very dictionary whose length admits the slot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> readable(bytes@, symbols@.len() as int),
+    out matches Some((piece, rest)) ==> 1 <= piece@.len() <= WIDTH && rest@.len() < bytes@.len()
+        && (if bytes@[0] == 255 {
+            piece@.len() == 1 && piece@[0] == bytes@[1] && rest@ == bytes@.skip(2)
+        } else {
+            bytes@[0] < symbols@.len() && piece@ == symbols@[bytes@[0] as int].contents() && rest@ == bytes@.skip(1)
+        }),
+))]
+pub(super) fn resolve<'a>(bytes: &'a [u8], symbols: &'a [Symbol]) -> Option<(&'a [u8], &'a [u8])> {
+    match read(bytes, symbols.len()) {
+        Some((Piece::Literal(data), rest)) => Some((data, rest)),
+        Some((Piece::Symbol(slot), rest)) => Some((symbols[slot].slice(), rest)),
+        None => None,
+    }
+}
+
 /// The byte span of a row ends at its successor's offset, including for an empty row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> at + 1 < offsets@.len() && offsets@[at as int] <= offsets@[at + 1] <= data@.len(),
@@ -263,6 +281,14 @@ mod tests {
 
     #[test]
     fn addresses_and_escapes_stop_at_the_row_boundary() {
+        let symbols = [Symbol::take(b"ab", 0, 2).unwrap().0, Symbol::take(b"xyz", 0, 3).unwrap().0];
+        let (piece, rest) = resolve(&[1, ESC, ESC, 2], &symbols).unwrap();
+        assert_eq!(piece, b"xyz");
+        let (literal, rest) = resolve(rest, &symbols).unwrap();
+        assert_eq!(literal, &[ESC]);
+        assert_eq!(rest, &[2]);
+        assert!(resolve(rest, &symbols).is_none());
+        assert!(resolve(&[ESC], &symbols).is_none());
         let input = [ESC, 7, 0];
         let mut encoded = vec![3];
         assert_eq!(emit(&mut encoded, ESC, &input[1..], Some((254, &input[2..]))), &[0]);

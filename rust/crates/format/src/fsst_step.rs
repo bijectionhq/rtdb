@@ -72,6 +72,16 @@ pub(super) fn mark(offsets: &mut Vec<usize>, data: &[u8]) {
     offsets.push(data.len());
 }
 
+/// Charge the retained capacities and the fixed dictionary allowance without wrapping.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if offsets * word + data + 32768 <= usize::MAX {
+        offsets * word + data + 32768
+    } else { usize::MAX as int },
+))]
+pub(super) fn retained_bytes(data: usize, offsets: usize, word: usize) -> usize {
+    offsets.saturating_mul(word).saturating_add(data).saturating_add(32768)
+}
+
 /// Remove only the highest set bit. A failed dictionary probe retries strictly shorter lengths.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is None <==> mask == 0,

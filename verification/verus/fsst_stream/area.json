@@ -12,6 +12,8 @@
     "proof::laws::probe_restores_input": "verification/verus/fsst_stream/laws.rs",
     "proof::stream::finished": "rust/crates/format/src/fsst/stream.rs",
     "proof::stream::read": "rust/crates/format/src/fsst/stream.rs",
+    "proof::stream::resolve": "rust/crates/format/src/fsst/stream.rs",
+    "proof::laws::emitted_bytes_use_the_row_dictionary": "verification/verus/fsst_stream/laws.rs",
     "proof::stream::write": "rust/crates/format/src/fsst/stream.rs",
     "proof::stream::row": "rust/crates/format/src/fsst/stream.rs",
     "proof::laws::comparison_step": "verification/verus/fsst_stream/laws.rs",
@@ -19,6 +21,11 @@
     "proof::laws::token_reads_back": "verification/verus/fsst_stream/laws.rs"
   },
   "controls": {
+    "every_code_uses_first_slot": {
+      "defect": "A valid reference expands to the first symbol regardless of the emitted slot.",
+      "mutate": [{"file":"rust/crates/format/src/fsst/stream.rs","find":"Some((symbols[slot].slice(), rest))","replace":"Some((symbols[0].slice(), rest))"}],
+      "expect": [{"file":"rust/crates/format/src/fsst/stream.rs","function":"resolve","category":"postcondition not satisfied"}]
+    },
     "hit_consumes_only_first_byte": {
       "defect": "A successful probe repeats all but the first byte of a multi-byte symbol.",
       "mutate": [{"file":"rust/crates/format/src/fsst/stream.rs","find":"write(out, slot, first);\n            after","replace":"write(out, slot, first);\n            literal_tail"}],

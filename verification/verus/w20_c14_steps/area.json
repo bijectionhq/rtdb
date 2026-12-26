@@ -17,6 +17,7 @@
   ],
   "required_functions": {
     "proof::fsst_step::register": "rust/crates/format/src/fsst_step.rs",
+    "proof::fsst_step::retained_bytes": "rust/crates/format/src/fsst_step.rs",
     "proof::fsst_step::mark": "rust/crates/format/src/fsst_step.rs",
     "proof::laws::registration_keeps_earlier_widths": "verification/verus/w20_c14_steps/laws.rs",
     "proof::laws::adjacent_marks_recover_row": "verification/verus/w20_c14_steps/laws.rs",
@@ -28,6 +29,7 @@
     "proof::stream::Symbol::slice": "rust/crates/format/src/fsst/stream.rs",
     "proof::stream::write": "rust/crates/format/src/fsst/stream.rs",
     "proof::stream::read": "rust/crates/format/src/fsst/stream.rs",
+    "proof::stream::resolve": "rust/crates/format/src/fsst/stream.rs",
     "proof::stream::advance": "rust/crates/format/src/fsst/stream.rs",
     "proof::stream::finished": "rust/crates/format/src/fsst/stream.rs",
     "proof::read_tiers_step::range_bytes": "rust/crates/read-tiers/src/read_tiers_step.rs",
@@ -82,6 +84,11 @@
     "proof::laws::advancing_a_fence_never_restores_a_retired_cut": "verification/verus/w20_c14_steps/laws.rs"
   },
   "controls": {
+    "fsst_omits_offset_capacity": {
+      "defect": "The settlement forgets retained row offsets.",
+      "mutate": [{"file":"rust/crates/format/src/fsst_step.rs","find":"offsets.saturating_mul(word).saturating_add(data).saturating_add(32768)","replace":"data.saturating_add(32768)"}],
+      "expect": [{"file":"rust/crates/format/src/fsst_step.rs","function":"retained_bytes","category":"postcondition not satisfied"}]
+    },
     "fsst_erases_prior_widths": {
       "defect": "A later symbol hides shorter probes with the same initial byte.",
       "mutate": [{"file":"rust/crates/format/src/fsst_step.rs","find":"lengths[first] = prior | (1u8 << bit);","replace":"lengths[first] = 1u8 << bit;"}],

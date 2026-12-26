@@ -45936,6 +45936,7 @@
         "rtdb_format::fsst::fsst_step::mark": "rust/crates/format/src/fsst_step.rs",
         "rtdb_format::fsst::fsst_step::register": "rust/crates/format/src/fsst_step.rs",
         "rtdb_format::fsst::fsst_step::repeated": "rust/crates/format/src/fsst_step.rs",
+        "rtdb_format::fsst::fsst_step::retained_bytes": "rust/crates/format/src/fsst_step.rs",
         "rtdb_format::fsst::fsst_step::sample_size": "rust/crates/format/src/fsst_step.rs",
         "rtdb_format::fsst::fsst_step::score": "rust/crates/format/src/fsst_step.rs",
         "rtdb_format::fsst::fsst_step::unspent": "rust/crates/format/src/fsst_step.rs",
@@ -45946,6 +45947,7 @@
         "rtdb_format::fsst::stream::emit": "rust/crates/format/src/fsst/stream.rs",
         "rtdb_format::fsst::stream::finished": "rust/crates/format/src/fsst/stream.rs",
         "rtdb_format::fsst::stream::read": "rust/crates/format/src/fsst/stream.rs",
+        "rtdb_format::fsst::stream::resolve": "rust/crates/format/src/fsst/stream.rs",
         "rtdb_format::fsst::stream::row": "rust/crates/format/src/fsst/stream.rs",
         "rtdb_format::fsst::stream::write": "rust/crates/format/src/fsst/stream.rs",
         "rtdb_format::held::bounds::overlaps": "rust/crates/format/src/held/bounds.rs",
@@ -47693,6 +47695,18 @@
           "file": "rust/crates/format/src/timeseries/column.rs",
           "find": "Self::Float64(_) => return false,",
           "replace": "Self::Float64(_) => return true,"
+        },
+        "fsst_every_code_uses_first_slot": {
+          "function": "rtdb_format::fsst::stream::resolve",
+          "file": "rust/crates/format/src/fsst/stream.rs",
+          "find": "Some((symbols[slot].slice(), rest))",
+          "replace": "Some((symbols[0].slice(), rest))"
+        },
+        "fsst_omits_offset_capacity": {
+          "function": "rtdb_format::fsst::fsst_step::retained_bytes",
+          "file": "rust/crates/format/src/fsst_step.rs",
+          "find": "offsets.saturating_mul(word).saturating_add(data).saturating_add(32768)",
+          "replace": "data.saturating_add(32768)"
         },
         "fsst_registration_cancels_repeated_width": {
           "function": "rtdb_format::fsst::fsst_step::register",
