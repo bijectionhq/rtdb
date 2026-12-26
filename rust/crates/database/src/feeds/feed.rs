@@ -1,3 +1,8 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod change_step;
+pub use change_step::ChangeImages;
+use change_step::DropNotice;
+
 use rtdb_value::labels::{ReaderScope, RowAccess};
 use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::Arc, time::Duration};
 
@@ -25,15 +30,6 @@ use tokio_util::sync::CancellationToken;
 pub enum ChangeOrder {
     Ascending,
     Descending,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ChangeImages {
-    None,
-    Keys,
-    Before,
-    After,
-    Both,
 }
 
 #[derive(Clone)]
@@ -216,7 +212,7 @@ pub fn append_change_rows(
         let slice = Some(Interval::new(from, to)?);
         let previous = image_at(before, from);
         if closes(previous.is_some(), current.is_some()) {
-            let image = match previous.filter(|_| matches!(images, ChangeImages::Before | ChangeImages::Both)) {
+            let image = match previous.filter(|_| change_step::shows_before(images)) {
                 Some((cells, at)) if live(&cells)? => Some((cells, at)),
                 _ => None,
             };
@@ -224,7 +220,7 @@ pub fn append_change_rows(
             output.push(ChangeRow { written: (at, None), ..row(slice, ChangeKind::Closed, image, None) });
         }
         if current.is_some() {
-            let image = current.clone().filter(|_| matches!(images, ChangeImages::After | ChangeImages::Both));
+            let image = current.clone().filter(|_| change_step::shows_after(images));
             output.push(ChangeRow { written: (None, recorded_position(written)), ..row(slice, ChangeKind::Opened, None, image) });
         }
     }
@@ -366,9 +362,9 @@ impl ChangeSource<'_> {
             if !may_define(self.head.fold().snapshot(), &row.table) { continue; }
             let table = row.table.clone();
             for (image, written) in row.images() {
-                let last = index.definition_history(&table)
-                    .filter(|(at, definition)| definition.generation == at.0 && at.0 > written.unwrap_or(0))
-                    .map(|(at, _)| at.0.saturating_sub(1)).fold(through, u64::min);
+                let last = index.definition_history(&table).fold(through, |limit, (at, definition)| {
+                    change_step::image_limit(limit, definition.generation, at.0, written)
+                });
                 let columns = definitions.at(Version(last)).of(&table, None)?;
                 for (name, backfill) in &columns.backfills {
                     if backfill.stands_for(image.get(name), written) {
@@ -393,10 +389,10 @@ impl ChangeSource<'_> {
     ) -> Option<(u64, TableRef)> {
         let index = self.head.fold().meta.index();
         index.changed_tables_after(Version(after))
-            .filter(|table| if tables.is_empty() { table.schema != time_map::SCHEMA } else { tables.contains(*table) })
+            .filter(|table| change_step::follows((!tables.is_empty()).then(|| tables.contains(*table)), table.schema == time_map::SCHEMA))
             .filter_map(|table| {
                 let at = index.definition_history(table)
-                    .filter(|(at, definition)| definition.generation == at.0 && at.0 > after && at.0 <= upper)
+                    .filter(|(at, definition)| change_step::drops_within(definition.generation, at.0, after, upper))
                     .map(|(at, _)| at.0)
                     .find(|&at| may_hold(table, at))?;
                 Some((at, table.clone()))
@@ -412,9 +408,11 @@ impl ChangeSource<'_> {
         &self, tables: &BTreeSet<TableRef>, scope: &ReaderScope, starts_empty: bool, after: u64, upper: u64,
         shows: impl Fn(u64, &TableRef, Iid) -> bool,
     ) -> Result<Option<u64>> {
-        if starts_empty || upper <= after { return Ok(None); }
+        if change_step::tells_no_erase(starts_empty, after, upper) { return Ok(None); }
         let every_table = if tables.is_empty() { self.head.fold().snapshot().tables() } else { Default::default() };
-        let (head, _rows) = self.head.telling(self.storage, |table| tables.is_empty() || tables.contains(table), after.saturating_add(1)).await?;
+        let (head, _rows) = self.head.telling(self.storage, |table| {
+            change_step::asked((!tables.is_empty()).then(|| tables.contains(table)))
+        }, after.saturating_add(1)).await?;
         let head = &*head;
         let order = &head.fold().meta;
         let database_id = head.cut().basis.database_id();
@@ -430,12 +428,12 @@ impl ChangeSource<'_> {
                 let visibility = crate::visibility::visibility_at_cut(head, table, Basis::new(database_id, at));
                 let (reads, may_read) = reads_erased_sample(scope, visibility);
                 if erase_notice(ErasedRow { reads, may_read, starts_empty, named: false }) == EraseNotice::End {
-                    unnamed = Some(unnamed.map_or(at, |first| first.min(at)));
+                    unnamed = Some(change_step::earliest(unnamed, at));
                 }
             }
         }
         for (at, erased) in erases {
-            if unnamed.is_some_and(|first| first <= at) { break; }
+            if change_step::is_past(unnamed, at) { break; }
             let mut named = None;
             for (table, shown, line) in erased {
                 let visibility = crate::visibility::visibility_at_cut(head, &table, Basis::new(database_id, at));
@@ -475,7 +473,8 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
     let database_id = source.head.cut().basis.database_id();
     let position = |basis: Basis| require_database(database_id, basis).map(|()| basis.position());
     request.require_limit()?;
-    let after = request.after.map(position).transpose()?.unwrap_or(source.floor);
+    let cursor = request.after.map(position).transpose()?;
+    let after = change_step::starts_after(cursor, source.floor);
     if expired_by_version(after, source.floor) {
         return Err(cursor_expired());
     }
@@ -491,21 +490,26 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
     let descending = request.order == ChangeOrder::Descending;
     let interval = FeedHistory::interval(after, until, head, upper, descending, &bound)?;
     let applied = source.batches(&request.tables, after, upper).await?;
-    let starts_empty = request.after.is_none_or(|after| after.position() == 0);
+    let starts_empty = change_step::starts_empty(cursor);
     let ends = source.erase_end(&request.tables, scope, starts_empty, after, upper, |at, table, iid| {
         applied.iter().filter(|batch| batch.cut.basis.position() == at).flat_map(|batch| &batch.writes)
             .any(|write| write.table == *table && write.event.iid == iid && matches!(write.event.operation, StoredOperation::Erase))
     }).await?;
-    if descending && ends.is_some() { return Err(cursor_expired()); }
+    if change_step::has_ended(descending, ends) { return Err(cursor_expired()); }
     // A descending page lists what was written and keeps no copy, and a drop takes no group from it.
     let dropped = if descending { None } else {
         source.drop_end(&request.tables, after, upper, |table, at| {
             // A reader who sees no row of the table is not told of its drop.
             let governed = crate::visibility::visibility_at_cut(source.head, table, Basis::new(database_id, at)).is_some();
             // One that starts empty holds only what this page gives it before the drop.
-            scope.for_table(governed) == RowAccess::All
-                && (!starts_empty || applied.iter().filter(|batch| batch.cut.basis.position() < at).flat_map(|batch| &batch.writes)
-                    .any(|write| write.table == *table && matches!(write.event.operation, StoredOperation::Put(_))))
+            match change_step::told_of_drop(scope.for_table(governed) == RowAccess::All, starts_empty) {
+                DropNotice::Hidden => false,
+                DropNotice::Tell => true,
+                DropNotice::CheckEarlierPuts => applied.iter()
+                    .filter(|batch| change_step::before_drop(batch.cut.basis.position(), at))
+                    .flat_map(|batch| &batch.writes)
+                    .any(|write| change_step::put_for_table(write.table == *table, matches!(write.event.operation, StoredOperation::Put(_)))),
+            }
         })
     };
     let stop = first_stop(ends, dropped.as_ref().map(|(at, _)| *at));
@@ -550,11 +554,9 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
         PageEnd::Expired => return Err(cursor_expired()),
         PageEnd::Dropped => return Err(dropped.as_ref().map_or_else(cursor_expired, |(at, table)| table_dropped(Some(table), *at))),
     };
-    let coverage = interval.page(match (descending, page.last()) {
-        (true, _) => next,
-        (false, last) => last.filter(|_| more).map(|group| group.cut.basis.position()),
-    });
-    source.show_backfills(&mut page, if descending { upper } else { coverage.through() }).await?;
+    let last = page.last().map(|group| group.cut.basis.position());
+    let coverage = interval.page(change_step::resumes_at(descending, next, last, more));
+    source.show_backfills(&mut page, change_step::images_through(descending, upper, coverage.through())).await?;
     Ok(ChangePage {
         restored: bound.restored,
         groups: page,

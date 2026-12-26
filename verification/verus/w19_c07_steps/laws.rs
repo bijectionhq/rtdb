@@ -3,8 +3,33 @@
 use vstd::prelude::*;
 use crate::{access_step, ranges_step};
 use crate::settings_step::{Unit, fixed_bytes, micros_per_unit, with_guc};
+use crate::{change_step, delivery, page_end::{PageBound, page_bound}};
 
 verus! {
+
+/// Advancing a head cannot remove a position from an already admitted interval.
+fn an_interval_grows_with_the_head(
+    cursor: Option<u64>, floor: u64, until: Option<u64>, head: u64, later: u64,
+)
+    requires head <= later,
+{
+    let after = change_step::starts_after(cursor, floor);
+    let expired = delivery::expired_by_version(after, floor);
+    assert(expired == (cursor matches Some(at) && at < floor));
+    let first = page_bound(after, until, head);
+    let next = page_bound(after, until, later);
+    if let PageBound::Through(end) = first {
+        assert(next matches PageBound::Through(upper) && end <= upper);
+    }
+}
+
+fn a_drop_is_later_than_all_before(generation: u64, drop_at: u64, after: u64, upper: u64, written: u64) {
+    let ends = change_step::drops_within(generation, drop_at, after, upper);
+    let before = change_step::before_drop(written, drop_at);
+    let limit = change_step::image_limit(upper, generation, drop_at, Some(written));
+    assert(ends && before ==> (after < generation && written < generation && generation <= upper));
+    assert(ends && before ==> written <= limit < generation);
+}
 
 fn units_grow_in_their_order() {
     let us = micros_per_unit(Unit::Micros);

@@ -16936,6 +16936,25 @@
     },
     "rust/crates/database": {
       "required": {
+        "rtdb_database::feeds::feed::change_step::image_limit": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::drops_image": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::shows_before": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::shows_after": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::starts_after": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::starts_empty": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::asked": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::follows": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::is_drop": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::drops_within": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::before_drop": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::put_for_table": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::told_of_drop": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::tells_no_erase": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::earliest": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::is_past": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::has_ended": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::resumes_at": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::images_through": "rust/crates/database/src/feeds/feed/change_step.rs",
         "rtdb_database::retained_batches::batch_step::event_charge": "rust/crates/database/src/retained_batches/batch_step.rs",
         "rtdb_database::retained_batches::batch_step::told_restore": "rust/crates/database/src/retained_batches/batch_step.rs",
         "rtdb_database::retained_batches::batch_step::position_before": "rust/crates/database/src/retained_batches/batch_step.rs",
@@ -17201,6 +17220,120 @@
         "rtdb_database::view_cache::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs"
       },
       "controls": {
+        "change_page_image_limit": {
+          "function": "rtdb_database::feeds::feed::change_step::image_limit",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "&& at <= through { at - 1 } else { through }",
+          "replace": "&& at <= through { at } else { through }"
+        },
+        "change_page_drops_image": {
+          "function": "rtdb_database::feeds::feed::change_step::drops_image",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "is_drop(generation, at) && before_drop(position, at)",
+          "replace": "before_drop(position, at)"
+        },
+        "change_page_shows_before": {
+          "function": "rtdb_database::feeds::feed::change_step::shows_before",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "matches!(images, ChangeImages::Before | ChangeImages::Both)",
+          "replace": "matches!(images, ChangeImages::Before)"
+        },
+        "change_page_shows_after": {
+          "function": "rtdb_database::feeds::feed::change_step::shows_after",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "matches!(images, ChangeImages::After | ChangeImages::Both)",
+          "replace": "matches!(images, ChangeImages::After)"
+        },
+        "change_page_starts_after": {
+          "function": "rtdb_database::feeds::feed::change_step::starts_after",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "Some(at) => at, None => floor",
+          "replace": "Some(at) => at, None => 0"
+        },
+        "change_page_starts_empty": {
+          "function": "rtdb_database::feeds::feed::change_step::starts_empty",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "Some(at) => at == 0, None => true",
+          "replace": "Some(at) => at == 0, None => false"
+        },
+        "change_page_asked": {
+          "function": "rtdb_database::feeds::feed::change_step::asked",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "Some(named) => named, None => true",
+          "replace": "Some(named) => named, None => false"
+        },
+        "change_page_follows": {
+          "function": "rtdb_database::feeds::feed::change_step::follows",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "Some(named) => named, None => !system",
+          "replace": "Some(named) => named, None => true"
+        },
+        "change_page_is_drop": {
+          "function": "rtdb_database::feeds::feed::change_step::is_drop",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "    generation == at\n",
+          "replace": "    generation != at\n"
+        },
+        "change_page_drops_within": {
+          "function": "rtdb_database::feeds::feed::change_step::drops_within",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "is_drop(generation, at) && at > after && at <= upper",
+          "replace": "is_drop(generation, at) && at >= after && at <= upper"
+        },
+        "change_page_before_drop": {
+          "function": "rtdb_database::feeds::feed::change_step::before_drop",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "    written < drop_at\n",
+          "replace": "    written <= drop_at\n"
+        },
+        "change_page_put_for_table": {
+          "function": "rtdb_database::feeds::feed::change_step::put_for_table",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "    same_table && put\n",
+          "replace": "    same_table || put\n"
+        },
+        "change_page_told_of_drop": {
+          "function": "rtdb_database::feeds::feed::change_step::told_of_drop",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "if !reads_table { DropNotice::Hidden }",
+          "replace": "if !reads_table { DropNotice::Tell }"
+        },
+        "change_page_tells_no_erase": {
+          "function": "rtdb_database::feeds::feed::change_step::tells_no_erase",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "    empty || upper <= after",
+          "replace": "    empty || upper < after"
+        },
+        "change_page_earliest": {
+          "function": "rtdb_database::feeds::feed::change_step::earliest",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "Some(old) if old < at => old",
+          "replace": "Some(old) if old > at => old"
+        },
+        "change_page_is_past": {
+          "function": "rtdb_database::feeds::feed::change_step::is_past",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "Some(old) => old <= at, None => false",
+          "replace": "Some(old) => old < at, None => false"
+        },
+        "change_page_has_ended": {
+          "function": "rtdb_database::feeds::feed::change_step::has_ended",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "    descending && erase.is_some()",
+          "replace": "    descending || erase.is_some()"
+        },
+        "change_page_resumes_at": {
+          "function": "rtdb_database::feeds::feed::change_step::resumes_at",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "if descending { next } else if more { last } else { None }",
+          "replace": "if descending { last } else if more { last } else { None }"
+        },
+        "change_page_images_through": {
+          "function": "rtdb_database::feeds::feed::change_step::images_through",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "    if descending { upper } else { through }",
+          "replace": "    if descending { through } else { upper }"
+        },
         "batch_read_event_charge": {
           "function": "rtdb_database::retained_batches::batch_step::event_charge",
           "file": "rust/crates/database/src/retained_batches/batch_step.rs",

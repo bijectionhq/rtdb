@@ -900,7 +900,11 @@ class ReadShellTests(ShellCase):
         for shell, law, original, replacement in (
             ("change-feed", "a page that tells of an erase refuses masks that left its rows in the ledger", "self.order.left_erase_since(left, self.from)", "false"),
             ("change-feed", "the ordinary feed reads the erased rows that its masks left in the ledger",
-             "|table| tables.is_empty() || tables.contains(table), after", "|table| tables.contains(table), after"),
+             "change_step::asked((!tables.is_empty()).then(|| tables.contains(table)))", "tables.contains(table)"),
+            ("change-feed", "an empty reader learns only a readable drop following a put of that table",
+             "change_step::before_drop(batch.cut.basis.position(), at)", "batch.cut.basis.position() <= at"),
+            ("change-feed", "an empty reader learns only a readable drop following a put of that table",
+             "change_step::put_for_table(write.table == *table,", "change_step::put_for_table(true,"),
             ("authz-firing-gate", "no reaction fires for a row whose erase left its rows in the ledger",
              "let head = whole.as_deref().unwrap_or(&head);", "let head = &head;"),
             ("erased-units", "a claim over rows that the masks left in the ledger counts as changed",

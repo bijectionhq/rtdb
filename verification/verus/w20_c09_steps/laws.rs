@@ -3,9 +3,47 @@
 use crate::{believed_step, equality_step, sum_step};
 use crate::{encounter_step, time_step};
 use crate::{top_k_step, top_rows};
+use crate::{change_step, page_end::{FeedStop, GroupStep, before_stop, group_step}};
 use vstd::prelude::*;
 
 verus! {
+
+fn a_page_never_goes_on_past_its_stop(
+    stop: FeedStop, last: u64, next: u64, writes: usize, unrestricted: bool, limit: usize,
+) {
+    let prior = before_stop(Some(stop), last);
+    let candidate = before_stop(Some(stop), next);
+    let step = group_step(writes, unrestricted, limit, limit);
+    if prior && candidate && matches!(step, GroupStep::Resume) {
+        let forward = change_step::resumes_at(false, Some(next), Some(last), true);
+        let backward = change_step::resumes_at(true, Some(next), Some(last), true);
+        assert(forward == Some(last) && backward == Some(next));
+        assert(last < stop.at && next < stop.at && (writes > 0 || unrestricted));
+    }
+}
+
+fn the_first_erase_ignores_the_order_of_tables(first: Option<u64>, a: u64, b: u64) {
+    let one = change_step::earliest(first, a);
+    let two = change_step::earliest(first, b);
+    let ab = change_step::earliest(Some(one), b);
+    let ba = change_step::earliest(Some(two), a);
+    assert(ab == ba);
+    let stops = change_step::is_past(Some(ab), a);
+    assert(stops);
+}
+
+fn an_image_is_shown_before_the_drop(
+    reads_table: bool, starts_empty: bool, written: u64, at: u64, same_table: bool, put: bool,
+) {
+    let notice = change_step::told_of_drop(reads_table, starts_empty);
+    let before = change_step::before_drop(written, at);
+    let image = change_step::put_for_table(same_table, put);
+    let limit = change_step::image_limit(at, at, at, Some(written));
+    assert(before ==> written <= limit < at);
+    assert(!before ==> limit == at);
+    assert((notice is CheckEarlierPuts && before && image)
+        == (reads_table && starts_empty && written < at && same_table && put));
+}
 
 /// Candidate pruning retains exactly the closed time spans that refinement can align.
 fn motions_that_meet_overlap(left: [i64; 2], right: [i64; 2])

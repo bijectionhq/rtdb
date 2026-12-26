@@ -1062,11 +1062,12 @@ rust/crates/database/src/feeds/adapter_read_step.rs	rust/crates/database	kernel	
 rust/crates/database/src/feeds/batch_order.rs	rust/crates/database	kernel	2	0	2	0	0	0	0	0	0	0	2	0	-
 rust/crates/database/src/feeds/clear_history.rs	rust/crates/database	kernel	2	1	0	0	0	0	0	0	0	1	1	0	feed_delivery
 rust/crates/database/src/feeds/definitions.rs	rust/crates/database	kernel	5	0	0	0	0	4	0	1	0	0	0	0	-
-rust/crates/database/src/feeds/feed.rs	rust/crates/database	kernel+test	26	0	0	2	0	12	1	4	4	3	0	0	-
+rust/crates/database/src/feeds/feed.rs	rust/crates/database	kernel+test	25	0	0	2	0	12	1	4	4	2	0	0	-
+rust/crates/database/src/feeds/feed/change_step.rs	rust/crates/database	kernel+test	23	19	0	0	0	0	0	0	2	2	19	0	w19_c07_steps;w20_c09_steps
 rust/crates/database/src/feeds/line_point.rs	rust/crates/database	kernel	5	1	4	0	0	0	0	0	0	0	5	0	feed_delivery;w20_c04_steps
 rust/crates/database/src/feeds/noted_erases.rs	rust/crates/database	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	page_chain
 rust/crates/database/src/feeds/opening.rs	rust/crates/database	kernel+test	9	4	1	0	0	0	0	0	3	1	5	0	page_chain
-rust/crates/database/src/feeds/page_end.rs	rust/crates/database	kernel+test	13	6	0	0	0	0	0	0	4	3	6	0	feed_delivery
+rust/crates/database/src/feeds/page_end.rs	rust/crates/database	kernel+test	13	6	0	0	0	0	0	0	4	3	6	0	feed_delivery;w19_c07_steps;w20_c09_steps
 rust/crates/database/src/feeds/page_span.rs	rust/crates/database	kernel+test	10	3	4	0	0	0	0	0	3	0	7	0	page_chain
 rust/crates/database/src/feeds/page_start.rs	rust/crates/database	kernel+test	7	6	0	0	0	0	0	0	1	0	6	0	feed_delivery;page_chain
 rust/crates/database/src/feeds/range_change.rs	rust/crates/database	kernel+test	7	2	2	0	0	0	0	0	2	1	4	0	range_change

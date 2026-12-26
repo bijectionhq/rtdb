@@ -21,6 +21,17 @@ mod encounter_step;
 #[path = "../../../rust/crates/geometry/src/encounters/time_step.rs"]
 mod time_step;
 
+extern crate self as rtdb_typed;
+#[path = "../../../rust/crates/typed/src/changes/coverage.rs"]
+mod coverage;
+pub mod changes { pub use crate::coverage::Reach; }
+#[path = "../../../rust/crates/database/src/feeds/batch_order.rs"]
+mod batch_order;
+#[path = "../../../rust/crates/database/src/feeds/page_end.rs"]
+mod page_end;
+#[path = "../../../rust/crates/database/src/feeds/feed/change_step.rs"]
+mod change_step;
+
 mod laws;
 
 fn main() {}
