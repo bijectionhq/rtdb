@@ -7,7 +7,7 @@ pub mod precedence;
 #[path = "../../../rust/crates/sql-syntax/src/infix.rs"]
 mod infix;
 pub mod ast { pub use crate::infix::BinaryOp; }
-#[path = "../../../rust/crates/sql/src/json_step.rs"]
-mod json_step;
+#[path = "../../../rust/crates/sql/src/infix_step.rs"]
+mod infix_step;
 
 fn main() {}

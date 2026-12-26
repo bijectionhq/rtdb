@@ -386,32 +386,30 @@ impl ExpressionBinder<'_, '_> {
                 }
             }
             ast::ExprKind::Binary { left, op, right } => {
-                if let Some(access) = crate::json_step::JsonAccess::operator(*op) {
-                    let object = self.expr_bound(left, input, replacements)?;
-                    self.expr_bound(right, input, replacements)?;
-                    return access.lower(object, right);
-                }
+                use crate::infix_step::Lowering;
                 let left = self.expr_bound(left, input, replacements)?;
-                let right = self.expr_bound(right, input, replacements)?;
-                match op {
-                    ast::BinaryOp::RegexMatch => call(B::LikeRegex, vec![left, right, Expr::Literal(Value::Utf8(String::new()))])?,
-                    ast::BinaryOp::RegexIMatch => call(B::LikeRegex, vec![left, right, Expr::Literal(Value::Utf8("i".into()))])?,
-                    ast::BinaryOp::RegexNotMatch => Expr::unary(UnaryOp::Not, call(B::LikeRegex, vec![left, right, Expr::Literal(Value::Utf8(String::new()))])?),
-                    ast::BinaryOp::RegexNotIMatch => Expr::unary(UnaryOp::Not, call(B::LikeRegex, vec![left, right, Expr::Literal(Value::Utf8("i".into()))])?),
-                    other => {
-                        let op = binary_operator(*other)?;
-                        if op == BinaryOp::Concat {
-                            reject_array_concat(&left.data_type(), &right.data_type())?;
-                        }
-                        if matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) {
-                            comparison(op, left, right)?
-                        } else if matches!(op, BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo) {
-                            let (left, right) = arithmetic_operands(left, right)?;
-                            Expr::operator(op, left, right)?
-                        } else {
-                            Expr::operator(op, left, right)?
-                        }
+                let rhs = self.expr_bound(right, input, replacements)?;
+                match crate::infix_step::operator(*op) {
+                    Lowering::Json(access) => {
+                        drop(rhs);
+                        return access.lower(left, right);
                     }
+                    Lowering::Regex { insensitive, negated } => {
+                        let flags = Expr::Literal(Value::Utf8(if insensitive { "i".into() } else { String::new() }));
+                        let matched = call(B::LikeRegex, vec![left, rhs, flags])?;
+                        if negated { Expr::unary(UnaryOp::Not, matched) } else { matched }
+                    }
+                    Lowering::Comparison => comparison(binary_operator(*op)?, left, rhs)?,
+                    Lowering::Arithmetic => {
+                        let op = binary_operator(*op)?;
+                        let (left, rhs) = arithmetic_operands(left, rhs)?;
+                        Expr::operator(op, left, rhs)?
+                    }
+                    Lowering::Concat => {
+                        reject_array_concat(&left.data_type(), &rhs.data_type())?;
+                        Expr::operator(BinaryOp::Concat, left, rhs)?
+                    }
+                    Lowering::Direct => Expr::operator(binary_operator(*op)?, left, rhs)?,
                 }
             }
             ast::ExprKind::IsTest { expr, test } => {

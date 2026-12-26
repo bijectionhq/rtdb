@@ -3544,8 +3544,8 @@ rust/crates/sql/src/column_bindings_step.rs	rust/crates/sql	kernel	9	6	0	0	0	0	0
 rust/crates/sql/src/control.rs	rust/crates/sql	kernel	42	0	0	4	0	2	0	36	0	0	0	0	-
 rust/crates/sql/src/control_step.rs	rust/crates/sql	kernel	18	13	0	0	0	0	0	0	0	5	13	0	w16_c09_steps
 rust/crates/sql/src/expression.rs	rust/crates/sql	kernel	73	0	0	2	0	16	0	51	0	4	0	0	-
+rust/crates/sql/src/infix_step.rs	rust/crates/sql	kernel	5	3	0	0	0	0	0	0	0	2	3	0	sql_infix
 rust/crates/sql/src/json_access.rs	rust/crates/sql	kernel	7	0	0	0	0	5	0	1	0	1	0	0	-
-rust/crates/sql/src/json_step.rs	rust/crates/sql	kernel	4	3	0	0	0	0	0	0	0	1	3	0	sql_infix
 rust/crates/sql/src/lib.rs	rust/crates/sql	kernel+test	12	0	0	0	0	0	0	3	9	0	0	0	-
 rust/crates/sql/src/literal_admission.rs	rust/crates/sql	kernel	10	0	0	1	0	0	0	8	0	1	0	0	-
 rust/crates/sql/src/parse.rs	rust/crates/sql	kernel	108	0	0	12	0	0	0	95	0	1	0	0	-

@@ -6,7 +6,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::json_step::JsonAccess;
+use crate::infix_step::JsonAccess;
 
 enum PathStep {
     Field(String),

@@ -46547,9 +46547,9 @@
         "rtdb_sql::sql_step::report_bypassed": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::single_prepared_statement_ok": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::sql_cast_decimal_valid": "rust/crates/sql/src/sql_step.rs",
-        "rtdb_sql::json_step::JsonAccess::operator": "rust/crates/sql/src/json_step.rs",
-        "rtdb_sql::json_step::JsonAccess::takes_path": "rust/crates/sql/src/json_step.rs",
-        "rtdb_sql::json_step::JsonAccess::returns_text": "rust/crates/sql/src/json_step.rs",
+        "rtdb_sql::infix_step::operator": "rust/crates/sql/src/infix_step.rs",
+        "rtdb_sql::infix_step::JsonAccess::takes_path": "rust/crates/sql/src/infix_step.rs",
+        "rtdb_sql::infix_step::JsonAccess::returns_text": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::sql_step::accepts_arity": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::temporal_call_precision_ok": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::sql_decimal_spec": "rust/crates/sql/src/sql_step.rs",
@@ -46652,20 +46652,32 @@
           "replace": "        Some(p) if p >= 6 => TemporalUnit::Nanosecond,"
         },
         "sql_infix_operator": {
-          "function": "rtdb_sql::json_step::JsonAccess::operator",
-          "file": "rust/crates/sql/src/json_step.rs",
-          "find": "BinaryOp::JsonPathText => Some(Self::PathText)",
-          "replace": "BinaryOp::JsonPathText => Some(Self::FieldText)"
+          "function": "rtdb_sql::infix_step::operator",
+          "file": "rust/crates/sql/src/infix_step.rs",
+          "find": "BinaryOp::JsonPathText => Lowering::Json(JsonAccess::PathText)",
+          "replace": "BinaryOp::JsonPathText => Lowering::Json(JsonAccess::FieldText)"
+        },
+        "sql_infix_regex_negation": {
+          "function": "rtdb_sql::infix_step::operator",
+          "file": "rust/crates/sql/src/infix_step.rs",
+          "find": "BinaryOp::RegexNotIMatch => Lowering::Regex { insensitive: true, negated: true }",
+          "replace": "BinaryOp::RegexNotIMatch => Lowering::Regex { insensitive: true, negated: false }"
+        },
+        "sql_infix_comparison": {
+          "function": "rtdb_sql::infix_step::operator",
+          "file": "rust/crates/sql/src/infix_step.rs",
+          "find": "BinaryOp::GtEq => Lowering::Comparison",
+          "replace": "BinaryOp::GtEq => Lowering::Direct"
         },
         "sql_infix_takes_path": {
-          "function": "rtdb_sql::json_step::JsonAccess::takes_path",
-          "file": "rust/crates/sql/src/json_step.rs",
+          "function": "rtdb_sql::infix_step::JsonAccess::takes_path",
+          "file": "rust/crates/sql/src/infix_step.rs",
           "find": "matches!(self, Self::Path | Self::PathText)",
           "replace": "matches!(self, Self::Path)"
         },
         "sql_infix_returns_text": {
-          "function": "rtdb_sql::json_step::JsonAccess::returns_text",
-          "file": "rust/crates/sql/src/json_step.rs",
+          "function": "rtdb_sql::infix_step::JsonAccess::returns_text",
+          "file": "rust/crates/sql/src/infix_step.rs",
           "find": "matches!(self, Self::FieldText | Self::PathText)",
           "replace": "matches!(self, Self::Field | Self::FieldText | Self::PathText)"
         },

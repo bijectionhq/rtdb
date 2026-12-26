@@ -25,7 +25,7 @@ mod syntax_walk;
 mod planning_diagnostic;
 mod json_access;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod json_step;
+mod infix_step;
 mod batch;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod query_bind_step;
