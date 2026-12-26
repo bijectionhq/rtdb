@@ -47,7 +47,7 @@ impl ControlRecords {
         for _ in 0..APPEND_BUDGET {
             let slot = self.routes().read(&key).await?;
             if let Some(intent) = slot.as_ref().and_then(|slot| slot.value.intent.as_ref()) {
-                if local_pool.is_some_and(|pool| *pool != intent.pool) {
+                if !phase_step::in_scope(local_pool.map(|pool| *pool == intent.pool)) {
                     return Err(conflict(database));
                 }
                 self.commit_route_intent(cell, database, intent).await?;
@@ -118,7 +118,7 @@ impl ControlRecords {
                 (RouteStep::Vacate, RouteState::BirthReserved(reference)) => (reference.pool.clone(), RouteWrite::Vacate),
                 _ => return Err(conflict(database)),
             };
-            if local_pool.is_some_and(|local| *local != pool) {
+            if !phase_step::in_scope(local_pool.map(|local| *local == pool)) {
                 return Err(conflict(database));
             }
             let intent = RouteIntent { nonce: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), pool, write };
@@ -163,7 +163,7 @@ impl ControlRecords {
         while let Some((database, nonce, slot)) = pending.try_next().await? {
             let Some(slot) = slot else { continue };
             let Some(intent) = slot.value.intent.as_ref() else { continue };
-            if intent.nonce != nonce || intent.pool != *pool || !confirmed.insert(nonce) {
+            if !phase_step::confirms(intent.nonce == nonce, intent.pool == *pool) || !confirmed.insert(nonce) {
                 continue;
             }
             if !pool_takes(intent.write.act(&slot.value.state), closed, retired) {
@@ -171,7 +171,7 @@ impl ControlRecords {
                 continue;
             }
             let first = next_position(observed)?.0;
-            let position = first.checked_add(entries.len() as u64)
+            let position = phase_step::page_position(first, entries.len() as u64)
                 .map(RoutePosition).ok_or_else(|| unavailable("Route journal positions exhausted"))?;
             entries.push(intent.entry(database, &slot.value.state, position)?);
         }

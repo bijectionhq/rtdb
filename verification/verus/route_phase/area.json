@@ -18,7 +18,10 @@
     "proof::laws::only_a_vacancy_is_claimed": "verification/verus/route_phase/laws.rs",
     "proof::laws::a_move_is_published_after_its_admission": "verification/verus/route_phase/laws.rs",
     "proof::laws::a_moving_database_is_never_vacant": "verification/verus/route_phase/laws.rs",
-    "proof::laws::a_closed_pool_lets_out": "verification/verus/route_phase/laws.rs"
+    "proof::laws::a_closed_pool_lets_out": "verification/verus/route_phase/laws.rs",
+    "proof::phase_step::in_scope": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "proof::phase_step::confirms": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "proof::phase_step::page_position": "rust/crates/cell-records/src/records/routes/phase_step.rs"
   },
   "controls": {
     "a_move_ends_without_an_admission": {
@@ -136,6 +139,57 @@
         {
           "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
           "function": "pool_takes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "route_crosses_local_scope": {
+      "defect": "A local helper can commit an intent for another pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "        Some(same) => same,",
+          "replace": "        Some(same) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "function": "in_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "route_confirms_new_nonce": {
+      "defect": "A helper confirms another intent in the same pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "    same_nonce && same_pool",
+          "replace": "    same_pool"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "function": "confirms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "route_reuses_first_position": {
+      "defect": "The second journal entry reuses the position of the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "else { Some(first + offset) }",
+          "replace": "else { Some(first) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "function": "page_position",
           "category": "postcondition not satisfied"
         }
       ]

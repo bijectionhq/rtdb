@@ -9916,6 +9916,9 @@
         "rtdb_cell_records::records::restore_step::undoes": "rust/crates/cell-records/src/records/restore_step.rs",
         "rtdb_cell_records::records::roster_step::seating": "rust/crates/cell-records/src/records/roster_step.rs",
         "rtdb_cell_records::records::roster_step::stays": "rust/crates/cell-records/src/records/roster_step.rs",
+        "rtdb_cell_records::records::routes::phase_step::page_position": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+        "rtdb_cell_records::records::routes::phase_step::confirms": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+        "rtdb_cell_records::records::routes::phase_step::in_scope": "rust/crates/cell-records/src/records/routes/phase_step.rs",
         "rtdb_cell_records::records::routes::phase_step::counted": "rust/crates/cell-records/src/records/routes/phase_step.rs",
         "rtdb_cell_records::records::routes::phase_step::phase_after": "rust/crates/cell-records/src/records/routes/phase_step.rs",
         "rtdb_cell_records::records::routes::phase_step::pool_takes": "rust/crates/cell-records/src/records/routes/phase_step.rs",
@@ -10071,6 +10074,24 @@
           "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
           "find": "(Some(asked), Some(newest)) => if asked < floor || asked <= newest { Begin::At(asked) } else { Begin::Unknown },",
           "replace": "(Some(asked), Some(_)) => Begin::At(asked),"
+        },
+        "route_crosses_local_scope": {
+          "function": "rtdb_cell_records::records::routes::phase_step::in_scope",
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "        Some(same) => same,",
+          "replace": "        Some(same) => true,"
+        },
+        "route_confirms_new_nonce": {
+          "function": "rtdb_cell_records::records::routes::phase_step::confirms",
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "    same_nonce && same_pool",
+          "replace": "    same_pool"
+        },
+        "route_reuses_first_position": {
+          "function": "rtdb_cell_records::records::routes::phase_step::page_position",
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "else { Some(first + offset) }",
+          "replace": "else { Some(first) }"
         },
         "a_move_ends_without_an_admission": {
           "function": "rtdb_cell_records::records::routes::phase_step::phase_after",

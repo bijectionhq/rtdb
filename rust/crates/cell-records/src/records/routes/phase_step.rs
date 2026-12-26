@@ -134,3 +134,31 @@ pub(crate) fn pool_takes(act: Act, closed: bool, retired: bool) -> bool {
         _ => true,
     }
 }
+
+/// Both helping and proposing must respect the pool restriction of a local caller.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> local_match is None || local_match == Some(true),
+))]
+pub(super) fn in_scope(local_match: Option<bool>) -> bool {
+    match local_match {
+        None => true,
+        Some(same) => same,
+    }
+}
+
+/// Check the slot before consuming the nonce in the page's set of confirmed intents.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> same_nonce && same_pool,
+))]
+pub(super) fn confirms(same_nonce: bool, same_pool: bool) -> bool {
+    same_nonce && same_pool
+}
+
+/// The first position is the successor of the settled tip.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> first + offset <= u64::MAX,
+    out matches Some(position) ==> position == first + offset,
+))]
+pub(super) fn page_position(first: u64, offset: u64) -> Option<u64> {
+    if offset > u64::MAX - first { None } else { Some(first + offset) }
+}
