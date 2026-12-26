@@ -196,6 +196,16 @@ mod tests {
     }
 
     #[test]
+    fn projection_decisions_belong_to_only_one_compiled_query() {
+        let first = CompiledQuery::new();
+        let other = CompiledQuery::new();
+        assert!(!first.projection_has_computation(|| false));
+        assert!(other.projection_has_computation(|| true));
+        assert!(!first.projection_has_computation(|| true));
+        assert!(other.projection_has_computation(|| false));
+    }
+
+    #[test]
     fn decided_shapes_and_bounds_replay_their_errors() {
         let operators = Operators::default();
         let error = crate::invalid(rtdb_value::error::Code::new("rtdb.query/runtime-plan", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "Runtime relation child is absent");
@@ -203,5 +213,11 @@ mod tests {
         assert_eq!(operators.shape(|| Ok(Some(crate::BatchShape::Projected))).unwrap_err(), error);
         assert_eq!(operators.state_bound(|| Ok(7)).unwrap(), 7);
         assert_eq!(operators.state_bound(|| Ok(8)).unwrap(), 7);
+
+        let other = Operators::default();
+        assert_eq!(other.shape(|| Ok(None)).unwrap(), None);
+        assert_eq!(other.shape(|| Ok(Some(crate::BatchShape::Native))).unwrap(), None);
+        assert_eq!(other.state_bound(|| Err(error.clone())).unwrap_err(), error);
+        assert_eq!(other.state_bound(|| Ok(0)).unwrap_err(), error);
     }
 }

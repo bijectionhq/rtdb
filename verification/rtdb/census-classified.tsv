@@ -19043,6 +19043,12 @@ rust/crates/query-operators/src/batch_join.rs	value	shell	thin batch hash/disk/r
 rust/crates/query-operators/src/batch_join.rs	without_rows_or	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	write_spilled_build	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	write_spilled_probe	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
+rust/crates/query-operators/src/compiled.rs	declared	shell	Passes relation, width and mode to declared_parameter_types and wraps the result in Arc.
+rust/crates/query-operators/src/compiled.rs	emit	shell	Forwards the physical node, parameter types, memory and mode to EmittedRelation::emit.
+rust/crates/query-operators/src/compiled.rs	projection_has_computation	shell	Returns the supplied projection decision through the query’s OnceLock.
+rust/crates/query-operators/src/compiled.rs	row_batches	shell	Caches the result of RowBatchPolicy::derive for this physical plan.
+rust/crates/query-operators/src/compiled.rs	shape	shell	Stores and clones the complete shape result, including absence and refusal, without inspecting its contents.
+rust/crates/query-operators/src/compiled.rs	state_bound	shell	Stores and clones the full state bound result without inspecting its contents.
 rust/crates/query-operators/src/cross.rs	product	shell	Translates batch_shape::product_rows refusal to CROSS_JOIN_SIZE
 rust/crates/query-operators/src/expression_execution.rs	append_numeric_list_items	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
 rust/crates/query-operators/src/expression_execution.rs	arrow_backing	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
