@@ -5,12 +5,29 @@ use crate::{
     filter::instants::meets,
     instant::{Instant, resolved},
     model::{ValidTime, valid_time::{holds, made}},
-    rows_step::{Framing, wire_of},
+    rows_step::{Framing, MissingRecord, batch_fields, framing, wire_of},
     timestamp::Timestamp,
 };
 use vstd::prelude::*;
 
 verus! {
+
+/// M59 at the batch boundary after Prost has framed the record.
+fn batch_readback<T>(payload: Vec<u8>, objects: Vec<T>) -> (out: Result<(Vec<u8>, Vec<T>), MissingRecord>)
+    ensures out matches Ok(pair) && pair.0 == payload && pair.1 == objects,
+{
+    batch_fields(Some(payload), objects)
+}
+
+/// Reopening a field under its emitted tag selects the very same codec.
+fn reopen_field(field: Framing, wire: u8) -> (out: Framing)
+    requires wire_of(field) == Some(wire),
+    ensures out == field,
+{
+    let reopened = framing(wire);
+    proof { a_kept_field_keeps_its_wire_type(field, reopened); }
+    reopened
+}
 
 /// A put that names no edge is taken from by every delete that commits at its time or later.
 proof fn a_later_delete_takes_from_an_open_put(put: i64, delete: i64)

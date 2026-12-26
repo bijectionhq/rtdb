@@ -40,8 +40,9 @@ impl TryFrom<proto::TxBatch> for TxBatch {
     type Error = Anomaly;
 
     fn try_from(tx: proto::TxBatch) -> Result<Self> {
-        let payload = tx.record.ok_or_else(|| invalid("A transaction batch section requires its record"))?.0;
-        let objects = tx.objects.iter().map(|key| key.parse()).collect::<Result<_>>()?;
+        let (payload, names) = rows_step::batch_fields(tx.record.map(|record| record.0), tx.objects)
+            .map_err(|rows_step::MissingRecord| invalid("A transaction batch section requires its record"))?;
+        let objects = names.iter().map(|key| key.parse()).collect::<Result<_>>()?;
         Ok(Self { payload, objects })
     }
 }
@@ -114,6 +115,19 @@ mod tests {
     use super::*;
     use rtdb_format::table_keys::ObjectKind;
     use uuid::Uuid;
+
+    #[test]
+    fn an_empty_record_keeps_its_ordered_references_and_both_group_tags_are_refused() {
+        let object = |seq| ObjectId {
+            database: Uuid::from_u128(7), kind: ObjectKind::File, epoch: 1, seq, digest: [0xab; 32],
+        };
+        let batch = TxBatch { payload: Vec::new(), objects: vec![object(8), object(2), object(8)] };
+        assert_eq!(TxBatch::try_decode(&batch.encode().unwrap()).unwrap(), batch);
+        for tag in [0x0b, 0x0c] {
+            let grouped = TxBatch { payload: vec![tag], objects: vec![] };
+            assert!(TxBatch::try_decode(&grouped.encode().unwrap()).is_err());
+        }
+    }
 
     #[test]
     fn tx_batch_section_round_trips_and_refuses_absent_record_or_malformed_object() {

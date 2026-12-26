@@ -38133,6 +38133,7 @@
         "rtdb_fold_persisted::sections::plain::Punctured::read_payload": "rust/crates/fold-persisted/src/sections/plain.rs",
         "rtdb_fold_persisted::sections::plain::RootCovered::payload": "rust/crates/fold-persisted/src/sections/plain.rs",
         "rtdb_fold_persisted::sections::plain::RootCovered::read_payload": "rust/crates/fold-persisted/src/sections/plain.rs",
+        "rtdb_fold_persisted::sections::rows::rows_step::batch_fields": "rust/crates/fold-persisted/src/sections/rows_step.rs",
         "rtdb_fold_persisted::sections::rows::rows_step::framing": "rust/crates/fold-persisted/src/sections/rows_step.rs",
         "rtdb_fold_persisted::sections::sections_step::counter_fields": "rust/crates/fold-persisted/src/sections/sections_step.rs",
         "rtdb_fold_persisted::sections::sections_step::entry_fields": "rust/crates/fold-persisted/src/sections/sections_step.rs",
@@ -44719,6 +44720,12 @@
           "file": "rust/crates/fold-persisted/src/history/compared_step.rs",
           "find": "    own != other\n}",
           "replace": "    own > other\n}"
+        },
+        "absent_batch_is_read_as_empty": {
+          "function": "rtdb_fold_persisted::sections::rows::rows_step::batch_fields",
+          "file": "rust/crates/fold-persisted/src/sections/rows_step.rs",
+          "find": "None => Err(MissingRecord),",
+          "replace": "None => Ok((Vec::new(), objects)),"
         },
         "w26_c07_rows_framing": {
           "function": "rtdb_fold_persisted::sections::rows::rows_step::framing",

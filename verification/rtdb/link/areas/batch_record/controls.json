@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_group_is_a_field",
+    "file": "rust/crates/fold-persisted/src/sections/rows_step.rs",
+    "find": "wire == 2u8 || wire == 5u8",
+    "replace": "wire == 2u8 || wire == 3u8 || wire == 5u8",
+    "theorem": "link_framing_spec"
+  }
+]

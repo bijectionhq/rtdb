@@ -14798,7 +14798,7 @@ rust/crates/fold-persisted/src/sections/rows.rs	encode_raw	shell	gives back what
 rust/crates/fold-persisted/src/sections/rows.rs	invalid	shell	wraps the wording in INVALID_SECTION
 rust/crates/fold-persisted/src/sections/rows.rs	merge_field	shell	framing chooses the codec of a field and refuses a group; prost reads it and writes it again
 rust/crates/fold-persisted/src/sections/rows.rs	try_decode	shell	hands the bytes to the decoder and names its error; the decoder decides what is refused
-rust/crates/fold-persisted/src/sections/rows.rs	try_from	shell	moves the record and parses each object key; an absent record is refused
+rust/crates/fold-persisted/src/sections/rows.rs	try_from	shell	Parses each name in the order batch_fields returns and maps MissingRecord to INVALID_SECTION.
 rust/crates/fold-persisted/src/sections/text_erase.rs	covers	shell	looks up the section and asks covers_section about its label entry
 rust/crates/fold-persisted/src/sections/text_erase.rs	covers_place	shell	looks up the table and passes optional set membership to covers_place
 rust/crates/fold-persisted/src/sections/text_erase.rs	decode_frame	shell	decodes the required cut and canonical ordered maps under the text statistics shell rule

@@ -20,6 +20,9 @@
     "proof::edit_time::deleted": "rust/crates/typed/src/submit/edit_time.rs",
     "proof::edit_time::or_always": "rust/crates/typed/src/submit/edit_time.rs",
     "proof::rows_step::framing": "rust/crates/fold-persisted/src/sections/rows_step.rs",
+    "proof::rows_step::batch_fields": "rust/crates/fold-persisted/src/sections/rows_step.rs",
+    "proof::laws::batch_readback": "verification/verus/w26_c07_steps/laws.rs",
+    "proof::laws::reopen_field": "verification/verus/w26_c07_steps/laws.rs",
     "proof::scalars_step::carries_prefix": "rust/crates/eval/src/run/column/scalars_step.rs",
     "proof::snapshot_token_step::same_database": "rust/crates/session/src/snapshot_token_step.rs",
     "proof::laws::a_later_delete_takes_from_an_open_put": "verification/verus/w26_c07_steps/laws.rs",
@@ -78,6 +81,32 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "batch_drops_its_objects": {
+      "defect": "A valid record loses its object references.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/sections/rows_step.rs",
+        "find": "Some(payload) => Ok((payload, objects)),",
+        "replace": "Some(payload) => Ok((payload, Vec::new())),"
+      }],
+      "expect": [{
+        "file": "rust/crates/fold-persisted/src/sections/rows_step.rs",
+        "function": "batch_fields",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "batch_reopens_without_a_record": {
+      "defect": "The reader treats a present empty message as absent.",
+      "mutate": [{
+        "file": "verification/verus/w26_c07_steps/laws.rs",
+        "find": "batch_fields(Some(payload), objects)",
+        "replace": "batch_fields(if payload.is_empty() { None } else { Some(payload) }, objects)"
+      }],
+      "expect": [{
+        "file": "verification/verus/w26_c07_steps/laws.rs",
+        "function": "batch_readback",
+        "category": "postcondition not satisfied"
+      }]
     },
     "w26_c07_rows_framing": {
       "defect": "Reads a group as a fixed32 field.",

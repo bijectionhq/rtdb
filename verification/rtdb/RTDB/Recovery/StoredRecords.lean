@@ -420,6 +420,18 @@ theorem spatialDeclaration_iff (bytes name : List Byte) :
       name.length < 256 ∧ [1] ++ (bigEndian 1 name.length ++ name) = bytes :=
   spatialDeclaration.decode_iff bytes name
 
+/-- Only varints, fixed words and length-delimited fields are carried in a transaction record. -/
+def recordWire (wire : UInt8) : Option UInt8 :=
+  if wire = 0 ∨ wire = 1 ∨ wire = 2 ∨ wire = 5 then some wire else none
+
+theorem record_wire_iff (wire kept : UInt8) :
+    recordWire wire = some kept ↔
+      (wire = 0 ∨ wire = 1 ∨ wire = 2 ∨ wire = 5) ∧ wire = kept := by
+  unfold recordWire
+  split <;> simp_all
+
+theorem record_groups_refused : recordWire 3 = none ∧ recordWire 4 = none := by decide
+
 /-- The typed registry addresses each definition by the qualified name. -/
 def registryKey (schema table : List UInt8) : List UInt8 := schema ++ (46 :: table)
 

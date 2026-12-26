@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-persisted/src/sections/rows.rs"
+      ],
+      "require": {
+        "the stored transaction record and its own ordered names reach the batch reader": "let \\(payload, names\\) = rows_step::batch_fields\\(tx\\.record\\.map\\(\\|record\\| record\\.0\\), tx\\.objects\\)\\s*\\.map_err\\(\\|rows_step::MissingRecord\\| invalid\\(\"A transaction batch section requires its record\"\\)\\)\\?;\\s*let objects = names\\.iter\\(\\)\\.map\\(\\|key\\| key\\.parse\\(\\)\\)\\.collect::<Result<_>>\\(\\)\\?;\\s*Ok\\(Self \\{ payload, objects \\}\\)",
+        "the field reader dispatches on the delivered wire type and rejects groups": "match framing\\(wire_type as u8\\) \\{[\\s\\S]*?Framing::Refused => encoding::check_wire_type\\(WireType::LengthDelimited, wire_type\\)\\?,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {

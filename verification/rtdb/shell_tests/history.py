@@ -328,6 +328,14 @@ class HistoryShellTests(ShellCase):
 
     def test_r97_shard_anchor_routes_and_recovers_the_bound_cell(self):
         for law, original, mutants in (
+            ("the stored transaction record and its own ordered names reach the batch reader",
+             "tx.record.map(|record| record.0), tx.objects",
+             ("Some(Vec::new()), tx.objects", "tx.record.map(|record| record.0), Vec::new()")),
+            ("the field reader dispatches on the delivered wire type and rejects groups",
+             "match framing(wire_type as u8)", ("match framing(2)",)),
+            ("the field reader dispatches on the delivered wire type and rejects groups",
+             "Framing::Refused => encoding::check_wire_type(WireType::LengthDelimited, wire_type)?,",
+             ("Framing::Refused => (),",)),
             ("every transaction batch is framed under the current descriptor",
              "entry.push(Framed::encode(&batch)?);",
              ("entry.push(Framed::from_parts(TxBatch::NAME.into(), SchemaId([0; 32]), batch.encode()?));",)),
