@@ -1606,7 +1606,7 @@ rust/crates/columnar/src/float_vector.rs	union_legs	verus	keep	r-w4-query	A unio
 rust/crates/columnar/src/float_vector.rs	w13_c04_steps	verus	keep	r-w1-core	W13-C04: columnar kernel bounds, document shapes, interleaving, float vectors, read checks and physical relayout (w13_c04_steps)	inferred	active
 rust/crates/columnar/src/float_vector/float_vector_step.rs	w13_c04_steps	verus	keep	r-w1-core	W13-C04: columnar kernel bounds, document shapes, interleaving, float vectors, read checks and physical relayout (w13_c04_steps)	design	active
 rust/crates/columnar/src/float_vectors.rs	column_charge	verus	keep	r-w1-core	The packed float reservation includes dense tags, child offsets and every row boundary	design	active
-rust/crates/columnar/src/float_vectors.rs	value_columns	verus	keep	r-w4-query	A null component takes the declared null leg before any padding leg and advances the same child as its tag	design	active
+rust/crates/columnar/src/float_vectors.rs	value_columns	verus	keep	r-w4-query	A null component takes the declared null leg before padding and the finished null child counts exactly the rows assigned to its tag	design	active
 rust/crates/columnar/src/funded.rs	column_charge	verus	keep	r-w1-core	Blocks, keepers and charges of a column's buffers	design	active
 rust/crates/columnar/src/funded.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	inferred	active
 rust/crates/columnar/src/funded.rs	w9_ffcb_steps	verus	keep	r-w1-core	Pure state-machine steps carved from fold-persisted/{live/state/table,history}, format/{ipc/write,timeseries}, columnar/funded, blob/spaces, and value/list_value (w9_ffcb_steps)	inferred	active

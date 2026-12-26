@@ -79,6 +79,32 @@ impl UnionPlaces {
         UnionPlaces { held }
     }
 
+    /// The finished child length, including the last row of a full leg.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires exists|legs: Seq<int>| #[trigger] self.holds(legs),
+        ensures
+            out is Some <==> leg < self.legs(),
+            out matches Some(rows) ==> forall|legs: Seq<int>| #[trigger] self.holds(legs) ==>
+                rows == rank(legs, leg as int, legs.len() as int),
+    ))]
+    pub(crate) fn leg_rows(&self, leg: usize) -> Option<usize> {
+        if leg < self.held.len() {
+            let rows = self.held[leg];
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let tags = choose|legs: Seq<int>| #[trigger] self.holds(legs);
+                assert(rows == rank(tags, leg as int, tags.len() as int));
+                assert forall|legs: Seq<int>| #[trigger] self.holds(legs) implies
+                    rows as usize == rank(legs, leg as int, legs.len() as int) by {
+                    assert(self.held@[leg as int] == rank(legs, leg as int, legs.len() as int));
+                }
+            }
+            Some(rows as usize)
+        } else {
+            None
+        }
+    }
+
     /// Places the next row in `leg`: its offset there. `None` for a leg the union lacks, and for one that holds as many
     /// rows as its offsets can name.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -140,6 +166,9 @@ mod tests {
         assert_eq!(places.place(0), None);
         assert_eq!(places.place(2), None);
         assert_eq!(places.place(1), Some(0));
+        assert_eq!(places.leg_rows(0), Some(i32::MAX as usize));
+        assert_eq!(places.leg_rows(1), Some(1));
+        assert_eq!(places.leg_rows(2), None);
         assert_eq!(places.held, [i32::MAX, 1]);
     }
 

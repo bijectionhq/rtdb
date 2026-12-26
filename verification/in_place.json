@@ -22998,6 +22998,7 @@
         "rtdb_columnar::union_legs::record_leg": "rust/crates/columnar/src/union_legs.rs",
         "rtdb_columnar::union_legs::repacked_cell": "rust/crates/columnar/src/union_legs.rs",
         "rtdb_columnar::union_legs::writing_leg": "rust/crates/columnar/src/union_legs.rs",
+        "rtdb_columnar::union_places::UnionPlaces::leg_rows": "rust/crates/columnar/src/union_places.rs",
         "rtdb_columnar::union_places::UnionPlaces::new": "rust/crates/columnar/src/union_places.rs",
         "rtdb_columnar::union_places::UnionPlaces::place": "rust/crates/columnar/src/union_places.rs",
         "rtdb_columnar::union_places::float_null": "rust/crates/columnar/src/union_places.rs",
@@ -23426,6 +23427,12 @@
           "file": "rust/crates/columnar/src/union_places.rs",
           "find": "Some(id) => FloatNull::Leg(id)",
           "replace": "Some(id) => FloatNull::Pad32"
+        },
+        "null_child_is_always_empty": {
+          "function": "rtdb_columnar::union_places::UnionPlaces::leg_rows",
+          "file": "rust/crates/columnar/src/union_places.rs",
+          "find": "Some(rows as usize)",
+          "replace": "Some(0usize)"
         },
         "premature_offset_refusal": {
           "function": "rtdb_columnar::union_places::offset_room",

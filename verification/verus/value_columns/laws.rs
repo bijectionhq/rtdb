@@ -14,6 +14,22 @@ fn null_leg_precedes_float_padding(id: i8) {
     assert(first is Leg && first == second);
 }
 
+/// A leg's final size is the number of its tags, including a leg without a value buffer.
+fn finished_leg_counts_its_tags<V>(
+    places: &UnionPlaces, leg: usize, Ghost(tags): Ghost<Seq<int>>, Ghost(values): Ghost<Seq<V>>,
+) -> (out: Option<usize>)
+    requires places.holds(tags), tags.len() == values.len(),
+    ensures
+        out is Some <==> leg < places.legs(),
+        out matches Some(rows) ==> rows == child(tags, values, leg as int, tags.len() as int).len(),
+{
+    proof {
+        assert(exists|prior: Seq<int>| #[trigger] places.holds(prior)) by { assert(places.holds(tags)); }
+        a_child_is_as_long_as_its_rank(tags, values, leg as int, tags.len() as int);
+    }
+    places.leg_rows(leg)
+}
+
 /// The cells a union's writer handed `leg` from the first `count` rows, in order.
 pub open spec fn child<V>(legs: Seq<int>, values: Seq<V>, leg: int, count: int) -> Seq<V>
     decreases count,

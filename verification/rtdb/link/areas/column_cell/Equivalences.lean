@@ -73,6 +73,14 @@ theorem link_offset_room_spec (used : Int) :
   unfold offset_room_spec denseRoom
   omega
 
+theorem finished_leg_has_room {V : Type} (takes : V → Bool) (vs : List V) :
+    offset_room_spec (offset takes vs vs.length) ↔ (vs.filter takes).length < 2147483647 := by
+  rw [link_offset_room_spec, finished_child_size]
+  unfold denseRoom
+  omega
+
+#print axioms finished_leg_has_room
+
 theorem dense_leg_finds_its_slot {V : Type} {takes : V → Bool} {vs : List V} {i : Nat} {v : V}
     (room : offset_room_spec (offset takes vs i)) (atRow : vs[i]? = some v) (mine : takes v = true) :
     offset takes vs i < 2147483647 ∧ (vs.filter takes)[offset takes vs i]? = some v := by

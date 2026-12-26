@@ -2,6 +2,17 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/columnar/src/float_vectors.rs"
+      ],
+      "require": {
+        "float padding uses the first leg only in the absence of a null tag": "null: float_null\\(id\\(&DataType::Null\\), padding_id == f32_id\\),",
+        "a float row emits its own tag and advances only that leg": "let tag = children\\.append\\(component\\?\\);\\s+tags\\.push\\(tag\\);\\s+offsets\\.push\\(places\\.place\\(tag as usize\\)",
+        "the null child is as long as the rows assigned to its tag": "DataType::Null => Arc::new\\(NullArray::new\\(places\\.leg_rows\\(id as usize\\)\\.ok_or_else\\(layout_error\\)\\?\\)\\)",
+        "a padded float advances its matching builder": "FloatNull::Pad32 => \\{\\s+f32s\\.append_null\\(\\);\\s+\\*f32_id\\s+\\}\\s+FloatNull::Pad64 => \\{\\s+f64s\\.append_null\\(\\);\\s+\\*f64_id"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/columnar/src/frame_digest.rs"
       ],
       "require": {

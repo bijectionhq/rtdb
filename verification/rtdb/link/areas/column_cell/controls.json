@@ -42,6 +42,12 @@
     "theorem": "link_preserves_metadata"
   },
   {
+    "name": "a_finished_leg_counts_every_row",
+    "find": "offset_room_spec (offset takes vs vs.length) ↔ (vs.filter takes).length",
+    "replace": "offset_room_spec (offset takes vs vs.length) ↔ vs.length",
+    "theorem": "finished_leg_has_room"
+  },
+  {
     "name": "a_full_dense_child_accepts_another_offset",
     "file": "rust/crates/columnar/src/union_places.rs",
     "find": "used < 2147483647",

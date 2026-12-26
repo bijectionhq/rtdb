@@ -1214,6 +1214,14 @@ class StorageShellTests(ShellCase):
 
     def test_a_column_keeps_its_layout_its_rows_and_its_id(self):
         for law, original, mutant in (
+            ("float padding uses the first leg only in the absence of a null tag",
+             "float_null(id(&DataType::Null), padding_id == f32_id)", "float_null(None, padding_id == f32_id)"),
+            ("a float row emits its own tag and advances only that leg",
+             "places.place(tag as usize)", "places.place(padding_id as usize)"),
+            ("the null child is as long as the rows assigned to its tag",
+             "places.leg_rows(id as usize)", "places.leg_rows(0)"),
+            ("a padded float advances its matching builder",
+             "f64s.append_null();", "f32s.append_null();"),
             ("the frame feeds every supplied part to one digest in order",
              "for part in parts { digest.update(part); }", "for part in parts.into_iter().skip(1) { digest.update(part); }"),
             ("the execution leaf decodes each unsigned scalar at its original width",

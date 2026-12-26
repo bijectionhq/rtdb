@@ -19,6 +19,8 @@
     "proof::run_ends::RunEnds::row": "rust/crates/columnar/src/run_ends.rs",
     "proof::run_ends::RunEnds::ends": "rust/crates/columnar/src/run_ends.rs",
     "proof::union_places::UnionPlaces::new": "rust/crates/columnar/src/union_places.rs",
+    "proof::union_places::UnionPlaces::leg_rows": "rust/crates/columnar/src/union_places.rs",
+    "proof::laws::finished_leg_counts_its_tags": "verification/verus/value_columns/laws.rs",
     "proof::union_places::float_null": "rust/crates/columnar/src/union_places.rs",
     "proof::union_places::offset_room": "rust/crates/columnar/src/union_places.rs",
     "proof::laws::null_leg_precedes_float_padding": "verification/verus/value_columns/laws.rs",
@@ -28,6 +30,16 @@
     "proof::laws::the_ends_written_separate_the_runs": "verification/verus/value_columns/laws.rs"
   },
   "controls": {
+    "null_child_is_always_empty": {
+      "defect": "The finished child has no rows even after taking a tag.",
+      "mutate": [{"file": "rust/crates/columnar/src/union_places.rs", "find": "Some(rows as usize)", "replace": "Some(0usize)"}],
+      "expect": [{"file": "rust/crates/columnar/src/union_places.rs", "function": "leg_rows", "category": "postcondition not satisfied"}]
+    },
+    "finish_the_first_leg": {
+      "defect": "Every child takes the first tag's length.",
+      "mutate": [{"file": "verification/verus/value_columns/laws.rs", "find": "places.leg_rows(leg)", "replace": "places.leg_rows(0)"}],
+      "expect": [{"file": "verification/verus/value_columns/laws.rs", "function": "finished_leg_counts_its_tags", "category": "postcondition not satisfied"}]
+    },
     "discard_null_tag": {
       "defect": "A real null routes to the padding leg, losing the declared null tag.",
       "mutate": [{"file": "rust/crates/columnar/src/union_places.rs", "find": "Some(id) => FloatNull::Leg(id)", "replace": "Some(id) => FloatNull::Pad32"}],

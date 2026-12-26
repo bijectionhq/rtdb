@@ -135,61 +135,106 @@ pub fn pack_float_vectors(
     Ok(Some(PackedFloatColumn { array, field, logical, reservation }))
 }
 
+struct FloatChildren {
+    singles: (i8, Float32Builder),
+    doubles: (i8, Float64Builder),
+    null: FloatNull,
+}
+
+impl FloatChildren {
+    fn append(&mut self, component: FloatComponent) -> i8 {
+        let (f32_id, f32s) = &mut self.singles;
+        let (f64_id, f64s) = &mut self.doubles;
+        match component {
+            FloatComponent::F32(value) => {
+                f32s.append_value(value);
+                *f32_id
+            }
+            FloatComponent::F64(value) => {
+                f64s.append_value(value);
+                *f64_id
+            }
+            FloatComponent::Null => match self.null {
+                FloatNull::Leg(null_id) => null_id,
+                // A null fixed-size row still occupies child slots in the first union leg.
+                FloatNull::Pad32 => {
+                    f32s.append_null();
+                    *f32_id
+                }
+                FloatNull::Pad64 => {
+                    f64s.append_null();
+                    *f64_id
+                }
+            },
+        }
+    }
+
+    fn finish(mut self, fields: &UnionFields, places: &crate::UnionPlaces) -> Result<Vec<ArrayRef>> {
+        fields.iter().map(|(id, field)| -> Result<ArrayRef> {
+            Ok(match field.data_type() {
+                DataType::Float32 => Arc::new(self.singles.1.finish()),
+                DataType::Float64 => Arc::new(self.doubles.1.finish()),
+                DataType::Null => Arc::new(NullArray::new(places.leg_rows(id as usize).ok_or_else(layout_error)?)),
+                _ => return Err(layout_error()),
+            })
+        }).collect()
+    }
+}
+
 fn dense_child(
     fields: &UnionFields, components: impl Iterator<Item = Result<FloatComponent>>, count: usize,
 ) -> Result<ArrayRef> {
     let id = |ty: &DataType| fields.iter().find_map(|(id, field)| (field.data_type() == ty).then_some(id));
     let f32_id = id(&DataType::Float32).ok_or_else(layout_error)?;
     let f64_id = id(&DataType::Float64).ok_or_else(layout_error)?;
-    let null_id = id(&DataType::Null);
     let padding_id = fields.iter().next().ok_or_else(layout_error)?.0;
-    let null = float_null(null_id, padding_id == f32_id);
-    let mut f32s = Float32Builder::with_capacity(count);
-    let mut f64s = Float64Builder::with_capacity(count);
-    let mut nulls = 0;
+    let mut children = FloatChildren {
+        singles: (f32_id, Float32Builder::with_capacity(count)),
+        doubles: (f64_id, Float64Builder::with_capacity(count)),
+        null: float_null(id(&DataType::Null), padding_id == f32_id),
+    };
     let mut places = crate::UnionPlaces::new(crate::parts::id_count(fields));
     let mut tags = Vec::with_capacity(count);
     let mut offsets = Vec::with_capacity(count);
     for component in components {
-        let tag = match component? {
-            FloatComponent::F32(value) => {
-                f32s.append_value(value);
-                f32_id
-            }
-            FloatComponent::F64(value) => {
-                f64s.append_value(value);
-                f64_id
-            }
-            FloatComponent::Null => match null {
-                FloatNull::Leg(null_id) => {
-                    nulls += 1;
-                    null_id
-                }
-                // A null fixed-size row still occupies child slots in the first union leg.
-                FloatNull::Pad32 => {
-                    f32s.append_null();
-                    f32_id
-                }
-                FloatNull::Pad64 => {
-                    f64s.append_null();
-                    f64_id
-                }
-            },
-        };
+        let tag = children.append(component?);
         tags.push(tag);
         offsets.push(places.place(tag as usize).ok_or_else(|| Anomaly::from_code(crate::errors::UNION_OFFSET_OVERFLOW, "Union child exceeds i32 offsets"))?);
     }
-    let children = fields.iter().map(|(_, field)| -> Result<ArrayRef> {
-        Ok(match field.data_type() {
-            DataType::Float32 => Arc::new(f32s.finish()),
-            DataType::Float64 => Arc::new(f64s.finish()),
-            DataType::Null => Arc::new(NullArray::new(nulls)),
-            _ => return Err(layout_error()),
-        })
-    }).collect::<Result<Vec<_>>>()?;
+    let children = children.finish(fields, &places)?;
     Ok(Arc::new(UnionArray::try_new(fields.clone(), tags.into(), Some(offsets.into()), children).map_err(arrow_error)?))
 }
 
 fn arrow_error(error: arrow_schema::ArrowError) -> Anomaly {
     Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arrow_schema::Field;
+
+    #[test]
+    fn sparse_tags_count_nulls_and_float_padding_in_their_own_children() {
+        use FloatComponent::{F32, F64, Null};
+        for explicit in [false, true] {
+            let mut ids = vec![19, 5];
+            let mut fields = vec![Field::new("f64", DataType::Float64, true), Field::new("f32", DataType::Float32, true)];
+            if explicit {
+                ids.push(9);
+                fields.push(Field::new("null", DataType::Null, true));
+            }
+            let fields = UnionFields::try_new(ids, fields).unwrap();
+            let components = [Null, F32(1.0), F64(2.0), Null];
+            let child = dense_child(&fields, components.into_iter().map(Ok), components.len()).unwrap();
+            let union = child.as_any().downcast_ref::<UnionArray>().unwrap();
+            assert_eq!(union.child(5).len(), 1);
+            assert_eq!(union.child(19).len(), if explicit { 1 } else { 3 });
+            let null_tag = if explicit { 9 } else { 19 };
+            assert_eq!(union.type_id(0), null_tag);
+            assert_eq!(union.type_id(3), null_tag);
+            assert_eq!(union.value_offset(3), if explicit { 1 } else { 2 });
+            if explicit { assert_eq!(union.child(9).len(), 2); }
+        }
+    }
 }

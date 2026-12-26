@@ -7739,7 +7739,10 @@ rust/crates/columnar/src/float_vector.rs	value_component	shell	Arrow vector conv
 rust/crates/columnar/src/float_vector.rs	vector_components	shell	Arrow vector conversion and builder dispatch around float_vector_step
 rust/crates/columnar/src/float_vector.rs	vector_masks	shell	Arrow vector conversion and builder dispatch around float_vector_step
 rust/crates/columnar/src/float_vector.rs	vector_width	shell	Arrow vector conversion and builder dispatch around float_vector_step
+rust/crates/columnar/src/float_vectors.rs	append	shell	Appends a float or first-leg padding to the builder paired with its tag, passing through the explicit null tag chosen by float_null.
 rust/crates/columnar/src/float_vectors.rs	arrow_error	shell	translates the Arrow error into the typed invalid Arrow anomaly
+rust/crates/columnar/src/float_vectors.rs	dense_child	shell	Supplies Arrow tags to float_null, passes each appended tag to UnionPlaces and uses the resulting offsets to assemble the dense array.
+rust/crates/columnar/src/float_vectors.rs	finish	shell	Finishes the float builders in field order and sizes the null child with UnionPlaces::leg_rows for that field's tag.
 rust/crates/columnar/src/frame_digest.rs	frame_digest	shell	Feeds each borrowed frame part to sha2 in iteration order and returns the fixed-size digest.
 rust/crates/columnar/src/funded.rs	admit_raw	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	admit_relayout	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks

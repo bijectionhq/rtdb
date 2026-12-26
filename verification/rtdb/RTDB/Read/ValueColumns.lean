@@ -259,6 +259,10 @@ theorem field_reads {F G : Type} (c : Column F G C) (fits : F → Prop) (norm : 
 /-- How many rows before `i` take the leg: a row's offset in it. Verus `UnionPlaces::place` computes it. -/
 def offset (takes : V → Bool) (vs : List V) (i : Nat) : Nat := ((vs.take i).filter takes).length
 
+theorem finished_child_size (takes : V → Bool) (vs : List V) :
+    offset takes vs vs.length = (vs.filter takes).length := by
+  simp [offset]
+
 /-- The next child count must still fit a signed 32-bit offset. -/
 def denseRoom (used : Int) : Prop := used + 1 ≤ 2147483647
 
