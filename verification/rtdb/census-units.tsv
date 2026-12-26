@@ -17,7 +17,7 @@ rust/crates/cell-membership	kernel	390	31	3	34	0	60	11	115	107	29	26.77	34	13.39
 rust/crates/cell-records	kernel+out-of-scope	2066	373	24	141	0	65	11	800	432	220	38.05	393	27.79	0
 rust/crates/cli	kernel	77	8	0	1	0	0	5	47	12	4	14.75	8	13.11	0
 rust/crates/codec-derive	kernel	35	10	0	0	0	5	0	15	3	2	33.33	10	33.33	0
-rust/crates/columnar	kernel	2380	502	26	108	0	51	2	1273	362	56	32.42	527	26.86	0
+rust/crates/columnar	kernel	2395	511	28	110	0	46	2	1279	363	56	32.84	538	27.23	0
 rust/crates/conformance	not-shipped	220	0	0	14	0	184	0	0	8	14	7.07	0	0.00	0
 rust/crates/cow-tree	kernel	123	20	2	7	0	0	0	60	23	11	32.58	22	24.72	0
 rust/crates/crypto	kernel+out-of-scope	230	68	0	16	0	3	0	56	81	6	58.74	68	47.55	3
@@ -83,8 +83,8 @@ rust/crates/text	kernel	274	86	0	11	0	23	0	90	53	11	46.19	86	40.95	0
 rust/crates/text-epochs	kernel	237	21	0	22	0	15	1	133	36	9	22.40	21	10.94	0
 rust/crates/trust	kernel	710	127	13	98	0	6	3	261	155	47	46.85	140	27.56	0
 rust/crates/tx	kernel	4681	880	140	283	0	257	1	1719	1196	205	39.73	1005	30.64	0
-rust/crates/typed	kernel	7907	1954	220	569	0	293	5	3039	1252	575	45.12	2168	35.66	0
-rust/crates/typed-memory	kernel	2010	243	30	86	0	146	2	793	635	75	27.62	273	21.00	2
+rust/crates/typed	kernel	7993	2022	220	571	0	253	5	3093	1253	576	45.64	2236	36.28	0
+rust/crates/typed-memory	kernel	2080	285	30	87	0	102	2	861	635	78	29.41	315	23.04	2
 rust/crates/unit-store	kernel	1312	166	7	93	0	122	0	451	393	80	31.70	167	19.90	0
 rust/crates/value	kernel	3254	1017	146	268	0	299	0	813	518	193	56.27	1161	45.65	14
 rust/crates/wire	kernel	213	68	3	1	0	0	0	63	54	24	53.33	64	47.41	0

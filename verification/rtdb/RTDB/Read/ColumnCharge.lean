@@ -79,6 +79,16 @@ theorem retaining_fits_iff (visible backing : Nat) :
   · rintro paid ⟨index, inside, outside⟩
     exact (Nat.not_lt_of_ge outside) (paid index inside)
 
+/-- A source advances with the place in the run.
+Merged null spans share a slot and always read its placeholder row. -/
+def spanRow (source : Option Nat) (place : Nat) : Nat :=
+  (source.map (· + place)).getD 0
+
+theorem span_row_in_source {first count place : Nat} (inside : place < count) :
+    first ≤ spanRow (some first) place ∧ spanRow (some first) place < first + count := by
+  change first ≤ first + place ∧ first + place < first + count
+  omega
+
 /-- Each source needs a slot and each maximal run of null spans needs one slot. -/
 def needsSlot (afterNull isNull : Bool) : Prop :=
   isNull = false ∨ (isNull = true ∧ afterNull = false)

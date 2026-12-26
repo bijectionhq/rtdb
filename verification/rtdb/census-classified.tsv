@@ -37331,7 +37331,6 @@ rust/crates/codec-derive/src/lib.rs	commit	shell	template of a derived writer, i
 rust/crates/codec-derive/src/lib.rs	restore	shell	template of a derived reader, in the text of quote!; Verus area canonical_codec proves its expansions
 rust/crates/codec-derive/src/lib.rs	variant_tags	shell	variant_tag of the verified derive_step decides; words its refusals
 rust/crates/columnar/src/spans.rs	append_span	shell	applies starts_span_run to the row runs and retains a source per new run
-rust/crates/columnar/src/spans.rs	contains	shell	asks covered whether this run has a source through the requested end
 rust/crates/columnar/src/spans.rs	iter	shell	walks runs selected by visits_run and maps their offsets through source_row
 rust/crates/columnar/src/spans.rs	lend_column_spans	shell	reserves the measured span charges and assembles the expanded nullable selection
 rust/crates/columnar/src/spans.rs	span_layout	shell	checks Arrow layout equality and counts the source vectors and distinct null runs

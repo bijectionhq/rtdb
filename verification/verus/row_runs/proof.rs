@@ -9,6 +9,11 @@ pub mod algebra { pub use crate::algebra_cut as cut; }
 #[path = "../../../rust/crates/columnar/src/row_runs.rs"]
 mod row_runs;
 
+#[path = "../../../rust/crates/columnar/src/spans_step.rs"]
+mod spans_step;
+#[path = "../../../rust/crates/columnar/src/spans/access.rs"]
+mod access;
+
 mod laws;
 
 fn main() {}

@@ -79,6 +79,15 @@ theorem link_compact_backing (visible backing : Nat) :
   · rintro ⟨i, hi, h⟩
     omega
 
+theorem link_span_row_spec (source : Option Nat) (place : Nat) :
+    span_row_spec source place = spanRow source place := by
+  cases source <;> simp [span_row_spec, spanRow, Nat.add_comm]
+
+theorem span_row_before_end {first count place : Nat} (inside : place < count) :
+    span_row_spec (some first) place < first + count := by
+  rw [link_span_row_spec]
+  exact (span_row_in_source (first := first) inside).2
+
 theorem link_starts_span_run (afterNull isNull : Bool) :
     starts_span_run afterNull isNull ↔ needsSlot afterNull isNull := by
   cases afterNull <;> cases isNull <;> simp [starts_span_run, needsSlot]
@@ -98,6 +107,8 @@ theorem borrowed_slice_funded {bytes reserved start width : Nat}
 #print axioms link_new_backing
 #print axioms link_compact_backing
 #print axioms link_starts_span_run
+#print axioms link_span_row_spec
+#print axioms span_row_before_end
 #print axioms borrowed_slice_funded
 
 end RTDB.Link.column_charge

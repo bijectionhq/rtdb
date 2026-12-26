@@ -9,6 +9,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::spans_step::source_row": "rust/crates/columnar/src/spans_step.rs",
+    "proof::spans_step::covered": "rust/crates/columnar/src/spans_step.rs",
+    "proof::access::span_position": "rust/crates/columnar/src/spans/access.rs",
+    "proof::access::source_reaches": "rust/crates/columnar/src/spans/access.rs",
     "proof::row_runs::RowRuns::new": "rust/crates/columnar/src/row_runs.rs",
     "proof::row_runs::RowRuns::count": "rust/crates/columnar/src/row_runs.rs",
     "proof::row_runs::RowRuns::rows": "rust/crates/columnar/src/row_runs.rs",
@@ -29,6 +33,16 @@
     "proof::laws::an_added_run_moves_no_row": "verification/verus/row_runs/laws.rs"
   },
   "controls": {
+    "span_read_loses_place": {
+      "defect": "The random read always uses place zero within the selected run.",
+      "mutate": [{"file": "rust/crates/columnar/src/spans/access.rs", "find": "(run, source_row(source, place))", "replace": "(run, source_row(source, 0))"}],
+      "expect": [{"file": "rust/crates/columnar/src/spans/access.rs", "function": "span_position", "category": "postcondition not satisfied"}]
+    },
+    "span_lends_null_slot": {
+      "defect": "A null slot can lend a slice of a source it lacks.",
+      "mutate": [{"file": "rust/crates/columnar/src/spans/access.rs", "find": "covered(runs.reaches(run, end), *runs.item(run))", "replace": "runs.reaches(run, end)"}],
+      "expect": [{"file": "rust/crates/columnar/src/spans/access.rs", "function": "source_reaches", "category": "postcondition not satisfied"}]
+    },
     "a_row_is_placed_by_its_run_alone": {
       "defect": "A row is read at its place in the page and not at its place in the run.",
       "mutate": [

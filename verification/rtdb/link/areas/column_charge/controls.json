@@ -1,5 +1,12 @@
 [
   {
+    "name": "span_ignores_source_start",
+    "file": "rust/crates/columnar/src/spans_step.rs",
+    "find": "Some(first) => place + (first as nat)",
+    "replace": "Some(first) => place",
+    "theorem": "link_span_row_spec"
+  },
+  {
     "name": "charge_only_one_logical_type",
     "file": "rust/crates/columnar/src/batch_step.rs",
     "find": "spans + (pages * (slot + logical) + 1024)",

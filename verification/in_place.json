@@ -19388,6 +19388,8 @@
         "rtdb_columnar::values_step::scalar_arrow_is_nullable": "rust/crates/columnar/src/values_step.rs",
         "rtdb_columnar::values_step::union_non_null_leg_count_valid": "rust/crates/columnar/src/values_step.rs",
         "rtdb_columnar::values_step::union_struct_count_valid": "rust/crates/columnar/src/values_step.rs",
+        "rtdb_columnar::spans::access::source_reaches": "rust/crates/columnar/src/spans/access.rs",
+        "rtdb_columnar::spans::access::span_position": "rust/crates/columnar/src/spans/access.rs",
         "rtdb_columnar::spans::spans_step::arrow_fits": "rust/crates/columnar/src/spans_step.rs",
         "rtdb_columnar::spans::spans_step::compatible_layout": "rust/crates/columnar/src/spans_step.rs",
         "rtdb_columnar::spans::spans_step::covered": "rust/crates/columnar/src/spans_step.rs",
@@ -21905,6 +21907,18 @@
           "find": "    } else if count == 1 {\n        SoleOwnerKind::Sole",
           "replace": "    } else if count == 1 {\n        SoleOwnerKind::Multiple",
           "defect": "Classifies sole owner as Multiple."
+        },
+        "span_lends_null_slot": {
+          "function": "rtdb_columnar::spans::access::source_reaches",
+          "file": "rust/crates/columnar/src/spans/access.rs",
+          "find": "covered(runs.reaches(run, end), *runs.item(run))",
+          "replace": "runs.reaches(run, end)"
+        },
+        "span_read_loses_place": {
+          "function": "rtdb_columnar::spans::access::span_position",
+          "file": "rust/crates/columnar/src/spans/access.rs",
+          "find": "(run, source_row(source, place))",
+          "replace": "(run, source_row(source, 0))"
         },
         "w24_c11_spans_arrow_fits": {
           "function": "rtdb_columnar::spans::spans_step::arrow_fits",

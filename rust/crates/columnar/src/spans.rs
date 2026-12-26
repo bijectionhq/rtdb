@@ -15,6 +15,9 @@ use crate::{BatchWork, invalid, size_error};
 mod spans_step;
 use spans_step as step;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod access;
+
 #[derive(Clone)]
 pub enum ColumnSpan<'a> {
     Null(usize),
@@ -33,13 +36,11 @@ impl NullableSpans {
     }
 
     pub(super) fn position(&self, row: usize) -> (usize, usize) {
-        let (run, place) = self.runs.place(row);
-        (run, step::source_row(*self.runs.item(run), place))
+        access::span_position(&self.runs, row)
     }
 
     pub(super) fn contains(&self, run: usize, end: usize) -> bool {
-        if run >= self.runs.count() { return false; }
-        step::covered(self.runs.reaches(run, end), *self.runs.item(run))
+        access::source_reaches(&self.runs, run, end)
     }
 
     pub(super) fn iter(&self, rows: Range<usize>) -> impl Iterator<Item = (usize, usize)> + '_ {

@@ -8,6 +8,14 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: column_charge = RTDB.Read.ColumnCharge.spanRow
+pub(super) open spec fn span_row_spec(source: Option<usize>, place: nat) -> nat {
+    match source {
+        Some(first) => place + (first as nat),
+        None => 0,
+    }
+}
+
 pub(super) open spec fn offset(source: Option<usize>, place: int) -> int {
     match source { None => 0, Some(first) => first + place }
 }
@@ -19,7 +27,7 @@ pub(super) open spec fn inside(reaches: bool, source: Option<usize>) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires offset(source, place) <= usize::MAX,
-    ensures out == offset(source, place),
+    ensures out == offset(source, place), out == span_row_spec(source, place as nat),
 ))]
 pub(super) fn source_row(source: Option<usize>, place: usize) -> usize {
     match source {
