@@ -52,4 +52,42 @@ theorem claim_has_one_witness {D : Type} (declarations : List D) (ownClaim : Boo
         sameName d = true ∧ generation d = claimed := by
   simp [List.any_eq_true, declaredClaim, and_assoc]
 
+/-- Every materialized selection position must fit in the 4096-entry point budget. -/
+def pointsFit (count : Nat) : Prop := ∀ atIndex < count, atIndex < 4096
+
+theorem points_fit_iff (count : Nat) : pointsFit count ↔ count ≤ 4096 := by
+  constructor
+  · intro h
+    have excluded := h 4096
+    omega
+  · intro h i hi
+    omega
+
+def selectionFits (prior incoming : Nat) : Prop := pointsFit (prior + incoming)
+
+def expansionFits (ids places : Nat) : Prop := pointsFit (ids * places)
+
+def disjunctionFits (rows : Nat) : Prop := 0 < rows ∧ pointsFit rows
+
+theorem selection_append (prior incoming : List Key) :
+    selectionFits prior.length incoming.length ↔ pointsFit (prior ++ incoming).length := by
+  simp [selectionFits]
+
+/-- Every place contributes one candidate per ID before duplicate elimination. -/
+theorem expansion_exact {Place : Type} (ids : List Key) (places : List Place) :
+    expansionFits ids.length places.length ↔
+      pointsFit (ids.flatMap fun key => places.map fun place => (key, place)).length := by
+  have count : (ids.flatMap fun key => places.map fun place => (key, place)).length =
+      ids.length * places.length := by
+    induction ids with
+    | nil => simp
+    | cons key rest ih =>
+      rw [List.flatMap_cons, List.length_append, List.length_map, ih, List.length_cons,
+        Nat.succ_mul, Nat.add_comm]
+  simp only [expansionFits, count]
+
+theorem disjunction_nonempty (rows : List Key) :
+    disjunctionFits rows.length ↔ rows ≠ [] ∧ pointsFit rows.length := by
+  cases rows <;> simp [disjunctionFits]
+
 end RTDB.Query.ReadAdmission

@@ -16,6 +16,21 @@ theorem link_declared_claim (own table kind name : Bool) (declared claimed : Nat
       RTDB.Query.ReadAdmission.declaredClaim own table kind name declared claimed = true := by
   simp [declared_claim, RTDB.Query.ReadAdmission.declaredClaim, and_assoc]
 
+theorem link_selection_fits (prior incoming : Nat) :
+    selection_fits prior incoming ↔ RTDB.Query.ReadAdmission.selectionFits prior incoming := by
+  simp only [selection_fits, RTDB.Query.ReadAdmission.selectionFits, RTDB.Query.ReadAdmission.points_fit_iff]
+
+theorem link_expansion_fits (ids places : Nat) :
+    expansion_fits ids places ↔ RTDB.Query.ReadAdmission.expansionFits ids places := by
+  simp only [expansion_fits, RTDB.Query.ReadAdmission.expansionFits, RTDB.Query.ReadAdmission.points_fit_iff]
+
+theorem link_disjunction_fits (rows : Nat) :
+    disjunction_fits rows ↔ RTDB.Query.ReadAdmission.disjunctionFits rows := by
+  simp only [disjunction_fits, RTDB.Query.ReadAdmission.disjunctionFits, RTDB.Query.ReadAdmission.points_fit_iff]
+
+#print axioms link_selection_fits
+#print axioms link_expansion_fits
+#print axioms link_disjunction_fits
 #print axioms link_declared_claim
 #print axioms link_reads_ended
 #print axioms link_standing_claim

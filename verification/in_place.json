@@ -53759,6 +53759,7 @@
       },
       "required": {
         "rtdb_plan::access_step::claim_order": "rust/crates/plan/src/access_step.rs",
+        "rtdb_plan::access_step::claim_scope": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::coverage": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::declared_claim": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::disjunction_fits": "rust/crates/plan/src/access_step.rs",
@@ -54415,6 +54416,12 @@
           "file": "rust/crates/plan/src/number_bound.rs",
           "find": "if tested != numbered || keys == 0",
           "replace": "if keys == 0"
+        },
+        "plan_access_claim_foreign_table": {
+          "function": "rtdb_plan::access_step::claim_scope",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "if !same_database { return ClaimScope::ForeignDatabase; }",
+          "replace": "if !same_database && rows.is_some() { return ClaimScope::ForeignDatabase; }"
         },
         "plan_access_coverage": {
           "function": "rtdb_plan::access_step::coverage",

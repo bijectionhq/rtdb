@@ -10,7 +10,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::access_step::{self, Coverage, IdentityRead, IdentityTag, UuidCell};
+use crate::access_step::{self, ClaimScope, Coverage, IdentityRead, IdentityTag, UuidCell};
 use crate::{Expr, PlaceDemand, QualifiedTable, Relation, RelationNode, Scan, TableSource, TemporalFilter, SystemCatalog};
 
 /// The bound parameter cells relevant to point access and routing.
@@ -196,21 +196,18 @@ impl ScanKeys {
     pub fn claim_footprint(&self, database: &str, at_cut: bool) -> ClaimFootprint {
         let mut regions = Vec::new();
         for (name, keys) in &self.stored {
-            if name.database != database {
-                return ClaimFootprint::default();
-            }
-            match keys {
-                TableKeys::Rows { iids, .. } => {
-                    let standing = access_step::standing_claim(at_cut, self.ended.contains(name));
-                    regions.extend(iids.iter().map(|&iid| ClaimRegion::Row {
-                        table: name.table.clone(),
-                        iid,
-                        standing,
-                    }))
-                }
-                TableKeys::Places(_) | TableKeys::Unbounded => {
-                    regions.push(ClaimRegion::Table(name.table.clone()))
-                }
+            let rows = match keys {
+                TableKeys::Rows { iids, .. } => Some(iids),
+                TableKeys::Places(_) | TableKeys::Unbounded => None,
+            };
+            match access_step::claim_scope(name.database == database, rows, at_cut, self.ended.contains(name)) {
+                ClaimScope::ForeignDatabase => return ClaimFootprint::default(),
+                ClaimScope::Table => regions.push(ClaimRegion::Table(name.table.clone())),
+                ClaimScope::Rows { keys, standing } => regions.extend(keys.iter().map(|&iid| ClaimRegion::Row {
+                    table: name.table.clone(),
+                    iid,
+                    standing,
+                })),
             }
         }
         ClaimFootprint::from_regions(regions)
@@ -515,6 +512,23 @@ mod tests {
         id::TableRef,
         logical::{LogicalType, ScalarType},
     };
+
+    #[test]
+    fn a_foreign_scan_invalidates_the_whole_footprint_even_after_local_rows() {
+        let local = QualifiedTable { database: "a".into(), table: TableRef::new("public", "docs") };
+        let foreign = QualifiedTable { database: "z".into(), table: local.table.clone() };
+        let mut keys = ScanKeys::default();
+        keys.stored.insert(local.clone(), TableKeys::Rows {
+            iids: BTreeSet::from([Iid::MAX]), places: BTreeSet::from([Place::Home]),
+        });
+        assert_eq!(keys.claim_footprint("a", true), ClaimFootprint::from_regions([
+            ClaimRegion::Row { table: local.table.clone(), iid: Iid::MAX, standing: true },
+        ]));
+        keys.stored.insert(foreign, TableKeys::Unbounded);
+        assert_eq!(keys.claim_footprint("a", true), ClaimFootprint::default());
+        keys.stored.insert(local, TableKeys::Places(BTreeSet::from([Place::Home])));
+        assert_eq!(keys.claim_footprint("z", true), ClaimFootprint::default());
+    }
 
     #[test]
     fn a_home_catalog_scan_cannot_narrow_an_inventory_scan() {

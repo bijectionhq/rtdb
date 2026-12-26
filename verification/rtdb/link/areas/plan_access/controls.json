@@ -1,5 +1,26 @@
 [
   {
+    "name": "admit_a_batch_that_only_fits_without_the_prior_keys",
+    "file": "rust/crates/plan/src/access_step.rs",
+    "find": "out == ((existing as nat) + (incoming as nat) <= 4096)",
+    "replace": "out == ((incoming as nat) <= 4096)",
+    "theorem": "link_selection_fits"
+  },
+  {
+    "name": "charge_one_place_per_id",
+    "file": "rust/crates/plan/src/access_step.rs",
+    "find": "out == ((ids as nat) * (places as nat) <= 4096)",
+    "replace": "out == ((ids as nat) <= 4096)",
+    "theorem": "link_expansion_fits"
+  },
+  {
+    "name": "rewrite_an_empty_disjunction",
+    "file": "rust/crates/plan/src/access_step.rs",
+    "find": "out == (0 < rows && rows <= 4096)",
+    "replace": "out == (rows <= 4096)",
+    "theorem": "link_disjunction_fits"
+  },
+  {
     "name": "a_foreign_provider_claims_a_declaration",
     "file": "rust/crates/plan/src/access_step.rs",
     "find": "out == (own_claim && same_table && provider_kind && same_name && declared == claimed)",

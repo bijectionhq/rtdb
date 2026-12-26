@@ -1,5 +1,5 @@
 {
-  "summary": "A scan can retain its place restriction after its point budget is exhausted. A standing row claim requires the cut and excludes ended versions. A side-index declaration must match the table, provider kind, name and generation together. Claims compare by cost, kind, name and generation in that order.",
+  "summary": "A scan can retain its place restriction after its point budget is exhausted. A foreign database invalidates the footprint. A standing row claim requires the cut and excludes ended versions. A side-index declaration must match the table, provider kind, name and generation together. Claims compare by cost, kind, name and generation in that order.",
   "caller_sources": [
     "rust/crates/plan/src/access.rs",
     "rust/crates/plan/src/physical.rs",
@@ -12,6 +12,7 @@
   "required_functions": {
     "proof::access_step::scan_path": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::declared_claim": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::claim_scope": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::claim_order": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::coverage": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::expansion_fits": "rust/crates/plan/src/access_step.rs",
@@ -23,6 +24,32 @@
     "proof::access_step::identity_read": "rust/crates/plan/src/access_step.rs"
   },
   "controls": {
+    "plan_claim_foreign_table": {
+      "defect": "A table-only scan from a foreign database is claimed as local.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/access_step.rs",
+        "find": "if !same_database { return ClaimScope::ForeignDatabase; }",
+        "replace": "if !same_database && rows.is_some() { return ClaimScope::ForeignDatabase; }"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/access_step.rs",
+        "function": "claim_scope",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "plan_claim_ended_rows_as_standing": {
+      "defect": "The caller treats ended versions as standing whenever it reads the current cut.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/access_step.rs",
+        "find": "standing: standing_claim(at_cut, ended)",
+        "replace": "standing: at_cut"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/access_step.rs",
+        "function": "claim_scope",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "plan_claim_kind_loses_tie": {
       "defect": "Breaks a cost tie by name before kind.",
       "mutate": [

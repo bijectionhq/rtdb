@@ -52,22 +52,25 @@ pub(crate) fn scan_path(claimed: bool, points: bool) -> ScanPath {
 pub(crate) const SELECTION_LIMIT: usize = 4096;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (existing as int) + incoming <= 4096,
+    out == ((existing as nat) + (incoming as nat) <= 4096),
 ))]
+// lean-link: plan_access = RTDB.Query.ReadAdmission.selectionFits
 pub(crate) fn selection_fits(existing: usize, incoming: usize) -> bool {
     existing.saturating_add(incoming) <= SELECTION_LIMIT
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (ids as int) * places <= 4096,
+    out == ((ids as nat) * (places as nat) <= 4096),
 ))]
+// lean-link: plan_access = RTDB.Query.ReadAdmission.expansionFits
 pub(crate) fn expansion_fits(ids: usize, places: usize) -> bool {
     ids.saturating_mul(places) <= SELECTION_LIMIT
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> 1 <= rows <= 4096,
+    out == (0 < rows && rows <= 4096),
 ))]
+// lean-link: plan_access = RTDB.Query.ReadAdmission.disjunctionFits
 pub(crate) fn disjunction_fits(rows: usize) -> bool {
     rows != 0 && selection_fits(0, rows)
 }
@@ -106,6 +109,28 @@ pub(crate) fn reads_ended(default_time: bool, includes_expired: bool) -> bool {
 // lean-link: plan_access = RTDB.Query.ReadAdmission.standingClaim
 pub(crate) fn standing_claim(at_cut: bool, reads_ended_versions: bool) -> bool {
     at_cut && !reads_ended_versions
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ClaimScope<T> {
+    ForeignDatabase,
+    Table,
+    Rows { keys: T, standing: bool },
+}
+
+/// The footprint has no database field, so a foreign table precludes any precise claim.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is ForeignDatabase <==> !same_database,
+    out is Table <==> (same_database && rows is None),
+    out is Rows <==> (same_database && rows is Some),
+    out matches ClaimScope::Rows { keys, standing } ==> rows == Some(keys) && standing == (at_cut && !ended),
+))]
+pub(crate) fn claim_scope<T>(same_database: bool, rows: Option<T>, at_cut: bool, ended: bool) -> ClaimScope<T> {
+    if !same_database { return ClaimScope::ForeignDatabase; }
+    match rows {
+        None => ClaimScope::Table,
+        Some(keys) => ClaimScope::Rows { keys, standing: standing_claim(at_cut, ended) },
+    }
 }
 
 /// The claim and declaration must both name the provider that proposed the claim.
