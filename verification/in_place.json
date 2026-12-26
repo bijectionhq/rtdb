@@ -72129,6 +72129,7 @@
     },
     "rust/crates/typed-memory": {
       "required": {
+        "rtdb_typed_memory::durable::stored::checked_kind": "rust/crates/typed-memory/src/durable/stored.rs",
         "rtdb_typed_memory::durable::wal::Log::begin_group": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::Log::end_group": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::Log::end_mirror": "rust/crates/typed-memory/src/durable/wal.rs",
@@ -72318,6 +72319,24 @@
         "rtdb_typed_memory::memory::submissions_step::unlabelled_write_admitted": "rust/crates/typed-memory/src/memory/submissions_step.rs"
       },
       "controls": {
+        "journal_control_with_collection": {
+          "function": "rtdb_typed_memory::durable::stored::checked_kind",
+          "file": "rust/crates/typed-memory/src/durable/stored.rs",
+          "find": "if !after.is_empty() || !collection.is_empty() {",
+          "replace": "if !after.is_empty() {"
+        },
+        "journal_register_metadata_refused": {
+          "function": "rtdb_typed_memory::durable::stored::checked_kind",
+          "file": "rust/crates/typed-memory/src/durable/stored.rs",
+          "find": "if !matches!(kind, Some(DecisionKind::Register)) && !host.is_empty() {",
+          "replace": "if !host.is_empty() {"
+        },
+        "journal_witness_without_clock": {
+          "function": "rtdb_typed_memory::durable::stored::checked_kind",
+          "file": "rust/crates/typed-memory/src/durable/stored.rs",
+          "find": "(clock.is_empty() || !body.is_empty())",
+          "replace": "!body.is_empty()"
+        },
         "local_replay_accepts_a_stationary_substitute": {
           "function": "rtdb_typed_memory::durable::wal::stamp_matches",
           "file": "rust/crates/typed-memory/src/durable/wal.rs",

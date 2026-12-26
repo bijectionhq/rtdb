@@ -3,10 +3,12 @@
 use std::io;
 use bincode::Options as _;
 use rtdb_history::history_pin::RaisedFloor;
+use rtdb_value::codec::{image, read_image};
 use rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, lapse::WitnessedLower};
 
 use crate::memory::{DecidedSubmit, MemoryDatabase, MemoryRead, SubmitOrder};
 use super::{Directory, Stamp, invalid, wal::{Ended, Log, Medium, Stop}};
+use super::stored::{DecisionKind, InvalidDecision, checked_kind};
 
 type Collection = RaisedFloor<TimedCut>;
 
@@ -48,30 +50,35 @@ impl<'a> Decision<'a> {
     fn encode(self, clock: &[u8], host: &[u8]) -> io::Result<Vec<u8>> {
         let empty = &[][..];
         let (kind, body, after, collection) = match self {
-            Self::Submit { record, after, collection } => (1u8, record, after, collection),
-            Self::Register(bytes) => (2, bytes, empty, empty),
-            Self::Answers(bytes) => (3, bytes, empty, empty),
-            Self::Firing(bytes) => (4, bytes, empty, empty),
-            Self::Collection(bytes) => (5, bytes, empty, empty),
-            Self::Witness => (6, empty, empty, empty),
+            Self::Submit { record, after, collection } => (DecisionKind::Submit, record, after, collection),
+            Self::Register(bytes) => (DecisionKind::Register, bytes, empty, empty),
+            Self::Answers(bytes) => (DecisionKind::Answers, bytes, empty, empty),
+            Self::Firing(bytes) => (DecisionKind::Firing, bytes, empty, empty),
+            Self::Collection(bytes) => (DecisionKind::Collection, bytes, empty, empty),
+            Self::Witness => (DecisionKind::Witness, empty, empty, empty),
         };
-        bincode::serialize(&(kind, clock, host, body, after, collection)).map_err(io::Error::other)
+        let mut bytes = image(&kind);
+        bincode::serialize_into(&mut bytes, &(clock, host, body, after, collection)).map_err(io::Error::other)?;
+        Ok(bytes)
     }
 
     fn decode(bytes: &'a [u8]) -> io::Result<(Self, &'a [u8], &'a [u8])> {
-        type Parts<'a> = (u8, &'a [u8], &'a [u8], &'a [u8], &'a [u8], &'a [u8]);
-        let (kind, clock, host, body, after, collection): Parts<'a> = bincode::DefaultOptions::new()
-            .with_fixint_encoding().reject_trailing_bytes().deserialize(bytes).map_err(|_| invalid("invalid WAL decision"))?;
-        require!(kind == 1 || (after.is_empty() && collection.is_empty()), "unexpected submit effects");
-        require!(matches!(kind, 1 | 2) || host.is_empty(), "unexpected control metadata");
+        type Parts<'a> = (&'a [u8], &'a [u8], &'a [u8], &'a [u8], &'a [u8]);
+        let (tag, fields) = bytes.split_first_chunk::<1>().ok_or_else(|| invalid("invalid WAL decision"))?;
+        let (clock, host, body, after, collection): Parts<'a> = bincode::DefaultOptions::new()
+            .with_fixint_encoding().reject_trailing_bytes().deserialize(fields).map_err(|_| invalid("invalid WAL decision"))?;
+        let kind = checked_kind(read_image(tag).ok(), clock, host, body, after, collection).map_err(|error| match error {
+            InvalidDecision::SubmitEffects => invalid("unexpected submit effects"),
+            InvalidDecision::ControlMetadata => invalid("unexpected control metadata"),
+            InvalidDecision::UnknownOrEmpty => invalid("unknown or empty WAL decision"),
+        })?;
         let decision = match kind {
-            1 => Self::Submit { record: body, after, collection },
-            2 => Self::Register(body),
-            3 => Self::Answers(body),
-            4 => Self::Firing(body),
-            5 => Self::Collection(body),
-            6 if !clock.is_empty() && body.is_empty() => Self::Witness,
-            _ => return Err(invalid("unknown or empty WAL decision")),
+            DecisionKind::Submit => Self::Submit { record: body, after, collection },
+            DecisionKind::Register => Self::Register(body),
+            DecisionKind::Answers => Self::Answers(body),
+            DecisionKind::Firing => Self::Firing(body),
+            DecisionKind::Collection => Self::Collection(body),
+            DecisionKind::Witness => Self::Witness,
         };
         Ok((decision, clock, host))
     }
@@ -278,6 +285,53 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
 mod tests {
     use super::*;
     use rtdb_value::timestamp::Timestamp;
+
+    #[test]
+    fn each_decision_has_one_tag_and_five_length_delimited_fields() -> io::Result<()> {
+        let cases: [(u8, Decision<'_>, [&[u8]; 4]); 6] = [
+            (1, Decision::Submit { record: b"r", after: b"a", collection: b"c" }, [b"h", b"r", b"a", b"c"]),
+            (2, Decision::Register(b"r"), [b"h", b"r", b"", b""]),
+            (3, Decision::Answers(b"r"), [b"", b"r", b"", b""]),
+            (4, Decision::Firing(b"r"), [b"", b"r", b"", b""]),
+            (5, Decision::Collection(b"r"), [b"", b"r", b"", b""]),
+            (6, Decision::Witness, [b"", b"", b"", b""]),
+        ];
+        for (tag, decision, [host, body, after, collection]) in cases {
+            let bytes = decision.encode(b"clock", host)?;
+            let mut expected = vec![tag];
+            for field in [&b"clock"[..], host, body, after, collection] {
+                expected.extend_from_slice(&(field.len() as u64).to_le_bytes());
+                expected.extend_from_slice(field);
+            }
+            assert_eq!(bytes, expected);
+            let (decoded, clock, metadata) = Decision::decode(&bytes)?;
+            assert_eq!(decoded.encode(clock, metadata)?, bytes);
+            for end in 0..bytes.len() {
+                assert!(Decision::decode(&bytes[..end]).is_err());
+            }
+            expected.push(0);
+            assert!(Decision::decode(&expected).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn decision_refusals_check_effects_then_host_then_witness() -> io::Result<()> {
+        let refusal = |bytes: &[u8]| Decision::decode(bytes).err().unwrap().to_string();
+        let mut bytes = Decision::Submit { record: b"", after: b"", collection: b"c" }.encode(b"", b"h")?;
+        bytes[0] = 255;
+        assert_eq!(refusal(&bytes), "unexpected submit effects");
+        let mut bytes = Decision::Register(b"").encode(b"", b"h")?;
+        bytes[0] = 255;
+        assert_eq!(refusal(&bytes), "unexpected control metadata");
+        let mut bytes = Decision::Answers(b"body").encode(b"clock", b"")?;
+        for tag in [0, 6, 7, 255] {
+            bytes[0] = tag;
+            assert_eq!(refusal(&bytes), "unknown or empty WAL decision");
+        }
+        assert_eq!(refusal(&Decision::Witness.encode(b"", b"")?), "unknown or empty WAL decision");
+        Ok(())
+    }
 
     #[test]
     fn register_metadata_and_sequence_are_authenticated_before_installation() -> io::Result<()> {

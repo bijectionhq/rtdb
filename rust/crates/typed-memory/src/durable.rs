@@ -4,6 +4,7 @@ use std::io::{self, Read, Write};
 
 use rtdb_value::codec::{CanonicalCodec, image, read_image};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod wal;
