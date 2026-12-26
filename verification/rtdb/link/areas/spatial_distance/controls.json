@@ -1,5 +1,12 @@
 [
   {
+    "name": "vector_report_with_zero_recall",
+    "file": "rust/crates/typed/src/query/answer_admission.rs",
+    "find": "0 < recall && recall <= 4607182418800017408",
+    "replace": "recall <= 4607182418800017408",
+    "theorem": "link_vector_domain_spec"
+  },
+  {
     "name": "a_signed_measurement_retains_negative_zero",
     "file": "rust/crates/geometry/src/measurement_step.rs",
     "find": "Some(if bits == 9223372036854775808 { 0 } else { bits })",

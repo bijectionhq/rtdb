@@ -107,11 +107,24 @@
     "proof::answer_admission::fused_rank_in_window": "rust/crates/typed/src/query/answer_admission.rs",
     "proof::answer_admission::join_limit": "rust/crates/typed/src/query/answer_admission.rs",
     "proof::answer_admission::valid_distance": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::answer_admission::vector_domain": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::answer_admission::vector_consistent": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::laws::full_recall_binds_the_route": "verification/verus/w14_c01_steps/laws.rs",
     "proof::laws::nearest_request_matches_answer_bounds": "verification/verus/w14_c01_steps/laws.rs",
     "proof::answer_admission::nearest_cursor_clean": "rust/crates/typed/src/query/answer_admission.rs",
     "proof::answer_admission::spatial_join_page_bounds": "rust/crates/typed/src/query/answer_admission.rs"
   },
   "controls": {
+    "vector_distance_excludes_negative_zero": {
+      "defect": "One representation of zero becomes an invalid cosine distance.",
+      "mutate": [{"file":"rust/crates/typed/src/query/answer_admission.rs","find":"(bound == 0x8000_0000_0000_0000 || bound <= 0x4000_0000_0000_0000)","replace":"bound <= 0x4000_0000_0000_0000"}],
+      "expect": [{"file":"rust/crates/typed/src/query/answer_admission.rs","function":"vector_domain","category":"postcondition not satisfied"}]
+    },
+    "vector_full_recall_on_inexact_scorer": {
+      "defect": "An independent scorer may advertise full recall on an inexact page.",
+      "mutate": [{"file":"rust/crates/typed/src/query/answer_admission.rs","find":"&& (!full || exact)","replace":"&& (!full || exact || !observed)"}],
+      "expect": [{"file":"rust/crates/typed/src/query/answer_admission.rs","function":"vector_consistent","category":"postcondition not satisfied"}]
+    },
     "ordered_bound_empty_place": {
       "defect": "An explicitly empty place has the same authority as an omitted one.",
       "mutate": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "find": "Some(n) => n != 0 && n <= most", "replace": "Some(n) => n <= most"}],

@@ -36,6 +36,12 @@ pub open spec fn valid_distance_spec(bits: u64) -> bool {
     bits < 9218868437227405312 || bits == 9223372036854775808
 }
 
+// lean-link: spatial_distance = RTDB.Query.Binary64.vectorDomain
+pub open spec fn vector_domain_spec(recall: u64, bound: u64) -> bool {
+    0 < recall && recall <= 4607182418800017408
+        && (bound <= 4611686018427387904 || bound == 9223372036854775808)
+}
+
 pub open spec fn admits_vector_route_spec(
     route: VectorRouteKind,
     served_exact: bool,
@@ -144,6 +150,29 @@ pub const fn admits_vector_route(
     }
 }
 
+/// Recall is in (0, 1]. Cosine distance is in [0, 2], including both encodings of zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == vector_domain_spec(recall, bound)))]
+pub(super) fn vector_domain(recall: u64, bound: u64) -> bool {
+    recall != 0 && recall <= 0x3ff0_0000_0000_0000
+        && (bound == 0x8000_0000_0000_0000 || bound <= 0x4000_0000_0000_0000)
+}
+
+/// A report with full recall needs an exact page, including for independent scorers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (vector_domain_spec(recall, bound) && beyond <= examined
+        && admits_vector_route_spec(route, exact, recall == 4607182418800017408, observed, after_approximate)
+        && (recall != 4607182418800017408 || exact)),
+))]
+pub(super) fn vector_consistent(
+    route: VectorRouteKind, recall: u64, bound: u64, examined: u64, beyond: u64,
+    exact: bool, observed: bool, after_approximate: bool,
+) -> bool {
+    let full = recall == 0x3ff0_0000_0000_0000;
+    vector_domain(recall, bound) && admits_vector_counts(examined, beyond, true)
+        && admits_vector_route(route, exact, full, observed, after_approximate)
+        && (!full || exact)
+}
+
 /// Whether exactness, continuation-after-approximate, and distance bound satisfy vector admission.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (
@@ -151,6 +180,7 @@ pub const fn admits_vector_route(
         && (!served_exact || bound_is_two || bound_gt_within)
     ),
 ))]
+// lean-link: served_page = RTDB.Read.PageLaws.vectorExactness
 pub const fn admits_vector_exactness(
     recall_is_one: bool,
     served_exact: bool,
@@ -166,6 +196,7 @@ pub const fn admits_vector_exactness(
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (beyond <= examined && (has_within || beyond == 0u64)),
 ))]
+// lean-link: served_page = RTDB.Read.PageLaws.vectorCounts
 pub const fn admits_vector_counts(
     examined: u64,
     beyond: u64,

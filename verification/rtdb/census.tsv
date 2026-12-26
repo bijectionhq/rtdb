@@ -4629,7 +4629,7 @@ rust/crates/typed/src/purge_step.rs	rust/crates/typed	kernel	14	14	0	0	0	0	0	0	0
 rust/crates/typed/src/query.rs	rust/crates/typed	kernel+test	128	0	0	3	0	2	0	75	39	9	0	0	-
 rust/crates/typed/src/query/aggregate.rs	rust/crates/typed	kernel+test	24	0	0	0	0	0	0	15	7	2	0	0	-
 rust/crates/typed/src/query/aggregate_step.rs	rust/crates/typed	kernel+test	9	8	0	0	0	0	0	0	1	0	8	0	w23_c13_steps
-rust/crates/typed/src/query/answer_admission.rs	rust/crates/typed	kernel	15	12	1	0	0	0	0	0	0	2	13	0	w14_c01_steps;w22_c05_steps;w23_c10_steps
+rust/crates/typed/src/query/answer_admission.rs	rust/crates/typed	kernel	17	11	4	0	0	0	0	0	0	2	15	0	w14_c01_steps;w22_c05_steps;w23_c10_steps
 rust/crates/typed/src/query/binding.rs	rust/crates/typed	kernel+test	12	6	1	0	0	0	0	0	3	2	7	0	cursor_binding
 rust/crates/typed/src/query/equijoin.rs	rust/crates/typed	kernel+test	114	0	0	8	0	0	0	76	26	4	0	0	-
 rust/crates/typed/src/query/equijoin/equijoin_step.rs	rust/crates/typed	kernel	19	18	0	0	0	0	0	0	0	1	18	0	w10_qqt_steps
@@ -4654,7 +4654,7 @@ rust/crates/typed/src/query/page_admission/page_admission_step.rs	rust/crates/ty
 rust/crates/typed/src/query/pair_page.rs	rust/crates/typed	kernel	5	5	0	0	0	0	0	0	0	0	5	0	pair_page
 rust/crates/typed/src/query/premise.rs	rust/crates/typed	kernel	10	3	0	1	0	0	0	0	0	6	3	0	read_premises
 rust/crates/typed/src/query/query_step.rs	rust/crates/typed	kernel	16	15	0	0	0	0	0	0	0	1	15	0	w9_typed_mem_steps
-rust/crates/typed/src/query/ranked.rs	rust/crates/typed	kernel+test	122	0	0	13	0	12	0	57	35	5	0	0	-
+rust/crates/typed/src/query/ranked.rs	rust/crates/typed	kernel+test	123	0	0	13	0	8	0	61	36	5	0	0	-
 rust/crates/typed/src/query/ranked/page_hits.rs	rust/crates/typed	kernel+test	14	10	0	0	0	0	0	0	3	1	10	0	page_hits
 rust/crates/typed/src/query/ranked/ranked_step.rs	rust/crates/typed	kernel	19	15	3	0	0	0	0	0	0	1	18	0	w11_ttqel_steps
 rust/crates/typed/src/query/region_end.rs	rust/crates/typed	kernel+test	6	2	0	0	0	0	0	0	2	2	2	0	region_end

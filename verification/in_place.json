@@ -87695,6 +87695,8 @@
         "rtdb_typed::query::answer_admission::nearest_cursor_clean": "rust/crates/typed/src/query/answer_admission.rs",
         "rtdb_typed::query::answer_admission::spatial_join_page_bounds": "rust/crates/typed/src/query/answer_admission.rs",
         "rtdb_typed::query::answer_admission::valid_distance": "rust/crates/typed/src/query/answer_admission.rs",
+        "rtdb_typed::query::answer_admission::vector_consistent": "rust/crates/typed/src/query/answer_admission.rs",
+        "rtdb_typed::query::answer_admission::vector_domain": "rust/crates/typed/src/query/answer_admission.rs",
         "rtdb_typed::query::binding::a_digest_names_one_read": "rust/crates/typed/src/query/binding.rs",
         "rtdb_typed::query::binding::a_seal_names_one_page": "rust/crates/typed/src/query/binding.rs",
         "rtdb_typed::query::binding::at_cut": "rust/crates/typed/src/query/binding.rs",
@@ -90350,6 +90352,18 @@
           "file": "rust/crates/typed/src/series_axis.rs",
           "find": "    entries == samples\n}",
           "replace": "    entries <= samples\n}"
+        },
+        "vector_full_recall_on_inexact_scorer": {
+          "function": "rtdb_typed::query::answer_admission::vector_consistent",
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "&& (!full || exact)",
+          "replace": "&& (!full || exact || !observed)"
+        },
+        "vector_bound_excludes_two": {
+          "function": "rtdb_typed::query::answer_admission::vector_domain",
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "bound <= 0x4000_0000_0000_0000",
+          "replace": "bound < 0x4000_0000_0000_0000"
         },
         "spatial_distance_allows_infinity": {
           "function": "rtdb_typed::query::answer_admission::valid_distance",

@@ -313,12 +313,10 @@ impl VectorServed {
             Nearness::Exact => 1.0,
             Nearness::Approximate { recall } => recall.0,
         };
-        recall > 0.0 && recall <= 1.0 && (0.0..=2.0).contains(&self.bound.0)
-            && admission::admits_vector_counts(self.examined, self.beyond, true)
-            && admission::admits_vector_route(
-                vector_route_kind(&self.route), self.exact, recall == 1.0, observed, self.after_approximate,
-            )
-            && (recall != 1.0 || self.exact)
+        admission::vector_consistent(
+            vector_route_kind(&self.route), recall.to_bits(), self.bound.0.to_bits(),
+            self.examined, self.beyond, self.exact, observed, self.after_approximate,
+        )
     }
 
     /// Check the request-dependent evidence as well as the report itself.
@@ -1736,6 +1734,25 @@ mod tests {
 #[cfg(test)]
 mod report_tests {
     use super::{F64, Nearness, VectorRoute, VectorServed};
+
+    #[test]
+    fn report_words_match_numeric_recall_and_distance_boundaries() {
+        let report = |recall, bound| VectorServed {
+            route: VectorRoute::Router, mode: Nearness::Approximate { recall: F64(recall) },
+            exact: false, bound: F64(bound), examined: 1, beyond: 0, after_approximate: false,
+        };
+        for recall in [0.0, -0.0, -1.0, 1.0, 1.0_f64.next_up(), f64::INFINITY, f64::NAN] {
+            assert!(!report(recall, 0.0).observed_page());
+        }
+        for bound in [-0.0, 0.0, 2.0, 2.0_f64.next_up(), -f64::from_bits(1), f64::NEG_INFINITY, f64::NAN] {
+            assert_eq!(report(f64::from_bits(1), bound).observed_page(), (0.0..=2.0).contains(&bound));
+        }
+        let mut full = report(1.0, 2.0);
+        full.route = VectorRoute::Unknown;
+        assert!(!full.answers(None, None));
+        full.exact = true;
+        assert!(full.answers(None, None));
+    }
 
     #[test]
     fn a_vector_report_binds_explicit_recall_and_proves_exact_coverage() {

@@ -152,6 +152,16 @@ theorem finiteNonnegative_decodes {bits : Nat} (valid : finiteNonnegative bits) 
     decode bits = .finite bits := by
   exact decode_finite (Nat.not_lt_of_ge (Nat.le_of_lt valid.1)) (Nat.ne_of_lt valid.1)
 
+/-- On nonnegative finite words, magnitudes order the numbers and identify the zeros.
+Only the distance bound can be zero. -/
+def vectorDomain (recall bound : Nat) : Prop :=
+  finiteNonnegative recall ∧ 0 < magnitude recall ∧ magnitude recall ≤ 4607182418800017408 ∧
+    finiteNonnegative bound ∧ magnitude bound ≤ 4611686018427387904
+
+theorem vector_report_decodes {recall bound : Nat} (valid : vectorDomain recall bound) :
+    decode recall = .finite recall ∧ decode bound = .finite bound ∧ 0 < magnitude recall :=
+  ⟨finiteNonnegative_decodes valid.1, finiteNonnegative_decodes valid.2.2.2.1, valid.2.1⟩
+
 /-- Both encounter models limit the radius to 100,000,000 metres (binary64 word 0x4197d78400000000). -/
 def encounterRadius (bits : Nat) : Prop :=
   finiteNonnegative bits ∧ magnitude bits ≤ 4726483295884279808

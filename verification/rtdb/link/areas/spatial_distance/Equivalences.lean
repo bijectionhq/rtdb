@@ -32,6 +32,16 @@ theorem link_valid_distance_spec (bits : Nat) :
     unfold Binary64.magnitude
     split <;> split <;> omega
 
+theorem link_vector_domain_spec (recall bound : Nat) :
+    vector_domain_spec recall bound ↔ Binary64.vectorDomain recall bound := by
+  unfold Binary64.vectorDomain
+  rw [← link_valid_distance_spec, ← link_valid_distance_spec]
+  unfold vector_domain_spec valid_distance_spec Binary64.magnitude
+  split <;> split <;> omega
+
+#print axioms link_vector_domain_spec
+#print axioms Binary64.vector_report_decodes
+
 /-- Geometry's index, circle and query gates agree with the typed distance domain. -/
 theorem link_valid_measure_spec (bits : Nat) :
     valid_measure_spec bits ↔ Binary64.finiteNonnegative bits := by

@@ -1,5 +1,19 @@
 [
   {
+    "name": "full_recall_forgets_prior_approximation",
+    "file": "rust/crates/typed/src/query/answer_admission.rs",
+    "find": "        (!recall_is_one || (served_exact && !after_approximate))\n",
+    "replace": "        (!recall_is_one || served_exact)\n",
+    "theorem": "link_admits_vector_exactness"
+  },
+  {
+    "name": "exclusions_without_a_ceiling",
+    "file": "rust/crates/typed/src/query/answer_admission.rs",
+    "find": "out == (beyond <= examined && (has_within || beyond == 0u64))",
+    "replace": "out == (beyond <= examined)",
+    "theorem": "link_admits_vector_counts"
+  },
+  {
     "name": "ranked_place_may_be_empty",
     "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
     "find": "&& 0 < place && place <= cap",

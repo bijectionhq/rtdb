@@ -9,6 +9,19 @@ namespace RTDB.Link.served_page
 
 open RTDB.Read.VisibleWindow RTDB.Read.ServedPage RTDB.Read
 
+theorem link_admits_vector_exactness (full precise approximate maximum outside : Bool) :
+    admits_vector_exactness full precise approximate maximum outside ↔
+      PageLaws.vectorExactness full precise approximate maximum outside := by
+  cases full <;> cases precise <;> cases approximate <;> simp [admits_vector_exactness, PageLaws.vectorExactness, or_assoc]
+
+theorem link_admits_vector_counts (examined beyond : Nat) (ceiling : Bool) :
+    admits_vector_counts examined beyond ceiling ↔ PageLaws.vectorCounts examined beyond ceiling := by
+  rfl
+
+#print axioms link_admits_vector_exactness
+#print axioms link_admits_vector_counts
+#print axioms PageLaws.full_recall_without_ceiling
+
 theorem link_ranked_identity (valid region zero table fused : Bool) (id place cap : Nat) :
     ranked_identity valid region zero table fused id place cap ↔
       PageLaws.rankedIdentity valid region zero table fused id place cap := by

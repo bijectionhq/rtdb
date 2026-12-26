@@ -6,6 +6,19 @@ use crate::row_admission_step as rows;
 
 verus! {
 
+/// No source may claim a full-recall page on an approximate route or after an approximate prefix.
+fn full_recall_binds_the_route(
+    route: answer_admission::VectorRouteKind, bound: u64, examined: u64, beyond: u64,
+    exact: bool, observed: bool, prior: bool,
+) {
+    let page = answer_admission::vector_consistent(
+        route, 0x3ff0_0000_0000_0000, bound, examined, beyond, exact, observed, prior,
+    );
+    let distance = answer_admission::valid_distance(bound);
+    assert(page ==> exact && !prior && distance && beyond <= examined);
+    assert(page && observed ==> route is Flat);
+}
+
 /// With both coordinates present, a staged edit and a served row have identical address limits.
 fn staged_and_served_agree(place: usize, id: usize, most: usize, allowed: bool) {
     let staged = crate::staged_admission::valid_address(place, id, most);

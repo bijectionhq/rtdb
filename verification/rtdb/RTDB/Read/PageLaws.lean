@@ -22,6 +22,21 @@ still holds show what the whole log shows at the page's cut. That is the law of 
 
 namespace RTDB.Read.PageLaws
 
+def vectorExactness (full precise approximate maximum outside : Bool) : Prop :=
+  (full = true → precise = true ∧ approximate = false) ∧
+    (precise = true → maximum = true ∨ outside = true)
+
+def vectorCounts (examined beyond : Nat) (ceiling : Bool) : Prop :=
+  beyond ≤ examined ∧ (ceiling = true ∨ beyond = 0)
+
+/-- With no ceiling an exact read cannot hide exclusions or cite an interior distance bound. -/
+theorem full_recall_without_ceiling {examined beyond : Nat} {precise approximate maximum : Bool}
+    (report : vectorExactness true precise approximate maximum false)
+    (counts : vectorCounts examined beyond false) :
+    precise = true ∧ approximate = false ∧ maximum = true ∧ beyond = 0 := by
+  obtain ⟨yes, fresh⟩ := report.1 rfl
+  exact ⟨yes, fresh, by simpa using report.2 yes, by simpa using counts.2⟩
+
 def rankedIdentity (valid region zero table fused : Bool) (id place cap : Nat) : Prop :=
   valid = true ∧ (region = true → zero = true) ∧ table = fused ∧
     0 < id ∧ id ≤ cap ∧ 0 < place ∧ place ≤ cap
