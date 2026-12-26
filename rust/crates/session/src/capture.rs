@@ -105,12 +105,12 @@ impl HeldWatch {
         Self { watched: Arc::new(Mutex::new(cleared(Weak::new()))), monotonic, cancellation }
     }
 
-    pub(crate) fn keeps(&self, held: &Arc<HeldTransactionRead<Database>>) { self.watched.lock().held = Arc::downgrade(held); }
+    pub(crate) fn keeps(&self, held: &Arc<HeldTransactionRead<Database>>) {
+        capture_step::keep(&mut *self.watched.lock(), Arc::downgrade(held));
+    }
 
     pub(crate) fn runs(&self, work: CancellationToken) {
-        let mut watched = self.watched.lock();
-        watched.work = Some(work);
-        watched.stopped = is_stopped(watched.stopped, Change::Begin);
+        capture_step::begin(&mut *self.watched.lock(), work);
     }
 
     /// The writer judges what it commits.

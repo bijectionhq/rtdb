@@ -22,6 +22,30 @@ pub(super) fn cleared<H, W>(detached: H) -> Watched<H, W> {
     Watched { held: detached, work: None, stopped: false }
 }
 
+/// Replacing the read cannot cancel or restart the current statement.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures
+        final(watched).held == held,
+        final(watched).work == old(watched).work,
+        final(watched).stopped == old(watched).stopped,
+))]
+pub(super) fn keep<H, W>(watched: &mut Watched<H, W>, held: H) {
+    watched.held = held;
+}
+
+/// The new statement inherits the read, but only its own cancellation token.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures
+        final(watched).held == old(watched).held,
+        final(watched).work == Some(work),
+        final(watched).stopped == stop_after(old(watched).stopped, Change::Begin),
+        !final(watched).stopped,
+))]
+pub(super) fn begin<H, W>(watched: &mut Watched<H, W>, work: W) {
+    watched.work = Some(work);
+    watched.stopped = is_stopped(watched.stopped, Change::Begin);
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: transaction_basis
@@ -71,4 +95,16 @@ pub(super) fn asks_anew(held_stop: Option<bool>) -> bool {
         Some(stopped) => stopped,
         None => false,
     }
+}
+
+#[cfg(test)]
+#[test]
+fn replacing_the_read_preserves_a_stop_until_the_next_statement() {
+    let mut watch = cleared(1);
+    begin(&mut watch, 31);
+    watch.stopped = is_stopped(watch.stopped, Change::Stop { has_work: watch.work.is_some() });
+    keep(&mut watch, 2);
+    assert_eq!((watch.held, watch.work, watch.stopped), (2, Some(31), true));
+    begin(&mut watch, 32);
+    assert_eq!((watch.held, watch.work, watch.stopped), (2, Some(32), false));
 }

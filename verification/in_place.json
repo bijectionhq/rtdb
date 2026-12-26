@@ -84745,8 +84745,10 @@
         "rtdb_session::analytical::slice_step::inhabited": "rust/crates/session/src/analytical/slice_step.rs",
         "rtdb_session::analytical::slice_step::slice_end": "rust/crates/session/src/analytical/slice_step.rs",
         "rtdb_session::capture::capture_step::asks_anew": "rust/crates/session/src/capture/capture_step.rs",
+        "rtdb_session::capture::capture_step::begin": "rust/crates/session/src/capture/capture_step.rs",
         "rtdb_session::capture::capture_step::cleared": "rust/crates/session/src/capture/capture_step.rs",
         "rtdb_session::capture::capture_step::is_stopped": "rust/crates/session/src/capture/capture_step.rs",
+        "rtdb_session::capture::capture_step::keep": "rust/crates/session/src/capture/capture_step.rs",
         "rtdb_session::connection::attached_connection::attached_connection_step::caller_issues_snapshot_token": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
         "rtdb_session::connection::attached_connection::attached_connection_step::check_open_vacant_reopen": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
         "rtdb_session::connection::attached_connection::attached_connection_step::encoded_await_token_present": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
@@ -86235,6 +86237,18 @@
           "file": "rust/crates/session/src/node_runtime/node_step.rs",
           "find": "else { shard % owners }",
           "replace": "else { shard }"
+        },
+        "read_replacement_discards_work": {
+          "function": "rtdb_session::capture::capture_step::keep",
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "find": "watched.held = held;",
+          "replace": "watched.held = held; watched.work = None;"
+        },
+        "statement_started_without_work": {
+          "function": "rtdb_session::capture::capture_step::begin",
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "find": "watched.work = Some(work);",
+          "replace": "watched.work = None;"
         },
         "watch_handoff_keeps_the_stop": {
           "function": "rtdb_session::capture::capture_step::cleared",

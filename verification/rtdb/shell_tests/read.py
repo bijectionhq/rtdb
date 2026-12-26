@@ -355,6 +355,10 @@ class ReadShellTests(ShellCase):
         for law, original, mutant in (
             ("creation and writer handoff detach the read and leave no work",
              "*self.watched.lock() = cleared(Weak::new());", "self.watched.lock().held = Weak::new();"),
+            ("read replacement and statement start update the same locked watch",
+             "capture_step::keep(&mut *self.watched.lock(), Arc::downgrade(held));", "capture_step::keep(&mut *self.watched.lock(), Weak::new());"),
+            ("read replacement and statement start update the same locked watch",
+             "capture_step::begin(&mut *self.watched.lock(), work);", "capture_step::begin(&mut *self.watched.lock(), self.cancellation.clone());"),
             ("a new statement replaces the token and clears the previous stop",
              "watched.work = Some(work);", "watched.work = None;"),
             ("a new statement replaces the token and clears the previous stop",

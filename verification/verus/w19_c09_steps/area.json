@@ -39,6 +39,8 @@
     "proof::batch_join_step::failed_key": "rust/crates/query-operators/src/batch_join_step.rs",
     "proof::batch_join_step::retry_key_rows": "rust/crates/query-operators/src/batch_join_step.rs",
     "proof::capture_step::cleared": "rust/crates/session/src/capture/capture_step.rs",
+    "proof::capture_step::begin": "rust/crates/session/src/capture/capture_step.rs",
+    "proof::capture_step::keep": "rust/crates/session/src/capture/capture_step.rs",
     "proof::capture_step::is_stopped": "rust/crates/session/src/capture/capture_step.rs",
     "proof::capture_step::asks_anew": "rust/crates/session/src/capture/capture_step.rs",
     "proof::firing_step::owes_rest": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
@@ -86,6 +88,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "read_replacement_discards_work": {
+      "defect": "Keeping a read detaches the active cancellation token.",
+      "mutate": [{"file": "rust/crates/session/src/capture/capture_step.rs", "find": "watched.held = held;", "replace": "watched.held = held; watched.work = None;"}],
+      "expect": [{"file": "rust/crates/session/src/capture/capture_step.rs", "function": "keep", "category": "postcondition not satisfied"}]
+    },
+    "statement_started_without_work": {
+      "defect": "The watch forgets which statement to stop.",
+      "mutate": [{"file": "rust/crates/session/src/capture/capture_step.rs", "find": "watched.work = Some(work);", "replace": "watched.work = None;"}],
+      "expect": [{"file": "rust/crates/session/src/capture/capture_step.rs", "function": "begin", "category": "postcondition not satisfied"}]
     },
     "watch_handoff_keeps_the_stop": {
       "defect": "A late refusal after handoff is reported against work the writer owns.",
