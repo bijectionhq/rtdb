@@ -30,9 +30,46 @@
     "proof::shortest::sorted": "rust/crates/value/src/ordered_hex/shortest.rs",
     "proof::shortest::sorted_with_tails": "rust/crates/value/src/ordered_hex/shortest.rs",
     "proof::laws::numeric_component": "verification/verus/ordered_number/laws.rs",
-    "proof::laws::ordered_keys": "verification/verus/ordered_number/laws.rs"
+    "proof::laws::ordered_keys": "verification/verus/ordered_number/laws.rs",
+    "proof::laws::distinct_prefixes": "verification/verus/ordered_number/laws.rs",
+    "proof::laws::object_order": "verification/verus/ordered_number/laws.rs",
+    "proof::laws::bounded_object_read": "verification/verus/ordered_number/laws.rs"
   },
   "controls": {
+    "an_object_interval_leaks_to_the_next_database": {
+      "defect": "A number between the bounds qualifies even when the object belongs to a different database.",
+      "mutate": [
+        {
+          "file": "verification/verus/ordered_number/laws.rs",
+          "find": "id@ == owner@ && start <= n < stop",
+          "replace": "start <= n < stop"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ordered_number/laws.rs",
+          "function": "bounded_object_read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_object_interval_includes_its_stop": {
+      "defect": "The object starting the next scan appears at the end of the current scan too.",
+      "mutate": [
+        {
+          "file": "verification/verus/ordered_number/laws.rs",
+          "find": "id@ == owner@ && start <= n < stop",
+          "replace": "id@ == owner@ && start <= n <= stop"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ordered_number/laws.rs",
+          "function": "bounded_object_read",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_key_recovers_another_database": {
       "defect": "The reader replaces the parsed database with the nil UUID.",
       "mutate": [

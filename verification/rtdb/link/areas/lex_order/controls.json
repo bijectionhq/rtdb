@@ -1,5 +1,11 @@
 [
   {
+    "name": "a_bounded_scan_ignores_the_directory",
+    "find": "owner = candidate ∧ selects_key start (some stop) key",
+    "replace": "selects_key start (some stop) key",
+    "theorem": "bounded_directory_selection"
+  },
+  {
     "name": "a_point_touch_loses_the_start",
     "file": "rust/crates/value/src/lex.rs",
     "find": "!precedes(key, start) && below_stop(key, stop)",

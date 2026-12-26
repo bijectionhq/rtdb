@@ -8912,7 +8912,7 @@ rust/crates/value/src/lex.rs	missed_erases	verus	keep	r-w2-fold	Work under older
 rust/crates/value/src/lex.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
 rust/crates/value/src/lex.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
 rust/crates/value/src/lex.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
-rust/crates/value/src/lex.rs	ordered_number	verus	keep	r-w1-core	Within one namespace, shortest hexadecimal components order first by number and only then by following bytes (ordered_number)	design	active
+rust/crates/value/src/lex.rs	ordered_number	verus	keep	r-w1-core	RTDB.Read.Changes.contains selects decoded objects by exact database and half-open sequence interval via the lex_order link.	design	active
 rust/crates/value/src/lex.rs	ordered_selection	verus	keep	r-w4-query	RTDB.Repr.Heap for the ordered page: comparator-decided ties, canonical order and conserved heads	design	active
 rust/crates/value/src/lex.rs	own_cut	verus	keep	r-w1-core	Shared input of own_cut: byte order	inferred	active
 rust/crates/value/src/lex.rs	page_bounds	verus	keep	r-w2-fold	RTDB.Read.FileReach: the summary of a page holds every cell of its columns, so a page that a read leaves out has no row that it looks for	inferred	active

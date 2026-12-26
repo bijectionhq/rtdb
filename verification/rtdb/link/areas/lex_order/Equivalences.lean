@@ -69,6 +69,35 @@ theorem guard_overlaps_the_same_range (left right : RTDB.Core.Resolve.GuardRange
     crosses_ranges left.start left.stop right.start right.stop ↔ left.overlaps right = true := by
   rw [link_crosses_ranges, RTDB.System.Execution.authenticated_erase_range_overlaps_the_same_changes_range]
 
+/-- Bounding both ends inside one fixed-width directory excludes all other directories.
+Verus `ordered_number::bounded_object_read` specializes this predicate to the 42-byte database
+prefix and the shortest hexadecimal sequence of a decoded physical key. -/
+theorem bounded_directory_selection (owner candidate start stop key : List UInt8)
+    (width : owner.length = candidate.length) :
+    selects_key (owner ++ start) (some (owner ++ stop)) (candidate ++ key) ↔
+      owner = candidate ∧ selects_key start (some stop) key := by
+  simp only [link_selects_key]
+  induction owner generalizing candidate with
+  | nil =>
+    cases candidate with
+    | nil => simp
+    | cons => simp at width
+  | cons x xs ih =>
+    cases candidate with
+    | nil => simp at width
+    | cons y ys =>
+      have shorter : xs.length = ys.length := by simpa using width
+      rcases Std.lt_trichotomy y x with lower | rfl | higher
+      · have different : x ≠ y := fun same => by subst x; exact UInt8.lt_irrefl _ lower
+        simp [RTDB.Read.Changes.contains, RTDB.Read.Changes.before, Option.all,
+          RTDB.System.Compose.compare_byte_key_cons, lower, different]
+      · simpa [RTDB.Read.Changes.contains, RTDB.Read.Changes.before, Option.all,
+          RTDB.System.Compose.compare_byte_key_cons, UInt8.lt_irrefl] using ih ys shorter
+      · have different : x ≠ y := fun same => by subst x; exact UInt8.lt_irrefl _ higher
+        have notLower : ¬ y < x := UInt8.lt_asymm higher
+        simp [RTDB.Read.Changes.contains, RTDB.Read.Changes.before, Option.all,
+          RTDB.System.Compose.compare_byte_key_cons, notLower, higher, different]
+
 #print axioms link_precedes
 #print axioms bytes_before_compare
 #print axioms below_stop_iff
@@ -76,5 +105,6 @@ theorem guard_overlaps_the_same_range (left right : RTDB.Core.Resolve.GuardRange
 #print axioms link_crosses_ranges
 #print axioms guard_selects_the_same_key
 #print axioms guard_overlaps_the_same_range
+#print axioms bounded_directory_selection
 
 end RTDB.Link.lex_order

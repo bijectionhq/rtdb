@@ -142,6 +142,22 @@ mod tests {
     }
 
     #[test]
+    fn a_bounded_object_scan_keeps_the_database_and_half_open_sequence_interval() {
+        let key = |id, sequence| PhysicalObjectName { database_id: Uuid::from_u128(id), sequence }.to_string();
+        let low = key(16, 15);
+        let high = key(16, 256);
+        let bounds = crate::key_bounds::KeyBounds { low: low.as_bytes(), high: Some(high.as_bytes()) };
+        for id in [15, 16, 17] {
+            for sequence in [0, 14, 15, 16, 255, 256, u64::MAX] {
+                let name = key(id, sequence);
+                let recovered = name.parse::<PhysicalObjectName>().unwrap();
+                assert_eq!(bounds.contains(name.as_bytes()),
+                    recovered.database_id.as_u128() == 16 && (15..256).contains(&recovered.sequence));
+            }
+        }
+    }
+
+    #[test]
     fn physical_keys_preserve_fresh_allocation_identity_in_history() {
         let key = "~objects/00000000000040008000000000000001/110";
         let name = key.parse::<PhysicalObjectName>().unwrap();
