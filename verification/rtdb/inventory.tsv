@@ -1084,6 +1084,7 @@ rust/crates/columnar/src/apply.rs	w18_c05_steps	verus	keep	r-w1-core	W18-C05: Pu
 rust/crates/columnar/src/apply/apply_step.rs	w18_c05_steps	verus	keep	r-w1-core	W18-C05: Pure decisions for lease spaces, upload claims, Apply rows and charges, join comparisons, analytical readers and HyperLogLog sketches. (w18_c05_steps)	design	active
 rust/crates/columnar/src/arguments.rs	format_col_engine_steps	verus	keep	r-w1-core	Arrow parameter admission checks row limits before column limits	design	active
 rust/crates/columnar/src/arguments.rs	w19_c05_steps	verus	keep	r-w1-core	W19-C05: Pure decisions for backfilled columns, query arguments, host handles, place censuses, adapter refusals and disposal passes. (w19_c05_steps)	inferred	active
+rust/crates/columnar/src/arguments/arguments_step.rs	format_col_engine_steps	verus	keep	r-w1-core	Arrow parameter admission checks row limits before column limits	design	active
 rust/crates/columnar/src/arguments/arguments_step.rs	w19_c05_steps	verus	keep	r-w1-core	W19-C05: Pure decisions for backfilled columns, query arguments, host handles, place censuses, adapter refusals and disposal passes. (w19_c05_steps)	design	active
 rust/crates/columnar/src/batch.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
 rust/crates/columnar/src/batch.rs	format_col_engine_steps	verus	keep	r-w1-core	FORMAT-COL-ENGINE-STEPS-1..8: pure verified columnar batch, IPC read, metadata, and event batch decision steps (format_col_engine_steps)	inferred	active
@@ -1096,6 +1097,7 @@ rust/crates/columnar/src/batch.rs	union_legs	verus	keep	r-w4-query	A union that 
 rust/crates/columnar/src/batch.rs	unnest_runs	verus	keep	r-w4-query	Each output row of an unnest reads its own parent, element and place in the list (unnest_runs)	inferred	active
 rust/crates/columnar/src/batch.rs	value_columns	verus	keep	r-w4-query	RTDB.Read.ValueColumns VALUE-COLUMN-1..2: a row of a dense union reads its own cell, and a row of a run-end column the value of its own run	inferred	active
 rust/crates/columnar/src/batch_step.rs	format_col_engine_steps	verus	keep	r-w1-core	FORMAT-COL-ENGINE-STEPS-1..8: pure verified columnar batch, IPC read, metadata, and event batch decision steps (format_col_engine_steps)	design	active
+rust/crates/columnar/src/batch_step.rs	w19_c05_steps	verus	keep	r-w1-core	W19-C05: Pure decisions for backfilled columns, query arguments, host handles, place censuses, adapter refusals and disposal passes. (w19_c05_steps)	inferred	active
 rust/crates/columnar/src/builders.rs	bit_run	verus	keep	r-w1-core	the bits, the byte count and the clear count of a bitmap that a column builder appends to; no Lean statement (bit_run)	inferred	active
 rust/crates/columnar/src/builders.rs	built_rows	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	inferred	active
 rust/crates/columnar/src/builders.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active

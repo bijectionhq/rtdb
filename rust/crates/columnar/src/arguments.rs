@@ -1,12 +1,11 @@
 //! Arrow query-argument admission (`ArgumentBatch::admit`), shared by every frontend.
 //!
-//! Uses `rtdb-budget` checked arithmetic and charges schema and batch retention before use.
+//! Charges schema and batch retention before use.
 
 use std::sync::Arc;
 
 use arrow_array::RecordBatch;
 use arrow_schema::Schema;
-use rtdb_budget::allocation::{checked_add, checked_mul};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{
     error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Result},
@@ -14,7 +13,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::{FundedBatch, batch_step::{ArgumentAdmission, admit_arguments}, from_field};
+use crate::{FundedBatch, arguments_step, batch_step::{ArgumentAdmission, admit_arguments}, from_field};
 
 const INVALID_ARGUMENTS: Code = Code::new(
     "rtdb.columnar/invalid-arguments",
@@ -41,10 +40,8 @@ pub struct ArgumentLimits {
 impl ArgumentLimits {
     /// Limits for single-row SQL query parameters.
     pub const fn single_row() -> Self {
-        Self {
-            max_columns: 65_535,
-            max_rows: 1,
-        }
+        let (max_rows, max_columns) = arguments_step::single_row_limits();
+        Self { max_columns, max_rows }
     }
 }
 
@@ -137,15 +134,16 @@ fn check_limits(batch: &RecordBatch, limits: ArgumentLimits) -> Result<()> {
     check_shape(batch.num_rows(), batch.num_columns(), limits)
 }
 
+fn allocation_size_overflow() -> Anomaly {
+    Anomaly::from_code(rtdb_budget::errors::ALLOCATION_SIZE, "Expression allocation exceeds addressable memory")
+}
+
 pub fn schema_bound(schema: &Schema) -> Result<usize> {
     let metadata = schema.metadata().iter().try_fold(8192usize, |size, (key, value)| {
-        checked_add(
-            size,
-            checked_add(checked_mul(checked_add(key.len(), value.len())?, 8)?, 128)?,
-        )
+        arguments_step::with_entry(size, key.len(), value.len()).ok_or_else(allocation_size_overflow)
     })?;
     schema.fields().iter().try_fold(metadata, |size, field| {
-        checked_add(size, checked_add(checked_mul(field.size(), 8)?, 2048)?)
+        arguments_step::with_field(size, field.size()).ok_or_else(allocation_size_overflow)
     })
 }
 
@@ -169,10 +167,10 @@ impl ParameterTypes {
     }
 
     pub fn compact(&mut self) -> Result<()> {
-        let spare = self.types.capacity() - self.types.len();
+        let spare = arguments_step::spare_places(self.types.capacity(), self.types.len());
         let retained = self.types.iter().try_fold(
-            checked_add(256, checked_mul(spare, std::mem::size_of::<LogicalType>())?)?,
-            |bytes, ty| checked_add(bytes, ty.retained_bytes()?),
+            arguments_step::list_bytes(spare, std::mem::size_of::<LogicalType>()).ok_or_else(allocation_size_overflow)?,
+            |bytes, ty| arguments_step::plus(bytes, ty.retained_bytes()?).ok_or_else(allocation_size_overflow),
         )?;
         let grant = crate::memory::sole_charge(&mut self.reservation)?;
         grant.settle_to(retained)
@@ -205,16 +203,17 @@ pub fn reserve_first_query_row(
     width: usize,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Arc<MemoryReservation>> {
-    if batch.num_rows() == 0 {
+    if !arguments_step::has_first_row(batch.num_rows()) {
         return Err(Anomaly::from_code(
             INVALID_ARGUMENTS,
             "Query parameter batch has no rows",
         ));
     }
     let bound = batch.schema_ref().fields().iter().zip(batch.columns()).try_fold(
-        checked_mul(width, std::mem::size_of::<Value>())?,
+        arguments_step::all_of(width, std::mem::size_of::<Value>()).ok_or_else(allocation_size_overflow)?,
         |bytes, (field, array)| {
-            checked_add(bytes, crate::estimate_read_value_bytes(field, array.as_ref(), 0)?)
+            arguments_step::plus(bytes, crate::estimate_read_value_bytes(field, array.as_ref(), 0)?)
+                .ok_or_else(allocation_size_overflow)
         },
     )?;
     memory.reserve(bound)
@@ -237,7 +236,9 @@ pub fn first_query_row(
         row.push(crate::read_value_as(ty, field, array.as_ref(), 0)?);
     }
     row.iter_mut().try_for_each(Value::admit_object_dates)?;
-    let held = row.iter().try_fold(0, |bytes, value| checked_add(bytes, value.retained_bytes()?))?;
+    let held = row.iter().try_fold(0, |bytes, value| {
+        arguments_step::plus(bytes, value.retained_bytes()?).ok_or_else(allocation_size_overflow)
+    })?;
     crate::memory::sole_charge(&mut charge)?.cover(held)?;
     Ok((row, charge))
 }

@@ -14,6 +14,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use crate::arguments_step::{batch_breach, has_first_row, row_breach};
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ArgumentAdmission {
     Empty,
@@ -31,9 +33,9 @@ pub enum ArgumentAdmission {
         out is Admit <==> 0 < rows <= max_rows && columns <= max_columns,
 ))]
 pub fn admit_arguments(rows: usize, columns: usize, max_rows: usize, max_columns: usize) -> ArgumentAdmission {
-    if rows == 0 { ArgumentAdmission::Empty }
-    else if rows > max_rows { ArgumentAdmission::TooTall }
-    else if columns > max_columns { ArgumentAdmission::TooWide }
+    if !has_first_row(rows) { ArgumentAdmission::Empty }
+    else if row_breach(rows, max_rows) { ArgumentAdmission::TooTall }
+    else if batch_breach(columns, max_columns) { ArgumentAdmission::TooWide }
     else { ArgumentAdmission::Admit }
 }
 

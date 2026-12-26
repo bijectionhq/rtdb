@@ -1,12 +1,40 @@
 //! Composition laws for the decisions used by the six production callers.
 
 use vstd::prelude::*;
+use crate::{anomaly_step, arguments_step, collector_step, handle_step};
 
 verus! {
 
+fn charges_add_in_any_order(one: usize, other: usize) {
+    let forward = arguments_step::plus(one, other);
+    let reverse = arguments_step::plus(other, one);
+    assert(forward == reverse);
+}
 
+fn a_charge_never_falls(held: usize, extra: usize) {
+    if let Some(total) = arguments_step::plus(held, extra) {
+        assert(total >= held && total >= extra);
+    }
+}
 
+fn an_entry_is_charged_by_its_text(held: usize, key: usize, value: usize) {
+    let first = arguments_step::with_entry(held, key, value);
+    let swapped = arguments_step::with_entry(held, value, key);
+    assert(first == swapped);
+    if let Some(total) = first {
+        assert(total >= held + key + value + 128);
+    }
+}
 
+fn a_single_row_limit_admits_one_row(rows: usize) {
+    let (height, width) = arguments_step::single_row_limits();
+    let present = arguments_step::has_first_row(rows);
+    let too_many = arguments_step::row_breach(rows, height);
+    let full = arguments_step::batch_breach(65535, width);
+    let over = arguments_step::batch_breach(65536, width);
+    assert((present && !too_many) <==> rows == 1);
+    assert(!full && over);
+}
 
 /// Two installations state the same bytes only where they have one name.
 proof fn a_statement_names_one_installation(domain: Seq<u8>, one: Seq<u8>, other: Seq<u8>)

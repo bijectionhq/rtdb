@@ -66,6 +66,9 @@ mod probe_rows;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_runs;
 pub mod arguments;
+#[path = "arguments/arguments_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod arguments_step;
 mod schema;
 mod text;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

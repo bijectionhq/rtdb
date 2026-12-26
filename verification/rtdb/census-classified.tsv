@@ -5819,10 +5819,13 @@ rust/crates/columnar/src/apply.rs	retained_bytes	shell	adds each vector by kept_
 rust/crates/columnar/src/apply.rs	selected_vector	shell	owner_list gives the count and the charge of the owners; copies sources and owners
 rust/crates/columnar/src/apply.rs	uniform_child	shell	asks for one array of one layout, and passes on every error but a full budget
 rust/crates/columnar/src/apply.rs	unprojected	shell	refuses spans that are shared
+rust/crates/columnar/src/arguments.rs	allocation_size_overflow	shell	constructs the typed budget anomaly for checked charge overflow
 rust/crates/columnar/src/arguments.rs	check_limits	shell	projects the Arrow dimensions into check_shape
 rust/crates/columnar/src/arguments.rs	check_shape	shell	maps batch_step::admit_arguments outcomes to the corresponding typed anomalies
+rust/crates/columnar/src/arguments.rs	compact	shell	settles retained type sizes and the spare slot charge computed by arguments_step
 rust/crates/columnar/src/arguments.rs	first_row	shell	passes the funded batch and logical types to first_query_row
 rust/crates/columnar/src/arguments.rs	require_one_row	shell	applies check_shape to the single-row statement limit
+rust/crates/columnar/src/arguments.rs	schema_bound	shell	folds Arrow metadata and fields with with_entry and with_field
 rust/crates/columnar/src/arguments.rs	validate_columns	shell	passes the funded batch and logical types to validate_argument_columns
 rust/crates/columnar/src/batch.rs	accumulate_array_copy_bytes	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	admit_cell_read	shell	batch_step decides

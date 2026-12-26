@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/plan/src/backfill.rs",
     "rust/crates/columnar/src/arguments.rs",
+    "rust/crates/columnar/src/batch_step.rs",
     "rust/crates/host/src/handle.rs",
     "rust/crates/typed/src/place_census.rs",
     "rust/crates/adapter-api/src/status/anomaly.rs",
@@ -84,6 +85,61 @@
     "proof::laws::only_one_role_has_tenure": "verification/verus/w19_c05_steps/laws.rs"
   },
   "controls": {
+    "argument_row_limit_excludes_equality": {
+      "defect": "A one-row query rejects its only row.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "{ rows > limit }", "replace": "{ rows >= limit }"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "row_breach", "category": "postcondition not satisfied"}]
+    },
+    "argument_column_limit_excludes_equality": {
+      "defect": "A batch exactly at the column limit is refused.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "{ columns > limit }", "replace": "{ columns >= limit }"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "batch_breach", "category": "postcondition not satisfied"}]
+    },
+    "argument_empty_batch_is_read": {
+      "defect": "An empty batch reports a first row.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "{ rows != 0 }", "replace": "{ rows == 0 }"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "has_first_row", "category": "postcondition not satisfied"}]
+    },
+    "argument_second_row_disappears": {
+      "defect": "A single-row statement permits a second row.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "(1, 65_535)", "replace": "(2, 65_535)"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "single_row_limits", "category": "postcondition not satisfied"}]
+    },
+    "argument_charge_ignores_increment": {
+      "defect": "Retaining an additional value never increases the charge.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "held.checked_add(extra)", "replace": "Some(held)"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "plus", "category": "postcondition not satisfied"}]
+    },
+    "argument_charge_only_one_slot": {
+      "defect": "A vector pays for a single slot regardless of capacity.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "count.checked_mul(width)", "replace": "Some(width)"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "all_of", "category": "postcondition not satisfied"}]
+    },
+    "argument_schema_multiplier_halved": {
+      "defect": "The schema expansion allowance is halved.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "all_of(size, 8)", "replace": "all_of(size, 4)"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "with_eightfold", "category": "postcondition not satisfied"}]
+    },
+    "argument_metadata_omits_value": {
+      "defect": "Only metadata keys count toward the schema bound.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "plus(key, value)", "replace": "plus(key, 0)"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "with_entry", "category": "postcondition not satisfied"}]
+    },
+    "argument_field_omits_overhead": {
+      "defect": "A field pays no fixed overhead.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "with_eightfold(held, size, 2048)", "replace": "with_eightfold(held, size, 0)"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "with_field", "category": "postcondition not satisfied"}]
+    },
+    "argument_spare_slots_ignored": {
+      "defect": "Compaction drops retained capacity from the charge.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "{ capacity - used }", "replace": "{ 0 }"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "spare_places", "category": "postcondition not satisfied"}]
+    },
+    "argument_type_list_omits_overhead": {
+      "defect": "A type vector only pays for spare capacity.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "plus(256, bytes)", "replace": "plus(0, bytes)"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "list_bytes", "category": "postcondition not satisfied"}]
+    },
     "w19_c05_handle_role_of": {
       "defect": "Takes an analytical reader for a writer.",
       "mutate": [

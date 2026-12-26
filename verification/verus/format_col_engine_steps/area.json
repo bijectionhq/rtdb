@@ -116,7 +116,7 @@
   "controls": {
     "argument_columns_hide_excess_rows": {
       "defect": "A wide batch can hide a row count refusal.",
-      "mutate": [{"file": "rust/crates/columnar/src/batch_step.rs", "find": "else if rows > max_rows { ArgumentAdmission::TooTall }", "replace": "else if rows > max_rows && columns <= max_columns { ArgumentAdmission::TooTall }"}],
+      "mutate": [{"file": "rust/crates/columnar/src/batch_step.rs", "find": "else if row_breach(rows, max_rows) { ArgumentAdmission::TooTall }", "replace": "else if row_breach(rows, max_rows) && columns <= max_columns { ArgumentAdmission::TooTall }"}],
       "expect": [{"file": "rust/crates/columnar/src/batch_step.rs", "function": "admit_arguments", "category": "postcondition not satisfied"}]
     },
     "col_is_absent_null_source_drops_nothing_check": {

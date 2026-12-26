@@ -1,0 +1,95 @@
+//! Arrow parameter limits and the charges retained by argument schemas and type vectors.
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (rows > 0)))]
+pub(crate) fn has_first_row(rows: usize) -> bool { rows != 0 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (rows > limit)))]
+pub(crate) fn row_breach(rows: usize, limit: usize) -> bool { rows > limit }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (columns > limit)))]
+pub(crate) fn batch_breach(columns: usize, limit: usize) -> bool { columns > limit }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.0 == 1, out.1 == 65535))]
+pub(crate) const fn single_row_limits() -> (usize, usize) { (1, 65_535) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> held + extra <= usize::MAX,
+    out matches Some(n) ==> n == held + extra,
+))]
+pub(crate) fn plus(held: usize, extra: usize) -> Option<usize> { held.checked_add(extra) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> count * width <= usize::MAX,
+    out matches Some(n) ==> n == count * width,
+))]
+pub(crate) fn all_of(count: usize, width: usize) -> Option<usize> { count.checked_mul(width) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> held + 8 * size + overhead <= usize::MAX,
+    out matches Some(n) ==> n == held + 8 * size + overhead,
+))]
+fn with_eightfold(held: usize, size: usize, overhead: usize) -> Option<usize> {
+    let payload = match all_of(size, 8) { Some(n) => n, None => return None };
+    let bytes = match plus(payload, overhead) { Some(n) => n, None => return None };
+    plus(held, bytes)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> held + 8 * (key + value) + 128 <= usize::MAX,
+    out matches Some(n) ==> n == held + 8 * (key + value) + 128,
+))]
+pub(crate) fn with_entry(held: usize, key: usize, value: usize) -> Option<usize> {
+    let size = match plus(key, value) { Some(n) => n, None => return None };
+    with_eightfold(held, size, 128)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> held + 8 * size + 2048 <= usize::MAX,
+    out matches Some(n) ==> n == held + 8 * size + 2048,
+))]
+pub(crate) fn with_field(held: usize, size: usize) -> Option<usize> {
+    with_eightfold(held, size, 2048)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires used <= capacity,
+    ensures used + out == capacity,
+))]
+pub(crate) fn spare_places(capacity: usize, used: usize) -> usize { capacity - used }
+
+/// Occupied slots are included in each logical type's retained bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> spare * width + 256 <= usize::MAX,
+    out matches Some(n) ==> n == spare * width + 256,
+))]
+pub(crate) fn list_bytes(spare: usize, width: usize) -> Option<usize> {
+    let bytes = match all_of(spare, width) { Some(n) => n, None => return None };
+    plus(256, bytes)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn metadata_and_fields_pay_their_own_overhead() {
+        assert_eq!(with_entry(8192, 2, 3), Some(8360));
+        assert_eq!(with_field(8360, 5), Some(10448));
+        assert_eq!(with_entry(0, usize::MAX, 1), None);
+        assert_eq!(with_field(0, usize::MAX / 8 + 1), None);
+        assert_eq!(with_entry(usize::MAX - 128, 0, 0), Some(usize::MAX));
+        assert_eq!(with_entry(usize::MAX - 127, 0, 0), None);
+    }
+
+    #[test]
+    fn unused_type_slots_are_charged_even_after_compaction() {
+        assert_eq!(list_bytes(spare_places(8, 3), 16), Some(336));
+        assert_eq!(list_bytes(spare_places(3, 3), usize::MAX), Some(256));
+        assert_eq!(list_bytes(2, usize::MAX), None);
+        assert_eq!(list_bytes(1, usize::MAX - 255), None);
+    }
+}
