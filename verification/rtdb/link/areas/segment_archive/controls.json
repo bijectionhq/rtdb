@@ -1,5 +1,19 @@
 [
   {
+    "name": "archive_emptiness_alone_is_conclusive",
+    "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+    "find": "ensures out == !(refused && empty)",
+    "replace": "ensures out == (!refused || empty)",
+    "theorem": "link_archive_speaks"
+  },
+  {
+    "name": "a_single_archived_seal_cannot_answer",
+    "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+    "find": "if kept@.len() == 0 { Err(error) }",
+    "replace": "if kept@.len() <= 1 { Err(error) }",
+    "theorem": "link_archive_page_spec"
+  },
+  {
     "name": "a_different_base_hits_the_cache",
     "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
     "find": "if start == asked { Recall::Proven }",

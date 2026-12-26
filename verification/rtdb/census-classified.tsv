@@ -37506,6 +37506,7 @@ rust/crates/writer/src/pipeline/cut_evidence.rs	ancestor_birth	shell	thin cut-ev
 rust/crates/writer/src/pipeline/cut_evidence.rs	archive_account	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/cut_evidence.rs	archive_birth_batch	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
 rust/crates/writer/src/pipeline/cut_evidence.rs	archive_feed	shell	builds the value from its own arguments
+rust/crates/writer/src/pipeline/cut_evidence.rs	archive_seals	shell	Reads the exact archive range, propagates archive_page and projects every batch witness under restorable-floor.
 rust/crates/writer/src/pipeline/cut_evidence.rs	before	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
 rust/crates/writer/src/pipeline/cut_evidence.rs	birth_copied	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
 rust/crates/writer/src/pipeline/cut_evidence.rs	birth_position	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
@@ -37561,6 +37562,7 @@ rust/crates/writer/src/pipeline/cut_evidence.rs	seat_segment	shell	thin cut-evid
 rust/crates/writer/src/pipeline/cut_evidence.rs	signs_no_more	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
 rust/crates/writer/src/pipeline/cut_evidence.rs	trim_basis	shell	trim_decision decides; open callees: trim_decision (this file)
 rust/crates/writer/src/pipeline/cut_evidence.rs	trim_decision	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
+rust/crates/writer/src/pipeline/cut_evidence.rs	vote_path	shell	Projects seal ends in order and borrows just the prefix given by shown_run::links_to_votes under restorable-floor.
 rust/crates/writer/src/pipeline/cut_evidence.rs	with_committed_entry	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	admit_aligned_frame	shell	authenticates the opening and reads the continuing version and clock through AlignedFacts
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	as_certificate_frame	shell	requires the Exact seal and transfers the opening and path to the certificate

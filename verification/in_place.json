@@ -121951,6 +121951,7 @@
         "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::positions": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
         "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::previous": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
         "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::selected_window": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+        "rtdb_writer::pipeline::cut_evidence::home_step::archive_page": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
         "rtdb_writer::pipeline::cut_evidence::home_step::archive_speaks": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
         "rtdb_writer::pipeline::cut_evidence::home_step::judges_itself": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
         "rtdb_writer::pipeline::cut_evidence::home_step::picks": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
@@ -123061,6 +123062,18 @@
         "rtdb_writer::speculation::speculation_step::speculative_prefix_fits": "rust/crates/writer/src/speculation/speculation_step.rs"
       },
       "controls": {
+        "a_refusal_without_a_batch_answers": {
+          "function": "rtdb_writer::pipeline::cut_evidence::home_step::archive_speaks",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+          "find": "{ !(refused && empty) }",
+          "replace": "{ !refused || empty }"
+        },
+        "a_published_batch_cannot_discharge_a_refusal": {
+          "function": "rtdb_writer::pipeline::cut_evidence::home_step::archive_page",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+          "find": "Some(error) => if answers { Ok(kept) } else { Err(error) },",
+          "replace": "Some(error) => Err(error),"
+        },
         "an_opening_writer_has_a_current_measure": {
           "function": "rtdb_writer::pipeline::kept_evidence::stock_step::unmeasured",
           "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",

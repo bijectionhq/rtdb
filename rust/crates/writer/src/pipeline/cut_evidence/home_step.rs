@@ -13,7 +13,41 @@ use vstd::prelude::*;
 /// Whether an empty answer of the archive says that there is nothing. `refused` says that the keepers were asked before and
 /// did not answer.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(refused && empty)))]
+// lean-link: segment_archive = RTDB.Reclaim.SegmentArchive.pageAnswers
 pub fn archive_speaks(refused: bool, empty: bool) -> bool { !(refused && empty) }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: segment_archive = RTDB.Reclaim.SegmentArchive.archivePage
+pub open spec fn archive_page_spec<T, E>(refused: Option<E>, kept: Vec<T>) -> Result<Vec<T>, E> {
+    match refused {
+        Some(error) => if kept@.len() == 0 { Err(error) } else { Ok(kept) },
+        None => Ok(kept),
+    }
+}
+
+}
+
+/// A pack published during the keeper read can supply the seals.
+/// Without a single archived batch, preserve the original refusal for retry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == archive_page_spec(refused, kept)))]
+pub fn archive_page<T, E>(refused: Option<E>, kept: Vec<T>) -> Result<Vec<T>, E> {
+    let answers = archive_speaks(refused.is_some(), kept.is_empty());
+    match refused {
+        Some(error) => if answers { Ok(kept) } else { Err(error) },
+        None => Ok(kept),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn an_empty_archive_preserves_the_keeper_refusal() {
+    assert_eq!(archive_page::<u8, _>(Some(17), Vec::new()), Err(17));
+    assert_eq!(archive_page::<u8, u8>(None, Vec::new()), Ok(Vec::new()));
+    assert_eq!(archive_page(Some(17), vec![3, 5]), Ok(vec![3, 5]));
+    assert_eq!(archive_page::<_, u8>(None, vec![7]), Ok(vec![7]));
+}
 
 /// Whether the folded head has taken in the time that a record witnessed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

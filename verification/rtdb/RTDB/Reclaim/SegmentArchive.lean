@@ -28,6 +28,21 @@ inductive Reading where
   | gone
   | refused
 
+def pageAnswers (refused empty : Bool) : Prop := refused = false ∨ empty = false
+
+def archivePage {T E : Type} (refused : Option E) (kept : List T) : Except E (List T) :=
+  match kept, refused with
+  | [], some error => .error error
+  | _, _ => .ok kept
+
+theorem a_page_answers_with_all_its_seals {T E : Type} (refused : Option E) (kept : List T) :
+    archivePage refused kept = .ok kept ↔ pageAnswers refused.isSome kept.isEmpty := by
+  cases refused <;> cases kept <;> simp [archivePage, pageAnswers]
+
+theorem an_empty_page_preserves_the_keeper_error {T E : Type} (error : E) :
+    archivePage (some error) ([] : List T) = .error error := by
+  rfl
+
 def mayConsult (reading : Reading) : Prop :=
   reading = .empty ∨ reading = .unreachable ∨ reading = .gone
 

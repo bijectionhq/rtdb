@@ -177,7 +177,7 @@
         "a way of births names each child and each source from the signed record": "self\\.births\\.push\\(birth\\);[\\s\\S]*?child:\\s+u128::from_be_bytes\\(fork\\.child\\(\\)\\.0\\),\\s+source:\\s+u128::from_be_bytes\\(point\\.cut\\.basis\\.database_id\\(\\)\\),",
         "a source that no record names is told as unknown": "if\\s+birth\\.is_none\\(\\)\\s+\\&\\&\\s+!replaced_regions\\(\\&self\\.database\\.store,\\s+oldest\\)\\.await\\?\\.is_empty\\(\\)\\s+\\{\\s+behind\\s+=\\s+Behind::Unknown;\\s+\\}[\\s\\S]*?holder_step::names\\(found,\\s+listed\\.len\\(\\),\\s+behind,\\s+position\\)",
         "archive recovery skips a pack only if it is already present": "async fn recover_archive_prefix\\((?:(?!\\n    \\})[\\s\\S])*?prefix_run::begin\\(stand\\.tail\\.len\\(\\)\\s+as\\s+u64\\)[\\s\\S]*?prefix_run::covered_through\\(segment\\.genesis\\.base\\.0,\\s+end\\.0,\\s+opened\\.0\\)\\.map\\(Lsn\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(Told::From\\(None\\)\\);\\s+\\};[\\s\\S]*?archive\\.first_unarchived\\(archive_range\\(segment,\\s+through\\)\\)\\.await\\?",
-        "nothing is told as absent after the keepers refused": "match\\s+refused\\.filter\\(\\|_\\|\\s+!home_step::archive_speaks\\(true,\\s+kept\\.is_empty\\(\\)\\)\\)\\s+\\{[\\s\\S]*?Some\\(error\\)\\s+=>\\s+Err\\(error\\),"
+        "nothing is told as absent after the keepers refused": "let kept = archive\\.seals_after\\(after, through, max\\)\\.await\\?;\\s*let page = home_step::archive_page\\(refused, kept\\)\\?;\\s*Ok\\(page\\.iter\\(\\)\\.map\\(\\|batch\\| batch\\.witness\\(\\)\\.clone\\(\\)\\)\\.collect\\(\\)\\)"
       }
     },
     {

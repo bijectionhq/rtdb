@@ -12,6 +12,8 @@
     "rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs"
   ],
   "required_functions": {
+    "proof::home_step::archive_page": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+    "proof::laws::keeper_refusal_needs_a_batch": "verification/verus/home_step/laws.rs",
     "proof::home_step::archive_speaks": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
     "proof::home_step::time_folded": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
     "proof::home_step::shows_time_alone": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
@@ -20,6 +22,19 @@
     "proof::laws::an_undone_time_is_never_shown": "verification/verus/home_step/laws.rs"
   },
   "controls": {
+    "empty_archive_loses_the_keeper_error": {
+      "defect": "An empty archive page replaces the keeper error with a successful empty result.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+        "find": "Some(error) => if answers { Ok(kept) } else { Err(error) },",
+        "replace": "Some(_) => Ok(kept),"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+        "function": "archive_page",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_refused_read_says_nothing_is_there": {
       "defect": "The keepers refused and the archive has nothing, and the reader hears that nothing is there.",
       "mutate": [

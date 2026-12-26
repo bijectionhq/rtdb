@@ -5,6 +5,20 @@ namespace RTDB.Link.segment_archive
 
 open RTDB.Reclaim
 
+theorem link_archive_speaks (refused empty : Bool) :
+    archive_speaks refused empty ↔ SegmentArchive.pageAnswers refused empty := by
+  cases refused <;> cases empty <;> simp [archive_speaks, SegmentArchive.pageAnswers]
+
+theorem link_archive_page_spec {T E : Type} [Nonempty T] [Nonempty E]
+    (refused : Option E) (kept : List T) :
+    archive_page_spec refused kept = SegmentArchive.archivePage refused kept := by
+  cases refused <;> cases kept <;> simp [archive_page_spec, SegmentArchive.archivePage]
+
+#print axioms link_archive_speaks
+#print axioms link_archive_page_spec
+#print axioms SegmentArchive.a_page_answers_with_all_its_seals
+#print axioms SegmentArchive.an_empty_page_preserves_the_keeper_error
+
 def recallOf : SegmentArchive.Cache → Recall
   | .miss => .Unknown
   | .hit => .Proven

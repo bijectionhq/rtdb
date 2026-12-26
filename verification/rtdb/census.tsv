@@ -5411,7 +5411,7 @@ rust/crates/writer/src/pipeline/bound_reclaim.rs	rust/crates/writer	kernel	9	0	0
 rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs	rust/crates/writer	kernel+test	19	6	5	0	0	0	0	0	6	2	11	0	bound_walk
 rust/crates/writer/src/pipeline/bound_seed.rs	rust/crates/writer	kernel	11	0	0	0	0	4	0	7	0	0	0	0	-
 rust/crates/writer/src/pipeline/bound_seed_step.rs	rust/crates/writer	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w21_c17_steps
-rust/crates/writer/src/pipeline/cut_evidence.rs	rust/crates/writer	kernel	85	0	0	4	0	14	0	62	0	5	0	0	-
+rust/crates/writer/src/pipeline/cut_evidence.rs	rust/crates/writer	kernel	85	0	0	4	0	12	0	64	0	5	0	0	-
 rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs	rust/crates/writer	kernel	6	2	0	0	0	0	0	0	0	4	1	0	birth_run
 rust/crates/writer/src/pipeline/cut_evidence/births_run.rs	rust/crates/writer	kernel	4	2	0	0	0	0	0	0	0	2	1	0	births_run
 rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs	rust/crates/writer	kernel	8	3	0	0	0	0	0	0	0	5	2	0	evidence_run
@@ -5419,7 +5419,7 @@ rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs	rust/crates/writer
 rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs	rust/crates/writer	kernel	4	2	0	0	0	0	0	0	0	2	2	0	holder_step
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	rust/crates/writer	kernel+test	16	0	0	3	0	3	0	8	2	0	0	0	-
 rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs	rust/crates/writer	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c18_steps
-rust/crates/writer/src/pipeline/cut_evidence/home_step.rs	rust/crates/writer	kernel	6	5	0	0	0	0	0	0	0	1	5	0	home_step
+rust/crates/writer/src/pipeline/cut_evidence/home_step.rs	rust/crates/writer	kernel+test	8	4	2	0	0	0	0	0	1	1	6	0	home_step
 rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs	rust/crates/writer	kernel	6	2	0	0	0	0	0	0	0	4	1	0	keep_run
 rust/crates/writer/src/pipeline/cut_evidence/link_step.rs	rust/crates/writer	kernel	2	1	0	0	0	0	0	0	0	1	1	0	link_step
 rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs	rust/crates/writer	kernel	10	7	0	0	0	0	0	0	0	3	7	0	birth_run;own_birth

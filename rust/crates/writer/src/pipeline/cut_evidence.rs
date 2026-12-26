@@ -515,11 +515,8 @@ impl WriteView<'_> {
         let options = &self.database.options;
         let archive = Archive::new(self.database.store.as_ref(), &options.domain, options.database, self.database.db_log.replication());
         let kept = archive.seals_after(after, through, max).await?;
-        match refused.filter(|_| !home_step::archive_speaks(true, kept.is_empty())) {
-            // A drop can publish the pack while the keepers' read is in flight. Any other refusal is the reader's to retry.
-            Some(error) => Err(error),
-            None => Ok(kept.iter().map(|batch| batch.witness().clone()).collect()),
-        }
+        let page = home_step::archive_page(refused, kept)?;
+        Ok(page.iter().map(|batch| batch.witness().clone()).collect())
     }
 
     async fn resolve_recent_seal(
