@@ -11,12 +11,30 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::column_shape::span_walk": "rust/crates/format/src/ipc/column_shape.rs",
+    "proof::column_shape::concatenable": "rust/crates/format/src/ipc/column_shape.rs",
+    "proof::laws::maps_keep_offsets_but_cannot_be_concatenated": "verification/verus/column_shape/laws.rs",
     "proof::column_shape::ColumnShape::buffers": "rust/crates/format/src/ipc/column_shape.rs",
     "proof::column_shape::ColumnShape::nulls_without_bitmap": "rust/crates/format/src/ipc/column_shape.rs",
     "proof::laws::a_column_without_a_stated_count_has_a_bitmap": "verification/verus/column_shape/laws.rs",
     "proof::column_shape::ColumnShape::of_kind": "rust/crates/format/src/ipc/column_shape.rs"
   },
   "controls": {
+    "a_large_list_borrows_narrow_offsets": {
+      "defect": "A large list reads the offsets of an ordinary list.",
+      "mutate": [{"file":"rust/crates/format/src/ipc/column_shape.rs","find":"        ColumnKind::LargeList => SpanWalk::List64,\n        ColumnKind::FixedSizeList(width)","replace":"        ColumnKind::LargeList => SpanWalk::List32,\n        ColumnKind::FixedSizeList(width)"}],
+      "expect": [{"file":"rust/crates/format/src/ipc/column_shape.rs","function":"span_walk","category":"postcondition not satisfied"}]
+    },
+    "a_map_is_concatenated": {
+      "defect": "A map of one page lends its offsets to another.",
+      "mutate": [{"file":"rust/crates/format/src/ipc/column_shape.rs","find":"SpanWalk::Map32 | SpanWalk::Unsupported => false,","replace":"SpanWalk::Map32 => true, SpanWalk::Unsupported => false,"}],
+      "expect": [{"file":"rust/crates/format/src/ipc/column_shape.rs","function":"concatenable","category":"postcondition not satisfied"}]
+    },
+    "the_map_takes_the_list_permission": {
+      "defect": "The caller asks whether a list may be concatenated for both layouts.",
+      "mutate": [{"file":"verification/verus/column_shape/laws.rs","find":"let maps = concatenable(map);","replace":"let maps = concatenable(list);"}],
+      "expect": [{"file":"verification/verus/column_shape/laws.rs","function":"maps_keep_offsets_but_cannot_be_concatenated","category":"assertion failed"}]
+    },
     "a_union_of_an_old_message_lacks_its_bitmap": {
       "defect": "The bitmap of a union before the fifth version is not counted.",
       "mutate": [

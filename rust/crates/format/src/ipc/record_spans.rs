@@ -6,11 +6,12 @@ use arrow_data::ArrayData;
 use arrow_ipc::writer::{EncodedData, IpcWriteOptions, write_message};
 use arrow_schema::{DataType, Schema};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::error::Result;
+use rtdb_value::{column_type::ColumnKind, error::Result};
 
 use rtdb_columnar::ipc::{message_frame::placed_buffer, schema_translation_bound};
 
-use super::{STREAM_ALIGNMENT, addressable, allocation_add, allocation_mul, buffer_of, canonical, child_of, column_shape::ColumnShape, funded::sole_grant, invalid,
+use super::{STREAM_ALIGNMENT, addressable, allocation_add, allocation_mul, buffer_of, canonical, child_of,
+    column_shape::{ColumnShape, SpanWalk, concatenable, span_walk}, funded::sole_grant, invalid,
     record_spans_step as step,
     slice_rules::{moved_offset, span_bitmap_matches}, zeros};
 
@@ -296,17 +297,18 @@ fn exact_span_layout(data: &ArrayData, start: usize, len: usize) -> bool {
         if !step::exact_tail(mismatch, len) { return false; }
     }
     let Some(offset) = step::tail_index(data.offset(), start) else { return false; };
-    match data.data_type() {
-        DataType::Boolean => data.buffers().first().is_some_and(|bits| span_bitmap_matches(bits, offset, len)),
-        DataType::Struct(_) => data.child_data().iter().all(|child| exact_span_layout(child, start, len)),
-        DataType::List(_) | DataType::Map(_, _) => exact_span_list::<i32>(data, start, len),
-        DataType::LargeList(_) => exact_span_list::<i64>(data, start, len),
-        DataType::FixedSizeList(_, width) => {
-            let Some((first, rows)) = step::fixed_span(offset, len, *width as usize) else { return false; };
+    let Some(kind) = ColumnKind::of(data.data_type()) else { return false; };
+    match span_walk(kind, data.data_type().primitive_width().is_some()) {
+        SpanWalk::Direct => true,
+        SpanWalk::Bitmap => data.buffers().first().is_some_and(|bits| span_bitmap_matches(bits, offset, len)),
+        SpanWalk::Fields => data.child_data().iter().all(|child| exact_span_layout(child, start, len)),
+        SpanWalk::List32 | SpanWalk::Map32 => exact_span_list::<i32>(data, start, len),
+        SpanWalk::List64 => exact_span_list::<i64>(data, start, len),
+        SpanWalk::Fixed(width) => {
+            let Some((first, rows)) = step::fixed_span(offset, len, width as usize) else { return false; };
             data.child_data().first().is_some_and(|child| exact_span_layout(child, first, rows))
         }
-        DataType::Null | DataType::FixedSizeBinary(_) | DataType::Utf8 | DataType::LargeUtf8 | DataType::Binary | DataType::LargeBinary => true,
-        ty => ty.primitive_width().is_some(),
+        SpanWalk::Unsupported => false,
     }
 }
 
@@ -321,12 +323,12 @@ fn exact_span_list<O: OffsetSizeTrait>(data: &ArrayData, start: usize, len: usiz
 }
 
 fn supported(data_type: &DataType) -> bool {
+    let Some(kind) = ColumnKind::of(data_type) else { return false; };
+    if !concatenable(span_walk(kind, data_type.primitive_width().is_some())) { return false; }
     match data_type {
-        DataType::Null | DataType::Boolean | DataType::FixedSizeBinary(_)
-        | DataType::Utf8 | DataType::LargeUtf8 | DataType::Binary | DataType::LargeBinary => true,
         DataType::Struct(fields) => fields.iter().all(|field| supported(field.data_type())),
         DataType::List(field) | DataType::LargeList(field) | DataType::FixedSizeList(field, _) => supported(field.data_type()),
-        _ => data_type.primitive_width().is_some(),
+        _ => true,
     }
 }
 
@@ -449,6 +451,9 @@ mod tests {
         }
         let map = map.finish();
         let data = map.to_data();
+        assert!(!supported(data.data_type()));
+        let nested = DataType::Struct(vec![Arc::new(arrow_schema::Field::new("map", data.data_type().clone(), true))].into());
+        assert!(!supported(&nested));
         let selected_values = data.child_data()[0].child_data()[1].buffers()[1].slice(4);
         let page = RecordBatch::try_from_iter([("entries", Arc::new(map) as ArrayRef)]).unwrap().slice(1, 1);
         let memory = MemoryBudget::new(1 << 20);

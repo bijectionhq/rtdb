@@ -15567,13 +15567,15 @@ rust/crates/format/src/ipc/read.rs	with_header	shell	read_step decides
 rust/crates/format/src/ipc/record_spans.rs	column	shell	Dispatches Arrow layouts, uses ColumnShape for implicit nulls, funds column_allocation and takes fixed_span coordinates for both child and value slices.
 rust/crates/format/src/ipc/record_spans.rs	concat	shell	retains the input pages and copy reservations while forwarding the cleared views to plan
 rust/crates/format/src/ipc/record_spans.rs	exact	shell	reserves the schema and borrows only a cleared batch accepted by exact_span_layout
+rust/crates/format/src/ipc/record_spans.rs	exact_span_layout	shell	Dispatches the span_walk on Arrow buffers and children with exact_tail, span_bitmap_matches and checked fixed_span coordinates.
 rust/crates/format/src/ipc/record_spans.rs	exact_span_list	shell	passes the checked terminal offset and rebased child length to exact_span_layout
 rust/crates/format/src/ipc/record_spans.rs	framed_metadata	shell	frames the record metadata with checked padding and Arrow V5 options
 rust/crates/format/src/ipc/record_spans.rs	metadata	shell	emits Arrow metadata and uses placed_buffer for the stored lengths and next positions
 rust/crates/format/src/ipc/record_spans.rs	offset_column	shell	Lends only share_offsets slices, reserves offset_storage before rebuilding and applies moved_offset to each selected interval and terminal word.
 rust/crates/format/src/ipc/record_spans.rs	pad	shell	maps overflow from record_spans_step::padded to an invalid span
-rust/crates/format/src/ipc/record_spans.rs	plan	shell	Checks the shared Arrow schema and alignment, reserves page_descriptors plus schema translation and walks the columns. The supported layout predicate remains open.
+rust/crates/format/src/ipc/record_spans.rs	plan	shell	Checks the shared Arrow schema and alignment, reserves page_descriptors plus schema translation and walks the columns. Each child goes through the same concatenable check.
 rust/crates/format/src/ipc/record_spans.rs	row_offsets	shell	borrows the inclusive offset slice and maps missing endpoints to the layout anomaly
+rust/crates/format/src/ipc/record_spans.rs	supported	shell	Applies concatenable to each translated column and recurses through Arrow struct and list fields.
 rust/crates/format/src/ipc/record_spans.rs	write_body	shell	writes the borrowed spans and the exact zero gap selected by record_spans_step::padding
 rust/crates/format/src/ipc/record_spans.rs	write_stream	shell	checks stream alignment with record_spans_step and emits schema, record, body and end marker in order
 rust/crates/format/src/ipc/write.rs	advance_schema_buffer	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place

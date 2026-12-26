@@ -43355,6 +43355,8 @@
         "rtdb_format::ipc::column_shape::ColumnShape::buffers": "rust/crates/format/src/ipc/column_shape.rs",
         "rtdb_format::ipc::column_shape::ColumnShape::nulls_without_bitmap": "rust/crates/format/src/ipc/column_shape.rs",
         "rtdb_format::ipc::column_shape::ColumnShape::of_kind": "rust/crates/format/src/ipc/column_shape.rs",
+        "rtdb_format::ipc::column_shape::concatenable": "rust/crates/format/src/ipc/column_shape.rs",
+        "rtdb_format::ipc::column_shape::span_walk": "rust/crates/format/src/ipc/column_shape.rs",
         "rtdb_format::ipc::copy_input_step::by_columns": "rust/crates/format/src/ipc/copy_input_step.rs",
         "rtdb_format::ipc::copy_input_step::framed": "rust/crates/format/src/ipc/copy_input_step.rs",
         "rtdb_format::ipc::decoded_schema::decoded_schema_step::child_offset": "rust/crates/format/src/ipc/decoded_schema_step.rs",
@@ -44487,6 +44489,18 @@
           "file": "rust/crates/format/src/derived/names.rs",
           "find": " || byte == b'.' }",
           "replace": " }"
+        },
+        "borrow_a_fixed_list_as_one_child": {
+          "function": "rtdb_format::ipc::column_shape::span_walk",
+          "file": "rust/crates/format/src/ipc/column_shape.rs",
+          "find": "        ColumnKind::FixedSizeList(width) => SpanWalk::Fixed(width),\n        ColumnKind::Struct",
+          "replace": "        ColumnKind::FixedSizeList(width) => SpanWalk::Fixed(1),\n        ColumnKind::Struct"
+        },
+        "concatenate_a_borrowed_map": {
+          "function": "rtdb_format::ipc::column_shape::concatenable",
+          "file": "rust/crates/format/src/ipc/column_shape.rs",
+          "find": "SpanWalk::Map32 | SpanWalk::Unsupported => false,",
+          "replace": "SpanWalk::Map32 => true, SpanWalk::Unsupported => false,"
         },
         "borrow_unbased_offsets": {
           "function": "rtdb_format::ipc::record_spans_step::share_offsets",

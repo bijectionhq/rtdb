@@ -32,6 +32,66 @@ pub(super) enum ColumnShape {
     Values,
 }
 
+/// What must be inspected before lending a column of one record.
+/// A map uses list offsets, but only a single exact record may lend it.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum SpanWalk {
+    Direct,
+    Bitmap,
+    Fields,
+    List32,
+    Map32,
+    List64,
+    Fixed(u32),
+    Unsupported,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match kind {
+    ColumnKind::Boolean => SpanWalk::Bitmap,
+    ColumnKind::Struct => SpanWalk::Fields,
+    ColumnKind::List => SpanWalk::List32,
+    ColumnKind::Map { .. } => SpanWalk::Map32,
+    ColumnKind::LargeList => SpanWalk::List64,
+    ColumnKind::FixedSizeList(width) => SpanWalk::Fixed(width),
+    ColumnKind::Null | ColumnKind::FixedSizeBinary(_) | ColumnKind::Utf8 | ColumnKind::LargeUtf8
+        | ColumnKind::Binary | ColumnKind::LargeBinary => SpanWalk::Direct,
+    _ => if primitive { SpanWalk::Direct } else { SpanWalk::Unsupported },
+}))]
+pub(super) fn span_walk(kind: ColumnKind, primitive: bool) -> SpanWalk {
+    match kind {
+        ColumnKind::Null | ColumnKind::FixedSizeBinary(_) | ColumnKind::Utf8 | ColumnKind::LargeUtf8
+            | ColumnKind::Binary | ColumnKind::LargeBinary => SpanWalk::Direct,
+        ColumnKind::Boolean => SpanWalk::Bitmap,
+        ColumnKind::List => SpanWalk::List32,
+        ColumnKind::Map { .. } => SpanWalk::Map32,
+        ColumnKind::LargeList => SpanWalk::List64,
+        ColumnKind::FixedSizeList(width) => SpanWalk::Fixed(width),
+        ColumnKind::Struct => SpanWalk::Fields,
+        ColumnKind::Int8 | ColumnKind::Int16 | ColumnKind::Int32 | ColumnKind::Int64
+            | ColumnKind::UInt8 | ColumnKind::UInt16 | ColumnKind::UInt32 | ColumnKind::UInt64
+            | ColumnKind::Float16 | ColumnKind::Float32 | ColumnKind::Float64 | ColumnKind::Timestamp { .. }
+            | ColumnKind::Date32 | ColumnKind::Date64 | ColumnKind::Time32(_) | ColumnKind::Time64(_)
+            | ColumnKind::Duration(_) | ColumnKind::Interval(_) | ColumnKind::Decimal32(..) | ColumnKind::Decimal64(..)
+            | ColumnKind::Decimal128(..) | ColumnKind::Decimal256(..) | ColumnKind::BinaryView | ColumnKind::Utf8View
+            | ColumnKind::ListView | ColumnKind::LargeListView | ColumnKind::Union { .. } | ColumnKind::Dictionary(_)
+            | ColumnKind::RunEnds(_) => if primitive { SpanWalk::Direct } else { SpanWalk::Unsupported },
+    }
+}
+
+/// Each child must separately qualify for concatenation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !(walk is Unsupported || walk is Map32),
+))]
+pub(super) fn concatenable(walk: SpanWalk) -> bool {
+    match walk {
+        SpanWalk::Direct | SpanWalk::Bitmap | SpanWalk::Fields | SpanWalk::List32
+            | SpanWalk::List64 | SpanWalk::Fixed(_) => true,
+        SpanWalk::Map32 | SpanWalk::Unsupported => false,
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -168,7 +228,23 @@ impl ColumnShape {
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use super::ColumnShape;
+    use super::{ColumnKind, ColumnShape, SpanWalk, concatenable, span_walk};
+
+    #[test]
+    fn only_a_single_exact_record_can_borrow_map_offsets() {
+        for sorted in [false, true] {
+            let map = span_walk(ColumnKind::Map { sorted }, false);
+            assert_eq!(map, SpanWalk::Map32);
+            assert!(!concatenable(map));
+        }
+        assert_eq!(span_walk(ColumnKind::List, false), SpanWalk::List32);
+        assert_eq!(span_walk(ColumnKind::LargeList, false), SpanWalk::List64);
+        assert_eq!(span_walk(ColumnKind::FixedSizeList(17), false), SpanWalk::Fixed(17));
+        assert_eq!(span_walk(ColumnKind::Boolean, false), SpanWalk::Bitmap);
+        assert_eq!(span_walk(ColumnKind::Int64, true), SpanWalk::Direct);
+        assert!(!concatenable(span_walk(ColumnKind::Utf8View, false)));
+        assert!(concatenable(span_walk(ColumnKind::List, false)));
+    }
 
     #[test]
     fn only_views_count_further_buffers() {
