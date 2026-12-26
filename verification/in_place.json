@@ -112,8 +112,11 @@
         "rtdb_adapter_api::evidence::floors::floors_step::time_part": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
         "rtdb_adapter_api::evidence::floors::floors_step::version_row": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
         "rtdb_adapter_api::evidence::fork_discard::route::destination": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+        "rtdb_adapter_api::evidence::fork_discard::route::ending": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
         "rtdb_adapter_api::evidence::fork_discard::route::named": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
         "rtdb_adapter_api::evidence::fork_discard::route::query": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+        "rtdb_adapter_api::evidence::fork_discard::route::replay_child": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+        "rtdb_adapter_api::evidence::fork_discard::route::successor": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
         "rtdb_adapter_api::evidence::member_read::member_read_step::complete": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
         "rtdb_adapter_api::evidence::member_read::member_read_step::copy_digest": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
         "rtdb_adapter_api::evidence::member_read::member_read_step::digest_width": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
@@ -805,6 +808,27 @@
           "file": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
           "find": "if decoded.catalog != claimed.catalog || decoded.erasure != claimed.erasure {",
           "replace": "if decoded.catalog != claimed.catalog {"
+        },
+        "fork_loss_spent": {
+          "function": "rtdb_adapter_api::evidence::fork_discard::route::ending",
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "find": "(Cause::Lost, Some(destination)) => Ok(Some(destination)),",
+          "replace": "(Cause::Lost, Some(_)) => Ok(None),",
+          "defect": "Report an authorized loss as spent without forwarding its successor."
+        },
+        "fork_loss_untimed": {
+          "function": "rtdb_adapter_api::evidence::fork_discard::route::successor",
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "find": "Some((true, Some(position), timed)) => position == 0 || timed,",
+          "replace": "Some((true, Some(_), _)) => true,",
+          "defect": "Allow a nonzero surviving prefix without a timestamp."
+        },
+        "fork_replay_identity": {
+          "function": "rtdb_adapter_api::evidence::fork_discard::route::replay_child",
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "find": "    replay && matches_child && width == 16 && !zero && !current_scope",
+          "replace": "    matches_child && width == 16 && !zero && !current_scope",
+          "defect": "Accept an order as an authorized ended-child replay."
         },
         "fork_route_foreign_database": {
           "function": "rtdb_adapter_api::evidence::fork_discard::route::destination",

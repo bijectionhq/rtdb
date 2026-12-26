@@ -119,6 +119,17 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("history-evidence-requests", law, original, (mutant,))
 
+    def test_fork_replay_child_identity_and_successor(self):
+        law = "Only a replay of the exact child can admit a spent or lost result with its original prefix"
+        for original, mutant in (
+            ("self.mode == LifecycleMode::ReplayOnly as i32", "true"),
+            ("GoneCause::Lost => route::Cause::Lost", "GoneCause::Lost => route::Cause::Ended"),
+            ("cut.database_id.as_ref() == echoed, cut.position", "true, cut.position"),
+            ("successor == echoed, target.certificate.is_some(), prefix", "false, false, None"),
+            ("surviving_prefix: target.surviving_prefix", "surviving_prefix: None"),
+        ):
+            self.check_rejected_replacements("fork-discard-fence", law, original, (mutant,))
+
     def test_audit_row_and_struct_fields_have_distinct_scopes(self):
         values = "Typed audit values use their canonical writers and retain every list slot"
         typed = "A typed struct counts only the exact named members it emits"

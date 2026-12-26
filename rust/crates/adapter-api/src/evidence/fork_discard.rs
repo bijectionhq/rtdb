@@ -22,28 +22,31 @@ impl ForkRequest {
     pub fn admit_ended_child(&self, echoed: &[u8], end: crate::data::v1::refusal::Gone) -> Result<ForkEnd> {
         use crate::{cell::v1::LifecycleMode, data::v1::refusal::GoneCause};
         let malformed = || Invalid::Malformed.anomaly();
-        if self.mode != LifecycleMode::ReplayOnly as i32 || self.child_database_id.as_ref() != echoed
-            || echoed.len() != 16 || echoed == [0; 16] || end.current_scope.is_some()
-        {
+        if !route::replay_child(
+            self.mode == LifecycleMode::ReplayOnly as i32, self.child_database_id.as_ref() == echoed,
+            echoed.len(), echoed == [0; 16], end.current_scope.is_some(),
+        ) {
             return Err(Invalid::Identity.anomaly());
         }
-        match GoneCause::try_from(end.cause).map_err(|_| malformed())? {
-            GoneCause::Dropped | GoneCause::Ended if end.rescope.is_none() => Ok(ForkEnd::Spent),
-            GoneCause::Lost => {
-                let target = end.rescope.ok_or_else(malformed)?;
-                let successor: [u8; 16] = target.database_id.as_deref().ok_or_else(malformed)?
-                    .try_into().map_err(|_| malformed())?;
-                if successor == [0; 16] || successor == echoed || target.certificate.is_some()
-                    || target.surviving_prefix.as_ref().is_some_and(|cut| {
-                        cut.database_id.as_ref() != echoed || cut.position.is_none_or(|v| v != 0 && cut.time_micros.is_none())
-                    })
-                {
-                    return Err(Invalid::Identity.anomaly());
-                }
-                Ok(ForkEnd::Lost { successor, surviving_prefix: target.surviving_prefix })
-            }
-            GoneCause::Dropped | GoneCause::Ended | GoneCause::Unspecified | GoneCause::Rebound => Err(malformed()),
+        let cause = match GoneCause::try_from(end.cause).map_err(|_| malformed())? {
+            GoneCause::Dropped => route::Cause::Dropped,
+            GoneCause::Ended => route::Cause::Ended,
+            GoneCause::Lost => route::Cause::Lost,
+            GoneCause::Rebound => route::Cause::Rebound,
+            GoneCause::Unspecified => route::Cause::Unspecified,
+        };
+        let Some(target) = route::ending(cause, end.rescope).map_err(|()| malformed())? else {
+            return Ok(ForkEnd::Spent);
+        };
+        let successor: [u8; 16] = target.database_id.as_deref().ok_or_else(malformed)?
+            .try_into().map_err(|_| malformed())?;
+        let prefix = target.surviving_prefix.as_ref().map(|cut| (
+            cut.database_id.as_ref() == echoed, cut.position, cut.time_micros.is_some(),
+        ));
+        if !route::successor(successor == [0; 16], successor == echoed, target.certificate.is_some(), prefix) {
+            return Err(Invalid::Identity.anomaly());
         }
+        Ok(ForkEnd::Lost { successor, surviving_prefix: target.surviving_prefix })
     }
 
     /// The directory read that recovers this fork's preparation pool. The
@@ -167,6 +170,22 @@ mod tests {
         assert!(fork.admit_ended_child(&child, gone.clone()).is_err());
         gone.rescope.as_mut().unwrap().surviving_prefix.as_mut().unwrap().database_id = fork.child_database_id.clone();
         assert!(fork.admit_ended_child(&child, gone.clone()).is_ok());
+        for (position, timed, accepted) in [
+            (None, false, false), (None, true, false), (Some(0), false, true), (Some(1), false, false), (Some(1), true, true),
+        ] {
+            let prefix = gone.rescope.as_mut().unwrap().surviving_prefix.as_mut().unwrap();
+            prefix.position = position;
+            prefix.time_micros = timed.then_some(0);
+            assert_eq!(fork.admit_ended_child(&child, gone.clone()).is_ok(), accepted);
+        }
+        let mut spent = gone.clone();
+        spent.cause = GoneCause::Dropped as i32;
+        assert!(fork.admit_ended_child(&child, spent.clone()).is_err());
+        spent.rescope = None;
+        assert_eq!(fork.admit_ended_child(&child, spent).unwrap(), ForkEnd::Spent);
+        let mut missing = gone.clone();
+        missing.rescope = None;
+        assert!(fork.admit_ended_child(&child, missing).is_err());
         fork.mode = LifecycleMode::Order as i32;
         assert!(fork.admit_ended_child(&child, gone).is_err());
     }

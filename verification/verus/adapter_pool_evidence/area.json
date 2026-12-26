@@ -10,6 +10,9 @@
   ],
   "flags": ["--no-external-by-default"],
   "required_functions": {
+    "proof::route::replay_child": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+    "proof::route::ending": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+    "proof::route::successor": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
     "proof::route::query": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
     "proof::route::destination": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
     "proof::route::named": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
@@ -35,6 +38,57 @@
     "proof::pool_step::live": "rust/crates/adapter-api/src/evidence/pool_step.rs"
   },
   "controls": {
+    "fork_replay_identity": {
+      "defect": "Accept an order as an authorized ended-child replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "find": "    replay && matches_child && width == 16 && !zero && !current_scope",
+          "replace": "    matches_child && width == 16 && !zero && !current_scope"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "function": "replay_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_loss_spent": {
+      "defect": "Report an authorized loss as spent without forwarding its successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "find": "(Cause::Lost, Some(destination)) => Ok(Some(destination)),",
+          "replace": "(Cause::Lost, Some(_)) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "function": "ending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_loss_untimed": {
+      "defect": "Allow a nonzero surviving prefix without a timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "find": "Some((true, Some(position), timed)) => position == 0 || timed,",
+          "replace": "Some((true, Some(_), _)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "fork_route_forget_query": {
       "defect": "Refuse a reservation carrying a parent cut.",
       "mutate": [

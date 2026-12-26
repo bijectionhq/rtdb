@@ -51,3 +51,52 @@ pub(super) fn destination<P, R>(same_database: bool, reply: Reply<P, R>) -> Opti
 pub(super) fn named<P>(length: usize, pool: P) -> Option<P> {
     if length == 0 { None } else { Some(pool) }
 }
+
+/// Only a replay of the named nonzero child may consume a terminal reply.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (replay && matches_child && width == 16 && !zero && !current_scope),
+))]
+pub(super) fn replay_child(replay: bool, matches_child: bool, width: usize, zero: bool, current_scope: bool) -> bool {
+    replay && matches_child && width == 16 && !zero && !current_scope
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Cause {
+    Dropped,
+    Ended,
+    Lost,
+    Rebound,
+    Unspecified,
+}
+
+/// Both kinds of spent reply exclude a target. A loss must name one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Ok::<Option<T>, ()>(None) <==> ((cause is Dropped || cause is Ended) && target is None),
+    out matches Ok(Some(destination)) ==> cause is Lost && target == Some(destination),
+    cause is Lost && target is Some ==> out == Ok::<Option<T>, ()>(target),
+))]
+pub(super) fn ending<T>(cause: Cause, target: Option<T>) -> Result<Option<T>, ()> {
+    match (cause, target) {
+        (Cause::Dropped | Cause::Ended, None) => Ok(None),
+        (Cause::Lost, Some(destination)) => Ok(Some(destination)),
+        _ => Err(()),
+    }
+}
+
+/// A loss may have no shared prefix yet. A nonzero surviving position always carries a time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (!zero && !same_child && !certificate && (match prefix {
+        None => true,
+        Some((original, position, timed)) => original && position is Some && (position == Some(0u64) || timed),
+    })),
+))]
+pub(super) fn successor(
+    zero: bool, same_child: bool, certificate: bool, prefix: Option<(bool, Option<u64>, bool)>,
+) -> bool {
+    if zero || same_child || certificate { return false; }
+    match prefix {
+        None => true,
+        Some((true, Some(position), timed)) => position == 0 || timed,
+        Some(_) => false,
+    }
+}
