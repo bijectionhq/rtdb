@@ -98,6 +98,8 @@ mod submission_key;
 mod characteristics;
 #[path = "../../../rust/crates/session/src/settings/clock.rs"]
 mod clock;
+#[path = "../../../rust/crates/session/src/settings/timeout_step.rs"]
+mod timeout_step;
 #[path = "../../../rust/crates/session/src/session/option_update.rs"]
 mod option_update;
 #[path = "../../../rust/crates/session/src/session/commit_result.rs"]

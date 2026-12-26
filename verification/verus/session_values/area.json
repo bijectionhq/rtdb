@@ -53,7 +53,10 @@
     "proof::laws::a_statement_has_its_whole_time": "verification/verus/session_values/laws.rs",
     "proof::laws::a_failure_has_a_reason": "verification/verus/session_values/laws.rs",
     "proof::laws::a_failure_ends_no_transaction": "verification/verus/session_values/laws.rs",
-    "proof::laws::no_transaction_commits_nothing": "verification/verus/session_values/laws.rs"
+    "proof::laws::no_transaction_commits_nothing": "verification/verus/session_values/laws.rs",
+    "proof::timeout_step::wire_timeout": "rust/crates/session/src/settings/timeout_step.rs",
+    "proof::timeout_step::scaled_micros": "rust/crates/session/src/settings/timeout_step.rs",
+    "proof::timeout_step::shown_micros": "rust/crates/session/src/settings/timeout_step.rs"
   },
   "controls": {
     "a_writing_transaction_only_reads": {
@@ -630,6 +633,57 @@
         {
           "file": "rust/crates/tx/src/transaction_result/outcome.rs",
           "function": "tx_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "session_wire_timeout_boundary": {
+      "defect": "the wire accepts a full second in the nanoseconds field",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/timeout_step.rs",
+          "find": "nanos >= 1_000_000_000",
+          "replace": "nanos > 1_000_000_000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/timeout_step.rs",
+          "function": "wire_timeout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "session_scaled_micros_boundary": {
+      "defect": "the SQL timeout adds its unit instead of scaling by it",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/timeout_step.rs",
+          "find": "number.checked_mul(scale)",
+          "replace": "number.checked_add(scale)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/timeout_step.rs",
+          "function": "scaled_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "session_shown_micros_boundary": {
+      "defect": "SHOW truncates a positive timeout to zero",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/timeout_step.rs",
+          "find": "if nanos % 1_000 == 0 { whole } else { whole + 1 }",
+          "replace": "whole"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/timeout_step.rs",
+          "function": "shown_micros",
           "category": "postcondition not satisfied"
         }
       ]

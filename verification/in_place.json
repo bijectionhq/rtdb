@@ -45122,6 +45122,9 @@
         "rtdb_session::settings::clock::SessionClock::fixed": "rust/crates/session/src/settings/clock.rs",
         "rtdb_session::settings::clock::SessionClock::from_option": "rust/crates/session/src/settings/clock.rs",
         "rtdb_session::settings::clock::SessionClock::is_fixed": "rust/crates/session/src/settings/clock.rs",
+        "rtdb_session::settings::timeout_step::scaled_micros": "rust/crates/session/src/settings/timeout_step.rs",
+        "rtdb_session::settings::timeout_step::shown_micros": "rust/crates/session/src/settings/timeout_step.rs",
+        "rtdb_session::settings::timeout_step::wire_timeout": "rust/crates/session/src/settings/timeout_step.rs",
         "rtdb_session::settings::zone_step::ground": "rust/crates/session/src/settings/zone_step.rs",
         "rtdb_session::shared_plans::shared_plans_step::cache_limit": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
         "rtdb_session::shared_plans::shared_plans_step::entry_limit": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
@@ -45934,6 +45937,24 @@
           "file": "rust/crates/session/src/node_runtime/node_step.rs",
           "find": "else { shard % owners }",
           "replace": "else { shard }"
+        },
+        "session_wire_timeout_boundary": {
+          "function": "rtdb_session::settings::timeout_step::wire_timeout",
+          "file": "rust/crates/session/src/settings/timeout_step.rs",
+          "find": "nanos >= 1_000_000_000",
+          "replace": "nanos > 1_000_000_000"
+        },
+        "session_scaled_micros_boundary": {
+          "function": "rtdb_session::settings::timeout_step::scaled_micros",
+          "file": "rust/crates/session/src/settings/timeout_step.rs",
+          "find": "number.checked_mul(scale)",
+          "replace": "number.checked_add(scale)"
+        },
+        "session_shown_micros_boundary": {
+          "function": "rtdb_session::settings::timeout_step::shown_micros",
+          "file": "rust/crates/session/src/settings/timeout_step.rs",
+          "find": "if nanos % 1_000 == 0 { whole } else { whole + 1 }",
+          "replace": "whole"
         }
       }
     },

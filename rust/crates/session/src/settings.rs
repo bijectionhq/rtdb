@@ -20,6 +20,8 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod carried_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod timeout_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod zone_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod clock;
@@ -208,9 +210,7 @@ impl SessionSettings {
             next.default_access = Some(if read_only { AccessMode::ReadOnly } else { AccessMode::ReadWrite });
         }
         if let Some(timeout) = wire.statement_timeout {
-            let seconds = u64::try_from(timeout.seconds).ok();
-            let nanos = u32::try_from(timeout.nanos).ok().filter(|nanos| *nanos < 1_000_000_000);
-            let (Some(seconds), Some(nanos)) = (seconds, nanos) else {
+            let Some((seconds, nanos)) = timeout_step::wire_timeout(timeout.seconds, timeout.nanos) else {
                 return Err(Anomaly::from_code(INVALID_SETTING, "Invalid statement timeout duration"));
             };
             next = next.with_statement_timeout(Some(Duration::new(seconds, nanos)));
@@ -326,7 +326,7 @@ pub fn parse_statement_timeout(value: &str) -> Result<Option<Duration>> {
         "d" => 86_400_000_000,
         _ => return Err(invalid()),
     };
-    let micros = number.checked_mul(micros_per_unit).ok_or_else(invalid)?;
+    let micros = timeout_step::scaled_micros(number, micros_per_unit).ok_or_else(invalid)?;
     Ok((micros > 0).then(|| Duration::from_micros(micros)))
 }
 
@@ -334,7 +334,7 @@ pub fn parse_statement_timeout(value: &str) -> Result<Option<Duration>> {
 /// that divides it. A part of a microsecond counts as one, so that a timeout never reads as disabled.
 fn render_statement_timeout(timeout: Option<Duration>) -> String {
     let Some(timeout) = timeout else { return "0".into() };
-    let micros = timeout.as_nanos().div_ceil(1_000);
+    let micros = timeout_step::shown_micros(timeout.as_nanos());
     for (unit, size) in [("d", 86_400_000_000u128), ("h", 3_600_000_000), ("min", 60_000_000), ("s", 1_000_000), ("ms", 1_000)] {
         if micros % size == 0 {
             return format!("{}{unit}", micros / size);
@@ -465,6 +465,30 @@ mod tests {
         assert_eq!(render_statement_timeout(Some(Duration::from_millis(1500))), "1500ms");
         assert_eq!(render_statement_timeout(Some(Duration::from_secs(7200))), "2h");
         assert_eq!(render_statement_timeout(Some(Duration::from_nanos(500))), "1us");
+    }
+
+    #[test]
+    fn timeout_rounding_and_overflow_never_disable_a_positive_limit() {
+        for nanos in [1, 999, 1_000, 1_001, 999_999_999] {
+            let text = render_statement_timeout(Some(Duration::from_nanos(nanos)));
+            assert_eq!(parse_statement_timeout(&text).unwrap(), Some(Duration::from_micros(nanos.div_ceil(1_000))));
+        }
+        let max = u64::MAX;
+        assert_eq!(parse_statement_timeout(&format!("{max}us")).unwrap(), Some(Duration::from_micros(max)));
+        assert_eq!(parse_statement_timeout(&format!("{max}ms")).unwrap_err().code, INVALID_SETTING);
+    }
+
+    #[test]
+    fn wire_timeouts_refuse_carry_and_accept_the_last_nanosecond() {
+        let wire = |nanos| rtdb_wire::session::v1::Settings {
+            statement_timeout: Some(prost_types::Duration { seconds: 0, nanos }), ..Default::default()
+        };
+        let initial = initial();
+        assert_eq!(initial.applying_wire(wire(0), None).unwrap().statement_timeout(), None);
+        assert_eq!(initial.applying_wire(wire(999_999_999), None).unwrap().statement_timeout(), Some(Duration::from_nanos(999_999_999)));
+        for nanos in [-1, 1_000_000_000] {
+            assert_eq!(initial.applying_wire(wire(nanos), None).unwrap_err().code, INVALID_SETTING);
+        }
     }
 
     #[test]
