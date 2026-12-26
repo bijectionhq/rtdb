@@ -1,0 +1,16 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/geometry/src/predicates/evaluation.rs"],
+      "require": {
+        "borrowing preserves the operand and both circle fields": "fn borrow\\(&self\\) -> Operand<'_> \\{\\s*match self \\{\\s*Self::Absent => Operand::Absent,\\s*Self::Geometry\\(value\\) => Operand::Geometry\\(value\\),\\s*Self::Position\\(value\\) => Operand::Position\\(value\\),\\s*Self::Box\\(value\\) => Operand::Box\\(\\*value\\),\\s*Self::Circle \\{ center, radius_m \\} => Operand::Circle \\{\\s*center: \\*center,\\s*radius_m: \\*radius_m,\\s*\\},\\s*\\}\\s*\\}",
+        "only objects supply their actual number of fields": "fn field_count\\(value: &crate::Gv\\) -> Option<usize> \\{\\s*if let crate::Gv::Object\\(fields\\) = value \\{ Some\\(fields\\.len\\(\\)\\) \\} else \\{ None \\}\\s*\\}",
+        "the wire result preserves booleans optional distances and classification names": "impl From<SpatialResult> for serde_json::Value \\{\\s*fn from\\(value: SpatialResult\\) -> Self \\{\\s*match value \\{\\s*SpatialResult::Boolean\\(value\\) => value\\.into\\(\\),\\s*SpatialResult::Distance\\(value\\) => serde_json::json!\\(value\\),\\s*SpatialResult::Classification\\(value\\) => value\\.name\\(\\)\\.into\\(\\),\\s*\\}\\s*\\}\\s*\\}",
+        "both value and refusal replies include the recorded usage": "fn reply\\(\\s*result: Result<serde_json::Value, crate::GeometryRefusal>,\\s*usage: crate::GeometryWorkUsage,\\s*\\) -> serde_json::Value \\{\\s*match result \\{\\s*Ok\\(value\\) => serde_json::json!\\(\\{\"value\":value,\"usage\":usage\\}\\),\\s*Err\\(refusal\\) => serde_json::json!\\(\\{\"refusal\": \\{\\s*\"code\": refusal\\.code,\\s*\"message\": refusal\\.message,\\s*\"bound\": refusal\\.bound\\.map\\(\\|bound\\| serde_json::json!\\(\\{\"kind\": bound\\.kind\\.name\\(\\), \"limit\": bound\\.limit\\}\\)\\),\\s*\\}, \"usage\":usage\\}\\),\\s*\\}\\s*\\}",
+        "the arity check compares the actual count with the operation declaration": "fn require_arity\\(operation: SpatialOperation, count: usize\\) -> anyhow::Result<\\(\\)> \\{\\s*anyhow::ensure!\\(\\s*step::arity\\(count, operation\\.arity\\(\\)\\),\\s*\"Native operation has an invalid number of operands\"\\s*\\);\\s*Ok\\(\\(\\)\\)\\s*\\}",
+        "a supplied allowance sets steps and allocation in that order": "fn start\\(limits: Option<Self>\\) -> crate::GeometryWork \\{\\s*limits\\.map_or_else\\(crate::GeometryWork::default, \\|limits\\| \\{\\s*crate::GeometryWork::with_limits\\(limits\\.steps as usize, limits\\.allocated_bytes as usize\\)\\s*\\}\\)\\s*\\}",
+        "the unknown decision receives the operand kind and reported accuracy": "fn unknown\\(left: Operand<'_>\\) -> Result<SpatialResult, crate::GeometryRefusal> \\{\\s*let subject = match left \\{\\s*Operand::Absent => step::Subject::Absent,\\s*Operand::Position\\(position\\) => step::Subject::Position\\(position\\.accuracy_m\\.is_some\\(\\)\\),\\s*Operand::Geometry\\(_\\) => step::Subject::Geometry,\\s*Operand::Box\\(_\\) \\| Operand::Circle \\{ \\.\\. \\} => step::Subject::Region,\\s*\\};\\s*step::unknown\\(subject\\)\\.map\\(SpatialResult::Boolean\\)\\s*\\.ok_or_else\\(\\|\\| crate::invalid\\(\"Unknown requires geometry or position\"\\)\\)\\s*\\}"
+      }
+    }
+  ]
+}

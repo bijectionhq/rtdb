@@ -34555,38 +34555,13 @@ rust/crates/format/src/log_record.rs	refused	shell	one typed refusal with the te
 rust/crates/format/src/log_record.rs	require_extension	shell	refuses every extension where none is installed
 rust/crates/format/src/log_record.rs	transactions	shell	lends the transactions of each kind of projection
 rust/crates/format/src/log_record.rs	try_decode	shell	keeps the bytes under the tag that the proved tag_of reads
-rust/crates/geometry/src/predicates/evaluation.rs	absent_result	shell	formats an absent result using the operation declaration
-rust/crates/geometry/src/predicates/evaluation.rs	admit_box	shell	reads WGS84 bounds and prepares a geometry when needed
-rust/crates/geometry/src/predicates/evaluation.rs	admit_circle	shell	checks the circle shape and admits its point center
-rust/crates/geometry/src/predicates/evaluation.rs	admit_operand	shell	dispatches portable inputs to the corresponding admission routine
-rust/crates/geometry/src/predicates/evaluation.rs	borrow	shell	borrows the admitted operand for native evaluation
-rust/crates/geometry/src/predicates/evaluation.rs	center	shell	extracts an admitted position or point center
-rust/crates/geometry/src/predicates/evaluation.rs	center_distance	shell	checks emptiness and charges the point metric
-rust/crates/geometry/src/predicates/evaluation.rs	check_space	shell	checks both embedded coordinate spaces before the ground projection rule
-rust/crates/geometry/src/predicates/evaluation.rs	classify	shell	dispatches the position to its region classifier
-rust/crates/geometry/src/predicates/evaluation.rs	evaluate	shell	validates the kernel and dispatches unary, missing, metric and topology requests
-rust/crates/geometry/src/predicates/evaluation.rs	evaluate_values	shell	charges the operation and admits non-null operands before evaluation
-rust/crates/geometry/src/predicates/evaluation.rs	field_count	shell	gets the field count of an object operand
-rust/crates/geometry/src/predicates/evaluation.rs	from	shell	serializes the result variant
-rust/crates/geometry/src/predicates/evaluation.rs	geometry_pair	shell	calls the prepared metric or topology with the caller work allowance
-rust/crates/geometry/src/predicates/evaluation.rs	invoke	shell	decodes the request and wraps the scoped evaluation in a usage reply
-rust/crates/geometry/src/predicates/evaluation.rs	quantity	shell	reads a finite numeric field
-rust/crates/geometry/src/predicates/evaluation.rs	reply	shell	serializes the result or typed refusal and the recorded usage
-rust/crates/geometry/src/predicates/evaluation.rs	require_arity	shell	reports an operand count mismatch
-rust/crates/geometry/src/predicates/evaluation.rs	require_wgs84	shell	reports the region-specific coordinate space refusal
-rust/crates/geometry/src/predicates/evaluation.rs	start	shell	constructs a work allowance from the optional limits
-rust/crates/geometry/src/predicates/evaluation.rs	symmetric	shell	translates symmetric predicate names
-rust/crates/geometry/src/predicates/evaluation.rs	topology	shell	translates directional operation names and delegates symmetric predicates
-rust/crates/geometry/src/predicates/evaluation.rs	unknown	shell	projects operand kind and accuracy into the unknown decision
-rust/crates/geometry/src/sphere.rs	angle	shell	converts both coordinates to directions and measures their angle
-rust/crates/geometry/src/sphere.rs	angle_between	shell	evaluates atan2 of the cross norm and dot product
-rust/crates/geometry/src/sphere.rs	cross	shell	evaluates determinants in cyclic axis order
-rust/crates/geometry/src/sphere.rs	direct	shell	evaluates the great-circle endpoint with bounded sine and dateline selection
-rust/crates/geometry/src/sphere.rs	dot	shell	sums three floating-point component products
-rust/crates/geometry/src/sphere.rs	inverse	shell	evaluates the spherical forward azimuths and central angle
-rust/crates/geometry/src/sphere.rs	norm	shell	takes the square root of the squared vector length
-rust/crates/geometry/src/sphere.rs	point_arc_angle	shell	projects onto the arc plane and uses the endpoints for degenerate or exterior projections
-rust/crates/geometry/src/sphere.rs	unit	shell	evaluates the spherical direction at the selected latitude
+rust/crates/geometry/src/predicates/evaluation.rs	borrow	shell	geometry-evaluation checks that borrowing preserves every variant and payload
+rust/crates/geometry/src/predicates/evaluation.rs	field_count	shell	geometry-evaluation checks that only an object supplies a field count
+rust/crates/geometry/src/predicates/evaluation.rs	from	shell	geometry-evaluation checks the JSON encoding of all three result variants
+rust/crates/geometry/src/predicates/evaluation.rs	reply	shell	geometry-evaluation checks the value or refusal and usage on both reply paths
+rust/crates/geometry/src/predicates/evaluation.rs	require_arity	shell	geometry-evaluation checks that evaluation_step::arity receives the actual count and declared arity
+rust/crates/geometry/src/predicates/evaluation.rs	start	shell	geometry-evaluation checks that optional work limits reach their corresponding counters
+rust/crates/geometry/src/predicates/evaluation.rs	unknown	shell	geometry-evaluation checks the subject and accuracy projection into evaluation_step::unknown and its result mapping
 rust/crates/grpc/src/admission.rs	actor_shares	shell	one_actor decides between one share and equal shares
 rust/crates/grpc/src/admission.rs	admit	shell	boxes the service behind the layer
 rust/crates/grpc/src/admission.rs	call	shell	admits the call and runs its handler until its end

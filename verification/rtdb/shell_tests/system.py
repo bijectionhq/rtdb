@@ -32,6 +32,35 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("operator-names", law, original, (mutant,))
 
+    def test_spatial_evaluation_adapters(self):
+        for law, original, mutant in (
+            ("borrowing preserves the operand and both circle fields",
+             "radius_m: *radius_m,", "radius_m: 0.0,"),
+            ("borrowing preserves the operand and both circle fields",
+             "Self::Position(value) => Operand::Position(value)", "Self::Position(_) => Operand::Absent"),
+            ("only objects supply their actual number of fields",
+             "{ Some(fields.len()) } else { None }", "{ Some(fields.len()) } else { Some(0) }"),
+            ("the wire result preserves booleans optional distances and classification names",
+             "SpatialResult::Distance(value) => serde_json::json!(value)",
+             "SpatialResult::Distance(value) => serde_json::json!(value.unwrap_or(0.0))"),
+            ("both value and refusal replies include the recorded usage",
+             '"value":value,"usage":usage', '"value":value'),
+            ("both value and refusal replies include the recorded usage",
+             '}, "usage":usage}', '}}'),
+            ("both value and refusal replies include the recorded usage",
+             '"limit": bound.limit', '"limit": 0'),
+            ("the arity check compares the actual count with the operation declaration",
+             "step::arity(count, operation.arity())", "step::arity(count, count)"),
+            ("a supplied allowance sets steps and allocation in that order",
+             "limits.steps as usize, limits.allocated_bytes as usize",
+             "limits.allocated_bytes as usize, limits.steps as usize"),
+            ("the unknown decision receives the operand kind and reported accuracy",
+             "position.accuracy_m.is_some()", "position.accuracy_m.is_none()"),
+            ("the unknown decision receives the operand kind and reported accuracy",
+             "step::Subject::Region,", "step::Subject::Absent,"),
+        ):
+            self.check_rejected_replacements("geometry-evaluation", law, original, (mutant,))
+
     def test_standardized_heights_follow_the_sorted_points(self):
         for law, original, mutant in (
             ("each incoming point consumes one vertex in traversal order",
