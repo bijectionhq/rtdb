@@ -8717,7 +8717,10 @@ rust/crates/erasure/src/passes/erasure/audit.rs	unnamed_files	shell	the verified
 rust/crates/erasure/src/passes/erasure/audit.rs	unnamed_in	shell	is_read of the verified unnamed_step decides for each table and file; open callees: unnamed_rows (this file)
 rust/crates/erasure/src/passes/erasure/audit.rs	unread	shell	gathers the unread rows of each file from a field
 rust/crates/erasure/src/passes/erasure/audit.rs	value_bearing	shell	bears_value of the verified content_step decides
+rust/crates/erasure/src/passes/erasure/census_names.rs	has_row	shell	Looks up visible versions and passes each sighting to counted_row_stands
 rust/crates/erasure/src/passes/erasure/census_names.rs	judged	shell	constructs a LiveRows view with source masks and table generations and passes it to the supplied judge
+rust/crates/erasure/src/passes/erasure/census_names.rs	shown	shell	Reads mask evidence only for a current generation and delegates to is_unheld
+rust/crates/erasure/src/passes/erasure/census_names.rs	standing_names	shell	Loads declarations and source masks, returning without_live_row unless names_nothing rules out all candidates
 rust/crates/erasure/src/passes/erasure/census_names.rs	subjects_of	shell	Reads each requested ledger position in order and propagates errors without turning missing input into an empty set
 rust/crates/erasure/src/passes/erasure/census_names.rs	without_live_row	shell	collects counter and group names selected by retains_name from optional row and place sightings
 rust/crates/erasure/src/passes/erasure/content.rs	held_versions	shell	passes the call to held_versions_of; open callees: held_versions_of (fold-persisted/src/persisted/page_reader.rs)

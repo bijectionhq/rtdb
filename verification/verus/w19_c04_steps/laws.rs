@@ -1,8 +1,19 @@
 //! Composition laws for the decisions used by the six production callers.
 
+use crate::{alp_step, bound_step, certificate_step, conform_step, query_step};
 use vstd::prelude::*;
 
 verus! {
+
+/// Missing evidence cannot excuse a live expiry entry at either stage.
+fn unread_expiry_survives_without_a_root(live: usize) {
+    let unread = crate::census_step::holds_unread(false, live);
+    let absent = crate::census_step::holds_without_root(live);
+    let review = crate::census_step::may_reach(None);
+    assert(review);
+    assert(unread == absent);
+    assert(live > 0 ==> unread);
+}
 
 /// A token that was sealed later, or lives longer, never lapses earlier.
 proof fn a_later_token_lapses_no_earlier(now: int, later: int, ttl: int, longer: int)

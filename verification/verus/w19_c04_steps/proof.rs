@@ -11,6 +11,9 @@ mod bound_step;
 #[path = "../../../rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs"]
 mod certificate_step;
 
+#[path = "../../../rust/crates/erasure/src/passes/erasure/census_names/census_step.rs"]
+mod census_step;
+
 mod laws;
 
 fn main() {}

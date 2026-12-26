@@ -18598,6 +18598,17 @@
         "rtdb_erasure::passes::collector::collector_step::needs_custodian": "rust/crates/erasure/src/passes/collector/collector_step.rs",
         "rtdb_erasure::passes::collector::collector_step::same_database": "rust/crates/erasure/src/passes/collector/collector_step.rs",
         "rtdb_erasure::passes::collector::collector_step::wait_told": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+        "rtdb_erasure::passes::erasure::census_names::census_step::names_nothing": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+        "rtdb_erasure::passes::erasure::census_names::census_step::is_unheld": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+        "rtdb_erasure::passes::erasure::census_names::census_step::counts_place": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+        "rtdb_erasure::passes::erasure::census_names::census_step::is_one_place": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+        "rtdb_erasure::passes::erasure::census_names::census_step::tells_place": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+        "rtdb_erasure::passes::erasure::census_names::census_step::generation_of": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+        "rtdb_erasure::passes::erasure::census_names::census_step::masks_bytes": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+        "rtdb_erasure::passes::erasure::census_names::census_step::holds_unread": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+        "rtdb_erasure::passes::erasure::census_names::census_step::holds_without_root": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+        "rtdb_erasure::passes::erasure::census_names::census_step::may_reach": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+        "rtdb_erasure::passes::erasure::census_names::census_step::key_after": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
         "rtdb_erasure::passes::erasure::asked_step::asked_at": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::bears_value": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::leave_open": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
@@ -19134,6 +19145,72 @@
           "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
           "find": "Some(live) => !live, None => true",
           "replace": "Some(live) => !live, None => false"
+        },
+        "erased_census_names_nothing": {
+          "function": "rtdb_erasure::passes::erasure::census_names::census_step::names_nothing",
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "    counters == 0 && groups == 0",
+          "replace": "    counters == 0"
+        },
+        "erased_census_is_unheld": {
+          "function": "rtdb_erasure::passes::erasure::census_names::census_step::is_unheld",
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "Some(covered) => !covered, None => false",
+          "replace": "Some(covered) => !covered, None => true"
+        },
+        "erased_census_counts_place": {
+          "function": "rtdb_erasure::passes::erasure::census_names::census_step::counts_place",
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "    same_table && admitted",
+          "replace": "    admitted"
+        },
+        "erased_census_is_one_place": {
+          "function": "rtdb_erasure::passes::erasure::census_names::census_step::is_one_place",
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "    places == 1",
+          "replace": "    places <= 2"
+        },
+        "erased_census_tells_place": {
+          "function": "rtdb_erasure::passes::erasure::census_names::census_step::tells_place",
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "Some(alone) => alone, None => false",
+          "replace": "Some(alone) => alone, None => true"
+        },
+        "erased_census_generation_of": {
+          "function": "rtdb_erasure::passes::erasure::census_names::census_step::generation_of",
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "Some(start) => start, None => 0",
+          "replace": "Some(start) => 0, None => 0"
+        },
+        "erased_census_masks_bytes": {
+          "function": "rtdb_erasure::passes::erasure::census_names::census_step::masks_bytes",
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "Some(total) => total, None => usize::MAX",
+          "replace": "Some(total) => total, None => 0"
+        },
+        "erased_census_holds_unread": {
+          "function": "rtdb_erasure::passes::erasure::census_names::census_step::holds_unread",
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "    !known && live != 0",
+          "replace": "    !known && live > 1"
+        },
+        "erased_census_holds_without_root": {
+          "function": "rtdb_erasure::passes::erasure::census_names::census_step::holds_without_root",
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "    live > 0",
+          "replace": "    live > 1"
+        },
+        "erased_census_may_reach": {
+          "function": "rtdb_erasure::passes::erasure::census_names::census_step::may_reach",
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "Some(found) => found, None => true",
+          "replace": "Some(found) => found, None => false"
+        },
+        "erased_census_key_after": {
+          "function": "rtdb_erasure::passes::erasure::census_names::census_step::key_after",
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "next.push(0);",
+          "replace": "next.push(1);"
         },
         "nothing_is_ever_told": {
           "function": "rtdb_erasure::passes::erasure::asked_step::asked_at",

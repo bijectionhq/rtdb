@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::unread_expiry_survives_without_a_root": "verification/verus/w19_c04_steps/laws.rs",
     "proof::query_step::is_single_row": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::is_empty_at": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::serves_exact_read": "rust/crates/native-api/src/grpc/query/query_step.rs",
@@ -100,6 +101,193 @@
     "proof::laws::more_masks_are_charged_no_less": "verification/verus/w19_c04_steps/laws.rs"
   },
   "controls": {
+    "erased_census_key_after": {
+      "defect": "A zero extension of the last key is skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "next.push(0);",
+          "replace": "next.push(1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "function": "key_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erased_census_may_reach": {
+      "defect": "An unknown erase skips the expiry row.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "Some(found) => found, None => true",
+          "replace": "Some(found) => found, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "function": "may_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erased_census_holds_without_root": {
+      "defect": "One live entry is excused without a root.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "    live > 0",
+          "replace": "    live > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "function": "holds_without_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erased_census_holds_unread": {
+      "defect": "One live entry is excused with unknown evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "    !known && live != 0",
+          "replace": "    !known && live > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "function": "holds_unread",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erased_census_masks_bytes": {
+      "defect": "A reservation overflow costs nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "Some(total) => total, None => usize::MAX",
+          "replace": "Some(total) => total, None => 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "function": "masks_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erased_census_generation_of": {
+      "defect": "A present table loses its generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "Some(start) => start, None => 0",
+          "replace": "Some(start) => 0, None => 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "function": "generation_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erased_census_tells_place": {
+      "defect": "A row with no placement proves the place.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "Some(alone) => alone, None => false",
+          "replace": "Some(alone) => alone, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "function": "tells_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erased_census_is_one_place": {
+      "defect": "Two places are taken as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "    places == 1",
+          "replace": "    places <= 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "function": "is_one_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erased_census_counts_place": {
+      "defect": "A group of another table supplies the place.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "    same_table && admitted",
+          "replace": "    admitted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "function": "counts_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erased_census_is_unheld": {
+      "defect": "A prior generation appears live.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "Some(covered) => !covered, None => false",
+          "replace": "Some(covered) => !covered, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "function": "is_unheld",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erased_census_names_nothing": {
+      "defect": "Only counters are considered.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "find": "    counters == 0 && groups == 0",
+          "replace": "    counters == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+          "function": "names_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w19_c04_query_is_single_row": {
       "defect": "Takes a batch without a row for one row.",
       "mutate": [

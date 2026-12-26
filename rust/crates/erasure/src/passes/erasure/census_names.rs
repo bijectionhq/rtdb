@@ -7,6 +7,9 @@
 //! A key or place that a live row has belongs to that row, so it does not hold the erase. A live row is one the newest root
 //! shows, at a version no erase covers.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod census_step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_catalog::TableCatalog;
@@ -92,7 +95,8 @@ struct LiveRows<'a> {
 impl LiveRows<'_> {
     /// Whether the counted version of the row `iid` is of the present table, and no erase covers it.
     fn shown(&self, table: &TableRef, iid: Iid, (time, version, ordinal): (Timestamp, u64, u64)) -> bool {
-        !predates_generation((self.generation)(table), Some(version)) && !self.masks.erases(table, iid, time, version, ordinal)
+        let current = !predates_generation((self.generation)(table), Some(version));
+        census_step::is_unheld(current.then(|| self.masks.erases(table, iid, time, version, ordinal)))
     }
 
     /// Whether a row of `table` that the erase reached under one of `iids` is live.
@@ -113,14 +117,15 @@ impl LiveRows<'_> {
     /// one of them. For any other row nothing tells, and the answer is no.
     fn at_place(&self, table: &TableRef, place: &[u8]) -> bool {
         let groups = self.census.aggregate().register().groups();
-        let Some((bucket, group)) = groups.iter().enumerate().find(|(_, group)| group.table == *table && group.selector.admits(place))
+        let Some((bucket, group)) = groups.iter().enumerate().find(|(_, group)| census_step::counts_place(group.table == *table, group.selector.admits(place)))
             else { return false };
         let Selector::Places(places) = &group.selector else { return false };
         let prefix = |place: &[u8]| self.keys.place("", &EntityId::Binary(place.to_vec()));
         let own = prefix(place);
-        let alone = places.len() == 1;
-        let told = self.tables.placement(table).placed_by_key_place()
-            && places.iter().filter(|other| other.as_slice() != place).all(|other| prefix(other) != own);
+        let alone = census_step::is_one_place(places.len());
+        let told = census_step::tells_place(self.tables.placement(table).placed_by_key_place().then(|| {
+            places.iter().filter(|other| other.as_slice() != place).all(|other| prefix(other) != own)
+        }));
         self.census.visible_rows_in(table_id(self.keys, table), bucket).any(|(iid, counted)| {
             identifies_place(alone, told, iid.0[..4] == own) && self.shown(table, iid, counted)
         })
@@ -150,9 +155,9 @@ pub fn standing_names(
 ) -> BTreeSet<CensusEntry> {
     let counters = erased_counters(head.census_declarations(), keys, Some(std::slice::from_ref(ended)));
     let groups = erased_groups(head.census_declarations(), places);
-    if counters.is_empty() && groups.is_empty() { return BTreeSet::new(); }
+    if census_step::names_nothing(counters.len(), groups.len()) { return BTreeSet::new(); }
     let masks = head.source_erasures(masks);
-    let generation = |table: &TableRef| head.table(table).map_or(0, |table| table.generation);
+    let generation = |table: &TableRef| census_step::generation_of(head.table(table).map(|table| table.generation));
     let live = LiveRows { census: head.census_fold(), tables, masks: &masks, keys, reflected_at: position, generation: &generation };
     without_live_row(&counters, groups, Some(&live))
 }
@@ -169,7 +174,7 @@ impl CurrentRoot {
     /// What `judge` says of its rows, for an erase that the member's history reflects from `reflected_at` on.
     fn judged<T>(&self, keys: &LineageKeys, reflected_at: u64, judge: impl FnOnce(&LiveRows<'_>) -> T) -> T {
         let masks = self.head.meta.source_erasures(&self.masks);
-        let generation = |table: &TableRef| self.head.meta.table(table).map_or(0, |table| table.generation);
+        let generation = |table: &TableRef| census_step::generation_of(self.head.meta.table(table).map(|table| table.generation));
         judge(&LiveRows {
             census: self.head.meta.census_fold(), tables: self.head.catalog().table_catalog(), masks: &masks, keys, reflected_at,
             generation: &generation,
@@ -199,7 +204,7 @@ impl Collector {
         let mark = erase_ledger::mark(store, domain, self.storage.masking_marks(), &chain).await?;
         let masks = erase_ledger::chain_erasures(store, domain, &chain, &mark).await?;
         // The review runs all the same where the node has no room, as every reader of the ledgers does.
-        let _charge = self.storage.options().memory.try_reserve(masks.subjects().saturating_mul(erase_ledger::SUBJECT_BYTES as usize));
+        let _charge = self.storage.options().memory.try_reserve(census_step::masks_bytes(masks.subjects(), erase_ledger::SUBJECT_BYTES as usize));
         let (basis, masks) = (image.head(), Arc::new(masks));
         let flushed = basis.basis.version().transaction_key(basis.system_time);
         let live = LiveIndex::new(flushed, rtdb_format::trie::TrieConfig::default());
@@ -223,10 +228,10 @@ impl Collector {
         &self, member: Uuid, places: &ErasedPlaces, live: &BTreeSet<(RowAddress, i64)>,
     ) -> Result<bool> {
         let erased = places.rows();
-        if erased.is_none() && !live.is_empty() { return Ok(true); }
+        if census_step::holds_unread(erased.is_some(), live.len()) { return Ok(true); }
         let cut = current_roots_unbounded(self.storage.store().as_ref(), member, false).await?.cut;
         let current = self.current_root(member, cut.published.last(), &crate::storage::page_cache(self.storage.options())).await?;
-        let Some(current) = current else { return Ok(!live.is_empty()) };
+        let Some(current) = current else { return Ok(census_step::holds_without_root(live.len())) };
         let (head, buffers) = (&current.head, self.storage.unshared_buffers(self.storage.options().buffer_bytes));
 
         let mut named = BTreeMap::<&TableRef, Vec<(Vec<u8>, i64)>>::new();
@@ -243,20 +248,19 @@ impl Collector {
         }
 
         let indexes = head.meta.tables(head.cut().basis).filter_map(|(index, _)| Some((index, seek::expiry_table(index)?.table_ref())));
-        for (index, table) in indexes.filter(|(_, table)| erased.is_none_or(|erased| erased.tables().any(|reached| reached == table))) {
+        for (index, table) in indexes.filter(|(_, table)| census_step::may_reach(erased.map(|erased| erased.tables().any(|reached| reached == table)))) {
             let resident = head.make_resident(std::slice::from_ref(index)).await?;
             let mut from = Vec::new();
             loop {
                 let memory = &self.storage.options().memory;
                 let keys = expiry_keys(&resident, &buffers, memory, index, head.cut(), &from, &[], ENTRY_PAGE).await?;
                 let Some((last, _)) = keys.last() else { break };
-                from = last.clone();
-                from.push(0);
+                from = census_step::key_after(last.clone());
                 let mut ends = Vec::new();
                 for (key, _) in keys.into_iter().filter(|(_, shown)| *shown) {
                     let (place, at, id) = seek::split_expires_key(&key).ok_or_else(|| corrupt(format!("{index} holds a malformed key")))?;
                     let row = rtdb_value::place::row_key(&place, id);
-                    if erased.is_none_or(|erased| erased.names(&table, &row)) { ends.push((row, at)); }
+                    if census_step::may_reach(erased.map(|erased| erased.names(&table, &row))) { ends.push((row, at)); }
                 }
                 if self.has_ended_row(member, head, &buffers, &table, &ends, |_, _| true).await? { return Ok(true); }
             }
@@ -314,7 +318,7 @@ impl Collector {
         let declarations = || images.iter().flat_map(|image| image.census_declarations());
         let counters = erased_counters(declarations(), &keys, erases.as_deref());
         let groups = erased_groups(declarations(), places);
-        if counters.is_empty() && groups.is_empty() { return Ok(None); }
+        if census_step::names_nothing(counters.len(), groups.len()) { return Ok(None); }
 
         let named = match self.current_root(member, cut.published.last(), &cache).await? {
             Some(current) => current.judged(&keys, reflected_at, |live| without_live_row(&counters, groups, Some(live))),
