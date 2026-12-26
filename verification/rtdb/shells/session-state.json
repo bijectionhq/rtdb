@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/session/src/settings.rs"
+      ],
+      "require": {
+        "notifications compare displayed values and keep the new spelling": "let value = self\\.show\\(name\\);\\s*let changed = earlier\\.show\\(name\\) != value;\\s*notification\\(value, changed\\)\\.map\\(\\|value\\| \\(name\\.to_owned\\(\\), value\\)\\)",
+        "access replies use the current normalized setting and preserve other spellings": "access_reply\\(name == known::READ_ONLY, self\\.default_access == Some\\(AccessMode::ReadOnly\\), \"on\", \"off\"\\)\\s*\\.map_or\\(given, str::to_owned\\)",
+        "the transaction merges both key sets against the original settings": "for name in since\\.user_gucs\\.keys\\(\\)\\.chain\\(now\\.user_gucs\\.keys\\(\\)\\) \\{\\s*let \\(before, after\\) = \\(since\\.user_gucs\\.get\\(name\\), now\\.user_gucs\\.get\\(name\\)\\);\\s*match carried\\(user_gucs\\.get\\(name\\)\\.cloned\\(\\), after\\.cloned\\(\\), before != after\\) \\{\\s*Some\\(value\\) => \\{ user_gucs\\.insert\\(name\\.clone\\(\\), value\\); \\}\\s*None => \\{ user_gucs\\.remove\\(name\\); \\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/session/src/node_runtime/registry.rs"
       ],
       "require": {

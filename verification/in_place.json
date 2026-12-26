@@ -75864,7 +75864,9 @@
         "rtdb_session::session::state::session_state_step::should_retry_linearizable": "rust/crates/session/src/session/state/session_state_step.rs",
         "rtdb_session::session::state::session_state_step::stage_apply_action": "rust/crates/session/src/session/state/session_state_step.rs",
         "rtdb_session::session::state::session_state_step::submit_needs_default_tz": "rust/crates/session/src/session/state/session_state_step.rs",
+        "rtdb_session::settings::carried_step::access_reply": "rust/crates/session/src/settings/carried_step.rs",
         "rtdb_session::settings::carried_step::carried": "rust/crates/session/src/settings/carried_step.rs",
+        "rtdb_session::settings::carried_step::notification": "rust/crates/session/src/settings/carried_step.rs",
         "rtdb_session::settings::clock::SessionClock::fixed": "rust/crates/session/src/settings/clock.rs",
         "rtdb_session::settings::clock::SessionClock::from_option": "rust/crates/session/src/settings/clock.rs",
         "rtdb_session::settings::clock::SessionClock::is_fixed": "rust/crates/session/src/settings/clock.rs",
@@ -76324,6 +76326,24 @@
           "file": "rust/crates/session/src/serving/multi/cut_step.rs",
           "find": "Err(refusal) => Err(refusal),",
           "replace": "Err(_) => Ok(None),"
+        },
+        "session_access_reply_inverted": {
+          "function": "rtdb_session::settings::carried_step::access_reply",
+          "file": "rust/crates/session/src/settings/carried_step.rs",
+          "find": "if read_only { Some(on) } else { Some(off) }",
+          "replace": "if read_only { Some(off) } else { Some(on) }"
+        },
+        "session_commit_reverts_concurrent_setting": {
+          "function": "rtdb_session::settings::carried_step::carried",
+          "file": "rust/crates/session/src/settings/carried_step.rs",
+          "find": "{ if changed { now } else { stands } }",
+          "replace": "{ now }"
+        },
+        "session_echoes_unchanged_settings": {
+          "function": "rtdb_session::settings::carried_step::notification",
+          "file": "rust/crates/session/src/settings/carried_step.rs",
+          "find": "carried(None, now, changed)",
+          "replace": "carried(None, now, true)"
         },
         "session_full_count_loses_users": {
           "function": "rtdb_session::node_runtime::registry::lease_step::presented",

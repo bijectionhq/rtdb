@@ -1,5 +1,5 @@
 {
-  "summary": "What a committed transaction set stays set, and what the session set meanwhile stays too. That every setting is asked, and that only a commit asks, is read.",
+  "summary": "A commit preserves concurrent changes to untouched settings even when a name occurs in both maps. Only a changed display value is announced and the access mode is normalized. Name resolution, display equality and commit selection come from the callers.",
   "caller_sources": [
     "rust/crates/session/src/settings.rs",
     "rust/crates/flight-sql/src/actions.rs"
@@ -8,10 +8,82 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::carried_step::access_reply": "rust/crates/session/src/settings/carried_step.rs",
     "proof::carried_step::carried": "rust/crates/session/src/settings/carried_step.rs",
+    "proof::carried_step::notification": "rust/crates/session/src/settings/carried_step.rs",
+    "proof::laws::a_second_visit_has_the_same_effect": "verification/verus/carried_settings/laws.rs",
+    "proof::laws::access_announced": "verification/verus/carried_settings/laws.rs",
     "proof::laws::two_changes_both_stand": "verification/verus/carried_settings/laws.rs"
   },
   "controls": {
+    "session_access_reply_inverted": {
+      "defect": "A driver hears off when the session is read only.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/carried_step.rs",
+          "find": "if read_only { Some(on) } else { Some(off) }",
+          "replace": "if read_only { Some(off) } else { Some(on) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/carried_step.rs",
+          "function": "access_reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "session_echoes_unchanged_settings": {
+      "defect": "Every displayed value is reported after a commit, even if unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/carried_step.rs",
+          "find": "carried(None, now, changed)",
+          "replace": "carried(None, now, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/carried_step.rs",
+          "function": "notification",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "second_visit_reverts_session": {
+      "defect": "The second visit installs the transaction value even if the transaction made no change.",
+      "mutate": [
+        {
+          "file": "verification/verus/carried_settings/laws.rs",
+          "find": "carried(once, now, changed)",
+          "replace": "carried(once, now, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/carried_settings/laws.rs",
+          "function": "a_second_visit_has_the_same_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "access_notification_ignored": {
+      "defect": "An access mode change is reported like an opaque user setting with no canonical value.",
+      "mutate": [
+        {
+          "file": "verification/verus/carried_settings/laws.rs",
+          "find": "access_reply(true, read_only, on, off)",
+          "replace": "access_reply(false, read_only, on, off)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/carried_settings/laws.rs",
+          "function": "access_announced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_transaction_puts_back_what_the_session_set": {
       "defect": "A transaction that did not touch a setting gives the session its old value, so READ ONLY is lost.",
       "mutate": [

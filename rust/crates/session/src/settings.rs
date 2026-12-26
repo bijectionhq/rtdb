@@ -14,7 +14,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::AccessMode;
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
 use rtdb_value::timestamp::Timestamp;
-use carried_step::carried;
+use carried_step::{access_reply, carried, notification};
 use settings_step::{Path, Unit, WireDuration};
 use serde::{Deserialize, Serialize};
 
@@ -142,14 +142,15 @@ impl SessionSettings {
             "search_path" => Some(self.search_path.join(", ")),
             "application_name" => self.application_name.clone(),
             "statement_timeout" => Some(render_statement_timeout(self.statement_timeout)),
-            known::READ_ONLY => Some(if self.default_access == Some(AccessMode::ReadOnly) { "on" } else { "off" }.into()),
+            known::READ_ONLY => access_reply(true, self.default_access == Some(AccessMode::ReadOnly), "on", "off").map(str::to_owned),
             name => self.user_gucs.get(name).cloned(),
         }
     }
 
     /// How a client is told of a setting that it just set to `given`. Drivers compare the text of the access mode.
     pub fn told(&self, name: &str, given: String) -> String {
-        if name == known::READ_ONLY { self.show(name).unwrap_or(given) } else { given }
+        access_reply(name == known::READ_ONLY, self.default_access == Some(AccessMode::ReadOnly), "on", "off")
+            .map_or(given, str::to_owned)
     }
 
     /// The settings with another value than in `earlier`, by the name and the text of [`Self::show`]. One that has no value
@@ -157,8 +158,9 @@ impl SessionSettings {
     pub(crate) fn changed_from(&self, earlier: &Self) -> Vec<(String, String)> {
         TYPED.into_iter().chain(self.user_gucs.keys().map(String::as_str))
             .filter_map(|name| {
-                let value = self.show(name)?;
-                (earlier.show(name).as_ref() != Some(&value)).then(|| (name.to_owned(), value))
+                let value = self.show(name);
+                let changed = earlier.show(name) != value;
+                notification(value, changed).map(|value| (name.to_owned(), value))
             })
             .collect()
     }
@@ -467,6 +469,24 @@ mod tests {
         let now = earlier.clone().set("statement_timeout", Some("5s"), &initial()).unwrap()
             .set("datestyle", Some("ISO, DMY"), &initial()).unwrap().set("app.gone", None, &initial()).unwrap();
         assert_eq!(now.changed_from(&earlier), [("statement_timeout".into(), "5s".into()), ("datestyle".into(), "ISO, DMY".into())]);
+    }
+
+    #[test]
+    fn a_commit_reports_only_displayed_changes_and_preserves_a_concurrent_setting() {
+        let began = initial().set("app.mode", Some("old"), &initial()).unwrap();
+        let ended = began.clone()
+            .set("app.mode", Some("new"), &began).unwrap()
+            .set(known::READ_ONLY, Some("yes"), &began).unwrap();
+        let session = began.clone().with_application_name(Some("client".into()));
+        let after = session.clone().with_changes(&began, &ended);
+        assert_eq!(after.application_name(), Some("client"));
+        assert_eq!(after.changed_from(&session), [
+            (known::READ_ONLY.into(), "on".into()), ("app.mode".into(), "new".into()),
+        ]);
+        assert!(after.clone().with_changes(&began, &ended).changed_from(&after).is_empty());
+        assert_eq!(after.told("app.mode", "given".into()), "given");
+        assert_eq!(after.told(known::READ_ONLY, "yes".into()), "on");
+        assert_eq!(initial().told(known::READ_ONLY, "no".into()), "off");
     }
 
     #[test]

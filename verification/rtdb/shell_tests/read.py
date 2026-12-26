@@ -4,6 +4,19 @@ from shell_tests.base import ShellCase
 
 
 class ReadShellTests(ShellCase):
+    def test_session_setting_commit_and_display(self):
+        for law, original, mutant in (
+            ("notifications compare displayed values and keep the new spelling",
+             "notification(value, changed)", "notification(value, true)"),
+            ("access replies use the current normalized setting and preserve other spellings",
+             "access_reply(name == known::READ_ONLY,", "access_reply(true,"),
+            ("the transaction merges both key sets against the original settings",
+             "since.user_gucs.keys().chain(now.user_gucs.keys())", "now.user_gucs.keys()"),
+            ("the transaction merges both key sets against the original settings",
+             "after.cloned(), before != after", "after.cloned(), true"),
+        ):
+            self.check_rejected_replacements("session-state", law, original, (mutant,))
+
     def test_session_registry_expires_before_renewal(self):
         for law, original, mutant in (
             ("a duplicate cannot replace a live handle or an expiry notice",

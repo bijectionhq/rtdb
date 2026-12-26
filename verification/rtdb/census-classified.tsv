@@ -26419,9 +26419,18 @@ rust/crates/session/src/session/state.rs	updated_scope_for_characteristics	shell
 rust/crates/session/src/session/state.rs	user	shell	gives back what it holds
 rust/crates/session/src/session/state.rs	watch_transaction	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	write_session_operation	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
-rust/crates/session/src/settings.rs	charge	shell	reserves the retained bytes and keeps the reservation; open callees: reserve (session/src/session/state.rs), retained_bytes (this file)
+rust/crates/session/src/settings.rs	changed_from	shell	compares displayed values for typed and user settings and emits the values selected by notification
+rust/crates/session/src/settings.rs	charge	shell	reserves the retained bytes and keeps the reservation
+rust/crates/session/src/settings.rs	field	shell	passes typed field equality and the session and commit values to carried
 rust/crates/session/src/settings.rs	is	shell	one pointer identity comparison of the shared settings
+rust/crates/session/src/settings.rs	is_fact	shell	membership in the server fact table
+rust/crates/session/src/settings.rs	refuse_identity	shell	projects the setting name and two reset spellings into asks_other_rights and maps refusal to IDENTITY_SETTING
+rust/crates/session/src/settings.rs	render_statement_timeout	shell	renders the integral unit from shown_timeout after shown_micros rounds up the configured duration
+rust/crates/session/src/settings.rs	retained_bytes	shell	folds fixed_bytes, with_text and with_guc over the held capacities and reports checked overflow
+rust/crates/session/src/settings.rs	show	shell	dispatches typed settings to their displays including access_reply and render_statement_timeout, or fetches a user setting
+rust/crates/session/src/settings.rs	told	shell	access_reply supplies canonical text for access mode and leaves other values as given
 rust/crates/session/src/settings.rs	user_guc	shell	gives back what it holds
+rust/crates/session/src/settings.rs	with_changes	shell	applies carried to each typed field and each name in the two maps while retaining the session database
 rust/crates/session/src/settings.rs	with_timezone	shell	normalize_timezone decides
 rust/crates/session/src/shared_plans.rs	can_keep_read_syntax	shell	passes the size of the syntax and `entry_limit` to `may_keep`
 rust/crates/session/src/shared_plans.rs	clear	shell	empties the lists and the index
