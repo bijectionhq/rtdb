@@ -1,5 +1,5 @@
 {
-  "summary": "Escapes precede wildcards and only adjacent percent signs coalesce. Each place accepts one scalar by literal equality, wildcard, the four I variants or membership in the supplied case set. A text is LIKE a pattern exactly where the pattern's first run stands at its start, the last at its end, and the others between them in order and apart. Taking each run where it fits first decides that. Run finalization fixes both anchors and preserves every middle run in order. With a reader returning the next scalar and the remaining text, strip_places consumes exactly one admitted scalar per place from either end. The Unicode case table, scalar reader, compilation of places, exact string fast path, first fit search and instantiation of the abstract run contracts remain caller obligations.",
+  "summary": "Escapes precede wildcards and only adjacent percent signs coalesce. Each place accepts one scalar by literal equality, wildcard, the four I variants or membership in the supplied case set. A text is LIKE a pattern exactly where the pattern's first run stands at its start, the last at its end, and the others between them in order and apart. Taking each run where it fits first decides that. Run finalization fixes both anchors and preserves every middle run in order. With a reader returning the next scalar and the remaining text, strip_places consumes exactly one admitted scalar per place from either end. Given a fixed run width and a prefix matcher, first_run finds the earliest ending occurrence or excludes every start. The Unicode case table, scalar reader, compilation of places, exact string fast path and instantiation of the abstract run contracts remain caller obligations.",
   "caller_sources": [
     "rust/crates/lang/src/like.rs"
   ],
@@ -8,6 +8,9 @@
   ],
   "required_functions": {
     "proof::like_runs::finish_runs": "rust/crates/lang/src/like_runs.rs",
+    "proof::like_runs::first_run": "rust/crates/lang/src/like_runs.rs",
+    "proof::like_runs::skipped_one_more": "rust/crates/lang/src/like_runs.rs",
+    "proof::like_runs::hit_after_prefix": "rust/crates/lang/src/like_runs.rs",
     "proof::like_runs::strip_places": "rust/crates/lang/src/like_runs.rs",
     "proof::like_runs::Place::fits_next": "rust/crates/lang/src/like_runs.rs",
     "proof::like_runs::Place::admits": "rust/crates/lang/src/like_runs.rs",
@@ -21,6 +24,11 @@
     "proof::like_runs::the_ends_are_fixed": "rust/crates/lang/src/like_runs.rs"
   },
   "controls": {
+    "like_exhaustion_invents_a_fit": {
+      "defect": "A failed prefix on the empty suffix is accepted as an occurrence.",
+      "mutate": [{"file":"rust/crates/lang/src/like_runs.rs","find":"if next.is_none() { return None; }","replace":"if next.is_none() { return Some(rest); }"}],
+      "expect": [{"file":"rust/crates/lang/src/like_runs.rs","function":"first_run","category":"postcondition not satisfied"}]
+    },
     "like_swapped_anchors": {
       "defect": "The last run becomes the first and the first becomes the last.",
       "mutate": [{

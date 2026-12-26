@@ -20009,6 +20009,7 @@ rust/crates/lang/src/like.rs	new	shell	Reads pattern scalars and any escape oper
 rust/crates/lang/src/like.rs	of	shell	Collects Place::literal results into an exact string when all are present. For a character, wraps case_mode and needs_class around the regex-syntax Unicode case table lookup.
 rust/crates/lang/src/like.rs	strip_end	shell	Calls strip_suffix for an exact string or provides next_back and the unconsumed UTF-8 slice to strip_places.
 rust/crates/lang/src/like.rs	strip_start	shell	Calls strip_prefix for an exact string or provides next and the unconsumed UTF-8 slice to strip_places.
+rust/crates/lang/src/like.rs	strip_through	shell	Uses split_once for an exact string or supplies the prefix matcher and a forward Unicode reader to first_run.
 rust/crates/lang/src/pg_catalog.rs	format_regclass	shell	delegates to the available catalog
 rust/crates/lang/src/pg_catalog.rs	format_regproc	shell	finds a procedure by OID and reserves its spelling
 rust/crates/lang/src/pg_catalog.rs	format_relation_name	shell	reserves the checked byte count and formats the selected spelling

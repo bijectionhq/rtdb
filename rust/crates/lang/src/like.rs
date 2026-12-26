@@ -10,7 +10,7 @@ use regex_syntax::hir::{ClassUnicode, ClassUnicodeRange};
 use rtdb_budget::{allocation::{AllocationScope, checked_add}, memory::MemoryReservation};
 use rtdb_value::error::Result;
 
-use crate::like_runs::{Place, Token, finish_runs, strip_places, token};
+use crate::like_runs::{Place, Token, finish_runs, first_run, strip_places, token};
 use crate::like_step::{CaseMode, case_mode, compile_needed, needs_class, retained_size, run_flags};
 
 /// A compiled `LIKE` pattern.
@@ -89,14 +89,12 @@ impl Run {
     }
 
     /// `text` after the first run in it.
-    fn strip_through<'a>(&self, mut text: &'a str) -> Option<&'a str> {
+    fn strip_through<'a>(&self, text: &'a str) -> Option<&'a str> {
         if let Self::Exact(run) = self { return text.split_once(run.as_str()).map(|(_, after)| after); }
-        loop {
-            if let Some(after) = self.strip_start(text) { return Some(after); }
-            let mut chars = text.chars();
-            chars.next()?;
-            text = chars.as_str();
-        }
+        first_run(self, text, Run::strip_start, |rest| {
+            let mut chars = rest.chars();
+            (chars.next(), chars.as_str())
+        })
     }
 }
 
@@ -184,6 +182,16 @@ mod tests {
                 assert_eq!(program.is_match(text), defined.is_match(text), "{text:?} LIKE {pattern:?}, any case: {case_insensitive}");
             }
         }
+    }
+
+    #[test]
+    fn middle_runs_retry_at_the_next_scalar_and_stop_at_the_first_fit() {
+        let run = Run::Places(vec![Place::Any, Place::Char('x')]);
+        assert_eq!(run.strip_through("🦀éxx"), Some("x"));
+        assert_eq!(run.strip_through("éx🦀x"), Some("🦀x"));
+        assert_eq!(run.strip_through("x"), None);
+        assert_eq!(run.strip_through(""), None);
+        assert_eq!(run.strip_through("xé🦀"), None);
     }
 
     #[test]

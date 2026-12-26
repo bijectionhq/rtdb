@@ -238,6 +238,40 @@ pub open spec fn tells_empty<T, F: Fn(T) -> bool>(f: F) -> bool {
     &&& forall|text: T, out: bool| #[trigger] f.ensures((text,), out) ==> out == (letters(text).len() == 0)
 }
 
+/// No occurrence of the run starts in the prefix already skipped.
+pub open spec fn skipped<R>(run: R, s: Seq<char>, before: int) -> bool {
+    forall|a: int, b: int| 0 <= a <= b <= s.len() && #[trigger] fit_at(run, s, a, b) ==> before <= a
+}
+
+proof fn skipped_one_more<R>(run: R, s: Seq<char>, tail: Seq<char>, at: int)
+    requires
+        0 <= at <= s.len(), tail == s.subrange(at, s.len() as int), skipped(run, s, at),
+        forall|n: int| 0 <= n <= tail.len() ==> !#[trigger] fit_at(run, tail, 0, n),
+    ensures skipped(run, s, at + 1),
+{
+    assert forall|a: int, b: int| 0 <= a <= b <= s.len() && #[trigger] fit_at(run, s, a, b) implies at + 1 <= a by {
+        if a == at {
+            assert(tail.subrange(0, b - at) =~= s.subrange(a, b));
+            assert(fit_at(run, tail, 0, b - at));
+        }
+    }
+}
+
+proof fn hit_after_prefix<R>(run: R, s: Seq<char>, tail: Seq<char>, rest: Seq<char>, at: int, width: int)
+    requires
+        one_length::<R>(), 0 <= at <= s.len(), tail == s.subrange(at, s.len() as int), skipped(run, s, at),
+        0 <= width <= tail.len(), fit_at(run, tail, 0, width), rest == tail.subrange(width, tail.len() as int),
+    ensures first_fit(run, s, rest, at, at + width),
+{
+    assert(tail.subrange(0, width) =~= s.subrange(at, at + width));
+    assert(rest =~= s.subrange(at + width, s.len() as int));
+    assert forall|a: int, b: int| 0 <= a <= b <= s.len() && #[trigger] fit_at(run, s, a, b) implies at + width <= b by {
+        assert(s.subrange(a, b).len() == b - a);
+        assert(tail.subrange(0, width).len() == width);
+        assert(b - a == width);
+    }
+}
+
 /// Runs stand in a part of a text exactly where they stand at the same characters of the whole.
 proof fn shifted<R>(s: Seq<char>, a: int, b: int, from: int, to: int, runs: Seq<R>)
     requires 0 <= a <= b <= s.len(), 0 <= from, to <= b - a,
@@ -336,6 +370,58 @@ proof fn an_end_is_needed<R>(s: Seq<char>, first: R, middle: Seq<R>, last: R, n:
     }
 }
 
+}
+
+/// Search for a fixed-width run by retrying one Unicode scalar later after each failed prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires one_length::<R>(), finds_start::<R, T, S>(start), reads_scalar::<T, F>(read, false),
+    ensures match out {
+        Some(rest) => exists|n: int, m: int| #[trigger] first_fit(*run, letters(text), letters(rest), n, m),
+        None => forall|a: int, b: int| 0 <= a <= b <= letters(text).len() ==> !#[trigger] fit_at(*run, letters(text), a, b),
+    },
+))]
+pub(crate) fn first_run<R, T: Copy, S: Fn(&R, T) -> Option<T>, F: Fn(T) -> (Option<char>, T)>(
+    run: &R, text: T, start: S, read: F,
+) -> Option<T> {
+    let mut rest = text;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let s = letters(text);
+        assert(s.subrange(0, s.len() as int) =~= s);
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            one_length::<R>(), finds_start::<R, T, S>(start), reads_scalar::<T, F>(read, false),
+            letters(rest).len() <= letters(text).len(),
+            letters(rest) == letters(text).subrange(letters(text).len() - letters(rest).len(), letters(text).len() as int),
+            skipped(*run, letters(text), letters(text).len() - letters(rest).len()),
+        decreases letters(rest).len(),
+    ))]
+    loop {
+        if let Some(after) = start(run, rest) {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let (s, tail) = (letters(text), letters(rest));
+                let width = choose|n: int| 0 <= n <= tail.len() && #[trigger] fit_at(*run, tail, 0, n)
+                    && letters(after) == tail.subrange(n, tail.len() as int);
+                hit_after_prefix(*run, s, tail, letters(after), s.len() - tail.len(), width);
+            }
+            return Some(after);
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let (s, tail) = (letters(text), letters(rest));
+            skipped_one_more(*run, s, tail, s.len() - tail.len());
+        }
+        let (next, suffix) = read(rest);
+        if next.is_none() { return None; }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let s = letters(text);
+            assert(letters(suffix) =~= s.subrange(s.len() - letters(rest).len() + 1, s.len() as int));
+        }
+        rest = suffix;
+    }
 }
 
 /// Consume exactly one admitted Unicode scalar per place, from the requested end.
