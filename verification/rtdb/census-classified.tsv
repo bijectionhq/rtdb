@@ -34357,10 +34357,8 @@ rust/crates/cell-records/src/records/terminal_principal_revocations.rs	found	she
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	read_revocation	shell	reads one row and hands it to verify_revocation_row
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	require_current_actor	shell	may_act decides; reads the current observation of the cell
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	revocation_key	shell	names the register key of one principal
-rust/crates/cell-records/src/records/terminal_principal_revocations.rs	revoke_principal	shell	settled_row decides what an unanswered create left; writes once and reads the row that won
-rust/crates/cell-records/src/records/terminal_principal_revocations.rs	scan	shell	ListingWalk decides whether the walk advances; reads each page and refuses an incomplete one
-rust/crates/cell-records/src/records/terminal_principal_revocations.rs	take_page	shell	refuses a key that the scan saw before
-rust/crates/cell-records/src/records/terminal_principal_revocations.rs	verify_revocation_row	shell	compares the row with its cell and its key
+rust/crates/cell-records/src/records/terminal_principal_revocations.rs	scan	shell	reads pages under ListingWalk and passes only complete_page results to take_page
+rust/crates/cell-records/src/records/terminal_principal_revocations.rs	verify_revocation_row	shell	identified_row checks identity and cell before the exact principal key is compared
 rust/crates/cell/src/agent/pool_acts.rs	arm_birth	shell	refuses birth preparation outside Control
 rust/crates/cell/src/agent/pool_acts.rs	ended_unborn	shell	refuses birth settlement outside Control
 rust/crates/cell/src/agent/pool_acts.rs	install	shell	stores weak handles in the one-time installation slot

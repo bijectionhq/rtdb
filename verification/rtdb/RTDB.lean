@@ -42,6 +42,7 @@ import RTDB.System.Discharge.Trace
 import RTDB.System.Sim
 import RTDB.Cell.AudienceBytes
 import RTDB.Cell.Membership
+import RTDB.Cell.PrincipalRevocations
 import RTDB.Cell.Settlement
 import RTDB.Cell.StoreAdmission
 import RTDB.Cell.Standing

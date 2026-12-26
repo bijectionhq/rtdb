@@ -744,13 +744,24 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "incomplete listings and unknown or repeated continuations cannot certify absence",
-                "if page.unreadable != 0 || page.missing_names || !page.child_prefixes.is_empty() {",
-                ("if page.unreadable != 0 || !page.child_prefixes.is_empty() {",),
+                "page.unreadable, page.missing_names, page.child_prefixes.len()",
+                ("0, page.missing_names, page.child_prefixes.len()", "page.unreadable, false, page.child_prefixes.len()",
+                 "page.unreadable, page.missing_names, 0"),
             ),
             (
                 "only a nonzero row identity at its exact cell and principal key can enter a snapshot",
-                "row.revocation_id().is_nil() || row.cell() != cell.as_str() || revocation_key(cell, row.principal())? != *key",
-                ("row.revocation_id().is_nil() || row.cell() != cell.as_str()",),
+                "row.revocation_id().as_u128(), row.cell() == cell.as_str(), row",
+                ("1, row.cell() == cell.as_str(), row", "row.revocation_id().as_u128(), true, row"),
+            ),
+            (
+                "only a nonzero row identity at its exact cell and principal key can enter a snapshot",
+                " && revocation_key(cell, row.principal())? == *key",
+                ("",),
+            ),
+            (
+                "current actor admission checks membership and the current terminal row for the exact principal",
+                "revocations_step::may_act(member, snapshot.get(&principal).is_some())",
+                ("revocations_step::may_act(true, snapshot.get(&principal).is_some())", "revocations_step::may_act(member, false)"),
             ),
             (
                 "the snapshot draws its canonical principal order from the fold key",

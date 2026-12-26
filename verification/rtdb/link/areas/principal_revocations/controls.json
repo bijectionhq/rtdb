@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_revoked_member_can_act",
+    "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+    "find": "    member && !revoked",
+    "replace": "    member",
+    "theorem": "link_acts"
+  },
+  {
+    "name": "omitted_names_certify_absence",
+    "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+    "find": "    unreadable == 0 && !missing_names && prefixes == 0",
+    "replace": "    unreadable == 0 && prefixes == 0",
+    "theorem": "link_complete_page_spec"
+  },
+  {
+    "name": "one_cells_row_can_revoke_in_another",
+    "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+    "find": "    0 < identity && same_cell",
+    "replace": "    0 < identity",
+    "theorem": "link_identified_row_spec"
+  }
+]

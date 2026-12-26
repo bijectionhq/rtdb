@@ -1,0 +1,58 @@
+import Std
+
+namespace RTDB.Cell.PrincipalRevocations
+
+def mayAct (member revoked : Bool) : Bool := member && !revoked
+
+def completePage (unreadable : Nat) (missingNames : Bool) (prefixes : Nat) : Bool :=
+  !missingNames && decide (unreadable = 0) && decide (prefixes = 0)
+
+def identified (identity : Nat) (sameCell : Bool) : Bool :=
+  sameCell && decide (identity ≠ 0)
+
+structure Page where
+  unreadable : Nat
+  missingNames : Bool
+  prefixes : Nat
+
+structure Row where
+  cell : Nat
+  principal : Nat
+  identity : Nat
+
+abbrev Snapshot := Nat → Option Row
+
+/-- Two complete scans of a create-only prefix agree before the rows are accepted. -/
+structure Observation (cell : Nat) (first second : List Page)
+    (before after : Nat → Prop) (rows : Snapshot) : Prop where
+  complete : ∀ p ∈ first ++ second, completePage p.unreadable p.missingNames p.prefixes = true
+  agree : ∀ key, before key ↔ after key
+  readBack : ∀ key, before key ↔ (rows key).isSome = true
+  bound : ∀ key row, rows key = some row →
+    identified row.identity (decide (row.cell = cell)) = true ∧ row.principal = key
+
+variable {cell principal : Nat} {first second : List Page} {before after : Nat → Prop} {rows : Snapshot}
+
+theorem an_admitted_member_is_absent_from_both_scans
+    (observation : Observation cell first second before after rows) (member : Bool)
+    (granted : mayAct member (rows principal).isSome = true) :
+    member = true ∧ ¬ before principal ∧ ¬ after principal := by
+  rw [← observation.agree principal, observation.readBack principal]
+  cases member <;> cases h : rows principal <;> simp [mayAct, h] at granted ⊢
+
+theorem an_incomplete_page_cannot_certify_absence
+    (observation : Observation cell first second before after rows) (p : Page) (seen : p ∈ first ++ second) :
+    p.missingNames = false ∧ p.unreadable = 0 ∧ p.prefixes = 0 := by
+  simpa [completePage, and_assoc] using observation.complete p seen
+
+theorem a_recorded_revocation_stays_effective
+    (observation : Observation cell first second before after rows) (row : Row)
+    (seen : rows principal = some row) (later : Snapshot)
+    (covers : ∀ key held, rows key = some held → later key = some held) (member : Bool) :
+    row.cell = cell ∧ row.identity ≠ 0 ∧ row.principal = principal ∧
+      mayAct member (later principal).isSome = false := by
+  have binding := observation.bound principal row seen
+  have localRow : row.cell = cell ∧ row.identity ≠ 0 := by simpa [identified] using binding.1
+  exact ⟨localRow.1, localRow.2, binding.2, by simp [mayAct, covers principal row seen]⟩
+
+end RTDB.Cell.PrincipalRevocations

@@ -47,6 +47,22 @@ proof fn a_capped_step_keeps_the_allowance(before: int, allowance: int, after: i
 {
 }
 
+/// A readback of an unsettled write never supplies a row. A settled row retains its own identity.
+fn only_a_settled_local_revocation_can_be_checked<T>(
+    found: revocations_step::Found<T>, identity: u128, same_cell: bool,
+) -> (out: Option<T>)
+    ensures
+        out is Some ==> same_cell && identity != 0,
+        out matches Some(row) ==> (found == revocations_step::Found::Own(row)
+            || found == revocations_step::Found::Other(Some(row))),
+        found is Open ==> out is None,
+{
+    match revocations_step::settled_row(found) {
+        Some(row) => revocations_step::identified_row(identity, same_cell, row),
+        None => None,
+    }
+}
+
 /// An earlier observation refuses nobody whom a later one admits.
 proof fn a_revocation_is_never_taken_back(member: bool, earlier: bool, later: bool)
     requires earlier ==> later,

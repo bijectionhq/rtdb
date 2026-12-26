@@ -7,6 +7,7 @@
 use vstd::prelude::*;
 
 /// What reading back an unanswered create showed.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Found<T> {
     /// This create landed.
     Own(T),
@@ -18,9 +19,38 @@ pub enum Found<T> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: principal_revocations = RTDB.Cell.PrincipalRevocations.mayAct
 pub open spec fn acts(member: bool, revoked: bool) -> bool {
     member && !revoked
 }
+
+// lean-link: principal_revocations = RTDB.Cell.PrincipalRevocations.completePage
+pub open spec fn complete_page_spec(unreadable: u64, missing_names: bool, prefixes: usize) -> bool {
+    unreadable == 0 && !missing_names && prefixes == 0
+}
+
+// lean-link: principal_revocations = RTDB.Cell.PrincipalRevocations.identified
+pub open spec fn identified_row_spec(identity: u128, same_cell: bool) -> bool {
+    0 < identity && same_cell
+}
+}
+
+/// An incomplete page cannot establish that a principal is absent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == complete_page_spec(unreadable, missing_names, prefixes),
+))]
+pub(crate) fn complete_page(unreadable: u64, missing_names: bool, prefixes: usize) -> bool {
+    !(missing_names || unreadable != 0 || prefixes != 0)
+}
+
+/// Only an identified row in this cell can be checked against its principal key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> identified_row_spec(identity, same_cell),
+        out matches Some(held) ==> held == row,
+))]
+pub(crate) fn identified_row<T>(identity: u128, same_cell: bool, row: T) -> Option<T> {
+    if same_cell && identity != 0 { Some(row) } else { None }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

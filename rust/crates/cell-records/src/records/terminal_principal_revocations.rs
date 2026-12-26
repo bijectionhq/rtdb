@@ -167,7 +167,7 @@ async fn scan(
         tokio::task::consume_budget().await;
         let page = register.list_children(prefix, ChildRequest { limit: PAGE_LIMIT, cursor }).await
             .map_err(|error| unavailable(format!("Cannot list terminal revocations: {error}")))?;
-        if page.unreadable != 0 || page.missing_names || !page.child_prefixes.is_empty() {
+        if !revocations_step::complete_page(page.unreadable, page.missing_names, page.child_prefixes.len()) {
             return Err(unavailable("The terminal revocation prefix has incomplete or invalid coverage"));
         }
         take_page(&mut keys, page.keys)?;
@@ -197,10 +197,11 @@ fn verify_revocation_row(
     key: &RegisterKey,
     row: TerminalPrincipalRevocation,
 ) -> Result<TerminalPrincipalRevocation> {
-    if row.revocation_id().is_nil() || row.cell() != cell.as_str() || revocation_key(cell, row.principal())? != *key {
-        return Err(unavailable("A terminal revocation disagrees with its authenticated cell or key"));
+    let identified = revocations_step::identified_row(row.revocation_id().as_u128(), row.cell() == cell.as_str(), row);
+    if let Some(row) = identified && revocation_key(cell, row.principal())? == *key {
+        return Ok(row);
     }
-    Ok(row)
+    Err(unavailable("A terminal revocation disagrees with its authenticated cell or key"))
 }
 
 async fn read_revocation(
@@ -234,6 +235,17 @@ mod tests {
     use rtdb_store::register::RegisterStore;
 
     use super::*;
+
+    #[test]
+    fn no_partial_listing_or_foreign_row_certifies_a_terminal_observation() {
+        assert!(revocations_step::complete_page(0, false, 0));
+        assert!(!revocations_step::complete_page(1, false, 0));
+        assert!(!revocations_step::complete_page(0, true, 0));
+        assert!(!revocations_step::complete_page(0, false, 1));
+        assert_eq!(revocations_step::identified_row(0, true, 7), None);
+        assert_eq!(revocations_step::identified_row(1, false, 7), None);
+        assert_eq!(revocations_step::identified_row(u128::MAX, true, 7), Some(7));
+    }
 
     fn delayed_snapshot(faults: &[(&str, Occurrence)]) -> (ControlRecords, DeterministicEffects) {
         let plan = faults.iter().fold(FaultPlan::empty(), |plan, &(operation, occurrence)| {

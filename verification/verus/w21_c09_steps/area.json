@@ -34,6 +34,9 @@
     "proof::optimizer_step::without": "rust/crates/typed/src/optimizer_step.rs",
     "proof::optimizer_step::ended": "rust/crates/typed/src/optimizer_step.rs",
     "proof::revocations_step::may_act": "rust/crates/cell-records/src/records/revocations_step.rs",
+    "proof::revocations_step::complete_page": "rust/crates/cell-records/src/records/revocations_step.rs",
+    "proof::revocations_step::identified_row": "rust/crates/cell-records/src/records/revocations_step.rs",
+    "proof::laws::only_a_settled_local_revocation_can_be_checked": "verification/verus/w21_c09_steps/laws.rs",
     "proof::revocations_step::settled_row": "rust/crates/cell-records/src/records/revocations_step.rs",
     "proof::peer_cache_step::key_length": "rust/crates/host/src/peer_cache_step.rs",
     "proof::peer_cache_step::key_fits": "rust/crates/host/src/peer_cache_step.rs",
@@ -340,6 +343,40 @@
         {
           "file": "rust/crates/typed/src/optimizer_step.rs",
           "function": "ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_revocations_complete_page": {
+      "defect": "A page with missing names certifies an absence.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "find": "!(missing_names || unreadable != 0 || prefixes != 0)",
+          "replace": "!(unreadable != 0 || prefixes != 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "function": "complete_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_revocations_identified_row": {
+      "defect": "A nil revocation identity is accepted in the right cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "find": "if same_cell && identity != 0 { Some(row) }",
+          "replace": "if same_cell { Some(row) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "function": "identified_row",
           "category": "postcondition not satisfied"
         }
       ]

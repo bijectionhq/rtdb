@@ -13940,6 +13940,8 @@
         "rtdb_cell_records::records::drop::drop_step::label_fits": "rust/crates/cell-records/src/records/drop/drop_step.rs",
         "rtdb_cell_records::records::keeper_release::release_step::covering_statement": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
         "rtdb_cell_records::records::keeper_release::release_step::holds_any": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
+        "rtdb_cell_records::records::terminal_principal_revocations::revocations_step::complete_page": "rust/crates/cell-records/src/records/revocations_step.rs",
+        "rtdb_cell_records::records::terminal_principal_revocations::revocations_step::identified_row": "rust/crates/cell-records/src/records/revocations_step.rs",
         "rtdb_cell_records::records::terminal_principal_revocations::revocations_step::may_act": "rust/crates/cell-records/src/records/revocations_step.rs",
         "rtdb_cell_records::records::terminal_principal_revocations::revocations_step::settled_row": "rust/crates/cell-records/src/records/revocations_step.rs"
       },
@@ -15467,6 +15469,18 @@
           "file": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
           "find": "    listed > 0\n",
           "replace": "    listed > 1\n"
+        },
+        "w21_c09_revocations_complete_page": {
+          "function": "rtdb_cell_records::records::terminal_principal_revocations::revocations_step::complete_page",
+          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "find": "!(missing_names || unreadable != 0 || prefixes != 0)",
+          "replace": "!(unreadable != 0 || prefixes != 0)"
+        },
+        "w21_c09_revocations_identified_row": {
+          "function": "rtdb_cell_records::records::terminal_principal_revocations::revocations_step::identified_row",
+          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "find": "if same_cell && identity != 0 { Some(row) }",
+          "replace": "if same_cell { Some(row) }"
         },
         "w21_c09_revocations_may_act": {
           "function": "rtdb_cell_records::records::terminal_principal_revocations::revocations_step::may_act",
