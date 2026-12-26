@@ -64082,8 +64082,10 @@
         "rtdb_plan::names_once::stays_missing": "rust/crates/plan/src/names_once.rs",
         "rtdb_plan::node_walk::nodes": "rust/crates/plan/src/node_walk.rs",
         "rtdb_plan::node_walk::push_children": "rust/crates/plan/src/node_walk.rs",
-        "rtdb_plan::relation_node::RelationNode::child_inputs": "rust/crates/plan/src/relation_node.rs",
-        "rtdb_plan::relation_node::RelationNode::push_edges": "rust/crates/plan/src/relation_node.rs",
+        "rtdb_plan::relation::relation_node::Relation::falls": "rust/crates/plan/src/relation_node.rs",
+        "rtdb_plan::relation::relation_node::Relation::push_inputs": "rust/crates/plan/src/relation_node.rs",
+        "rtdb_plan::relation::relation_node::RelationNode::child_inputs": "rust/crates/plan/src/relation_node.rs",
+        "rtdb_plan::relation::relation_node::RelationNode::push_edges": "rust/crates/plan/src/relation_node.rs",
         "rtdb_plan::number_bound::first_rows": "rust/crates/plan/src/number_bound.rs",
         "rtdb_plan::number_bound::partition_limit": "rust/crates/plan/src/number_bound.rs",
         "rtdb_plan::one_page::one_page": "rust/crates/plan/src/one_page.rs",
@@ -64839,20 +64841,32 @@
           "find": "if null { return UuidCell::NoUuid; }",
           "replace": "if null && cast { return UuidCell::NoUuid; }"
         },
+        "plan_repeat_operator_inputs": {
+          "function": "rtdb_plan::relation::relation_node::Relation::push_inputs",
+          "file": "rust/crates/plan/src/relation_node.rs",
+          "find": "self.node.push_edges(pending);",
+          "replace": "self.node.push_edges(pending); self.node.push_edges(pending);"
+        },
+        "plan_level_unary_edge": {
+          "function": "rtdb_plan::relation::relation_node::Relation::falls",
+          "file": "rust/crates/plan/src/relation_node.rs",
+          "find": "=> 1 + input.weight(),",
+          "replace": "=> input.weight(),"
+        },
         "plan_skip_let_definition": {
-          "function": "rtdb_plan::relation_node::RelationNode::child_inputs",
+          "function": "rtdb_plan::relation::relation_node::RelationNode::child_inputs",
           "file": "rust/crates/plan/src/relation_node.rs",
           "find": "ChildInputs::Pair(&binding.relation, body)",
           "replace": "ChildInputs::One(body)"
         },
         "plan_lose_dependent": {
-          "function": "rtdb_plan::relation_node::RelationNode::child_inputs",
+          "function": "rtdb_plan::relation::relation_node::RelationNode::child_inputs",
           "file": "rust/crates/plan/src/relation_node.rs",
           "find": "ChildInputs::Pair(input, dependent)",
           "replace": "ChildInputs::Pair(input, input)"
         },
         "plan_reverse_borrowed_children": {
-          "function": "rtdb_plan::relation_node::RelationNode::push_edges",
+          "function": "rtdb_plan::relation::relation_node::RelationNode::push_edges",
           "file": "rust/crates/plan/src/relation_node.rs",
           "find": "ChildInputs::Pair(&**first, &**second)",
           "replace": "ChildInputs::Pair(&**second, &**first)"

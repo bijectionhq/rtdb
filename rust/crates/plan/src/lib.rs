@@ -27,8 +27,6 @@ mod expr;
 mod expr_step;
 mod relation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod relation_node;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod relation_step;
 mod physical;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

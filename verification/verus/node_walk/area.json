@@ -1,5 +1,5 @@
 {
-  "summary": "Each RelationNode projects exactly its input arcs in written order. Pushing them preserves pending siblings and puts the first child on top. The generic walk still relies on Relation::push_inputs tying those edges to the Rooted tree.",
+  "summary": "Relation projects the written input arcs of its operator. Their occurrence counts strictly decrease along each edge. Pushing them preserves pending siblings and puts the first child on top, so the stack walk visits the entire relation in order.",
   "caller_sources": [
     "rust/crates/plan/src/rules/decorrelate.rs",
     "rust/crates/plan/src/relation.rs",
@@ -13,10 +13,22 @@
   "required_functions": {
     "proof::node_walk::nodes": "rust/crates/plan/src/node_walk.rs",
     "proof::node_walk::push_children": "rust/crates/plan/src/node_walk.rs",
+    "proof::relation_node::Relation::falls": "rust/crates/plan/src/relation_node.rs",
+    "proof::relation_node::Relation::push_inputs": "rust/crates/plan/src/relation_node.rs",
     "proof::relation_node::RelationNode::child_inputs": "rust/crates/plan/src/relation_node.rs",
     "proof::relation_node::RelationNode::push_edges": "rust/crates/plan/src/relation_node.rs"
   },
   "controls": {
+    "repeat_operator_inputs": {
+      "defect": "Pushing a relation twice repeats every one of its subtrees.",
+      "mutate": [{"file": "rust/crates/plan/src/relation_node.rs", "find": "self.node.push_edges(pending);", "replace": "self.node.push_edges(pending); self.node.push_edges(pending);"}],
+      "expect": [{"file": "rust/crates/plan/src/relation_node.rs", "function": "push_inputs", "category": "postcondition not satisfied"}]
+    },
+    "level_unary_edge": {
+      "defect": "A unary relation has the same weight as its input, so descent could truncate the walk.",
+      "mutate": [{"file": "rust/crates/plan/src/relation_node.rs", "find": "=> 1 + input.weight(),", "replace": "=> input.weight(),"}],
+      "expect": [{"file": "rust/crates/plan/src/relation_node.rs", "function": "falls", "category": "assertion failed"}]
+    },
     "skip_let_definition": {
       "defect": "The walk misses the materialized definition before the body.",
       "mutate": [{"file": "rust/crates/plan/src/relation_node.rs", "find": "ChildInputs::Pair(&binding.relation, body)", "replace": "ChildInputs::One(body)"}],

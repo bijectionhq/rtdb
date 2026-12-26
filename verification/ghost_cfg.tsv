@@ -10,9 +10,6 @@ rust/crates/log/src/writer_seal/codec.rs	round_trip	unshipped	89912096fdaf	A pro
 rust/crates/maintenance/src/compact/decision_step.rs	advance	unshipped	6eb3cf5c68a2	A reference decision of the `compaction_step` laws and of the differential tests of the merge, which does not call it. It never ships.
 rust/crates/maintenance/src/compact/decision_step.rs	erase_masks	unshipped	66f9b284579b	A reference decision of the `compaction_step` laws and of the differential tests of the merge, which does not call it. It never ships.
 rust/crates/maintenance/src/compact/decision_step.rs	retains_cell	unshipped	c7a0e56aeef4	A reference decision of the `compaction_step` laws and of the differential tests of the merge, which does not call it. It never ships.
-rust/crates/plan/src/relation.rs	crate::node_walk::Rooted for Relation::falls	unshipped	b66ad50422bb	Stands for a specification of a type that Verus does not read. Its body panics, and nothing calls it or proves with it.
-rust/crates/plan/src/relation.rs	crate::node_walk::Rooted for Relation::height	unshipped	3380f47a029b	Stands for a specification of a type that Verus does not read. Its body panics, and nothing calls it or proves with it.
-rust/crates/plan/src/relation.rs	crate::node_walk::Rooted for Relation::inputs	unshipped	797fe5fb6c6e	Stands for a specification of a type that Verus does not read. Its body panics, and nothing calls it or proves with it.
 rust/crates/reclaim-ledger/src/collection/codec.rs	word	import	b49008583b28	Both paths name one source file, `big_endian.rs`: the unit has it under another module path.
 rust/crates/reclaim-ledger/src/collection/validation.rs	word	import	b49008583b28	Both paths name one source file, `big_endian.rs`: the unit has it under another module path.
 rust/crates/value/src/budget.rs	count_admits	unshipped	025b5d876340	The standalone unit restates the Logkeeper rule. Every Cargo build, that of Cargo Verus too, calls the pinned one, which Logkeeper proves.

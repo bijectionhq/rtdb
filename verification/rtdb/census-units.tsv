@@ -58,7 +58,7 @@ rust/crates/observe	kernel	110	13	0	20	0	0	1	54	15	7	37.50	13	14.77	0
 rust/crates/outbound	kernel	173	23	0	24	0	0	4	94	19	9	32.41	23	15.86	0
 rust/crates/pg-codec	kernel	373	48	0	6	0	46	0	198	58	17	18.12	48	16.11	0
 rust/crates/pgwire	out-of-scope	336	0	0	0	0	0	0	0	336	0	-	0	-	0
-rust/crates/plan	kernel	1719	281	42	64	0	41	3	820	350	118	30.94	323	25.82	1
+rust/crates/plan	kernel	1722	282	42	64	0	40	3	822	351	118	30.97	324	25.86	0
 rust/crates/pool-feed	kernel	199	36	0	10	0	3	1	62	65	22	41.07	36	32.14	0
 rust/crates/query	kernel	1626	99	0	97	0	166	7	419	808	30	24.87	99	12.56	0
 rust/crates/query-operators	kernel	3007	655	37	108	0	79	3	1330	665	130	36.17	688	31.10	0

@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+#[path = "relation_node.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod relation_node;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum TemporalFilter {
     Default,
@@ -133,7 +137,7 @@ pub fn unnest_element_type(ty: &LogicalType) -> LogicalType {
     if types.is_empty() { LogicalType::Null } else { LogicalType::join_all(&types) }
 }
 
-pub type MaterializedBinding = crate::relation_node::MaterializedBinding<Relation>;
+pub type MaterializedBinding = relation_node::MaterializedBinding<Relation>;
 
 pub use crate::join_push::JoinKind;
 use crate::join_push::extends_side;
@@ -394,29 +398,28 @@ impl PartialEq for LiteralArrowPages {
     }
 }
 
-pub type RelationNode = crate::relation_node::RelationNode<
+pub type RelationNode = relation_node::RelationNode<
     Relation, Expr, Field, std::num::NonZeroUsize, OrdinalityScope, Scan, NamedExpr, JoinKind, ApplyKind,
     AggregateExpr, ColumnId, SortExpr, WindowExpr, SetOperator, crate::PatchEndpoint, rtdb_lang::EffectDispatch, LiteralArrowPages,
 >;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "RelationParts", into = "RelationParts")]
-pub struct Relation { schema: Schema, node: RelationNode }
+pub type Relation = relation_node::Relation<
+    Schema, Expr, Field, std::num::NonZeroUsize, OrdinalityScope, Scan, NamedExpr, JoinKind, ApplyKind,
+    AggregateExpr, ColumnId, SortExpr, WindowExpr, SetOperator, crate::PatchEndpoint, rtdb_lang::EffectDispatch, LiteralArrowPages,
+>;
 
 #[derive(Serialize, Deserialize)]
 struct RelationParts { schema: Schema, node: RelationNode }
 
-/// Verus does not read a relation. So this stands for the tree of its inputs, and no proof opens it.
-#[cfg(verus_keep_ghost)]
-impl crate::node_walk::Rooted for Relation {
-    fn inputs(&self) -> vstd::prelude::Seq<Self> { unimplemented!() }
-    fn height(&self) -> vstd::prelude::nat { unimplemented!() }
-    fn falls(&self) { unimplemented!() }
+impl Serialize for Relation {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        RelationParts::from(self.clone()).serialize(serializer)
+    }
 }
 
-impl crate::node_walk::Inputs for Relation {
-    fn push_inputs<'a>(&'a self, pending: &mut Vec<&'a Self>) {
-        self.node.push_edges(pending);
+impl<'de> Deserialize<'de> for Relation {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        Self::try_from(RelationParts::deserialize(deserializer)?).map_err(serde::de::Error::custom)
     }
 }
 

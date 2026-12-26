@@ -4,11 +4,27 @@
 #![allow(unexpected_cfgs)]
 
 use crate::node_walk::{ChildInputs, push_children};
+#[cfg(verus_keep_ghost)]
+use crate::node_walk::Rooted;
 use std::sync::Arc;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// Only the planner can pair a schema with an operator. The walk is independent of every payload.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
+pub struct Relation<
+    Schema, Expr, Field, PageRows, OrdinalityScope, Scan, NamedExpr, JoinKind, ApplyKind,
+    AggregateExpr, ColumnId, SortExpr, WindowExpr, SetOperator, PatchEndpoint, EffectDispatch, LiteralArrowPages,
+> {
+    pub(super) schema: Schema,
+    pub(super) node: RelationNode<
+        Self, Expr, Field, PageRows, OrdinalityScope, Scan, NamedExpr, JoinKind, ApplyKind,
+        AggregateExpr, ColumnId, SortExpr, WindowExpr, SetOperator, PatchEndpoint, EffectDispatch, LiteralArrowPages,
+    >,
+}
 
 /// An immutable lexical binding; references retain this definition and are opened within its `Let` scope.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Serialize, Deserialize))]
@@ -77,6 +93,57 @@ pub(crate) open spec fn projected<T>(children: ChildInputs<&Arc<T>>) -> Seq<T> {
     }
 }
 
+impl<C, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>
+    Relation<C, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>
+{
+    /// Count occurrences, so sharing a subtree does not change the measure of either edge.
+    spec fn weight(&self) -> nat
+        decreases *self,
+    {
+        match self.node {
+            RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. }
+            | RelationNode::List { .. } | RelationNode::ColumnTable { .. } | RelationNode::Scan(_)
+            | RelationNode::Reference { .. } => 1,
+            RelationNode::Join { left, right, .. } | RelationNode::Set { left, right, .. } =>
+                1 + left.weight() + right.weight(),
+            RelationNode::Apply { input, dependent, .. } | RelationNode::Mark { input, dependent, .. } =>
+                1 + input.weight() + dependent.weight(),
+            RelationNode::Let { binding, body } => 1 + binding.relation.weight() + body.weight(),
+            RelationNode::Ordinality { input, .. } | RelationNode::Project { input, .. }
+            | RelationNode::Extend { input, .. } | RelationNode::Rename { input, .. }
+            | RelationNode::Filter { input, .. } | RelationNode::Aggregate { input, .. }
+            | RelationNode::Window { input, .. } | RelationNode::Sort { input, .. }
+            | RelationNode::SortLimit { input, .. } | RelationNode::Limit { input, .. }
+            | RelationNode::Distinct { input } | RelationNode::Unnest { input, .. }
+            | RelationNode::PatchGaps { input, .. } | RelationNode::Effect { input, .. } => 1 + input.weight(),
+        }
+    }
+}
+
+impl<C, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L> Rooted for
+    Relation<C, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>
+{
+    closed spec fn inputs(&self) -> Seq<Self> { self.node.inputs() }
+
+    closed spec fn height(&self) -> nat { self.weight() }
+
+    proof fn falls(&self) {
+        assert forall|at: int| 0 <= at < self.inputs().len() implies
+            (#[trigger] self.inputs()[at]).height() < self.height() by {
+            match self.node {
+                RelationNode::Join { .. } | RelationNode::Set { .. } | RelationNode::Apply { .. }
+                | RelationNode::Mark { .. } | RelationNode::Let { .. } => {
+                    if at != 0 { assert(at == 1); }
+                },
+                _ => {
+                    assert(at == 0);
+                    assert(self.inputs()[0].height() < self.height());
+                },
+            }
+        }
+    }
+}
+
 impl<R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>
     RelationNode<R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>
 {
@@ -129,5 +196,14 @@ impl<R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>
             ChildInputs::Pair(first, second) => ChildInputs::Pair(&**first, &**second),
         };
         push_children(borrowed, pending);
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<C, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L> crate::node_walk::Inputs for
+    Relation<C, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>
+{
+    fn push_inputs<'a>(&'a self, pending: &mut Vec<&'a Self>) {
+        self.node.push_edges(pending);
     }
 }

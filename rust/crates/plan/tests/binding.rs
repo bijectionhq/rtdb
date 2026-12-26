@@ -114,6 +114,18 @@ fn schema_and_deserialization_reject_duplicate_column_ids() {
 }
 
 #[test]
+fn decoding_a_filter_validates_the_nested_values_width() {
+    let filter = Arc::new(Relation::unit()).filter(Expr::Literal(Value::Bool(true))).unwrap();
+    let mut encoded = serde_json::to_value(&filter).unwrap();
+    assert_eq!(serde_json::from_value::<Relation>(encoded.clone()).unwrap(), filter);
+    let child = &mut encoded["node"]["Filter"]["input"];
+    child["node"]["Values"]["rows"] = serde_json::json!([[Expr::Literal(Value::Bool(true))]]);
+    let node = serde_json::from_value::<RelationNode>(child["node"].clone()).unwrap();
+    assert!(Relation::new(Schema::default(), node).is_err());
+    assert!(serde_json::from_value::<Relation>(encoded).is_err());
+}
+
+#[test]
 fn projection_cannot_reference_a_column_outside_its_input() {
     let field = Field { id: ColumnId(1), name: "x".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Null };
     let projection = Arc::new(Relation::unit()).project(vec![NamedExpr { field: field.clone(), expr: field.expression() }]);
