@@ -1,5 +1,8 @@
 //! The decision about legal holds on what is left of a lost database: who may ask or take it, and its wire form.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod loss_step;
+
 use rtdb_adapter_api::{carried::{self, LossForm}, status::invalid_request_status};
 use rtdb_cell::lifecycle::desk::{
     AboveEnd, LossDecisionRefusal, LossHoldDecision,
@@ -15,8 +18,19 @@ use crate::protocol::{WriteOutcome, lifecycle::refusal, status::WriteRefused, pr
 
 type Decoded<T> = std::result::Result<T, Status>;
 
+// Keep the numbers in the codec contracts tied to the generated protocol.
+const _: () = {
+    use proto::{loss_hold_decision::Basis, loss_holds::AboveEnd, loss_holds_refused::Reason};
+    assert!(Basis::ReadToEnd as i32 == 1 && Basis::ConfirmedByCustody as i32 == 2);
+    assert!(AboveEnd::NothingAcknowledged as i32 == 1 && AboveEnd::Unknown as i32 == 2);
+    assert!(Reason::OtherLoss as i32 == 1 && Reason::UnreadAboveEnd as i32 == 2);
+    assert!(Reason::ReadTooEarly as i32 == 3 && Reason::AlreadyDecided as i32 == 4);
+};
+
 fn database(bytes: &[u8]) -> Decoded<Uuid> {
-    Uuid::from_slice(bytes).ok().filter(|id| !id.is_nil()).ok_or_else(|| invalid_request_status("A database id is 16 nonzero bytes"))
+    let invalid = || invalid_request_status("A database id is 16 nonzero bytes");
+    if !loss_step::names_database(bytes) { return Err(invalid()); }
+    Uuid::from_slice(bytes).map_err(|_| invalid())
 }
 
 fn named(loss: &proto::LossNamed) -> Decoded<LossNamed> {
@@ -29,37 +43,39 @@ fn named(loss: &proto::LossNamed) -> Decoded<LossNamed> {
 }
 
 fn decision(wire: Option<proto::LossHoldDecision>) -> Decoded<LossHoldDecision> {
-    use proto::loss_hold_decision::{Basis, Decision};
+    use loss_step::Basis;
+    use proto::loss_hold_decision::Decision;
 
     Ok(match wire.and_then(|wire| wire.decision).ok_or_else(|| invalid_request_status("Silence is no decision about legal holds"))? {
         Decision::NoneStands(none) => LossHoldDecision::NoneStands {
             database: database(&none.database_id)?,
             version: none.version.map(Version)
                 .ok_or_else(|| invalid_request_status("The decision names the version at which the holds were read"))?,
-            basis: match Basis::try_from(none.basis) {
-                Ok(Basis::ReadToEnd) => NoneStandsBasis::ReadToEnd,
-                Ok(Basis::ConfirmedByCustody) => NoneStandsBasis::ConfirmedByCustody,
-                Ok(Basis::Unspecified) | Err(_) => return Err(invalid_request_status("The decision says why no hold can stand")),
+            basis: match loss_step::basis_read(none.basis) {
+                Some(Basis::ReadToEnd) => NoneStandsBasis::ReadToEnd,
+                Some(Basis::ConfirmedByCustody) => NoneStandsBasis::ConfirmedByCustody,
+                None => return Err(invalid_request_status("The decision says why no hold can stand")),
             },
         },
         Decision::Released(released) => LossHoldDecision::Released {
-            statement: released.statement_digest.as_ref().try_into()
-                .map_err(|_| invalid_request_status("A hold release names its statement by a 32-byte digest"))?,
+            statement: loss_step::is_statement_digest(&released.statement_digest)
+                .ok_or_else(|| invalid_request_status("A hold release names its statement by a 32-byte digest"))?,
         },
         Decision::Standalone(_) => LossHoldDecision::Standalone,
     })
 }
 
 fn wire_decision(decision: &LossHoldDecision) -> proto::LossHoldDecision {
-    use proto::loss_hold_decision::{Basis, Decision, Standalone, NoneStands, Released};
+    use loss_step::Basis;
+    use proto::loss_hold_decision::{Decision, Standalone, NoneStands, Released};
 
     let decision = match *decision {
         LossHoldDecision::NoneStands { database, version, basis } => Decision::NoneStands(NoneStands {
             database_id: database.as_bytes().to_vec().into(), version: Some(version.0),
-            basis: match basis {
+            basis: loss_step::basis_number(match basis {
                 NoneStandsBasis::ReadToEnd => Basis::ReadToEnd,
                 NoneStandsBasis::ConfirmedByCustody => Basis::ConfirmedByCustody,
-            }.into(),
+            }),
         }),
         LossHoldDecision::Released { statement } => Decision::Released(Released { statement_digest: statement.to_vec().into() }),
         LossHoldDecision::Standalone => Decision::Standalone(Standalone {}),
@@ -80,10 +96,10 @@ fn wire_holds(cell: &Cell, holds: &LossHolds) -> proto::LossHolds {
             cell: cell.as_str().to_owned(), lost_database_id: database.as_bytes().to_vec().into(),
             successor_database_id: successor.as_bytes().to_vec().into(), end_version: Some(end_version.0),
         }),
-        above_end: match holds.above_end {
-            AboveEnd::NothingAcknowledged => proto::loss_holds::AboveEnd::NothingAcknowledged,
-            AboveEnd::Unknown => proto::loss_holds::AboveEnd::Unknown,
-        }.into(),
+        above_end: loss_step::above_end_number(match holds.above_end {
+            AboveEnd::NothingAcknowledged => loss_step::AboveEnd::NothingAcknowledged,
+            AboveEnd::Unknown => loss_step::AboveEnd::Unknown,
+        }),
         state: Some(proto::LossHoldState { state: Some(match &holds.state {
             LossHoldState::Waiting { since_micros } => State::Waiting(Waiting { since_micros: *since_micros }),
             LossHoldState::Decided { decision, since_micros } => State::Decided(decided(decision, *since_micros)),
@@ -94,20 +110,21 @@ fn wire_holds(cell: &Cell, holds: &LossHolds) -> proto::LossHolds {
 }
 
 fn answered(cell: &Cell, answer: LossHoldsAnswer) -> Answer {
-    use proto::{loss_holds_refused::Reason, loss_holds_reply::NotOpen};
+    use loss_step::Refusal;
+    use proto::loss_holds_reply::NotOpen;
 
     match answer {
         LossHoldsAnswer::NotOpen => Answer::NotOpen(NotOpen {}),
         LossHoldsAnswer::Holds(holds) => Answer::Holds(wire_holds(cell, &holds)),
         LossHoldsAnswer::Refused(refusal) => {
-            let (reason, standing) = match &refusal {
-                LossDecisionRefusal::OtherLoss => (Reason::OtherLoss, None),
-                LossDecisionRefusal::UnreadAboveEnd => (Reason::UnreadAboveEnd, None),
-                LossDecisionRefusal::ReadTooEarly => (Reason::ReadTooEarly, None),
+            let (reason, standing) = loss_step::refusal_number(match &refusal {
+                LossDecisionRefusal::OtherLoss => Refusal::OtherLoss,
+                LossDecisionRefusal::UnreadAboveEnd => Refusal::UnreadAboveEnd,
+                LossDecisionRefusal::ReadTooEarly => Refusal::ReadTooEarly,
                 LossDecisionRefusal::AlreadyDecided { decision, since_micros } =>
-                    (Reason::AlreadyDecided, Some(decided(decision, *since_micros))),
-            };
-            Answer::Refused(proto::LossHoldsRefused { reason: reason.into(), standing })
+                    Refusal::AlreadyDecided(decided(decision, *since_micros)),
+            });
+            Answer::Refused(proto::LossHoldsRefused { reason, standing })
         }
     }
 }
@@ -198,6 +215,7 @@ mod tests {
             let state = LossHoldState::Decided { decision: sent, since_micros: 6 };
             let read = answered(&cell, LossHoldsAnswer::Holds(LossHolds { loss, end_at: 0, above_end: AboveEnd::Unknown, state }));
             let Answer::Holds(read) = read else { panic!("a recorded loss is answered") };
+            assert_eq!(read.above_end(), proto::loss_holds::AboveEnd::Unknown);
             assert_eq!(read.loss.as_ref().unwrap().end_version, Some(100), "a caller is told the version, not the position");
             assert_eq!(named(read.loss.as_ref().unwrap()).unwrap(), loss);
             let Some(proto::loss_hold_state::State::Decided(read)) = read.state.unwrap().state else { panic!("it is decided") };
@@ -206,7 +224,23 @@ mod tests {
             let refused = answered(&cell, LossHoldsAnswer::Refused(LossDecisionRefusal::AlreadyDecided { decision: sent, since_micros: 6 }));
             let Answer::Refused(refused) = refused else { panic!("a second decision is refused") };
             assert_eq!(refused.reason(), proto::loss_holds_refused::Reason::AlreadyDecided);
-            assert_eq!(decision(refused.standing.unwrap().decision).unwrap(), sent);
+            let standing = refused.standing.unwrap();
+            assert_eq!((decision(standing.decision).unwrap(), standing.since_micros), (sent, 6));
+        }
+    }
+
+    #[test]
+    fn no_other_refusal_reports_a_standing_decision() {
+        use proto::loss_holds_refused::Reason;
+        let cell = Cell::new("cell-1");
+        for (refusal, reason) in [
+            (LossDecisionRefusal::OtherLoss, Reason::OtherLoss),
+            (LossDecisionRefusal::UnreadAboveEnd, Reason::UnreadAboveEnd),
+            (LossDecisionRefusal::ReadTooEarly, Reason::ReadTooEarly),
+        ] {
+            let Answer::Refused(answer) = answered(&cell, LossHoldsAnswer::Refused(refusal)) else { panic!("expected refusal") };
+            assert_eq!(answer.reason(), reason);
+            assert!(answer.standing.is_none());
         }
     }
 
@@ -216,6 +250,11 @@ mod tests {
 
         let loss = proto::LossNamed { cell: "cell-1".into(), lost_database_id: vec![1; 16].into(), successor_database_id: vec![2; 16].into(), end_version: Some(0) };
         assert!(named(&loss).is_ok());
+        assert_eq!(database(Uuid::from_u128(1).as_bytes()).unwrap(), Uuid::from_u128(1));
+        assert!(database(&[1; 15]).is_err());
+        assert!(database(&[1; 17]).is_err());
+        let released = LossHoldDecision::Released { statement: [0; 32] };
+        assert_eq!(decision(Some(wire_decision(&released))).unwrap(), released);
         for broken in [
             proto::LossNamed { end_version: None, ..loss.clone() }, proto::LossNamed { lost_database_id: Default::default(), ..loss.clone() },
             proto::LossNamed { successor_database_id: vec![0; 16].into(), ..loss.clone() },
@@ -230,6 +269,7 @@ mod tests {
             Some(Decision::NoneStands(NoneStands { basis: 9, ..none.clone() })),
             Some(Decision::NoneStands(NoneStands { database_id: Default::default(), ..none.clone() })),
             Some(Decision::Released(Released { statement_digest: vec![7; 31].into() })),
+            Some(Decision::Released(Released { statement_digest: vec![7; 33].into() })),
         ] {
             assert!(decision(Some(proto::LossHoldDecision { decision: broken })).is_err());
         }

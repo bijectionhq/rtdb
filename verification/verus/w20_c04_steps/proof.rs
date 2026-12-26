@@ -4,6 +4,8 @@
 mod expression_step;
 #[path = "../../../rust/crates/sql/src/expression/lowering_step.rs"]
 mod lowering_step;
+#[path = "../../../rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs"]
+mod loss_step;
 #[path = "../../../rust/crates/blob/src/read_lease/lease_step.rs"]
 mod lease_step;
 #[path = "../../../rust/crates/row-deadlines/src/member/member_step.rs"]

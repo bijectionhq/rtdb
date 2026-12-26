@@ -2154,6 +2154,12 @@
         "rtdb_adapter_server::cell::lifecycle::lifecycle_step::names_limit": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
         "rtdb_adapter_server::cell::lifecycle::lifecycle_step::names_writer": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
         "rtdb_adapter_server::cell::lifecycle::lifecycle_step::same_id": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
+        "rtdb_adapter_server::cell::lifecycle::loss_holds::loss_step::above_end_number": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+        "rtdb_adapter_server::cell::lifecycle::loss_holds::loss_step::basis_number": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+        "rtdb_adapter_server::cell::lifecycle::loss_holds::loss_step::basis_read": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+        "rtdb_adapter_server::cell::lifecycle::loss_holds::loss_step::is_statement_digest": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+        "rtdb_adapter_server::cell::lifecycle::loss_holds::loss_step::names_database": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+        "rtdb_adapter_server::cell::lifecycle::loss_holds::loss_step::refusal_number": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
         "rtdb_adapter_server::cell::lifecycle::reach_step::birth_told": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
         "rtdb_adapter_server::cell::lifecycle::reach_step::reaches": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
         "rtdb_adapter_server::cell::lifecycle::reach_step::split_goes_on": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
@@ -4832,6 +4838,42 @@
           "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
           "find": "successor > suspended\n",
           "replace": "successor >= suspended\n"
+        },
+        "w20_c04_loss_above_end_number": {
+          "function": "rtdb_adapter_server::cell::lifecycle::loss_holds::loss_step::above_end_number",
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+          "find": "AboveEnd::Unknown => 2,",
+          "replace": "AboveEnd::Unknown => 1,"
+        },
+        "w20_c04_loss_basis_number": {
+          "function": "rtdb_adapter_server::cell::lifecycle::loss_holds::loss_step::basis_number",
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+          "find": "Basis::ReadToEnd => 1,",
+          "replace": "Basis::ReadToEnd => 2,"
+        },
+        "w20_c04_loss_basis_read": {
+          "function": "rtdb_adapter_server::cell::lifecycle::loss_holds::loss_step::basis_read",
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+          "find": "        _ => None,",
+          "replace": "        _ => Some(Basis::ConfirmedByCustody),"
+        },
+        "w20_c04_loss_is_statement_digest": {
+          "function": "rtdb_adapter_server::cell::lifecycle::loss_holds::loss_step::is_statement_digest",
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+          "find": "    Some(digest)\n}",
+          "replace": "    None\n}"
+        },
+        "w20_c04_loss_names_database": {
+          "function": "rtdb_adapter_server::cell::lifecycle::loss_holds::loss_step::names_database",
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+          "find": "        at += 1;\n    }\n    false",
+          "replace": "        at += 1;\n    }\n    true"
+        },
+        "w20_c04_loss_refusal_number": {
+          "function": "rtdb_adapter_server::cell::lifecycle::loss_holds::loss_step::refusal_number",
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+          "find": "Refusal::AlreadyDecided(standing) => (4, Some(standing)),",
+          "replace": "Refusal::AlreadyDecided(_) => (4, None),"
         },
         "w20_c05_operator_connection_calls": {
           "function": "rtdb_adapter_server::admin::root_admin::operator_step::connection_calls",

@@ -71,6 +71,108 @@
     "proof::laws::a_keyed_enrollment_takes_no_bare_consume": "verification/verus/w20_c04_steps/laws.rs"
   },
   "controls": {
+    "loss_accepts_nil_database": {
+      "defect": "Admit the nil UUID as the name of a lost database.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+          "find": "        at += 1;\n    }\n    false",
+          "replace": "        at += 1;\n    }\n    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+          "function": "names_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_refuses_complete_digest": {
+      "defect": "Refuse a release even when all statement bytes were carried.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+          "find": "    Some(digest)\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+          "function": "is_statement_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_invents_basis": {
+      "defect": "Interpret an omitted or unknown basis as confirmation by custody.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+          "find": "        _ => None,",
+          "replace": "        _ => Some(Basis::ConfirmedByCustody),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+          "function": "basis_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_conflates_bases": {
+      "defect": "Report a read to the end as confirmation by custody.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+          "find": "Basis::ReadToEnd => 1,",
+          "replace": "Basis::ReadToEnd => 2,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+          "function": "basis_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_tells_unknown_as_sealed": {
+      "defect": "Report an unknown suffix as having nothing acknowledged.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+          "find": "AboveEnd::Unknown => 2,",
+          "replace": "AboveEnd::Unknown => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+          "function": "above_end_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_forgets_standing_decision": {
+      "defect": "Report an already decided refusal without the standing decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+          "find": "Refusal::AlreadyDecided(standing) => (4, Some(standing)),",
+          "replace": "Refusal::AlreadyDecided(_) => (4, None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+          "function": "refusal_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "ignores_protected_version": {
       "defect": "A protected written basis is ignored, making ties depend on time.",
       "mutate": [

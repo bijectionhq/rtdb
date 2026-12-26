@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the five production callers.
 
-use crate::{batch_step, expression_step as step, lease_step, line_point, lowering_step, member_step};
+use crate::{batch_step, expression_step as step, lease_step, line_point, loss_step, lowering_step, member_step};
 use vstd::prelude::*;
 
 verus! {
@@ -85,6 +85,21 @@ fn a_plain_name_is_hidden_least(visibility: step::Visibility, quoted: bool, part
     assert(spelled ==> plain);
     assert(plain <==> !(visibility is Hidden));
     assert(bare ==> !quoted);
+}
+
+/// A custodian reading back a decision gets the original basis, never an omitted one.
+fn a_written_basis_is_read_back(basis: loss_step::Basis) {
+    let tag = loss_step::basis_number(basis);
+    let read = loss_step::basis_read(tag);
+    assert(read == Some(basis));
+}
+
+/// Neither a reason nor the decision and time that stand can be mistaken for another.
+fn a_told_refusal_is_never_mistaken<T>(left: loss_step::Refusal<T>, right: loss_step::Refusal<T>) {
+    let first = loss_step::refusal_number(left);
+    let second = loss_step::refusal_number(right);
+    assert(first == second <==> left == right);
+    assert(first.1 is Some <==> first.0 == 4);
 }
 
 /// Joined deadlines leave what the shorter of the two leaves, at every reading of their clock.
