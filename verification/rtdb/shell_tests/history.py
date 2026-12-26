@@ -3919,6 +3919,10 @@ class HistoryShellTests(ShellCase):
         for law, original, mutant in (
             ("only a keyed lane with a pending wake holds history",
              "if slots.get(REACTION_PURPOSE).is_none() { return Ok(true); }", ""),
+            ("only a keyed lane with a pending wake holds history",
+             "if page.waiting.is_empty() { break; }", ""),
+            ("only a keyed lane with a pending wake holds history",
+             "resume = Some(strictly_after(entry.key));", "resume = Some(entry.key);"),
             ("an idle lane passes no wake of an older layout",
              "if progress == stored || self.superseded_wake(roots, &entry, layout, address).await? { return Ok(roots); }",
              "if progress == stored { return Ok(roots); }"),

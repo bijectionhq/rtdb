@@ -14,7 +14,7 @@
       ],
       "require": {
         "point access names each iid's place for a table placed by a column, Home for a table placed at home": "if\\s+let\\s+Some\\(iids\\)\\s*=\\s*scan\\.access\\.points\\(\\)\\s*\\{\\s*let\\s+places\\s*=\\s*if\\s+locality_column\\.is_none\\(\\)\\s*\\{\\s*BTreeSet::from\\(\\[Place::Home\\]\\)\\s*\\}\\s*else\\s*\\{\\s*iids\\.iter\\(\\)\\s*\\.map\\(\\|iid\\|\\s*\\{\\s*let\\s+\\[a,\\s*b,\\s*c,\\s*d,\\s*\\.\\.\\]\\s*=\\s*iid\\.0;\\s*Place::At\\(\\[a,\\s*b,\\s*c,\\s*d\\]\\)\\s*\\}\\)\\s*\\.collect\\(\\)\\s*\\};",
-        "the places of a statement are none where any scanned table's keys are unbounded": "pub\\s+fn\\s+places\\(&self\\)\\s*->\\s*Option<BTreeSet<Place>>\\s*\\{\\s*let\\s+mut\\s+places\\s*=\\s*BTreeSet::new\\(\\);\\s*for\\s+keys\\s+in\\s+self\\.stored\\.values\\(\\)\\.chain\\(self\\.system_places\\.as_ref\\(\\)\\)\\s*\\{\\s*places\\.extend\\(keys\\.places\\(\\)\\?\\.iter\\(\\)\\.copied\\(\\)\\);\\s*\\}\\s*Some\\(places\\)\\s*\\}"
+        "the places of a statement are none where any scanned table's keys are unbounded": "pub\\s+fn\\s+places\\(&self\\)\\s*->\\s*Option<BTreeSet<Place>>\\s*\\{\\s*let mut places = match self\\.system_places \\{\\s*None => BTreeSet::new\\(\\),\\s*Some\\(PlaceDemand::Home\\) => BTreeSet::from\\(\\[Place::Home\\]\\),\\s*Some\\(PlaceDemand::EveryPlace\\) => return None,\\s*\\};\\s*for keys in self\\.stored\\.values\\(\\) \\{\\s*places\\.extend\\(keys\\.places\\(\\)\\?\\.iter\\(\\)\\.copied\\(\\)\\);\\s*\\}\\s*Some\\(places\\)\\s*\\}"
       }
     }
   ]

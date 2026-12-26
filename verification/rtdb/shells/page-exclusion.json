@@ -132,11 +132,17 @@
       }
     },
     {
+      "paths": ["rust/crates/query-operators/src/keys/purpose.rs"],
+      "require": {
+        "only grouped equality groups absent decoded keys": "fn groups_absent\\(nulls: NullEquality\\) -> bool \\{\\s*match nulls \\{\\s*NullEquality::Unknown => false,\\s*NullEquality::Grouped => true,\\s*\\}\\s*\\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/query-operators/src/keys/mod.rs"
       ],
       "require": {
-        "a decoded key compares by the one group relation": "if\\ equality\\ ==\\ NullEquality::Grouped\\ \\{\\s*return\\ rtdb_lang::same_group_in_timezone\\(left,\\ right,\\ self\\.timezone\\(\\)\\)\\.map\\(Some\\);"
+        "a decoded key compares by the one group relation": "fn compare_key_values\\(&self, left: &Value, right: &Value, equality: NullEquality, scope: &AllocationScope\\) -> Result<Option<bool>> \\{\\s*if purpose::groups_absent\\(equality\\) \\{\\s*return rtdb_lang::same_group_in_timezone\\(left, right, self\\.timezone\\(\\)\\)\\.map\\(Some\\);\\s*\\}\\s*rtdb_lang::sql_eq_in_timezone\\(left, right, self\\.timezone\\(\\), scope\\)\\s*\\}"
       }
     },
     {

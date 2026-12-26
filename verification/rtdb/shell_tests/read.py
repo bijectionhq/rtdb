@@ -476,6 +476,8 @@ class ReadShellTests(ShellCase):
             ("point access names each iid's place for a table placed by a column, Home for a table placed at home",
              "let places = if locality_column.is_none() {", "let places = if true {"),
             ("the places of a statement are none where any scanned table's keys are unbounded",
+             "Some(PlaceDemand::EveryPlace) => return None,", "Some(PlaceDemand::EveryPlace) => BTreeSet::new(),"),
+            ("the places of a statement are none where any scanned table's keys are unbounded",
              "places.extend(keys.places()?.iter().copied());", "places.extend(keys.places().into_iter().flatten());"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -1162,6 +1164,8 @@ class ReadShellTests(ShellCase):
              ("self.equal_at(&right, index, NullEquality::Unknown, context, None)?",)),
             ("a group keeps a zoned timestamp apart from a local one", "if nulls == NullEquality::Grouped && left.zoned != right.zoned => Some(Some(false)),",
              ("if nulls == NullEquality::Grouped => Some(Some(false)),", "if left.zoned != right.zoned => Some(Some(false)),")),
+            ("only grouped equality groups absent decoded keys", "NullEquality::Grouped => true,", ("NullEquality::Grouped => false,",)),
+            ("a decoded key compares by the one group relation", "if purpose::groups_absent(equality) {", ("if true {",)),
             ("a decoded key compares by the one group relation", "return rtdb_lang::same_group_in_timezone(left, right, self.timezone()).map(Some);", ("",)),
             ("SQL equality treats only NULL apart", "node::equal(left, right, nulls, |left, right| left.place(right).into())",
              ("node::equal(left, right, nulls, |left, right| if left.is_nan() { truth::Order::Less } else { left.place(right).into() })",)),
