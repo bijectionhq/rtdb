@@ -49,13 +49,6 @@ pub(crate) fn boxing(candidates: usize, centers: bool) -> Boxing {
 ))]
 pub(crate) fn every_count() -> (i128, i128) { (0, i128::MAX) }
 
-/// A total with one more signed part. A sum outside the range stops the build that runs it, and never wraps.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires i128::MIN <= total + part <= i128::MAX,
-    ensures out == total + part,
-))]
-pub(crate) fn raised(total: i128, part: i128) -> i128 { total + part }
-
 /// The lower weight of a term. A term that some corpus of the box does not hold counts for the least.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == weight(counted, least)))]
 pub(crate) fn lower_weight<W>(counted: Option<W>, least: W) -> W {

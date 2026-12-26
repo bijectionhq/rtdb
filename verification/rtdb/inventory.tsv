@@ -6637,6 +6637,7 @@ rust/crates/text/src/score/counts.rs	w22_c14_steps	verus	keep	r-w1-core	W22-C14:
 rust/crates/text/src/score/counts.rs	w23_c06_steps	verus	keep	r-w1-core	Rank witnesses take opposite corners for average length and term weights and require identical inputs or strict separation for adjacent retained scores and outsiders [spec/search.allium]	design	active
 rust/crates/text/src/score/counts.rs	w24_c06_steps	verus	keep	r-w1-core	BM25 mean and IDF inputs, valid rank centers and opposite score bounds [spec/search.allium]	design	active
 rust/crates/text/src/score/counts.rs	w24_c15_steps	verus	keep	r-w1-core	BM25 length rounding, term position and signed zero weight exclusion [spec/search.allium]	design	active
+rust/crates/text/src/score/counts.rs	w25_c02_steps	verus	keep	r-w1-core	Each signed corpus contribution adds to the prior total at the same term position [spec/search.allium]	design	active
 rust/crates/text/src/score/counts.rs	w25_c14_steps	verus	keep	r-w1-core	Term selection, signed zero weights and positive BM25 normalization [spec/search.allium]	design	active
 rust/crates/text/src/score/epoch.rs	text_counts	verus	keep	r-w1-core	Signed corpus totals, term frequency admission and inclusive publication drift bands [spec/search.allium]	design	active
 rust/crates/text/src/score/mod.rs	w24_c14_steps	verus	keep	r-w1-core	Exact operands and expanded terms carry the same absent weight and exclude negative matches (w24_c14_steps)	inferred	active

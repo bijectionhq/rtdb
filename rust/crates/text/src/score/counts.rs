@@ -332,8 +332,56 @@ pub(super) fn divisors() -> [i128; 7] {
     [64, 128, 256, 512, 1024, 2048, 4096]
 }
 
+/// A total with one more signed part.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires i128::MIN <= total + part <= i128::MAX,
+    ensures out == total + part,
+))]
+fn raised(total: i128, part: i128) -> i128 { total + part }
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl TextStatistics {
+    /// Combine signed contributions in query order.
+    /// The receiver fixes the term slots and keeps any suffix absent from this part.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires
+            i128::MIN <= old(self).documents + part.documents <= i128::MAX,
+            i128::MIN <= old(self).length + part.length <= i128::MAX,
+            forall|i: int| 0 <= i < old(self).frequencies@.len() && i < part.frequencies@.len() ==>
+                i128::MIN <= old(self).frequencies@[i] + #[trigger] part.frequencies@[i] <= i128::MAX,
+        ensures
+            final(self).documents == old(self).documents + part.documents,
+            final(self).length == old(self).length + part.length,
+            final(self).frequencies@.len() == old(self).frequencies@.len(),
+            forall|i: int| 0 <= i < old(self).frequencies@.len() ==>
+                #[trigger] final(self).frequencies@[i] == old(self).frequencies@[i]
+                    + (if i < part.frequencies@.len() { part.frequencies@[i] as int } else { 0int }),
+    ))]
+    pub fn accumulate(&mut self, part: Self) {
+        self.documents = raised(self.documents, part.documents);
+        self.length = raised(self.length, part.length);
+        let mut at = 0usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                self.documents == old(self).documents + part.documents,
+                self.length == old(self).length + part.length,
+                self.frequencies@.len() == old(self).frequencies@.len(),
+                at <= self.frequencies@.len(), at <= part.frequencies@.len(),
+                forall|i: int| at <= i < self.frequencies@.len() && i < part.frequencies@.len() ==>
+                    i128::MIN <= old(self).frequencies@[i] + #[trigger] part.frequencies@[i] <= i128::MAX,
+                forall|i: int| 0 <= i < at ==>
+                    #[trigger] self.frequencies@[i] == old(self).frequencies@[i] + part.frequencies@[i],
+                forall|i: int| at <= i < self.frequencies@.len() ==>
+                    #[trigger] self.frequencies@[i] == old(self).frequencies@[i],
+            decreases self.frequencies@.len() - at,
+        ))]
+        while at < self.frequencies.len() && at < part.frequencies.len() {
+            let sum = raised(self.frequencies[at], part.frequencies[at]);
+            self.frequencies[at] = sum;
+            at += 1;
+        }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.documents == 0)))]
     pub(super) fn empty(&self) -> bool { self.documents == 0 }
 

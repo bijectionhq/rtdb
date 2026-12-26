@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/text/src/score/counts.rs"]
+mod counts;
 #[path = "../../../rust/crates/text/src/score/stability/stability_step.rs"]
 mod stability_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs"]

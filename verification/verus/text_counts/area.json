@@ -15,6 +15,7 @@
     "proof::counts::floor_length": "rust/crates/text/src/score/counts.rs",
     "proof::counts::CountBand::zero_lower_weight": "rust/crates/text/src/score/counts.rs",
     "proof::counts::TextStatistics::exact_center": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextStatistics::accumulate": "rust/crates/text/src/score/counts.rs",
     "proof::counts::TextBounds::inside_box": "rust/crates/text/src/score/counts.rs",
     "proof::counts::keeps_order": "rust/crates/text/src/score/counts.rs",
     "proof::counts::positive_average": "rust/crates/text/src/score/counts.rs",
@@ -30,6 +31,16 @@
     "proof::counts::within_bands": "rust/crates/text/src/score/counts.rs"
   },
   "controls": {
+    "a_part_overwrites_prior_terms": {
+      "defect": "The last signed part replaces the accumulated frequency for each term.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"self.frequencies[at] = sum;","replace":"self.frequencies[at] = part.frequencies[at];"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"accumulate","category":"invariant not satisfied at end of loop body"}]
+    },
+    "a_part_omits_its_length": {
+      "defect": "The document count advances without the corresponding length.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"self.length = raised(self.length, part.length);","replace":"self.length = raised(self.length, 0);"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"accumulate","category":"invariant not satisfied before loop"}]
+    },
     "a_nan_normalizes_text": {
       "defect": "A positive-sign NaN becomes a BM25 denominator.",
       "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"0 < bits && bits <= 9218868437227405312","replace":"0 < bits && bits < 9223372036854775808"}],

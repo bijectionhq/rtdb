@@ -16,7 +16,7 @@
   "required_functions": {
     "proof::stability_step::boxing": "rust/crates/text/src/score/stability/stability_step.rs",
     "proof::stability_step::every_count": "rust/crates/text/src/score/stability/stability_step.rs",
-    "proof::stability_step::raised": "rust/crates/text/src/score/stability/stability_step.rs",
+    "proof::counts::raised": "rust/crates/text/src/score/counts.rs",
     "proof::stability_step::lower_weight": "rust/crates/text/src/score/stability/stability_step.rs",
     "proof::retirement_fields::named": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
     "proof::retirement_fields::first_source": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
@@ -99,14 +99,14 @@
       "defect": "Loses the earlier total.",
       "mutate": [
         {
-          "file": "rust/crates/text/src/score/stability/stability_step.rs",
+          "file": "rust/crates/text/src/score/counts.rs",
           "find": "-> i128 { total + part }",
           "replace": "-> i128 { part }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/text/src/score/stability/stability_step.rs",
+          "file": "rust/crates/text/src/score/counts.rs",
           "function": "raised",
           "category": "postcondition not satisfied"
         }

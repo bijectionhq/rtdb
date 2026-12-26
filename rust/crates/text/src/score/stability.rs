@@ -40,12 +40,6 @@ impl TextStatistics {
             Some((documents, held)) => idf(documents, held),
         }
     }
-
-    pub fn accumulate(&mut self, part: Self) {
-        self.documents = stability_step::raised(self.documents, part.documents);
-        self.length = stability_step::raised(self.length, part.length);
-        for (total, local) in self.frequencies.iter_mut().zip(part.frequencies) { *total = stability_step::raised(*total, local); }
-    }
 }
 
 /// A candidate's scoring inputs in query term order. A zero frequency contributes no score.
@@ -168,6 +162,17 @@ impl TextBounds {
 mod tests {
     use super::*;
     use crate::score::Scorer;
+
+    #[test]
+    fn signed_parts_change_only_the_paired_term_slots() {
+        let mut totals = TextStatistics { documents: 10, length: 60, frequencies: vec![3, 5, 7] };
+        totals.accumulate(TextStatistics { documents: -2, length: -9, frequencies: vec![-1, -2] });
+        assert_eq!(totals, TextStatistics { documents: 8, length: 51, frequencies: vec![2, 3, 7] });
+        totals.accumulate(TextStatistics { documents: 4, length: 18, frequencies: vec![3, 0, 1, i128::MAX] });
+        assert_eq!(totals, TextStatistics { documents: 12, length: 69, frequencies: vec![5, 3, 8] });
+        totals.accumulate(TextStatistics { documents: 1, length: 4, frequencies: vec![] });
+        assert_eq!(totals, TextStatistics { documents: 13, length: 73, frequencies: vec![5, 3, 8] });
+    }
 
     #[test]
     fn successively_tighter_boxes_keep_the_center_at_both_saturation_limits() {

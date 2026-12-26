@@ -85774,6 +85774,7 @@
         "rtdb_text::score::counts::TextBounds::least_documents": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextBounds::lowest_idf_counts": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextBounds::scoreable": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::TextStatistics::accumulate": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextStatistics::empty": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextStatistics::exact_center": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextStatistics::idf_counts": "rust/crates/text/src/score/counts.rs",
@@ -85797,7 +85798,7 @@
         "rtdb_text::score::stability::stability_step::boxing": "rust/crates/text/src/score/stability/stability_step.rs",
         "rtdb_text::score::stability::stability_step::every_count": "rust/crates/text/src/score/stability/stability_step.rs",
         "rtdb_text::score::stability::stability_step::lower_weight": "rust/crates/text/src/score/stability/stability_step.rs",
-        "rtdb_text::score::stability::stability_step::raised": "rust/crates/text/src/score/stability/stability_step.rs",
+        "rtdb_text::score::counts::raised": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::spec::declaration": "rust/crates/text/src/spec.rs",
         "rtdb_text::text_step::analyzer_extent": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::ascii_token": "rust/crates/text/src/text_step.rs",
@@ -86374,9 +86375,15 @@
           "find": "        Some(weight) => weight,\n        None => least,\n",
           "replace": "        Some(_) => least,\n        None => least,\n"
         },
+        "signed_part_loses_the_document_count": {
+          "function": "rtdb_text::score::counts::TextStatistics::accumulate",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "self.documents = raised(self.documents, part.documents);",
+          "replace": "self.documents = raised(self.documents, 0);"
+        },
         "w25_c02_text_raised": {
-          "function": "rtdb_text::score::stability::stability_step::raised",
-          "file": "rust/crates/text/src/score/stability/stability_step.rs",
+          "function": "rtdb_text::score::counts::raised",
+          "file": "rust/crates/text/src/score/counts.rs",
           "find": "-> i128 { total + part }",
           "replace": "-> i128 { part }"
         },
