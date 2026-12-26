@@ -79,6 +79,10 @@
     "proof::temporal_step::range_bins_origin_micros": "rust/crates/lang/src/temporal_step.rs",
     "proof::temporal_step::age_prev_month": "rust/crates/lang/src/temporal_step.rs",
     "proof::temporal_step::epoch_nanos_checked": "rust/crates/lang/src/temporal_step.rs",
+    "proof::changes_step::marker_visible": "rust/crates/typed/src/changes/changes_step.rs",
+    "proof::changes_step::transition_source": "rust/crates/typed/src/changes/changes_step.rs",
+    "proof::changes_step::transition_selection": "rust/crates/typed/src/changes/changes_step.rs",
+    "proof::changes_step::image_is_clear": "rust/crates/typed/src/changes/changes_step.rs",
     "proof::changes_step::series_event_total_bytes": "rust/crates/typed/src/changes/changes_step.rs",
     "proof::changes_step::series_unit_entry_bytes": "rust/crates/typed/src/changes/changes_step.rs",
     "proof::changes_step::erase_reader_tag": "rust/crates/typed/src/changes/changes_step.rs",
@@ -1183,6 +1187,74 @@
         {
           "file": "rust/crates/lang/src/temporal_step.rs",
           "function": "epoch_nanos_checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_chg_marker_visible": {
+      "defect": "A governed marker leaks to a restricted reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/changes_step.rs",
+          "find": "    !governed || unrestricted\n}",
+          "replace": "    governed || unrestricted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/changes_step.rs",
+          "function": "marker_visible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_chg_transition_source": {
+      "defect": "A source with two predecessors qualifies as a point edit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/changes_step.rs",
+          "find": "    !valid_time && !reads_written && before <= 1\n}",
+          "replace": "    !valid_time && !reads_written && before <= 2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/changes_step.rs",
+          "function": "transition_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_chg_transition_selection": {
+      "defect": "An ids-only projection binds a point transition.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/changes_step.rs",
+          "find": "    !ids_only && valid_all && before <= 1\n}",
+          "replace": "    ids_only && valid_all && before <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/changes_step.rs",
+          "function": "transition_selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_chg_image_is_clear": {
+      "defect": "A digest silently omits the expiry of a clear image.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/changes_step.rs",
+          "find": "    same_address && units == 0 && !expires && always\n}",
+          "replace": "    same_address && units == 0 && expires && always\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/changes_step.rs",
+          "function": "image_is_clear",
           "category": "postcondition not satisfied"
         }
       ]

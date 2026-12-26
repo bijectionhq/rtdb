@@ -458,6 +458,16 @@ pub fn an_unstated_put_tells_nothing_of_its_images(held: usize, selected: usize,
     assert(told == empty);
 }
 
+/// The mask used for projection agrees with the explanation attached to the put.
+pub fn the_mask_explains_a_missing_image(origin: PutOrigin, held: usize, selected: usize, live: usize)
+    requires live <= selected <= held,
+{
+    let mask = origin.masked();
+    let told = replaced(origin, held, selected, live);
+    assert(mask <==> told is Masked);
+    assert(told is Unselected ==> selected < held && live == selected && !mask);
+}
+
 /// A put is called new only if its commit wrote it over nothing. A put that an erase repeats shows no image either.
 pub fn a_repeated_put_is_not_new(masked: bool) {
     let again = replaced(PutOrigin::Again, 0, 0, 0);

@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_complete_selection_omits_an_image",
+    "file": "rust/crates/typed/src/changes/replaced.rs",
+    "find": "live == selected && selected < held",
+    "replace": "live == selected && selected <= held",
+    "theorem": "link_selection_omitted"
+  },
+  {
     "name": "the_cursor_is_owed_again",
     "file": "rust/crates/typed/src/changes/delivery.rs",
     "find": "at > after || (at == after && past == Some(true))",

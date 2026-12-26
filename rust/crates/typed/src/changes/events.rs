@@ -29,7 +29,7 @@ pub struct Access {
 /// table, `Unrestricted`: a marker would otherwise reveal that a protected event existed where the filtered feed hides it, so a
 /// public or label-scoped reader skips it as it skips an invisible event.
 pub fn admits_reader(reader: &ReaderScope, access: &Access) -> bool {
-    !access.governed || matches!(reader, ReaderScope::Unrestricted)
+    super::changes_step::marker_visible(access.governed, matches!(reader, ReaderScope::Unrestricted))
 }
 
 #[cfg(test)]

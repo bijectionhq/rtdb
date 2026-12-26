@@ -270,7 +270,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`evidence_room`](areas/evidence_room/Equivalences.lean) | `link_has_room`, `link_past`, `link_takes` |
 | [`extremum`](areas/extremum/Equivalences.lean) | `link_replacement` |
 | [`failed_audit`](areas/failed_audit/Equivalences.lean) | `link_stands` |
-| [`feed_delivery`](areas/feed_delivery/Equivalences.lean) | `link_is_owed`, `link_is_within`, `link_stays_clear`, `link_is_expired` |
+| [`feed_delivery`](areas/feed_delivery/Equivalences.lean) | `link_is_owed`, `link_is_within`, `link_stays_clear`, `link_is_expired`, `link_selection_omitted` (for an unmasked write, live ≤ selected ≤ held as required by `replaced`) |
 | [`feed_told`](areas/feed_told/Equivalences.lean) | `link_lies_through`, `link_lies_before`, `link_hidden_there`, `link_settled`, `link_deleted`, `link_erased`, `link_series_named`, `link_end_told` |
 | [`float_bits`](areas/float_bits/Equivalences.lean) | `link_magnitude_of`, `link_not_number`, `link_word_of`, `link_number_of`, `link_field_of`, `link_fraction_of`, `link_significand_of`, `link_place_of`, `link_scale`, `link_scaled_of`, `link_int_float_order` |
 | [`floor_raise`](areas/floor_raise/Equivalences.lean) | `link_may_raise` |

@@ -42,6 +42,8 @@
     "proof::signed_line::possible": "rust/crates/fold-persisted/src/history/signed_line.rs",
     "proof::delivery::keep": "rust/crates/typed/src/changes/delivery.rs",
     "proof::replaced::replaced": "rust/crates/typed/src/changes/replaced.rs",
+    "proof::replaced::PutOrigin::masked": "rust/crates/typed/src/changes/replaced.rs",
+    "proof::laws::the_mask_explains_a_missing_image": "verification/verus/feed_delivery/laws.rs",
     "proof::page_start::PageStart::of": "rust/crates/database/src/feeds/page_start.rs",
     "proof::page_start::PageStart::first": "rust/crates/database/src/feeds/page_start.rs",
     "proof::page_start::PageStart::is_empty": "rust/crates/database/src/feeds/page_start.rs",
@@ -232,6 +234,40 @@
         {
           "file": "verification/verus/feed_delivery/laws.rs",
           "function": "a_feed_goes_on_from_the_floor_that_it_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_clear_put_is_masked": {
+      "defect": "Projection treats every written put as masked.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/replaced.rs",
+          "find": "matches!(self, Self::Written { masked: true })",
+          "replace": "matches!(self, Self::Written { .. })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/replaced.rs",
+          "function": "masked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unselected_image_is_shown": {
+      "defect": "The reader hears that it saw every image even when its selection hid one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/replaced.rs",
+          "find": "else if selected < held { Replaced::Unselected }",
+          "replace": "else if selected < held { Replaced::Shown }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/replaced.rs",
+          "function": "replaced",
           "category": "postcondition not satisfied"
         }
       ]

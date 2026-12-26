@@ -7,7 +7,7 @@ use std::borrow::Borrow;
 
 use rtdb_value::coord::Cut;
 
-use super::{ChangeAction, RowChange};
+use super::{ChangeAction, RowChange, changes_step};
 use crate::{Sha256Writer, filter::ValidSelect, interest::{ChangeProjection, Selection}, model::{Row, TableDef, ValidTime, Value}};
 
 /// Zero certifies no matching predecessor, one binds the delivered predecessor.
@@ -68,16 +68,21 @@ fn stable_cell(value: &Value) -> bool {
 }
 
 impl<Image: Borrow<Row>> RowChange<Image> {
+    fn clear_image(&self, row: &Row) -> bool {
+        changes_step::image_is_clear(
+            row.place == self.place && row.id == self.id, row.units.len(), row.expires.is_some(), row.valid == ValidTime::ALWAYS,
+        )
+    }
+
     /// Inspect the source *before* filtering, expiry or removal of unit memberships.
     /// The caller must separately establish complete history, visibility and writer identity.
     pub fn clear_point(&self, def: &TableDef, projection: &ChangeProjection) -> bool {
         let clear = |image: &Image| {
             let row = image.borrow();
-            row.place == self.place && row.id == self.id && row.units.is_empty()
-                && row.expires.is_none() && row.valid == ValidTime::ALWAYS
+            self.clear_image(row)
                 && (*projection != ChangeProjection::Full || row.conforms(def).is_ok())
         };
-        def.table == self.table && !def.valid_time() && !def.reads_written() && self.before.len() <= 1
+        def.table == self.table && changes_step::transition_source(def.valid_time(), def.reads_written(), self.before.len())
             && self.before.iter().all(clear) && match &self.action {
                 ChangeAction::Put(after) => clear(after),
                 ChangeAction::Delete => true,
@@ -90,8 +95,7 @@ impl<Image: Borrow<Row>> RowChange<Image> {
         &self, selection: &Selection, valid: ValidSelect, commit: Cut, interest: u64, event_key: &[u8],
     ) -> Option<ChangeTransition> {
         if selection.table != self.table || !selection.admits_place(&self.place)
-            || selection.projection == ChangeProjection::Ids || valid != ValidSelect::All
-            || self.before.len() > 1
+            || !changes_step::transition_selection(selection.projection == ChangeProjection::Ids, valid == ValidSelect::All, self.before.len())
         {
             return None;
         }
@@ -102,8 +106,7 @@ impl<Image: Borrow<Row>> RowChange<Image> {
                 ChangeProjection::Columns(names) => row.columns.keys().eq(names),
                 ChangeProjection::Ids => false,
             };
-            (shape && row.place == self.place && row.id == self.id && row.units.is_empty()
-                && row.expires.is_none() && row.valid == ValidTime::ALWAYS
+            (shape && self.clear_image(row)
                 && row.columns.values().all(stable_cell)).then(|| transition_image(row))
         };
         let prior = match self.before.first() {
@@ -124,8 +127,29 @@ impl<Image: Borrow<Row>> RowChange<Image> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Value, stable_cell, transition_columns};
+    use super::{Value, changes_step, stable_cell, transition_columns};
     use crate::model::{F32, F64};
+
+    #[test]
+    fn a_transition_has_zero_or_one_predecessors_at_both_checks() {
+        for before in [0, 1, 2, usize::MAX] {
+            assert_eq!(changes_step::transition_source(false, false, before), before <= 1);
+            assert_eq!(changes_step::transition_selection(false, true, before), before <= 1);
+        }
+        assert!(!changes_step::transition_source(true, false, 1));
+        assert!(!changes_step::transition_source(false, true, 1));
+        assert!(!changes_step::transition_selection(true, true, 1));
+        assert!(!changes_step::transition_selection(false, false, 1));
+    }
+
+    #[test]
+    fn a_clear_image_has_the_bound_address_and_no_omitted_metadata() {
+        assert!(changes_step::image_is_clear(true, 0, false, true));
+        assert!(!changes_step::image_is_clear(false, 0, false, true));
+        assert!(!changes_step::image_is_clear(true, 1, false, true));
+        assert!(!changes_step::image_is_clear(true, 0, true, true));
+        assert!(!changes_step::image_is_clear(true, 0, false, false));
+    }
 
     #[test]
     fn shared_images_must_preserve_float_bits() {

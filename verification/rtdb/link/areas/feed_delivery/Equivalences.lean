@@ -1,5 +1,6 @@
 import RTDB.Link.Generated
 import RTDB.Read.FeedPage
+import RTDB.Read.FeedReplaced
 
 /-! Which deliveries lie after a feed cursor, and where a page may end beside a restore. `is_owed` is the contract of
 `rtdb_typed::changes::owed`, and `stays_clear` is what `restore_step` ensures of each end it leaves.
@@ -28,6 +29,20 @@ theorem link_is_expired (after floor : Nat) (after_time floor_time : Int) (dropp
       FeedPage.expired after floor after_time floor_time dropped := by
   cases dropped <;> simp [is_expired, FeedPage.expired]
 
+theorem link_selection_omitted (held selected live : Nat)
+    (withinSelection : live ≤ selected) (withinHistory : selected ≤ held) :
+    selection_omitted held selected live ↔
+      FeedReplaced.says (.written false) held selected live = .unselected := by
+  by_cases expired : live < selected
+  · have ne : live ≠ selected := by omega
+    simp [selection_omitted, FeedReplaced.says, expired, ne]
+  have same : live = selected := by omega
+  by_cases omitted : selected < held
+  · simp [selection_omitted, FeedReplaced.says, same, omitted]
+  have allSelected : selected = held := by omega
+  cases held <;> simp_all [selection_omitted, FeedReplaced.says]
+
+#print axioms link_selection_omitted
 #print axioms link_is_owed
 #print axioms link_is_within
 #print axioms link_stays_clear

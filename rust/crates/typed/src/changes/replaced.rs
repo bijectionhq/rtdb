@@ -22,6 +22,7 @@ pub enum PutOrigin {
 }
 
 impl PutOrigin {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> self == (PutOrigin::Written { masked: true })))]
     pub fn masked(self) -> bool { matches!(self, Self::Written { masked: true }) }
 }
 
@@ -46,6 +47,14 @@ pub enum Replaced {
     PutAgain,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: feed_delivery = RTDB.Read.FeedReplaced.says
+pub open spec fn selection_omitted(held: usize, selected: usize, live: usize) -> bool {
+    live == selected && selected < held
+}
+}
+
 /// `held` images were replaced and can be read. The interest selects `selected` of them, and `live` of those had not expired.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires live <= selected <= held,
@@ -56,6 +65,7 @@ pub enum Replaced {
         out is Nothing <==> origin == (PutOrigin::Written { masked: false }) && held == 0,
         out is Shown <==> origin == (PutOrigin::Written { masked: false }) && held > 0 && live == held,
         out is Expired <==> origin == (PutOrigin::Written { masked: false }) && live < selected,
+        out is Unselected <==> origin == (PutOrigin::Written { masked: false }) && selection_omitted(held, selected, live),
 ))]
 pub fn replaced(origin: PutOrigin, held: usize, selected: usize, live: usize) -> Replaced {
     match origin {
