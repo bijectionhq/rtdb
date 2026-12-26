@@ -78,7 +78,7 @@ proof fn zones_have_their_own_meridians(one: int, other: int)
 
 /// No bits are those of zero and of a number above it, so the equator and the pole itself lie on no northern side.
 proof fn zero_is_not_positive(bits: u64)
-    ensures !(utm_step::zero(bits) && utm_step::positive(bits)),
+    ensures !(utm_step::is_pole_spec(bits) && utm_step::is_north_spec(bits)),
 {
 }
 

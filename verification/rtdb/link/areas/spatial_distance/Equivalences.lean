@@ -28,8 +28,47 @@ theorem admitted_distance_is_finite {bits : Nat} (valid : valid_distance_spec bi
     Binary64.decode bits = .finite bits :=
   Binary64.finiteNonnegative_decodes ((link_valid_distance_spec bits).mp valid)
 
+theorem link_is_pole_spec (bits : Nat) :
+    is_pole_spec bits ↔ Binary64.numericZero bits := by
+  unfold is_pole_spec Binary64.numericZero Binary64.numeric
+  by_cases nan : Binary64.isNan bits
+  · rw [ite_eq_left nan]
+    unfold Binary64.isNan Binary64.magnitude at nan
+    split at nan <;> omega
+  · rw [ite_eq_right nan]
+    split <;> omega
+
+theorem link_is_north_spec (bits : Nat) :
+    is_north_spec bits ↔ Binary64.strictlyPositive bits := by
+  unfold is_north_spec Binary64.strictlyPositive
+  by_cases nan : Binary64.isNan bits
+  · simp only [nan, not_true_eq_false, false_and, iff_false]
+    unfold Binary64.isNan Binary64.magnitude at nan
+    split at nan <;> omega
+  · rw [and_iff_right nan]
+    unfold Binary64.numeric
+    rw [ite_eq_right nan]
+    unfold Binary64.isNan Binary64.magnitude at nan
+    split at nan <;> split <;> omega
+
+theorem link_is_positive_spec (bits : Nat) :
+    is_positive_spec bits ↔ Binary64.finitePositive bits := by
+  unfold Binary64.finitePositive
+  rw [← link_valid_measure_spec, ← link_is_pole_spec]
+  unfold is_positive_spec valid_measure_spec is_pole_spec
+  omega
+
+/-- A frame scale must pass both the finite radius test and the strict hemisphere comparison. -/
+theorem scale_is_a_strictly_positive_distance (bits : Nat) :
+    is_positive_spec bits ↔ valid_distance_spec bits ∧ is_north_spec bits := by
+  rw [link_is_positive_spec, Binary64.finitePositive_iff, link_valid_distance_spec, link_is_north_spec]
+
 #print axioms link_valid_distance_spec
 #print axioms link_valid_measure_spec
 #print axioms admitted_distance_is_finite
+#print axioms link_is_pole_spec
+#print axioms link_is_north_spec
+#print axioms link_is_positive_spec
+#print axioms scale_is_a_strictly_positive_distance
 
 end RTDB.Link.spatial_distance

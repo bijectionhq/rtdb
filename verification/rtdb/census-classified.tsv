@@ -16093,7 +16093,7 @@ rust/crates/geometry/src/space.rs	is_ground	shell	asks space_step::is_flat
 rust/crates/geometry/src/space.rs	kind	shell	names the kind of a value for space_step
 rust/crates/geometry/src/space.rs	metre	shell	constructs a constant
 rust/crates/geometry/src/space.rs	name	shell	projects the name where there is one
-rust/crates/geometry/src/space.rs	new	shell	space_step::is_positive or the one error
+rust/crates/geometry/src/space.rs	new	shell	geometry-spatial checks that the finite positive decision receives the original bits and the constructor keeps that value
 rust/crates/geometry/src/space.rs	partial_cmp	shell	forwards to the total order
 rust/crates/geometry/src/space.rs	refused	shell	names each refusal
 rust/crates/geometry/src/space.rs	retained_bytes	shell	space_step::retained over the names
@@ -16243,13 +16243,9 @@ rust/crates/geometry/src/trajectory.rs	longitude_delta	shell	geometry-spatial ch
 rust/crates/geometry/src/trajectory.rs	profile	shell	geometry-spatial checks each interpolation variant against its declared wire profile.
 rust/crates/geometry/src/trajectory.rs	validate_motion	shell	geometry-spatial checks that arc_frame receives the ordered endpoints and any refusal propagates unchanged. The callee remains open in measure.rs.
 rust/crates/geometry/src/trajectory.rs	validate_position	shell	geometry-spatial checks coordinate order and the refusal selected by boxes::on_earth
-rust/crates/geometry/src/utm.rs	false_northing	shell	utm_step::false_northing gives the metres; hands over the hemisphere
-rust/crates/geometry/src/utm.rs	is_north	shell	compares the hemisphere with the north
-rust/crates/geometry/src/utm.rs	ups_constants	shell	two fixed float expressions of the ellipsoid
-rust/crates/geometry/src/utm.rs	ups_forward	shell	a fixed float formula, whose accuracy is tested and not proved; utm_step::is_north and northing_sign choose the side
-rust/crates/geometry/src/utm.rs	ups_inverse	shell	a fixed float formula, whose accuracy is tested and not proved; utm_step::is_pole and latitude_sign choose the case
-rust/crates/geometry/src/utm.rs	utm_forward	shell	a fixed float series, whose accuracy is tested and not proved; utm_step gives the multiples and the false northing
-rust/crates/geometry/src/utm.rs	utm_inverse	shell	a fixed float series, whose accuracy is tested and not proved; utm_step gives the multiples and the false northing
+rust/crates/geometry/src/utm.rs	central_meridian	shell	geometry-spatial checks the conversion to binary64 of the meridian of the supplied zone
+rust/crates/geometry/src/utm.rs	false_northing	shell	geometry-spatial checks the hemisphere projection passed to the false northing decision
+rust/crates/geometry/src/utm.rs	is_north	shell	geometry-spatial checks the projection of the north hemisphere tag
 rust/crates/geometry/src/wkb.rs	append_wkb	shell	hands the output and the heights to the writer
 rust/crates/geometry/src/wkb.rs	collection	shell	writes a count and each member
 rust/crates/geometry/src/wkb.rs	coordinates	shell	gives the coordinates of a position or the parts of a kind

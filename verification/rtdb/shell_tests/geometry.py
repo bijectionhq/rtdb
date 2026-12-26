@@ -4,6 +4,22 @@ from shell_tests.base import ShellCase
 
 
 class GeometryShellTests(ShellCase):
+    def test_grid_decisions_keep_the_original_zone_hemisphere_and_binary64_words(self):
+        for law, original, mutant in (
+            ("a positive parameter checks the original bits and keeps the original value",
+             "space_step::is_positive(value.to_bits())", "space_step::is_positive(value.abs().to_bits())"),
+            ("grid hemispheres and false northings use the same north tag", "self == Self::North", "self == Self::South"),
+            ("the false northing receives the supplied grid hemisphere",
+             "utm_step::false_northing(hemisphere.is_north())", "utm_step::false_northing(true)"),
+            ("the projected meridian uses the supplied zone in degrees",
+             "utm_step::meridian_degrees(zone)", "utm_step::meridian_degrees(31)"),
+            ("the polar northing direction follows the original latitude bits",
+             "utm_step::is_north(lat.to_bits())", "utm_step::is_north(lon.to_bits())"),
+            ("the inverse polar origin assigns zero longitude to either zero radius",
+             "utm_step::is_pole(rho.to_bits())", "utm_step::is_pole(dx.to_bits())"),
+        ):
+            self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
+
     def test_segment_probes_preserve_positions_and_measured_distances(self):
         for law, original, mutant in (
             ("geodesic fractions preserve the two endpoints and the invalid fraction refusal",

@@ -116,6 +116,25 @@ theorem decode_finite {a : Nat} (n : ¬ isNan a) (fin : ¬ magnitude a = 9218868
 def finiteNonnegative (bits : Nat) : Prop :=
   magnitude bits < 9218868437227405312 ∧ numeric bits < 9223372036854775808
 
+/-- A zero radius identifies the pole independently of the sign of zero. -/
+def numericZero (bits : Nat) : Prop := numeric bits = 0
+
+/-- Latitude compares above the equator only for a non-NaN with a positive numeric sign and nonzero value. -/
+def strictlyPositive (bits : Nat) : Prop :=
+  ¬ isNan bits ∧ 0 < numeric bits ∧ numeric bits < 9223372036854775808
+
+/-- Unlike a search radius, a coordinate frame's scale cannot vanish. -/
+def finitePositive (bits : Nat) : Prop :=
+  finiteNonnegative bits ∧ ¬ numericZero bits
+
+theorem finitePositive_iff (bits : Nat) :
+    finitePositive bits ↔ finiteNonnegative bits ∧ strictlyPositive bits := by
+  constructor
+  · rintro ⟨finite, nonzero⟩
+    exact ⟨finite, Nat.not_lt_of_ge (Nat.le_of_lt finite.1), Nat.pos_of_ne_zero nonzero, finite.2⟩
+  · rintro ⟨finite, _, positive, _⟩
+    exact ⟨finite, Nat.ne_of_gt positive⟩
+
 theorem finiteNonnegative_decodes {bits : Nat} (valid : finiteNonnegative bits) :
     decode bits = .finite bits := by
   exact decode_finite (Nat.not_lt_of_ge (Nat.le_of_lt valid.1)) (Nat.ne_of_lt valid.1)

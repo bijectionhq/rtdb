@@ -8,9 +8,10 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-/// Whether the bits are those of a finite binary64 above zero: no sign, and an exponent below that of infinity.
-pub(super) open spec fn positive_bits(bits: u64) -> bool {
-    0 < bits && bits < 0x7ff0_0000_0000_0000
+/// A space parameter must be finite and strictly positive.
+// lean-link: spatial_distance = RTDB.Query.Binary64.finitePositive
+pub open spec fn is_positive_spec(bits: u64) -> bool {
+    0 < bits && bits < 9218868437227405312
 }
 
 /// Whether a name of this length may stand, where `control` says that it holds a control character.
@@ -76,7 +77,7 @@ pub(super) enum Refusal {
 
 /// Whether the bits are those of a finite number above zero.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> positive_bits(bits),
+    ensures out <==> is_positive_spec(bits),
 ))]
 pub(super) fn is_positive(bits: u64) -> bool {
     bits != 0 && bits < 0x7ff0_0000_0000_0000

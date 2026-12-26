@@ -13,14 +13,16 @@ pub open spec fn meridian(zone: int) -> int {
     6 * zone - 183
 }
 
-/// The bits of a number above zero. Every NaN has greater bits than infinity.
-pub open spec fn positive(bits: u64) -> bool {
-    0 < bits <= 0x7ff0_0000_0000_0000u64
+/// The positive side of the IEEE comparison includes positive infinity.
+// lean-link: spatial_distance = RTDB.Query.Binary64.strictlyPositive
+pub open spec fn is_north_spec(bits: u64) -> bool {
+    0 < bits && bits <= 9218868437227405312
 }
 
 /// The bits of either zero.
-pub open spec fn zero(bits: u64) -> bool {
-    bits == 0 || bits == 0x8000_0000_0000_0000u64
+// lean-link: spatial_distance = RTDB.Query.Binary64.numericZero
+pub open spec fn is_pole_spec(bits: u64) -> bool {
+    bits == 0 || bits == 9223372036854775808
 }
 
 /// The northing of a pole's grid falls along the meridian of Greenwich in the north and rises in the south.
@@ -73,7 +75,7 @@ pub(crate) fn northing_sign(north: bool) -> i8 {
 
 /// Whether the latitude with these bits is north of the equator, which belongs to the south.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> positive(bits),
+    ensures out <==> is_north_spec(bits),
 ))]
 pub(crate) fn is_north(bits: u64) -> bool {
     bits > 0 && bits <= 0x7ff0_0000_0000_0000
@@ -81,7 +83,7 @@ pub(crate) fn is_north(bits: u64) -> bool {
 
 /// Whether the distance with these bits is that of the pole itself, which has no longitude.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> zero(bits),
+    ensures out <==> is_pole_spec(bits),
 ))]
 pub(crate) fn is_pole(bits: u64) -> bool {
     bits == 0 || bits == 0x8000_0000_0000_0000

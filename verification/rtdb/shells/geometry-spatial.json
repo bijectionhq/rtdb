@@ -1,6 +1,22 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/geometry/src/space.rs"],
+      "require": {
+        "a positive parameter checks the original bits and keeps the original value": "pub fn new\\(value: f64\\) -> Result<Self, String> \\{\\s*if space_step::is_positive\\(value\\.to_bits\\(\\)\\) \\{\\s*Ok\\(Self\\(value\\)\\)\\s*\\} else \\{\\s*Err\\(\"A numerical parameter is finite and positive\"\\.into\\(\\)\\)\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/geometry/src/utm.rs"],
+      "require": {
+        "grid hemispheres and false northings use the same north tag": "fn is_north\\(self\\) -> bool \\{\\s*self == Self::North\\s*\\}",
+        "the false northing receives the supplied grid hemisphere": "^fn false_northing\\(hemisphere: Hemisphere\\) -> f64 \\{\\s*f64::from\\(utm_step::false_northing\\(hemisphere\\.is_north\\(\\)\\)\\)\\s*\\}",
+        "the projected meridian uses the supplied zone in degrees": "^fn central_meridian\\(zone: u8\\) -> f64 \\{\\s*f64::from\\(utm_step::meridian_degrees\\(zone\\)\\)\\s*\\}",
+        "the polar northing direction follows the original latitude bits": "northing: UPS_FALSE_ORIGIN \\+ f64::from\\(utm_step::northing_sign\\(utm_step::is_north\\(lat\\.to_bits\\(\\)\\)\\)\\) \\* rho \\* libm::cos\\(lambda\\),",
+        "the inverse polar origin assigns zero longitude to either zero radius": "let lambda = if utm_step::is_pole\\(rho\\.to_bits\\(\\)\\) \\{\\s*0\\.0\\s*\\} else \\{\\s*libm::atan2\\(dx, if north \\{ -dy \\} else \\{ dy \\}\\)\\s*\\};"
+      }
+    },
+    {
       "paths": ["rust/crates/geometry/src/predicates/segment_distance.rs"],
       "require": {
         "geodesic fractions preserve the two endpoints and the invalid fraction refusal": "match segment_distance_step::geodesic_place\\(fraction, a == b\\) \\{\\s*None => Err\\(crate::invalid\\(\"Geodesic fraction must be in \\[0, 1\\]\"\\)\\),\\s*Some\\(Place::Start\\) => Ok\\(a\\),\\s*Some\\(Place::End\\) => Ok\\(b\\),\\s*Some\\(Place::Within\\) => inside_geodesic\\(a, b, fraction\\),\\s*\\}",

@@ -1,5 +1,24 @@
 use super::*;
 
+#[test]
+fn polar_comparisons_and_finite_frame_scales_agree_on_binary64_boundaries() {
+    for (value, north, pole, scale) in [
+        (-0.0, false, true, false),
+        (0.0, false, true, false),
+        (f64::from_bits(1), true, false, true),
+        (-f64::from_bits(1), false, false, false),
+        (f64::MAX, true, false, true),
+        (f64::INFINITY, true, false, false),
+        (f64::NEG_INFINITY, false, false, false),
+        (f64::NAN, false, false, false),
+        (-f64::NAN, false, false, false),
+    ] {
+        assert_eq!(utm_step::is_north(value.to_bits()), north);
+        assert_eq!(utm_step::is_pole(value.to_bits()), pole);
+        assert_eq!(crate::Positive::new(value).is_ok(), scale);
+    }
+}
+
 fn close(actual: Pos, expected: Pos, tolerance: f64, context: &str) {
     for (a, e) in actual.iter().zip(expected) {
         assert!(
