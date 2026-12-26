@@ -1,0 +1,45 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/value/src/record_reader.rs"],
+      "require": {
+        "require the original field under the record diagnostic": "fn required<T>\\([^{}]+\\{\\s*step::required\\(field\\)\\.map_err\\(\\|failure\\| self\\.refused\\(failure, what\\)\\)\\s*\\}",
+        "the width check consumes exactly the supplied bytes": "fn fixed<const N: usize>\\([^{}]+\\{\\s*let bytes = field\\.and_then\\(\\|bytes\\| record_field::fixed::<N>\\(bytes\\.as_ref\\(\\)\\)\\);\\s*step::fixed\\(bytes\\)\\.map_err\\(\\|failure\\| self\\.refused\\(failure, what\\)\\)\\s*\\}",
+        "uniqueness uses the original insertion verdict": "fn once\\([^{}]+\\{\\s*step::once\\(new\\)\\.map_err\\(\\|failure\\| self\\.refused\\(failure, what\\)\\)\\s*\\}",
+        "record faults preserve the record code": "fn refused\\([^{}]+\\{\\s*let message = match failure \\{\\s*Failure::Missing => format!\\(\"\\{\\} requires \\{what\\}\", self\\.record\\),\\s*Failure::Width\\(n\\) => format!\\(\"\\{\\} requires \\{n\\} bytes for \\{what\\}\", self\\.record\\),\\s*Failure::Duplicate => format!\\(\"\\{\\} names \\{what\\} twice\", self\\.record\\),\\s*Failure::Unordered => format!\\(\"\\{\\} requires \\{what\\} in ascending order, each once\", self\\.record\\),\\s*\\};\\s*Anomaly::from_code\\(self\\.code\\.clone\\(\\), message\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/value/src/position.rs"],
+      "require": {
+        "the publication prefix uses both origin and attempt": "fn prefix\\(self\\) -> \\[u8; Self::BYTES\\] \\{\\s*position_step::prefix\\(&self\\.origin, self\\.attempt\\.as_bytes\\(\\)\\)\\s*\\}",
+        "every database and partition uses the same ceiling and seconds then nanos": "fn capped_at\\([^{}]+\\{\\s*let keyed = \\|time: Instant\\| \\(time, \\(time\\.seconds\\(\\), time\\.nanos\\(\\)\\)\\);\\s*let ceiling = keyed\\(upper\\);\\s*Self \\{ databases: self\\.databases\\.iter\\(\\)\\.map\\(\\|\\(name, times\\)\\| \\{\\s*\\(name\\.clone\\(\\), times\\.iter\\(\\)\\.map\\(\\|time\\| Some\\(position_step::cap\\(time\\.map\\(keyed\\), ceiling\\)\\)\\)\\.collect\\(\\)\\)\\s*\\}\\)\\.collect\\(\\) \\}\\s*\\}",
+        "both position displays forward the inner value": "impl fmt::Display for TxId \\{\\s*fn fmt\\([^{}]+\\{ self\\.0\\.fmt\\(f\\) \\}\\s*\\}[\\s\\S]*?impl fmt::Display for \\$name \\{\\s*fn fmt\\([^{}]+\\{ self\\.0\\.fmt\\(f\\) \\}\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/value/src/place.rs"],
+      "require": {
+        "lookup borrows the key assembled from this place and row": "fn with_row_key<R>\\([^{}]+\\{\\s*crate::scratch::with_bytes\\(\\|key\\| \\{\\s*row_key_into\\(place, id, key\\);\\s*lookup\\(key\\)\\s*\\}\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/value/src/domain.rs"],
+      "require": {
+        "domain refusals use the domain invalid code": "fn invalid\\([^{}]+\\{ Anomaly::from_code\\(crate::errors::DOMAIN_INVALID, message\\) \\}",
+        "domain name admission receives the original wording": "fn new\\([^{}]+\\{\\s*domain_step::admit_name\\(name\\.worded\\(\\)\\)\\.map_err\\(\\|fault\\| invalid\\(fault\\.text\\(\\)\\)\\)\\s*\\}",
+        "string conversion passes through domain name admission": "fn try_from\\(name: String\\) -> Result<Self> \\{ Self::new\\(name\\) \\}",
+        "column validation translates the original fault": "fn validate\\([^{}]+\\{\\s*domain_step::validate_columns\\(self\\)\\.map_err\\(\\|fault\\| invalid\\(fault\\.text\\(\\)\\)\\)\\s*\\}",
+        "bucket calculation uses this column and projected cell": "fn of_value\\([^{}]+\\{ domain_step::cell_bucket\\(column, PartitionValue::of\\(value\\)\\) \\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/value/src/decimal_float.rs"],
+      "require": {
+        "binary32 parses the signed decimal directly once": "fn decimal_bytes_to_f32\\([^{}]+\\{\\s*let text = format!\\(\"\\{\\}e\\{\\}\", BigInt::from_signed_bytes_be\\(coefficient\\), decimal_float_step::exponent\\(scale\\)\\);\\s*text\\.parse\\(\\)\\.expect\\(\"an integer with an exponent is a number\"\\)\\s*\\}",
+        "binary64 preserves big endian signed bytes and scale": "fn decimal_bytes_to_f64\\([^{}]+\\{\\s*decimal_parts_to_f64\\(BigInt::from_signed_bytes_be\\(coefficient\\), scale\\)\\s*\\}",
+        "binary64 widens the original fixed coefficient and scale": "fn decimal_i128_to_f64\\([^{}]+\\{\\s*decimal_parts_to_f64\\(BigInt::from\\(unscaled\\), decimal_float_step::decimal_scale\\(scale\\)\\)\\s*\\}"
+      }
+    }
+  ]
+}

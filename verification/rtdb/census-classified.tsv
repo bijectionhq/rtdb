@@ -37770,44 +37770,19 @@ rust/crates/unit-store/src/publication/ending.rs	require_open_name_owner	shell	R
 rust/crates/value/src/decimal_float.rs	decimal_bytes_to_f32	shell	Formats the integer and the verified exponent for one binary32 parse
 rust/crates/value/src/decimal_float.rs	decimal_bytes_to_f64	shell	Decodes a signed big endian integer and delegates decimal rounding
 rust/crates/value/src/decimal_float.rs	decimal_i128_to_f64	shell	Widens the fixed coefficient and scale before decimal rounding
-rust/crates/value/src/decimal_float.rs	decimal_parts_to_f64	shell	Routes the coefficient through the scale and limit decisions before integer or rational conversion
-rust/crates/value/src/decimal_float.rs	float_integer	shell	Converts a big integer and uses signed infinity if conversion has no finite result
 rust/crates/value/src/domain.rs	invalid	shell	constructs the typed domain refusal
 rust/crates/value/src/domain.rs	new	shell	words the identifier and translates the admission fault
-rust/crates/value/src/domain.rs	of	shell	dispatches stored value variants to the three partition projections
 rust/crates/value/src/domain.rs	of_value	shell	passes the projected cell to the declared bucket calculation
 rust/crates/value/src/domain.rs	try_from	shell	forwards the string to domain admission
 rust/crates/value/src/domain.rs	validate	shell	maps the column validation fault to the domain refusal
-rust/crates/value/src/order/node.rs	count	shell	projects collection sizes and the fixed arity of pairs
-rust/crates/value/src/order/node.rs	decide	shell	routes heads to the early, settled and residual order rules
-rust/crates/value/src/order/node.rs	equal	shell	dispatches null, byte and positional equality and pair descent
-rust/crates/value/src/order/node.rs	kinds	shell	maps matched key variants to the group traversal kind
-rust/crates/value/src/order/node.rs	member	shell	borrows the indexed child or the field component selected by node_step
-rust/crates/value/src/order/node.rs	same_bytes	shell	compares bytes when their lengths leave equality unresolved
-rust/crates/value/src/place.rs	admits	shell	looks up explicit places or compares the selected family with the member prefix
-rust/crates/value/src/place.rs	digest_bytes	shell	visits places in sorted order and appends the canonical selector fields
-rust/crates/value/src/place.rs	places_of_ranges	shell	collects only complete place intervals after checking the start and successor
 rust/crates/value/src/place.rs	with_row_key	shell	borrows scratch storage for the key and passes it to the lookup
-rust/crates/value/src/place/selector.rs	check	shell	checks set entries and delegates family validation to selector_step
-rust/crates/value/src/place/selector.rs	family_of	shell	borrows the prefix ending at the first separator
-rust/crates/value/src/place/selector.rs	has_a_member	shell	compares each place prefix with the requested family
-rust/crates/value/src/place/selector.rs	overlaps	shell	dispatches overlap by the two selector variants
-rust/crates/value/src/place/selector.rs	share_a_place	shell	looks up each place of the first set in the second
 rust/crates/value/src/position.rs	capped_at	shell	projects instants to ordered seconds and nanos and collects capped partition times
 rust/crates/value/src/position.rs	fmt	shell	delegates position display to its underlying integer
-rust/crates/value/src/position.rs	merge	shell	matches database partitions and applies the maximum or returns the typed width refusal
-rust/crates/value/src/record_reader.rs	ascending	shell	passes adjacent order checks to the record verdict
+rust/crates/value/src/position.rs	prefix	shell	forwards origin and UUID bytes to the publication prefix constructor
 rust/crates/value/src/record_reader.rs	fixed	shell	adapts the fixed-width byte check to the record refusal
 rust/crates/value/src/record_reader.rs	once	shell	attaches the record diagnostic to the uniqueness verdict
 rust/crates/value/src/record_reader.rs	refused	shell	formats the selected field failure under the record code
 rust/crates/value/src/record_reader.rs	required	shell	attaches the record diagnostic to the required field verdict
-rust/crates/value/src/record_reader.rs	set	shell	inserts decoded members and propagates the first failed uniqueness check
-rust/crates/value/src/zone/offsets.rs	chosen	shell	combines requested with the two showing flags under the offset selection contract
-rust/crates/value/src/zone/offsets.rs	end_of	shell	calls the zone at each middle_second and propagates probe failures
-rust/crates/value/src/zone/offsets.rs	in_force	shell	indexes the transition table using middle_index and in_effect under the existing search invariant
-rust/crates/value/src/zone/offsets.rs	located	shell	uses candidate, endpoints and end_of to locate a skipped reading and checks representability
-rust/crates/value/src/zone/offsets.rs	moved	shell	calls the civil calendar and resolves the new reading while preserving the original offset preference
-rust/crates/value/src/zone/offsets.rs	taken_by	shell	reads the zone at the window edges and candidate instants and delegates the final choice
 rust/crates/writer/src/pipeline/recent_frames.rs	charge	shell	adds the row header size to the length of its owned opening
 rust/crates/writer/src/pipeline/recent_frames.rs	frame	shell	looks up the batch and decodes the proved row under its seal
 rust/crates/writer/src/pipeline/recent_frames.rs	holds	shell	searches groups for a covered position

@@ -287,6 +287,33 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("key-range", law, original, (mutant,))
 
+    def test_value_field_adapters(self):
+        for law, original, mutant in (
+            ("require the original field under the record diagnostic", "step::required(field)", "step::required(None)"),
+            ("the width check consumes exactly the supplied bytes", "fixed::<N>(bytes.as_ref())", "fixed::<N>(&[])"),
+            ("uniqueness uses the original insertion verdict", "step::once(new)", "step::once(!new)"),
+            ("record faults preserve the record code", "Anomaly::from_code(self.code.clone(),", "Anomaly::from_code(other,"),
+            ("the publication prefix uses both origin and attempt", "self.attempt.as_bytes()", "Self::ARCHIVE.attempt.as_bytes()"),
+            ("every database and partition uses the same ceiling and seconds then nanos",
+             "position_step::cap(time.map(keyed), ceiling)", "position_step::cap(None, ceiling)"),
+            ("both position displays forward the inner value",
+             "impl fmt::Display for TxId {\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.fmt(f) }",
+             "impl fmt::Display for TxId {\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { 0.fmt(f) }"),
+            ("lookup borrows the key assembled from this place and row",
+             "row_key_into(place, id, key)", "row_key_into(id, place, key)"),
+            ("domain refusals use the domain invalid code", "crate::errors::DOMAIN_INVALID, message", "other, message"),
+            ("domain name admission receives the original wording", "admit_name(name.worded())", "admit_name(String::new())"),
+            ("string conversion passes through domain name admission", "Self::new(name)", "Self::new(String::new())"),
+            ("column validation translates the original fault", "validate_columns(self)", "validate_columns(other)"),
+            ("bucket calculation uses this column and projected cell",
+             "cell_bucket(column, PartitionValue::of(value))", "cell_bucket(column, None)"),
+            ("binary32 parses the signed decimal directly once", "decimal_float_step::exponent(scale)", "scale"),
+            ("binary64 preserves big endian signed bytes and scale",
+             "BigInt::from_signed_bytes_be(coefficient), scale", "BigInt::from_signed_bytes_le(coefficient), scale"),
+            ("binary64 widens the original fixed coefficient and scale", "BigInt::from(unscaled)", "BigInt::from(0)"),
+        ):
+            self.check_rejected_replacements("value-fields", law, original, (mutant,))
+
     def test_exact_sum_wide_adapters(self):
         for law, original, mutant in (
             ("bit length comes from the original number", "n.bits()", "n.bits() + 1"),
