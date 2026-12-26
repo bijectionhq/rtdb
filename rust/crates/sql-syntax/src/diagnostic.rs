@@ -21,8 +21,7 @@ impl Span {
     }
 
     pub const fn merge(self, other: Self) -> Self {
-        let start = if self.start <= other.start { self.start } else { other.start };
-        let end = if self.end >= other.end { self.end } else { other.end };
+        let (start, end) = crate::parser_step::span_hull(self.start, self.end, other.start, other.end);
         Self { start, end }
     }
 
@@ -204,4 +203,15 @@ fn only_tied_failures_extend_the_furthest_expectations() {
     let best = errors.merge_with(failure(3, "literal"));
     assert_eq!(best.span, Span::empty(3));
     assert_eq!(best.expected, vec![Expected::Rule("column"), Expected::Rule("literal")]);
+}
+
+#[cfg(test)]
+#[test]
+fn span_hull_keeps_both_extremes_in_either_order() {
+    let left = Span::empty(0);
+    let right = Span::empty(usize::MAX);
+    let all = Span::new(0, usize::MAX);
+    assert_eq!(left.merge(right), all);
+    assert_eq!(right.merge(left), all);
+    assert_eq!(all.merge(Span::new(2, 4)), all);
 }

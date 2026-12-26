@@ -11,6 +11,17 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Folding child spans into a parent is independent of traversal order and grouping.
+fn span_hull_is_order_independent(a: usize, x: usize, b: usize, y: usize, c: usize, z: usize) {
+    let ab = span_hull(a, x, b, y);
+    let ba = span_hull(b, y, a, x);
+    let bc = span_hull(b, y, c, z);
+    let left = span_hull(ab.0, ab.1, c, z);
+    let right = span_hull(a, x, bc.0, bc.1);
+    assert(ab == ba);
+    assert(left == right);
+}
+
 /// A strict scan never admits a multi-query read, a global-generation request, or genesis cut 0.
 proof fn serving_strict_scan_is_singleton_nonzero(query_count: usize, globals_empty: bool, position: u64)
     requires

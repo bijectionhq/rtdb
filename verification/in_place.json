@@ -52473,6 +52473,7 @@
         "rtdb_sql_syntax::parser_step::create_or_alter_admitted": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::enclosing_height": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::failure_choice": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::span_hull": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::interval_trailing_admitted": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::leave_level": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::position_candidate_matched": "rust/crates/sql-syntax/src/parser_step.rs",
@@ -52651,6 +52652,18 @@
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
           "find": "    statement_count == 1\n}",
           "replace": "    statement_count <= 1\n}"
+        },
+        "parser_hull_wrong_start": {
+          "function": "rtdb_sql_syntax::parser_step::span_hull",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "if a <= b {",
+          "replace": "if a >= b {"
+        },
+        "parser_hull_wrong_end": {
+          "function": "rtdb_sql_syntax::parser_step::span_hull",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "if x >= y {",
+          "replace": "if x <= y {"
         },
         "parser_tie_discards_expectations": {
           "function": "rtdb_sql_syntax::parser_step::failure_choice",

@@ -80,6 +80,7 @@
     "proof::parser_step::script_statement_separated": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::charge_work": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::failure_choice": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::span_hull": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::leave_level": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::enclosing_height": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::advance_level": "rust/crates/sql-syntax/src/parser_step.rs",
@@ -1346,6 +1347,40 @@
         {
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
           "function": "resolve_period_predicate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_hull_wrong_start": {
+      "defect": "Merging two spans loses the outer start endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "if a <= b {",
+          "replace": "if a >= b {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "span_hull",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_hull_wrong_end": {
+      "defect": "Merging two spans loses the outer end endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "if x >= y {",
+          "replace": "if x <= y {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "span_hull",
           "category": "postcondition not satisfied"
         }
       ]

@@ -478,3 +478,15 @@ pub(crate) fn failure_choice(recorded: usize, incoming: usize) -> FailureChoice 
         FailureChoice::Merge
     }
 }
+
+/// Least interval covering both byte spans, without adding one to either exclusive end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 <= a && out.0 <= b && (out.0 == a || out.0 == b),
+    out.1 >= x && out.1 >= y && (out.1 == x || out.1 == y),
+    (a <= x || b <= y) ==> out.0 <= out.1,
+))]
+pub(crate) const fn span_hull(a: usize, x: usize, b: usize, y: usize) -> (usize, usize) {
+    let start = if a <= b { a } else { b };
+    let end = if x >= y { x } else { y };
+    (start, end)
+}
