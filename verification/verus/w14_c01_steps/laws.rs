@@ -6,6 +6,22 @@ use crate::row_admission_step as rows;
 
 verus! {
 
+/// With both coordinates present, a staged edit and a served row have identical address limits.
+fn staged_and_served_agree(place: usize, id: usize, most: usize, allowed: bool) {
+    let staged = crate::staged_admission::valid_address(place, id, most);
+    let served = rows::ordered_cursor(true, id, Some(place), most, allowed);
+    let omitted = rows::ordered_cursor(true, id, None, most, allowed);
+    assert(served == (staged && allowed));
+    assert(omitted == (1 <= id <= most));
+}
+
+fn ordered_continuation_needs_precision(selected: bool, advanced: Option<bool>, covered: Option<bool>) {
+    let coarse = rows::ordered_end(selected, false, advanced, covered);
+    let precise = rows::ordered_end(selected, true, advanced, covered);
+    let progress = rows::admits_row_boundary(selected, advanced, covered);
+    assert(!coarse && precise == progress);
+}
+
 /// A unit page may omit a continuation at any size within budget. A supplied one needs a row.
 fn unit_page_needs_a_last_identity(count: usize, limit: usize) {
     let absent = rows::unit_end(count, limit, None);

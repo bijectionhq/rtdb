@@ -57,6 +57,14 @@ last row respectively. A page may be empty and still have a lower bound. -/
 def rowBoundary (valid : Bool) (advanced covered : Option Bool) : Prop :=
   valid = true ∧ advanced ≠ some false ∧ covered ≠ some false
 
+def orderedEnd (selected precise : Bool) (advanced covered : Option Bool) : Prop :=
+  precise = true ∧ rowBoundary selected advanced covered
+
+theorem ordered_end_keeps_precision {selected precise : Bool} {advanced covered : Option Bool}
+    (page : orderedEnd selected precise advanced covered) :
+    precise = true ∧ selected = true ∧ advanced ≠ some false ∧ covered ≠ some false :=
+  ⟨page.1, page.2⟩
+
 /-- In the query's order, even a run of empty fragments cannot return to
 its starting bound. A subsequent row must also lie beyond that bound. -/
 theorem row_boundaries_advance {start middle stop : Nat} {first second : Bool}

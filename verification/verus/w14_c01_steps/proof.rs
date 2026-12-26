@@ -16,6 +16,8 @@ mod answer_step;
 mod answer_admission;
 #[path = "../../../rust/crates/typed/src/query/row_admission_step.rs"]
 mod row_admission_step;
+#[path = "../../../rust/crates/typed/src/query/staged/admission.rs"]
+mod staged_admission;
 
 mod laws;
 

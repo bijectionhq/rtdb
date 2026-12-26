@@ -37804,8 +37804,12 @@ rust/crates/typed/src/query/section.rs	decode	shell	Decodes authenticated bytes 
 rust/crates/typed/src/query/section.rs	encode	shell	Serializes the cursor with the bounded codec and maps its invalid token error.
 rust/crates/typed/src/query/section.rs	encoding	shell	Configures fixed integer encoding, trailing byte rejection and the token byte limit.
 rust/crates/typed/src/query/section.rs	scan_context	shell	Appends the predicate and shape of a committed scan and finalizes the digest.
+rust/crates/typed/src/query/row_admission.rs	finish	shell	Projects resume comparisons to ordered_end for ordered pages, admits_row_boundary for primary pages and unit_end for unit pages.
+rust/crates/typed/src/query/row_admission.rs	new	shell	Stores the authored lower bound only after selected_position admits it.
 rust/crates/typed/src/query/row_admission.rs	primary	shell	Decodes both cursor tuples and supplies their precision and lower key selection to primary_bounds before storing the page state.
+rust/crates/typed/src/query/row_admission.rs	selected	shell	Uses row_address for both coordinates and the predicate for place membership.
 rust/crates/typed/src/query/row_admission.rs	selected_key	shell	Passes a row_named address to the predicate for place admission.
+rust/crates/typed/src/query/row_admission.rs	selected_position	shell	Extracts the id and optional place and passes their sizes, ties and scope membership to ordered_cursor.
 rust/crates/typed/src/query/row_admission.rs	unit	shell	Parses unit_page_key cursors and checks the lower key through selected_key, leaving final identity and budget admission to unit_end.
 rust/crates/typed/src/query/series_admission.rs	admits	shell	Validates cursor alignment and iterates samples before matching the continuation to the last row.
 rust/crates/typed/src/query/series_admission.rs	advances	shell	Projects the selector and tuple order into follows_sample, which checks repeated keys and present pairs.

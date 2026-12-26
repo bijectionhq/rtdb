@@ -1,5 +1,12 @@
 [
   {
+    "name": "ordered_cursor_loses_its_ties",
+    "file": "rust/crates/typed/src/query/row_admission_step.rs",
+    "find": "selected && precise && advanced != Some(false)",
+    "replace": "selected && advanced != Some(false)",
+    "theorem": "link_ordered_end_spec"
+  },
+  {
     "name": "mixed_precision_endpoints",
     "file": "rust/crates/typed/src/query/row_admission_step.rs",
     "find": "lower == None || upper == None || lower == upper",

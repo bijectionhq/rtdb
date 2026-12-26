@@ -9,6 +9,14 @@ namespace RTDB.Link.served_page
 
 open RTDB.Read.VisibleWindow RTDB.Read.ServedPage RTDB.Read
 
+theorem link_ordered_end_spec (selected precise : Bool) (advanced covered : Option Bool) :
+    ordered_end_spec selected precise advanced covered ↔ PageLaws.orderedEnd selected precise advanced covered := by
+  cases selected <;> cases precise <;>
+    simp [ordered_end_spec, PageLaws.orderedEnd, PageLaws.rowBoundary]
+
+#print axioms link_ordered_end_spec
+#print axioms PageLaws.ordered_end_keeps_precision
+
 theorem link_same_precision (lower upper : Option Bool) :
     same_precision lower upper ↔ PageLaws.samePrecision lower upper := by
   simp [same_precision, PageLaws.samePrecision, or_assoc]

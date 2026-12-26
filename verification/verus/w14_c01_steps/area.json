@@ -20,6 +20,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::row_admission_step::row_address": "rust/crates/typed/src/query/row_admission_step.rs",
+    "proof::row_admission_step::ordered_cursor": "rust/crates/typed/src/query/row_admission_step.rs",
+    "proof::row_admission_step::ordered_end": "rust/crates/typed/src/query/row_admission_step.rs",
+    "proof::laws::staged_and_served_agree": "verification/verus/w14_c01_steps/laws.rs",
+    "proof::laws::ordered_continuation_needs_precision": "verification/verus/w14_c01_steps/laws.rs",
     "proof::row_admission_step::primary_bounds": "rust/crates/typed/src/query/row_admission_step.rs",
     "proof::row_admission_step::unit_end": "rust/crates/typed/src/query/row_admission_step.rs",
     "proof::laws::unit_page_needs_a_last_identity": "verification/verus/w14_c01_steps/laws.rs",
@@ -107,6 +112,21 @@
     "proof::answer_admission::spatial_join_page_bounds": "rust/crates/typed/src/query/answer_admission.rs"
   },
   "controls": {
+    "ordered_bound_empty_place": {
+      "defect": "An explicitly empty place has the same authority as an omitted one.",
+      "mutate": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "find": "Some(n) => n != 0 && n <= most", "replace": "Some(n) => n <= most"}],
+      "expect": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "function": "row_address", "category": "postcondition not satisfied"}]
+    },
+    "ordered_bound_foreign_place": {
+      "defect": "A well-formed bound names a place outside the selection.",
+      "mutate": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "find": "ties && row_address(id, place, most) && (place.is_none() || allowed)", "replace": "ties && row_address(id, place, most)"}],
+      "expect": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "function": "ordered_cursor", "category": "postcondition not satisfied"}]
+    },
+    "ordered_end_ignores_precision": {
+      "defect": "The last row supplies the wrong set of tie coordinates.",
+      "mutate": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "find": "admits_row_boundary(selected && precise, advanced, covered)", "replace": "admits_row_boundary(selected, advanced, covered)"}],
+      "expect": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "function": "ordered_end", "category": "postcondition not satisfied"}]
+    },
     "primary_loses_start_precision": {
       "defect": "A timed lower bound continues with an untimed key.",
       "mutate": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "find": "(Some(start), Some(end)) => start == end,", "replace": "(Some(start), Some(end)) => true,"}],

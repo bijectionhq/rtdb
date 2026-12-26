@@ -11,8 +11,7 @@ use crate::{
 };
 
 fn selected(predicate: &Predicate, place: &[u8], id: &[u8]) -> bool {
-    (1..=MAX_KEY_BYTES).contains(&place.len()) && (1..=MAX_KEY_BYTES).contains(&id.len())
-        && predicate.admits_place(place)
+    step::row_address(id.len(), Some(place.len()), MAX_KEY_BYTES) && predicate.admits_place(place)
 }
 
 fn selected_key(predicate: &Predicate, key: &[u8]) -> bool {
@@ -20,11 +19,12 @@ fn selected_key(predicate: &Predicate, key: &[u8]) -> bool {
 }
 
 fn selected_position(predicate: &Predicate, order: &[OrderKey], cursor: &Keyset) -> bool {
-    cursor.ties(order).is_some()
-        && matches!(cursor.0.get(order.len()), Some(Value::Id(id)) if (1..=MAX_KEY_BYTES).contains(&id.len()))
-        && cursor.place(order).is_none_or(|place| {
-            (1..=MAX_KEY_BYTES).contains(&place.len()) && predicate.admits_place(place)
-        })
+    let Some(Value::Id(id)) = cursor.0.get(order.len()) else { return false };
+    let place = cursor.place(order);
+    step::ordered_cursor(
+        cursor.ties(order).is_some(), id.len(), place.map(<[u8]>::len), MAX_KEY_BYTES,
+        place.is_some_and(|p| predicate.admits_place(p)),
+    )
 }
 
 /// A row page sorted by column values, then id and the retained ties.
@@ -58,9 +58,9 @@ impl<'a> OrderedPage<'a> {
     #[must_use]
     pub fn finish(self, boundary: Option<&Keyset>) -> bool {
         boundary.is_none_or(|resume| {
-            step::admits_row_boundary(
-                selected_position(self.predicate, self.order, resume)
-                    && resume.is_page_position(self.order, self.predicate.spans_places(), resume.valid_start(self.order).is_some()),
+            step::ordered_end(
+                selected_position(self.predicate, self.order, resume),
+                resume.is_page_position(self.order, self.predicate.spans_places(), resume.valid_start(self.order).is_some()),
                 self.after.map(|bound| bound.precedes_position(self.order, resume)),
                 self.last.map(|last| last.0.starts_with(&resume.0)),
             )
@@ -163,6 +163,24 @@ mod tests {
         let mut key = Keyset(vec![Value::Binary(rtdb_value::place::row_key(place, id))]);
         if let Some(from) = from { key.0.push(Value::Timestamp(from)); }
         key
+    }
+
+    #[test]
+    fn ordered_bounds_distinguish_omitted_empty_and_foreign_places() {
+        let p = predicate();
+        let row = Keyset(vec![Value::Id(vec![1])]);
+        assert!(OrderedPage::new(&p, &[], Some(&row)).is_some());
+        for place in [b"".as_slice(), b"private".as_slice()] {
+            let bound = row.clone().with_ties(place, 0, true, false);
+            assert!(OrderedPage::new(&p, &[], Some(&bound)).is_none());
+        }
+        let full = row.with_ties(b"public", 0, true, false);
+        assert!(OrderedPage::new(&p, &[], Some(&full)).is_some());
+        assert!(!OrderedPage::new(&p, &[], None).unwrap().finish(Some(&full)));
+        for id in [vec![], vec![0; MAX_KEY_BYTES + 1]] {
+            let bound = Keyset(vec![Value::Id(id)]);
+            assert!(OrderedPage::new(&p, &[], Some(&bound)).is_none());
+        }
     }
 
     #[test]

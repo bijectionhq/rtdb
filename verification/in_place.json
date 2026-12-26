@@ -87111,8 +87111,11 @@
         "rtdb_typed::query::row_admission_step::admits_row_boundary": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::instant_series_cursors_aligned": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::instant_series_selector_valid": "rust/crates/typed/src/query/row_admission_step.rs",
+        "rtdb_typed::query::row_admission_step::ordered_cursor": "rust/crates/typed/src/query/row_admission_step.rs",
+        "rtdb_typed::query::row_admission_step::ordered_end": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::primary_bounds": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::primary_cursor_presence_valid": "rust/crates/typed/src/query/row_admission_step.rs",
+        "rtdb_typed::query::row_admission_step::row_address": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::total_answer_valid": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::unit_end": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::unit_rows_limit_valid": "rust/crates/typed/src/query/row_admission_step.rs",
@@ -89146,6 +89149,24 @@
           "file": "rust/crates/typed/src/query/answer_admission.rs",
           "find": "    skip == 0 && !has_right",
           "replace": "    skip == 0"
+        },
+        "ordered_bound_empty_place": {
+          "function": "rtdb_typed::query::row_admission_step::row_address",
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "Some(n) => n != 0 && n <= most",
+          "replace": "Some(n) => n <= most"
+        },
+        "ordered_bound_foreign_place": {
+          "function": "rtdb_typed::query::row_admission_step::ordered_cursor",
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "ties && row_address(id, place, most) && (place.is_none() || allowed)",
+          "replace": "ties && row_address(id, place, most)"
+        },
+        "ordered_end_ignores_precision": {
+          "function": "rtdb_typed::query::row_admission_step::ordered_end",
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "admits_row_boundary(selected && precise, advanced, covered)",
+          "replace": "admits_row_boundary(selected, advanced, covered)"
         },
         "primary_loses_start_precision": {
           "function": "rtdb_typed::query::row_admission_step::primary_bounds",

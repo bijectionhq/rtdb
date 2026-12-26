@@ -7402,6 +7402,7 @@ rust/crates/typed/src/query/resumable/equality/equality_step.rs	w20_c09_steps	ve
 rust/crates/typed/src/query/resumable/resumable_step.rs	w17_c05_steps	verus	keep	r-w1-core	W17-C05: Pure decisions for resumed group pages, the reservation book, SQL lexemes, message counts, census aggregates and key hashes. (w17_c05_steps)	design	active
 rust/crates/typed/src/query/row_admission.rs	w14_c01_steps	verus	keep	r-w4-query	Ordered, primary and unit row cursor progress and identity limits [spec/read.allium]	design	active
 rust/crates/typed/src/query/row_admission_step.rs	w14_c01_steps	verus	keep	r-w4-query	Ordered, primary and unit row cursor progress and identity limits [spec/read.allium]	design	active
+rust/crates/typed/src/query/staged/admission.rs	w14_c01_steps	verus	keep	r-w4-query	Staged edits and served row positions agree on the widths of both address components	design	active
 rust/crates/typed/src/query/section.rs	cursor_binding	verus	keep	r-w4-query	CURSOR-BINDING-1: a cursor goes on only with the read that made it, at the cut, for the reader and for the request	design	active
 rust/crates/typed/src/query/spatial.rs	leaf_cover	verus	keep	r-w4-query	RTDB.Read.JoinPages (a_settled_ring_is_the_page, the_last_ring_is_whole): the rings of a distance read seek every leaf of the radius, each once, and record none as sought that was not	inferred	active
 rust/crates/typed/src/query/spatial.rs	leaf_walk	verus	keep	r-w4-query	LEAF-WALK-1: a region meets its entries by leaf cell, id and place, and the replay of its page meets them in the same order	design	active

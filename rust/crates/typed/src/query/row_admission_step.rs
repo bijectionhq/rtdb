@@ -21,6 +21,27 @@ pub open spec fn same_precision(lower: Option<bool>, upper: Option<bool>) -> boo
 pub open spec fn unit_end_spec(identities: usize, limit: usize, resume: Option<Option<bool>>) -> bool {
     identities <= limit && (resume == None || resume == Some(Some(true)))
 }
+
+// lean-link: served_page = RTDB.Read.PageLaws.orderedEnd
+pub open spec fn ordered_end_spec(selected: bool, precise: bool, advanced: Option<bool>, covered: Option<bool>) -> bool {
+    selected && precise && advanced != Some(false) && covered != Some(false)
+}
+}
+
+/// An authored order bound may omit its place. An encoded empty place is never an omission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (1 <= id <= most && (place is None || (place matches Some(n) && 1 <= n <= most))),
+))]
+pub(crate) fn row_address(id: usize, place: Option<usize>, most: usize) -> bool {
+    if id == 0 || id > most { return false; }
+    match place { Some(n) => n != 0 && n <= most, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (ties && 1 <= id <= most && (place is None || (place matches Some(n) && 1 <= n <= most && allowed))),
+))]
+pub(crate) fn ordered_cursor(ties: bool, id: usize, place: Option<usize>, most: usize, allowed: bool) -> bool {
+    ties && row_address(id, place, most) && (place.is_none() || allowed)
 }
 
 /// A returned cursor must pass the exclusive lower bound even on an empty
@@ -33,6 +54,14 @@ pub open spec fn unit_end_spec(identities: usize, limit: usize, resume: Option<O
 ))]
 pub fn admits_row_boundary(valid: bool, advanced: Option<bool>, covered: Option<bool>) -> bool {
     valid && advanced.unwrap_or(true) && covered.unwrap_or(true)
+}
+
+/// A selected lower bound may be coarser than the continuation returned by the serving engine.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == ordered_end_spec(selected, precise, advanced, covered),
+))]
+pub(crate) fn ordered_end(selected: bool, precise: bool, advanced: Option<bool>, covered: Option<bool>) -> bool {
+    admits_row_boundary(selected && precise, advanced, covered)
 }
 
 /// Whether both optional primary row cursors parsed cleanly when present.
