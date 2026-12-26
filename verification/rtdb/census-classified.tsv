@@ -6385,7 +6385,7 @@ rust/crates/columnar/src/conform/physical.rs	union_offsets	shell	Delegates to ph
 rust/crates/columnar/src/conform/physical.rs	unpack_runs	shell	Arrow child reconstruction and reservation handling around physical_step
 rust/crates/columnar/src/conform/physical.rs	valid_rows	shell	Arrow child reconstruction and reservation handling around physical_step
 rust/crates/columnar/src/decimal.rs	check_leaf_cells	shell	visits each row of a column whose type is wanted
-rust/crates/columnar/src/decimal.rs	fits_precision	shell	compares two numbers of 256 bits, whose type no proof reads
+rust/crates/columnar/src/decimal.rs	fits_precision	shell	passes Arrow comparisons against the negative and positive limits to inside_bounds
 rust/crates/columnar/src/decimal.rs	holds	shell	walks a type down to the leaves that the caller judges
 rust/crates/columnar/src/decimal.rs	map_schema_fields	shell	maps each field and keeps the metadata
 rust/crates/columnar/src/decimal.rs	mapped_child	shell	maps a shared field
@@ -6394,7 +6394,7 @@ rust/crates/columnar/src/decimal.rs	mapped_list	shell	rebuilds a type of one chi
 rust/crates/columnar/src/decimal.rs	mapped_type	shell	rebuilds a type of several children from its mapped parts
 rust/crates/columnar/src/decimal.rs	precision_bound	shell	bound_of of decimal_step.rs decides; makes the power of ten
 rust/crates/columnar/src/decimal.rs	precision_error	shell	puts one fixed error code and its text together
-rust/crates/columnar/src/decimal.rs	validate_decimal_precision	shell	whole_bytes and sign_extended of decimal_step.rs make the number; fits_precision judges it
+rust/crates/columnar/src/decimal.rs	validate_decimal_precision	shell	projected_coefficient checks the bit width and extends the sign before fits_precision judges the number
 rust/crates/columnar/src/decimal.rs	validate_projected_decimals	shell	gives the decimal test and the precision check to check_leaf_cells
 rust/crates/columnar/src/decimal.rs	visit	shell	walks a present cell down to its leaves and gives each to the check
 rust/crates/columnar/src/documents/batch.rs	admit_external_pages	shell	thin document-batch wrapper delegating pure capacity, column uniqueness, presence/null inclusion, depth, whole-bitmap, offset, and passthrough decisions to batch_step/column_presence

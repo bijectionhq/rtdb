@@ -10,6 +10,8 @@ mod units_step;
 mod balancer_step;
 #[path = "../../../rust/crates/cell/src/control/balancer/pressure/pressure_step.rs"]
 mod pressure_step;
+#[path = "../../../rust/crates/columnar/src/values_step.rs"]
+mod values_step;
 
 mod laws;
 

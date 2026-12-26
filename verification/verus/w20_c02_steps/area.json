@@ -18,6 +18,9 @@
     "proof::allocation_step::owed_with": "rust/crates/budget/src/allocation/allocation_step.rs",
     "proof::allocation_step::handed_over": "rust/crates/budget/src/allocation/allocation_step.rs",
     "proof::allocation_step::owes_release": "rust/crates/budget/src/allocation/allocation_step.rs",
+    "proof::values_step::decimal_bit_width_valid": "rust/crates/columnar/src/values_step.rs",
+    "proof::decimal_step::projected_coefficient": "rust/crates/columnar/src/decimal/decimal_step.rs",
+    "proof::decimal_step::inside_bounds": "rust/crates/columnar/src/decimal/decimal_step.rs",
     "proof::decimal_step::whole_bytes": "rust/crates/columnar/src/decimal/decimal_step.rs",
     "proof::decimal_step::start_of": "rust/crates/columnar/src/decimal/decimal_step.rs",
     "proof::decimal_step::is_negative": "rust/crates/columnar/src/decimal/decimal_step.rs",
@@ -289,6 +292,57 @@
         {
           "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
           "function": "sign_extended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c02_decimal_exact_precision": {
+      "defect": "A coefficient with 77 digits fits a declared precision of 76.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
+          "find": "} else if precision <= 76 {",
+          "replace": "} else if precision < 76 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
+          "function": "bound_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c02_decimal_inclusive_lower_limit": {
+      "defect": "Admit the negative power of ten at the lower precision boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
+          "find": "matches!(lower, Ordering::Greater)",
+          "replace": "!matches!(lower, Ordering::Less)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
+          "function": "inside_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c02_decimal_full_width": {
+      "defect": "A 256-bit coefficient is refused even though it needs no padding.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
+          "find": "if !crate::values_step::decimal_bit_width_valid(bits)",
+          "replace": "if bits == 256 || !crate::values_step::decimal_bit_width_valid(bits)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
+          "function": "projected_coefficient",
           "category": "postcondition not satisfied"
         }
       ]

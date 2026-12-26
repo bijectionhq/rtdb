@@ -154,7 +154,10 @@ fn signed_decimal_precision_preserves_metadata_and_accepts_full_signed_coefficie
         let value = Value::Decimal(DecimalValue::new(bytes, digits - 1, 0, width).unwrap());
         assert!(build_array(&value.logical_type(), std::slice::from_ref(&value)).is_err());
         let copied = rtdb_columnar::copy_array(&value.logical_type(), std::slice::from_ref(&value)).unwrap();
-        assert_eq!(read_value(&to_field("value", &value.logical_type()).unwrap(), copied.as_ref(), 0).unwrap(), value);
+        let field = to_field("value", &value.logical_type()).unwrap();
+        assert_eq!(read_value(&field, copied.as_ref(), 0).unwrap(), value);
+        assert_eq!(rtdb_columnar::validate_projected_decimals(&field, copied.as_ref()).unwrap_err().code,
+            rtdb_columnar::errors::DECIMAL_PRECISION);
         for precision in [i32::MIN, -1, 0] {
             let ty = scalar(ScalarType::Decimal { precision, scale: 0, bit_width: width }).maybe();
             round_trip(ty.clone(), vec![Value::Null]);

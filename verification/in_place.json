@@ -13969,7 +13969,9 @@
         "rtdb_columnar::conform::physical::physical_step::undefined_union": "rust/crates/columnar/src/conform/physical/physical_step.rs",
         "rtdb_columnar::conform::physical::physical_step::uses_null_leg": "rust/crates/columnar/src/conform/physical/physical_step.rs",
         "rtdb_columnar::decimal::decimal_step::bound_of": "rust/crates/columnar/src/decimal/decimal_step.rs",
+        "rtdb_columnar::decimal::decimal_step::inside_bounds": "rust/crates/columnar/src/decimal/decimal_step.rs",
         "rtdb_columnar::decimal::decimal_step::is_negative": "rust/crates/columnar/src/decimal/decimal_step.rs",
+        "rtdb_columnar::decimal::decimal_step::projected_coefficient": "rust/crates/columnar/src/decimal/decimal_step.rs",
         "rtdb_columnar::decimal::decimal_step::sign_extended": "rust/crates/columnar/src/decimal/decimal_step.rs",
         "rtdb_columnar::decimal::decimal_step::start_of": "rust/crates/columnar/src/decimal/decimal_step.rs",
         "rtdb_columnar::decimal::decimal_step::whole_bytes": "rust/crates/columnar/src/decimal/decimal_step.rs",
@@ -16059,6 +16061,24 @@
           "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
           "find": "} else if precision <= 76 {",
           "replace": "} else if precision <= 77 {"
+        },
+        "w20_c02_decimal_exact_precision": {
+          "function": "rtdb_columnar::decimal::decimal_step::bound_of",
+          "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
+          "find": "} else if precision <= 76 {",
+          "replace": "} else if precision < 76 {"
+        },
+        "w20_c02_decimal_inclusive_lower_limit": {
+          "function": "rtdb_columnar::decimal::decimal_step::inside_bounds",
+          "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
+          "find": "matches!(lower, Ordering::Greater)",
+          "replace": "!matches!(lower, Ordering::Less)"
+        },
+        "w20_c02_decimal_full_width": {
+          "function": "rtdb_columnar::decimal::decimal_step::projected_coefficient",
+          "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
+          "find": "if !crate::values_step::decimal_bit_width_valid(bits)",
+          "replace": "if bits == 256 || !crate::values_step::decimal_bit_width_valid(bits)"
         },
         "w20_c02_decimal_is_negative": {
           "function": "rtdb_columnar::decimal::decimal_step::is_negative",

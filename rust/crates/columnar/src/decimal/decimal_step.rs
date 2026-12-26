@@ -3,6 +3,8 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use std::cmp::Ordering;
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -30,6 +32,21 @@ pub(super) enum Bound {
     PowerOfTen(u32),
     /// 256 bits hold no larger power of ten, so every coefficient fits.
     Unbounded,
+}
+
+/// Compare the coefficient with the lower and upper limits in that order.
+/// Both limits are exclusive, even when they coincide at zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match sides {
+        None => true,
+        Some((lower, upper)) => lower == Ordering::Greater && upper == Ordering::Less,
+    },
+))]
+pub(super) fn inside_bounds(sides: Option<(Ordering, Ordering)>) -> bool {
+    match sides {
+        None => true,
+        Some((lower, upper)) => matches!(lower, Ordering::Greater) && matches!(upper, Ordering::Less),
+    }
 }
 
 /// The whole bytes of a coefficient of `bits` bits.
@@ -83,6 +100,19 @@ pub(super) fn sign_extended(held: [u8; 32], width: usize) -> [u8; 32] {
     out
 }
 
+/// Only a physical Arrow decimal width may pick the suffix whose sign is extended.
+/// Check the bit count before converting it to whole bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (bits == 32 || bits == 64 || bits == 128 || bits == 256),
+    out matches Some(extended) ==> forall|i: int| 0 <= i < 32 ==>
+        #[trigger] extended@[i] == filled(held@, 32 - bits as int / 8, i),
+))]
+pub(super) fn projected_coefficient(held: [u8; 32], bits: u16) -> Option<[u8; 32]> {
+    if !crate::values_step::decimal_bit_width_valid(bits) { return None; }
+    let width = whole_bytes(bits);
+    Some(sign_extended(held, width))
+}
+
 /// The bound that `precision` digits set. 76 digits are the most whose power of ten 256 bits hold.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match out {
@@ -122,9 +152,26 @@ mod tests {
     }
 
     #[test]
+    fn only_the_first_stored_byte_sets_the_sign_of_the_padding() {
+        for bits in [32, 64, 128, 256] {
+            let first = 32 - usize::from(bits / 8);
+            for (sign, fill) in [(0x7f, 0), (0x80, 0xff)] {
+                let mut bytes = [0x55; 32];
+                bytes[first] = sign;
+                let extended = projected_coefficient(bytes, bits).unwrap();
+                assert!(extended[..first].iter().all(|byte| *byte == fill));
+                assert_eq!(&extended[first..], &bytes[first..]);
+            }
+        }
+        for bits in [0, 31, 33, 40, 255, 257, u16::MAX] {
+            assert!(projected_coefficient([0; 32], bits).is_none());
+        }
+    }
+
+    #[test]
     fn a_precision_past_76_digits_bounds_nothing() {
-        assert_eq!([-1, 0].map(bound_of), [Bound::Zero; 2]);
+        assert_eq!([i32::MIN, -1, 0].map(bound_of), [Bound::Zero; 3]);
         assert_eq!([1, 76].map(bound_of), [Bound::PowerOfTen(1), Bound::PowerOfTen(76)]);
-        assert_eq!(bound_of(77), Bound::Unbounded);
+        assert_eq!([77, i32::MAX].map(bound_of), [Bound::Unbounded; 2]);
     }
 }

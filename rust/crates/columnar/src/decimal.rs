@@ -52,7 +52,8 @@ impl ArrowCell<'_> {
     /// Applies the computed-output precision check to the reached decimal cell.
     pub fn validate_decimal_precision(self) -> Result<()> {
         let Some((parameters, coefficient)) = self.decimal_coefficient()? else { return Ok(()); };
-        let coefficient = step::sign_extended(coefficient, step::whole_bytes(parameters.bit_width));
+        let coefficient = step::projected_coefficient(coefficient, parameters.bit_width)
+            .ok_or_else(crate::values::decimal_width)?;
         if fits_precision(i256::from_be_bytes(coefficient), precision_bound(parameters.precision)) {
             Ok(())
         } else {
@@ -70,7 +71,7 @@ pub(crate) fn precision_bound(precision: i32) -> Option<i256> {
 }
 
 pub(crate) fn fits_precision(coefficient: i256, bound: Option<i256>) -> bool {
-    bound.is_none_or(|limit| coefficient > -limit && coefficient < limit)
+    step::inside_bounds(bound.map(|limit| (coefficient.cmp(&-limit), coefficient.cmp(&limit))))
 }
 
 pub(crate) fn precision_error() -> Anomaly {
@@ -116,4 +117,18 @@ fn mapped_list(value: &DataType, map: &mut impl FnMut(Field) -> Result<Field>) -
         DataType::Map(value, sorted) => DataType::Map(mapped_child(value, map)?, *sorted),
         value => value.clone(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_decimal_precision_limits_are_exclusive() {
+        for (value, fits) in [(-10, false), (-9, true), (0, true), (9, true), (10, false)] {
+            assert_eq!(fits_precision(i256::from_i128(value), precision_bound(1)), fits);
+        }
+        assert!(!fits_precision(i256::ZERO, precision_bound(0)));
+        assert!(fits_precision(i256::MIN, precision_bound(77)));
+    }
 }
