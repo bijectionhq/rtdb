@@ -9,6 +9,7 @@ use serde::{
 };
 
 use crate::{
+    admission_step,
     measure::Measurement,
     CoordinateFrame,
     Dimensions,
@@ -116,16 +117,8 @@ impl CoordinateMap {
         }
         if self.resources.len() > 64
             || self.resources.iter().any(|(name, digest)| {
-                name.is_empty()
-                    || name.len() > 256
-                    || matches!(name.as_str(), "." | "..")
-                    || !name
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte))
-                    || digest.len() != 64
-                    || !digest
-                        .bytes()
-                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                !admission_step::resource_name(name.as_bytes())
+                    || !admission_step::resource_digest(digest.as_bytes())
             })
         {
             return Err("Coordinate map resources require names and exact SHA-256 content".into());

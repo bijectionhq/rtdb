@@ -8,6 +8,88 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn map_name_char(c: u8) -> bool {
+    b'a' <= c <= b'z' || b'A' <= c <= b'Z' || b'0' <= c <= b'9'
+        || c == b'_' || c == b'.' || c == b'-'
+}
+
+pub open spec fn lower_hex(c: u8) -> bool {
+    b'0' <= c <= b'9' || b'a' <= c <= b'f'
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> map_name_char(c),
+))]
+fn resource_char(c: u8) -> bool {
+    (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9')
+        || c == b'_' || c == b'.' || c == b'-'
+}
+
+/// A coordinate map names a single resource, excluding both directory aliases.
+#[allow(clippy::indexing_slicing, reason = "Length guards cover the dot names and each loop index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (
+        1 <= name@.len() <= 256
+        && !(name@.len() == 1 && name@[0] == b'.')
+        && !(name@.len() == 2 && name@[0] == b'.' && name@[1] == b'.')
+        && forall|i: int| 0 <= i < name@.len() ==> map_name_char(#[trigger] name@[i])
+    ),
+))]
+pub(crate) fn resource_name(name: &[u8]) -> bool {
+    if name.is_empty() || name.len() > 256 { return false; }
+    if name[0] == b'.' && (name.len() == 1 || (name.len() == 2 && name[1] == b'.')) {
+        return false;
+    }
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= name@.len(),
+            1 <= name@.len() <= 256,
+            !(name@.len() == 1 && name@[0] == b'.'),
+            !(name@.len() == 2 && name@[0] == b'.' && name@[1] == b'.'),
+            forall|i: int| 0 <= i < at ==> map_name_char(#[trigger] name@[i]),
+        decreases name@.len() - at,
+    ))]
+    while at < name.len() {
+        if !resource_char(name[at]) { return false; }
+        at += 1;
+    }
+    true
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> lower_hex(c),
+))]
+fn digest_char(c: u8) -> bool {
+    (c >= b'0' && c <= b'9') || (c >= b'a' && c <= b'f')
+}
+
+/// The content identifier has exactly 64 lowercase hexadecimal digits.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds each digest index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (digest@.len() == 64 &&
+        forall|i: int| 0 <= i < digest@.len() ==> lower_hex(#[trigger] digest@[i])),
+))]
+pub(crate) fn resource_digest(digest: &[u8]) -> bool {
+    if digest.len() != 64 { return false; }
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= digest@.len(),
+            digest@.len() == 64,
+            forall|i: int| 0 <= i < at ==> lower_hex(#[trigger] digest@[i]),
+        decreases digest@.len() - at,
+    ))]
+    while at < digest.len() {
+        if !digest_char(digest[at]) { return false; }
+        at += 1;
+    }
+    true
+}
+
 /// Remaining budget capacity before saturating at zero.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if used <= limit { (limit - used) as usize } else { 0usize },
