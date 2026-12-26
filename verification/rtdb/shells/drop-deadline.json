@@ -41,10 +41,25 @@
         "rust/crates/cell-records/src/records/drop.rs"
       ],
       "require": {
-        "the per-pool drop CAS preserves and returns its first record": "let\\s+mut\\s+prepared\\s+=\\s+reg\\.prepare_create\\(&key,\\s+record\\)\\?;\\s+match\\s+reg\\.send\\(&mut\\s+prepared\\)\\.await\\?\\s+\\{\\s+SendOutcome::Applied\\(_\\)\\s+=>\\s+Ok\\(record\\.clone\\(\\)\\),\\s+SendOutcome::NotApplied\\s+=>\\s+reg\\s+\\.read\\(&key\\)\\s+\\.await\\?\\s+\\.map\\(\\|recorded\\|\\s+recorded\\.value\\)[\\s\\S]*?Ok\\(WriteSettlement::Applied\\(_\\)\\)\\s+=>\\s+Ok\\(record\\.clone\\(\\)\\),\\s+Ok\\(WriteSettlement::NotApplied\\(Some\\(existing\\)\\)\\)\\s+=>\\s+Ok\\(existing\\.value\\),"
+        "the per-pool drop CAS preserves and returns its first record": "fn record_drop\\(&self, pool: &Pool, db: Db, record: &DropRecord\\) -> Result<DropRecord> \\{\\s*use create_row_run::Unfinished;\\s*let key = self\\.drop_key\\(pool, db\\)\\?;\\s*match create_row\\(&self\\.drops\\(\\), &key, record\\)\\.await \\{\\s*Ok\\(Created::Mine\\(_\\)\\) => Ok\\(record\\.clone\\(\\)\\),\\s*Ok\\(Created::Theirs\\(existing\\)\\) => Ok\\(existing\\.value\\),\\s*Err\\(Unfinished::Vanished\\) => Err\\(Anomaly::from_code\\(\\s*rtdb_store::errors::OUTCOME_UNKNOWN,[^)]*\\)\\),\\s*Err\\(Unfinished::Unsettled\\) => Err\\(Anomaly::from_code\\(\\s*rtdb_store::errors::OUTCOME_UNKNOWN,[\\s\\S]*?Err\\(Unfinished::Mismatch\\) => Err\\(mismatched_row\\(\\)\\),\\s*Err\\(Unfinished::Failed\\(error\\)\\) => Err\\(error\\),\\s*\\}\\s*\\}"
       },
       "forbid": {
         "dropped registers do not expose a full-pool listing scan": "\\bfn\\s+drop_ids\\b"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell-records/src/records.rs"],
+      "require": {
+        "drop creation drives each act against the same register, key and record": "let port = \\|act\\| async move \\{\\s*Ok::<_, std::convert::Infallible>\\(\\s*create_row_act\\(register, key, value, act\\)\\.await\\.unwrap_or_else\\(create_row_run::Told::Failed\\),\\s*\\)\\s*\\};\\s*let Ok\\(end\\) = rtdb_effects::plan::drive\\(create_row_run::begin\\(\\), port\\)\\.await;\\s*end\\s*\\}",
+        "a refused create reads its key and an uncertain create settles its prepared write": "Act::Create => \\{\\s*let mut prepared = register\\.prepare_create\\(key, value\\)\\?;\\s*match register\\.send\\(&mut prepared\\)\\.await\\? \\{\\s*SendOutcome::Applied\\(tag\\) => Told::Created\\(tag\\),\\s*SendOutcome::NotApplied => Told::Occupied,\\s*SendOutcome::Unknown => Told::Unknown\\(prepared\\),\\s*\\}\\s*\\}\\s*Act::Read => read_created_row\\(register, key\\)\\.await\\?,\\s*Act::Settle\\(prepared\\) => settle_created_row\\(register, &prepared\\)\\.await,",
+        "a reread reports exactly the winning row or its absence": "fn read_created_row<[^{}]+\\{\\s*match register\\.read\\(key\\)\\.await\\? \\{\\s*Some\\(row\\) => Ok\\(create_row_run::Told::Found\\(row\\)\\),\\s*None => Ok\\(create_row_run::Told::Missing\\),\\s*\\}\\s*\\}",
+        "settlement returns the competing value and tag together or leaves the outcome open": "fn settle_created_row<[^{}]+\\{\\s*use create_row_run::Told;\\s*match register\\.settle\\(prepared\\)\\.await \\{\\s*Ok\\(WriteSettlement::Applied\\(current\\)\\) => Told::Created\\(current\\.tag\\),\\s*Ok\\(WriteSettlement::NotApplied\\(Some\\(Identified \\{ value, tag, \\.\\. \\}\\)\\)\\) => Told::Found\\(Tagged \\{ value, tag \\}\\),\\s*Ok\\(WriteSettlement::NotApplied\\(None\\) \\| WriteSettlement::Pending\\(_\\) \\| WriteSettlement::Unknown\\(_\\)\\)\\s*\\| Err\\(_\\) => Told::Unsettled,\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell-records/src/records/create_row_run.rs"],
+      "require": {
+        "only a confirmed create wins and both conflict paths keep the competing row": "match \\(self\\.stage, told\\) \\{\\s*\\(Stage::Creating, Told::Created\\(place\\)\\) => Next::Done\\(Ok\\(Created::Mine\\(place\\)\\)\\),\\s*\\(Stage::Settling, Told::Created\\(place\\)\\) => Next::Done\\(Ok\\(Created::Mine\\(place\\)\\)\\),\\s*\\(Stage::Creating, Told::Occupied\\) => Next::Ask\\(Act::Read, CreateRowRun \\{ stage: Stage::Reading \\}\\),\\s*\\(Stage::Creating, Told::Unknown\\(write\\)\\) =>\\s*Next::Ask\\(Act::Settle\\(write\\), CreateRowRun \\{ stage: Stage::Settling \\}\\),\\s*\\(Stage::Reading, Told::Found\\(row\\)\\) => Next::Done\\(Ok\\(Created::Theirs\\(row\\)\\)\\),\\s*\\(Stage::Settling, Told::Found\\(row\\)\\) => Next::Done\\(Ok\\(Created::Theirs\\(row\\)\\)\\),\\s*\\(Stage::Reading, Told::Missing\\) => Next::Done\\(Err\\(Unfinished::Vanished\\)\\),\\s*\\(Stage::Settling, Told::Unsettled\\) => Next::Done\\(Err\\(Unfinished::Unsettled\\)\\),\\s*\\(_, Told::Failed\\(why\\)\\) => Next::Done\\(Err\\(Unfinished::Failed\\(why\\)\\)\\),\\s*\\(_, _\\) => Next::Done\\(Err\\(Unfinished::Mismatch\\)\\),\\s*\\}"
       }
     },
     {

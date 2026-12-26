@@ -3494,16 +3494,30 @@ class ControlPlaneShellTests(ShellCase):
         )
 
     def test_drop_record_cannot_replace_the_first_deadline(self):
-        self.check_rejected_replacements(
-            "drop-deadline", "the per-pool drop CAS preserves and returns its first record",
-            ("SendOutcome::NotApplied => reg\n"
-             "                .read(&key)\n"
-             "                .await?\n"
-             "                .map(|recorded| recorded.value)"), (("SendOutcome::NotApplied => reg\n"
-                        "                .read(&key)\n"
-                        "                .await?\n"
-                        "                .map(|_| record.clone())"),),
-        )
+        for law, original, mutant in (
+            ("the per-pool drop CAS preserves and returns its first record",
+             "Ok(Created::Theirs(existing)) => Ok(existing.value),", "Ok(Created::Theirs(_)) => Ok(record.clone()),"),
+            ("the per-pool drop CAS preserves and returns its first record",
+             "Err(Unfinished::Mismatch) => Err(mismatched_row()),\n            Err(Unfinished::Failed(error)) => Err(error),",
+             "Err(Unfinished::Mismatch) => Ok(record.clone()),\n            Err(Unfinished::Failed(error)) => Err(error),"),
+            ("drop creation drives each act against the same register, key and record",
+             "create_row_act(register, key, value, act)", "create_row_act(register, key, value, create_row_run::Act::Create)"),
+            ("a refused create reads its key and an uncertain create settles its prepared write",
+             "SendOutcome::NotApplied => Told::Occupied,", "SendOutcome::NotApplied => Told::Unknown(prepared),"),
+            ("a refused create reads its key and an uncertain create settles its prepared write",
+             "SendOutcome::Unknown => Told::Unknown(prepared),", "SendOutcome::Unknown => Told::Occupied,"),
+            ("a reread reports exactly the winning row or its absence",
+             "Some(row) => Ok(create_row_run::Told::Found(row)),", "Some(_) => Ok(create_row_run::Told::Missing),"),
+            ("settlement returns the competing value and tag together or leaves the outcome open",
+             "Told::Found(Tagged { value, tag })", "Told::Created(tag)"),
+            ("only a confirmed create wins and both conflict paths keep the competing row",
+             "(Stage::Reading, Told::Found(row)) => Next::Done(Ok(Created::Theirs(row))),",
+             "(Stage::Reading, Told::Found(_)) => Next::Done(Err(Unfinished::Vanished)),"),
+            ("only a confirmed create wins and both conflict paths keep the competing row",
+             "(Stage::Settling, Told::Found(row)) => Next::Done(Ok(Created::Theirs(row))),",
+             "(Stage::Settling, Told::Found(_)) => Next::Done(Err(Unfinished::Unsettled)),"),
+        ):
+            self.check_rejected_replacements("drop-deadline", law, original, (mutant,))
 
     def test_drop_startup_cannot_scan_drop_records_to_restore_timers(self):
         self.check_forbidden_replacements(
