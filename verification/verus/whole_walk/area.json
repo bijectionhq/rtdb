@@ -42,6 +42,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::unit_order::canonical": "rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs",
+    "proof::laws::custody_names_each_unit_once": "verification/verus/whole_walk/laws.rs",
     "proof::listing_walk::ListingWalk::begin": "rust/crates/blob/src/object/listing_walk.rs",
     "proof::listing_walk::ListingWalk::resume": "rust/crates/blob/src/object/listing_walk.rs",
     "proof::listing_walk::ListingWalk::asks": "rust/crates/blob/src/object/listing_walk.rs",
@@ -64,6 +66,40 @@
     "proof::page::Page::as_slice": "rust/crates/value/src/page.rs"
   },
   "controls": {
+    "a_duplicate_digest_disappears_in_the_set": {
+      "defect": "The reader coalesces equal adjacent units instead of refusing the stored custody.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs",
+          "find": "            return false;\n",
+          "replace": "            return matches!(lex::compare(&units[i - 1], &units[i]), Ordering::Equal);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs",
+          "function": "canonical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_payload_exempts_itself_from_custody": {
+      "defect": "A reader accepts empty custody as evidence for a payload.",
+      "mutate": [
+        {
+          "file": "verification/verus/whole_walk/laws.rs",
+          "find": "    accepted\n}",
+          "replace": "    accepted || units.is_empty()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/whole_walk/laws.rs",
+          "function": "custody_names_each_unit_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_sweep_ends_before_the_last_page": {
       "defect": "The sweep of the law ends with its first page.",
       "mutate": [

@@ -16,6 +16,9 @@ use super::{
 use rtdb_unit_store::{collection_kind::CollectionKind, passthrough::delete_missing_ok, publication::ending::{WriterKind, require_open}};
 
 mod stored;
+#[allow(clippy::indexing_slicing, reason = "Verus proves both adjacent indices in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod unit_order;
 
 /// Custody of one allocated payload leaf, independent of the lifetime of the staged directory. It records the units its part
 /// carries, never none by type, so an erase's purge receipt holds only on payloads whose units intersect its own
@@ -45,7 +48,7 @@ impl StagedPayloadKey {
                 format!("Staged payload custody format {format} at {key} is not known to this node")),
             ImageError::Truncated | ImageError::Trailing => bad_key(key, "malformed staged payload custody"),
         })?;
-        let units = custody.units.is_sorted_by(|before, after| before < after)
+        let units = unit_order::canonical(&custody.units)
             .then(|| ProtectedUnits::new(custody.units.into_iter().map(UnitDigest).collect())).flatten()
             .ok_or_else(|| bad_key(key, "staged payload custody names no units, or not each once in order"))?;
         Ok(Self {
@@ -174,6 +177,16 @@ mod tests {
         let refusals: [&[[u8; 32]]; 3] = [&[], &[[8; 32], [8; 32]], &[[8; 32], [7; 32]]];
         for refused in refusals {
             assert!(StagedPayloadKey::decode(&key, address, &naming(refused)).is_err(), "{refused:?}");
+        }
+        for offset in 0..32 {
+            let mut first = [255; 32];
+            first[offset] = 127;
+            let mut second = first;
+            second[offset] = 128;
+            second[offset + 1..].fill(0);
+            assert!(StagedPayloadKey::decode(&key, address, &naming(&[first, second])).is_ok());
+            assert!(StagedPayloadKey::decode(&key, address, &naming(&[second, first])).is_err());
+            assert!(StagedPayloadKey::decode(&key, address, &naming(&[first, second, second])).is_err());
         }
     }
 }

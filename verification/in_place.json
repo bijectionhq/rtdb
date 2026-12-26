@@ -74326,6 +74326,7 @@
         "rtdb_reclaim_ledger::collection::send_drop_run::SendDropRun::on": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
         "rtdb_reclaim_ledger::collection::send_drop_run::SendDropRun::step": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
         "rtdb_reclaim_ledger::collection::send_drop_run::begin": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+        "rtdb_reclaim_ledger::collection::staged_payload::unit_order::canonical": "rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs",
         "rtdb_reclaim_ledger::collection::validation::before": "rust/crates/reclaim-ledger/src/collection/validation.rs",
         "rtdb_reclaim_ledger::collection::validation::words": "rust/crates/reclaim-ledger/src/collection/validation.rs",
         "rtdb_reclaim_ledger::collection::winners::available": "rust/crates/reclaim-ledger/src/collection/winners.rs",
@@ -74690,6 +74691,18 @@
           "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
           "find": "expected.1 == recorded.1 && ",
           "replace": ""
+        },
+        "payload_without_any_unit": {
+          "function": "rtdb_reclaim_ledger::collection::staged_payload::unit_order::canonical",
+          "file": "rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs",
+          "find": "if units.is_empty() { return false; }",
+          "replace": "if units.is_empty() { return true; }"
+        },
+        "payload_accepts_descending_units": {
+          "function": "rtdb_reclaim_ledger::collection::staged_payload::unit_order::canonical",
+          "file": "rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs",
+          "find": "            return false;\n",
+          "replace": "            return matches!(lex::compare(&units[i - 1], &units[i]), Ordering::Greater);\n"
         },
         "readback_same_bytes_ignores_length": {
           "function": "rtdb_reclaim_ledger::collection::readback::same_bytes",

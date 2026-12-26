@@ -3664,7 +3664,8 @@ rust/crates/reclaim-ledger/src/collection/release.rs	rust/crates/reclaim-ledger	
 rust/crates/reclaim-ledger/src/collection/release_row_run.rs	rust/crates/reclaim-ledger	kernel	7	3	0	0	0	0	0	0	0	4	3	0	release_row_run
 rust/crates/reclaim-ledger/src/collection/retirement.rs	rust/crates/reclaim-ledger	kernel	15	6	5	0	0	0	0	0	0	4	11	0	drop_gate;drop_scope;reclaim_kernel;segment_collection
 rust/crates/reclaim-ledger/src/collection/send_drop_run.rs	rust/crates/reclaim-ledger	kernel	9	3	0	0	0	0	0	0	0	6	3	0	send_drop_run
-rust/crates/reclaim-ledger/src/collection/staged_payload.rs	rust/crates/reclaim-ledger	kernel+test	8	0	0	0	0	2	0	4	2	0	0	0	-
+rust/crates/reclaim-ledger/src/collection/staged_payload.rs	rust/crates/reclaim-ledger	kernel+test	8	0	0	0	0	0	0	6	2	0	0	0	-
+rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs	rust/crates/reclaim-ledger	kernel	1	1	0	0	0	0	0	0	0	0	1	0	whole_walk
 rust/crates/reclaim-ledger/src/collection/trim.rs	rust/crates/reclaim-ledger	kernel	2	0	0	0	0	0	0	1	0	1	0	0	-
 rust/crates/reclaim-ledger/src/collection/validation.rs	rust/crates/reclaim-ledger	kernel	4	4	0	0	0	0	0	0	0	0	4	0	segment_collection
 rust/crates/reclaim-ledger/src/collection/winners.rs	rust/crates/reclaim-ledger	kernel	4	3	1	0	0	0	0	0	0	0	4	0	segment_collection

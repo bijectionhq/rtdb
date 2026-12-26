@@ -6,6 +6,26 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Every pair of positions accepted in a custody row agrees with the byte order linked by lex_order.
+fn custody_names_each_unit_once(units: &[[u8; 32]], a: usize, b: usize) -> (out: bool)
+    ensures
+        out ==> units@.len() > 0,
+        out && a < b < units@.len() ==> units@[a as int] != units@[b as int]
+            && crate::lex::precedes(units@[a as int]@, units@[b as int]@),
+{
+    let accepted = crate::unit_order::canonical(units);
+    proof {
+        if accepted && a < b < units@.len() {
+            let x = units@[a as int]@;
+            let y = units@[b as int]@;
+            assert(crate::lex::before(x, y));
+            crate::lex::order(x, y);
+            crate::lex::before_is_precedes(x, y);
+        }
+    }
+    accepted
+}
+
 pub struct Answer {
     pub entries: Vec<u64>,
     pub next: Option<ListContinuation>,
