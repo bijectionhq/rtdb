@@ -23908,7 +23908,9 @@ rust/crates/query-operators/src/join_filters.rs	insert_scalar	shell	Binds join k
 rust/crates/query-operators/src/join_filters.rs	map_bound	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
 rust/crates/query-operators/src/join_filters.rs	merge	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
 rust/crates/query-operators/src/join_filters.rs	needs_entity_iid_proof	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
+rust/crates/query-operators/src/join_filters.rs	new	shell	Collects join keys and seed and IID metadata, reserves the storage returned by filter_plan and constructs the selected Bloom buffer.
 rust/crates/query-operators/src/join_filters.rs	of_type	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
+rust/crates/query-operators/src/join_filters.rs	page_matches	shell	Looks up summarized_fields, gates disk summaries with page_eligible and page_probe, and funds the Bloom decode before testing intersection.
 rust/crates/query-operators/src/join_filters.rs	path_matches	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
 rust/crates/query-operators/src/join_filters.rs	put_column	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
 rust/crates/query-operators/src/join_filters.rs	record	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step

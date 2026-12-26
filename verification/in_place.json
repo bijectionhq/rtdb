@@ -73407,6 +73407,13 @@
         "rtdb_query_operators::hash_split::double_one_bit": "rust/crates/query-operators/src/hash_split.rs",
         "rtdb_query_operators::hash_split::join_parts": "rust/crates/query-operators/src/hash_split.rs",
         "rtdb_query_operators::hash_split::several_parts_read_a_bit": "rust/crates/query-operators/src/hash_split.rs",
+        "rtdb_query_operators::join_filters::join_filters_step::summarized_fields": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+        "rtdb_query_operators::join_filters::join_filters_step::page_eligible": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+        "rtdb_query_operators::join_filters::join_filters_step::page_probe": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+        "rtdb_query_operators::join_filters::join_filters_step::decode_bytes": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+        "rtdb_query_operators::join_filters::join_filters_step::bloom_compatible": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+        "rtdb_query_operators::join_filters::join_filters_step::filter_plan": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+        "rtdb_query_operators::join_filters::join_filters_step::bitmap_bytes": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
         "rtdb_query_operators::join_filters::join_filters_step::candidate_capacity": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
         "rtdb_query_operators::join_filters::join_filters_step::candidate_full": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
         "rtdb_query_operators::join_filters::join_filters_step::candidate_limit": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
@@ -75698,6 +75705,48 @@
           "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
           "find": "    mapped == rows\n",
           "replace": "    mapped <= rows\n"
+        },
+        "join_summarized_fields": {
+          "function": "rtdb_query_operators::join_filters::join_filters_step::summarized_fields",
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "if missing { None } else { Some(schema) }",
+          "replace": "if !missing { None } else { Some(schema) }"
+        },
+        "join_page_eligible": {
+          "function": "rtdb_query_operators::join_filters::join_filters_step::page_eligible",
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "    same_seed && !needs_resolution\n",
+          "replace": "    !needs_resolution\n"
+        },
+        "join_page_probe": {
+          "function": "rtdb_query_operators::join_filters::join_filters_step::page_probe",
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "Some((true, Some(bytes))) => PageProbe::Compare(bytes),",
+          "replace": "Some((_, Some(bytes))) => PageProbe::Compare(bytes),"
+        },
+        "join_decode_bytes": {
+          "function": "rtdb_query_operators::join_filters::join_filters_step::decode_bytes",
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "Some(bytes) => bytes.checked_add(1_048_576),",
+          "replace": "Some(bytes) => Some(bytes),"
+        },
+        "join_bloom_compatible": {
+          "function": "rtdb_query_operators::join_filters::join_filters_step::bloom_compatible",
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "    !build_uri || !probe_uri\n",
+          "replace": "    build_uri || !probe_uri\n"
+        },
+        "join_filter_plan": {
+          "function": "rtdb_query_operators::join_filters::join_filters_step::filter_plan",
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "Some(seed) if rows > 16_384 =>",
+          "replace": "Some(seed) if rows >= 16_384 =>"
+        },
+        "join_bitmap_bytes": {
+          "function": "rtdb_query_operators::join_filters::join_filters_step::bitmap_bytes",
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "(rows as usize) * 160 + 16_384",
+          "replace": "(rows as usize) * 159 + 16_384"
         },
         "w13_c07_join_filters_candidate_capacity": {
           "function": "rtdb_query_operators::join_filters::join_filters_step::candidate_capacity",

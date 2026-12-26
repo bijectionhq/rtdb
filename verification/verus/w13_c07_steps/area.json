@@ -16,6 +16,13 @@
     "silent"
   ],
   "required_functions": {
+    "proof::join_filters_step::summarized_fields": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::join_filters_step::page_eligible": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::join_filters_step::page_probe": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::join_filters_step::decode_bytes": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::join_filters_step::bloom_compatible": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::join_filters_step::filter_plan": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::join_filters_step::bitmap_bytes": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
     "proof::aggregate_step::factory_count_matches": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
     "proof::aggregate_step::global_parallel": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
     "proof::aggregate_step::group_parallel": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
@@ -111,6 +118,41 @@
     "proof::laws::noncanonical_candidates_cannot_trigger_header_observation": "verification/verus/w13_c07_steps/laws.rs"
   },
   "controls": {
+    "join_summarized_fields": {
+      "defect": "An unsummarized page is treated as evidence that no keys exist.",
+      "mutate": [{"file":"rust/crates/query-operators/src/join_filters/join_filters_step.rs","find":"if missing { None } else { Some(schema) }","replace":"if !missing { None } else { Some(schema) }"}],
+      "expect": [{"file":"rust/crates/query-operators/src/join_filters/join_filters_step.rs","function":"summarized_fields","category":"postcondition not satisfied"}]
+    },
+    "join_page_eligible": {
+      "defect": "A Bloom from a different lineage can exclude a page.",
+      "mutate": [{"file":"rust/crates/query-operators/src/join_filters/join_filters_step.rs","find":"    same_seed && !needs_resolution\n","replace":"    !needs_resolution\n"}],
+      "expect": [{"file":"rust/crates/query-operators/src/join_filters/join_filters_step.rs","function":"page_eligible","category":"postcondition not satisfied"}]
+    },
+    "join_page_probe": {
+      "defect": "A byte Bloom rules out values of a different kind on a mixed page.",
+      "mutate": [{"file":"rust/crates/query-operators/src/join_filters/join_filters_step.rs","find":"Some((true, Some(bytes))) => PageProbe::Compare(bytes),","replace":"Some((_, Some(bytes))) => PageProbe::Compare(bytes),"}],
+      "expect": [{"file":"rust/crates/query-operators/src/join_filters/join_filters_step.rs","function":"page_probe","category":"postcondition not satisfied"}]
+    },
+    "join_decode_bytes": {
+      "defect": "Decoding the Bloom omits its fixed storage charge.",
+      "mutate": [{"file":"rust/crates/query-operators/src/join_filters/join_filters_step.rs","find":"Some(bytes) => bytes.checked_add(1_048_576),","replace":"Some(bytes) => Some(bytes),"}],
+      "expect": [{"file":"rust/crates/query-operators/src/join_filters/join_filters_step.rs","function":"decode_bytes","category":"postcondition not satisfied"}]
+    },
+    "join_bloom_compatible": {
+      "defect": "Two URI columns can be filtered by spelling.",
+      "mutate": [{"file":"rust/crates/query-operators/src/join_filters/join_filters_step.rs","find":"    !build_uri || !probe_uri\n","replace":"    build_uri || !probe_uri\n"}],
+      "expect": [{"file":"rust/crates/query-operators/src/join_filters/join_filters_step.rs","function":"bloom_compatible","category":"postcondition not satisfied"}]
+    },
+    "join_filter_plan": {
+      "defect": "A build at the sorting threshold pays for a dense bitmap.",
+      "mutate": [{"file":"rust/crates/query-operators/src/join_filters/join_filters_step.rs","find":"Some(seed) if rows > 16_384 =>","replace":"Some(seed) if rows >= 16_384 =>"}],
+      "expect": [{"file":"rust/crates/query-operators/src/join_filters/join_filters_step.rs","function":"filter_plan","category":"postcondition not satisfied"}]
+    },
+    "join_bitmap_bytes": {
+      "defect": "Every small build underpays for the bitmap.",
+      "mutate": [{"file":"rust/crates/query-operators/src/join_filters/join_filters_step.rs","find":"(rows as usize) * 160 + 16_384","replace":"(rows as usize) * 159 + 16_384"}],
+      "expect": [{"file":"rust/crates/query-operators/src/join_filters/join_filters_step.rs","function":"bitmap_bytes","category":"postcondition not satisfied"}]
+    },
     "w13_c07_aggregate_factory_count_matches": {
       "defect": "Allow extra factories.",
       "mutate": [

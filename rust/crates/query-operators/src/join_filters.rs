@@ -1,5 +1,6 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod join_filters_step;
+use join_filters_step::{FilterPlan, PageProbe};
 
 use std::{collections::BTreeSet, sync::Arc};
 use arrow_array::{Decimal32Array, Decimal64Array, Decimal128Array, Decimal256Array};
@@ -282,20 +283,20 @@ impl Pushdowns {
     }
     /// `seed` is the stats seed of the database the page belongs to.
     pub fn page_matches(&self, schema: &[Field], columns: &rtdb_format::metadata::LeafStatistics<'_>, seed: StatsSeed, memory: &Arc<MemoryBudget>) -> Result<bool> {
-        if columns.is_empty() { return Ok(true); }
+        let Some(schema) = join_filters_step::summarized_fields(columns.is_empty(), schema) else { return Ok(true); };
         for field in schema {
             let Some((_, filter)) = self.columns.iter().find(|(id, _)| *id == field.id) else { continue; };
-            let Some(bloom) = filter.bloom.as_ref().filter(|bloom| bloom.seed == seed) else { continue; };
-            if rtdb_format::SystemColumn::from_name(&field.name).is_some_and(rtdb_format::SystemColumn::requires_resolution) {
-                continue;
-            }
-            let Some(column) = columns.root_column(&field.name) else { return Ok(false); };
-            // The persisted Bloom covers the column's byte values, so a page with any other kind can match outside it.
-            if !column.holds_only("bytes") { continue; }
-            if let Some(bytes) = column.bloom() {
-                let _reservation = memory.reserve(bytes.len().checked_mul(8).and_then(|bytes| bytes.checked_add(1 << 20)).ok_or_else(size_error)?)?;
-                if !bloom.filter.intersects(&BloomFilter::from_bytes(bytes)?) { return Ok(false); }
-            }
+            let Some(bloom) = &filter.bloom else { continue; };
+            let resolve = rtdb_format::SystemColumn::from_name(&field.name).is_some_and(rtdb_format::SystemColumn::requires_resolution);
+            if !join_filters_step::page_eligible(bloom.seed == seed, resolve) { continue; }
+            let column = columns.root_column(&field.name).map(|column| (column.holds_only("bytes"), column.bloom()));
+            let bytes = match join_filters_step::page_probe(column) {
+                PageProbe::Absent => return Ok(false),
+                PageProbe::Unconstrained => continue,
+                PageProbe::Compare(bytes) => bytes,
+            };
+            let _reservation = memory.reserve(join_filters_step::decode_bytes(bytes.len()).ok_or_else(size_error)?)?;
+            if !bloom.filter.intersects(&BloomFilter::from_bytes(bytes)?) { return Ok(false); }
         }
         Ok(true)
     }
@@ -341,8 +342,6 @@ impl RecordedIntegers {
     }
 }
 const PENDING_POSITIONS: usize = 16 * 1024;
-/// Builds of more rows than this mark their Bloom positions in a dense bitmap rather than sorting them.
-const DENSE_ROWS: i64 = 16 * 1024;
 const DENSE_WORDS: usize = (1usize << rtdb_format::bloom::BLOOM_BITS) / 64;
 enum Pending { Sorted(Vec<u32>), Dense(Vec<u64>) }
 impl Key {
@@ -384,7 +383,6 @@ impl PushdownBuilder {
         let bound = map_bound(count)?.checked_add(condition.map(rtdb_plan::expression_allocation_bound).transpose()?.unwrap_or(0)).ok_or_else(size_error)?;
         let reservation = context.memory().reserve(bound)?;
         let mut keys = Vec::new();
-        let bitmap_bound = usize::try_from(rows).ok().and_then(|rows| rows.checked_mul(160)).and_then(|bytes| bytes.checked_add(16_384)).unwrap_or(1 << 20).min(1 << 20);
         if let Some(condition) = condition {
             let scan = probe_scan(probe_relation);
             let iid_limit = iid_candidate_limit(scan.and_then(|scan| context.table_rows(&scan.table.name)));
@@ -395,17 +393,27 @@ impl PushdownBuilder {
                 let database = scan.map_or(context.default_database(), |scan| scan.table.name.database.as_str());
                 context.stats_seed(database)
             }).flatten();
-            // A page's Bloom filter holds the spelling of a URI, and a URI equals its other spellings.
             let holds_uri = |data_type: &LogicalType| data_type.any_scalar_leg(|leg| matches!(leg, ScalarType::Uri));
             visit_join_keys(condition, build, probe, |expression, field| {
-                let blooms = blooms.filter(|_| !(holds_uri(&expression.data_type()) && holds_uri(&field.data_type)));
+                let blooms = blooms.filter(|_| join_filters_step::bloom_compatible(
+                    holds_uri(&expression.data_type()), holds_uri(&field.data_type),
+                ));
                 let iids = IidCandidates::for_probe(field, iid_limit, probe_iids.as_ref());
-                if blooms.is_none() && iids.is_none() { return Ok(false); }
-                let dense = blooms.is_some() && rows > DENSE_ROWS;
-                let pending = if blooms.is_none() { 0 } else if dense { DENSE_WORDS * size_of::<u64>() } else { PENDING_POSITIONS * size_of::<u32>() };
-                let reservation = context.memory().reserve(if blooms.is_some() { bitmap_bound.saturating_add(pending) } else { 256 })?;
-                let filter = ColumnFilter { bloom: blooms.map(|seed| SeededBloom { seed, filter: BloomFilter::default() }), iids, _reservation: reservation };
-                let pending = if dense { Pending::Dense(vec![0; DENSE_WORDS]) } else { Pending::Sorted(Vec::with_capacity(if blooms.is_some() { PENDING_POSITIONS } else { 0 })) };
+                let plan = join_filters_step::filter_plan(
+                    blooms, iids.is_some(), rows, PENDING_POSITIONS * size_of::<u32>(), DENSE_WORDS * size_of::<u64>(),
+                );
+                let (seed, reservation, pending) = match plan {
+                    None => return Ok(false),
+                    Some(FilterPlan::Iids(bytes)) => (None, context.memory().reserve(bytes)?, Pending::Sorted(Vec::new())),
+                    Some(FilterPlan::Sorted(seed, bytes)) => {
+                        (Some(seed), context.memory().reserve(bytes)?, Pending::Sorted(Vec::with_capacity(PENDING_POSITIONS)))
+                    }
+                    Some(FilterPlan::Dense(seed, bytes)) => {
+                        (Some(seed), context.memory().reserve(bytes)?, Pending::Dense(vec![0; DENSE_WORDS]))
+                    }
+                };
+                let bloom = seed.map(|seed| SeededBloom { seed, filter: BloomFilter::default() });
+                let filter = ColumnFilter { bloom, iids, _reservation: reservation };
                 keys.push(Key { expression: expression.clone(), probe: field.id, filter, pending, recorded: RecordedIntegers::default() });
                 Ok(true)
             })?;
