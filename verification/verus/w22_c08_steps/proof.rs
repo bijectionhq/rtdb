@@ -6,6 +6,8 @@ mod carry_step;
 mod float;
 #[path = "../../../rust/crates/geometry/src/encounters/geodesic_step.rs"]
 mod geodesic_step;
+#[path = "../../../rust/crates/geometry/src/encounters/pieces.rs"]
+mod pieces;
 #[path = "../../../rust/crates/typed/src/bound/ledger_step.rs"]
 mod ledger_step;
 #[path = "../../../rust/crates/database/src/local_cut_step.rs"]
