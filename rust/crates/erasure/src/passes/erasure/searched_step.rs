@@ -18,11 +18,13 @@ use vstd::prelude::*;
 /// Whether the entry of an erase answers for every row of its units. One that leaves rows to later entries does not: the
 /// last of those closes the same units and is searched and audited in its place.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (units > 0 && !rows_owed)))]
+// lean-link: erase_review = RTDB.Erase.Review.AnswersForRows
 pub(crate) fn answers_for_rows(units: usize, rows_owed: bool) -> bool { units > 0 && !rows_owed }
 
 /// Whether a root that covers `covers` is asked. A root from before the erase can still store a row that a merge had dropped by
 /// then, and the review of the erase waits until no such root is kept.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (covers >= erased_at)))]
+// lean-link: erase_review = RTDB.Erase.Review.Asked
 pub(crate) fn is_asked(covers: u64, erased_at: u64) -> bool { covers >= erased_at }
 
 /// The newest root that a search read, once it has also read the one that covers `covers`. A root from before the erase adds
@@ -38,11 +40,22 @@ pub(crate) fn read_through(before: Option<u64>, covers: u64, erased_at: u64) -> 
     }
 }
 
+/// Only the roots of a passed audit can advance the recorded search.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if passed { read } else { None }),
+))]
+// lean-link: erase_review = RTDB.Erase.Review.searchCredit
+pub(super) fn search_credit(passed: bool, read: Option<u64>) -> Option<u64> {
+    if !passed { return None; }
+    read
+}
+
 /// Whether an erase still waits for its search. `searched` is the newest root that an audit read which passed, and `gone` says
 /// that the disposal of the issuer settled, so that none of its files is left, or that [`nothing_left`] was recorded.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (units > 0 && !rows_owed && !gone && !(searched matches Some(through) && through >= erased_at)),
 ))]
+// lean-link: erase_review = RTDB.Erase.Review.SearchOwed
 pub(crate) fn search_owed(units: usize, rows_owed: bool, erased_at: u64, searched: Option<u64>, gone: bool) -> bool {
     if !answers_for_rows(units, rows_owed) || gone { return false; }
     match searched {
@@ -213,6 +226,16 @@ mod tests {
         assert_eq!(by_shared_search(shared_findings(0, true)), Ok(Relative::Unsearched));
         assert_eq!(by_shared_search(shared_findings(3, false)), Err(3));
         assert_eq!(by_shared_search(shared_findings(3, true)), Err(3));
+    }
+
+    #[test]
+    fn credit_requires_both_a_passing_audit_and_a_root_covering_the_erase() {
+        let owes = |passed, read| search_owed(1, false, 5, search_credit(passed, read), false);
+        assert!(owes(false, Some(u64::MAX)));
+        assert!(owes(true, None));
+        assert!(owes(true, Some(4)));
+        assert!(!owes(true, Some(5)));
+        assert_eq!(search_credit(true, Some(9)), Some(9));
     }
 
     #[test]

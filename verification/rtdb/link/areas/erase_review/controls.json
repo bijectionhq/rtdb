@@ -1,5 +1,33 @@
 [
   {
+    "name": "a_deferred_entry_answers_for_rows",
+    "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "find": "ensures out == (units > 0 && !rows_owed)",
+    "replace": "ensures out == (units > 0)",
+    "theorem": "link_answers_for_rows"
+  },
+  {
+    "name": "the_first_covering_root_is_skipped",
+    "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "find": "ensures out == (covers >= erased_at)",
+    "replace": "ensures out == (covers > erased_at)",
+    "theorem": "link_is_asked"
+  },
+  {
+    "name": "an_unfinished_audit_gets_credit",
+    "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "find": "ensures out == (if passed { read } else { None })",
+    "replace": "ensures out == read",
+    "theorem": "link_search_credit"
+  },
+  {
+    "name": "a_root_before_the_erase_is_enough",
+    "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "find": "searched matches Some(through) && through >= erased_at",
+    "replace": "searched matches Some(through) && through <= erased_at",
+    "theorem": "link_search_owed"
+  },
+  {
     "name": "a_pending_registration_cannot_hold_a_root",
     "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
     "find": "live > 0 || pending > 0 || birth || listed > 0",

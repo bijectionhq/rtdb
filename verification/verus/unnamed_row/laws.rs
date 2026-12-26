@@ -63,6 +63,15 @@ fn no_receipt_without_a_search_past_the_erase(units: usize, erased_at: u64, sear
     assert(!owed ==> searched is Some && searched->0 >= erased_at);
 }
 
+/// UNNAMED-14: curing a live search debt with this pass alone requires a passed audit at a covering root.
+fn only_a_passing_audit_clears_the_search(units: usize, position: u64, passed: bool, read: Option<u64>)
+    requires units > 0,
+{
+    let credit = searched_step::search_credit(passed, read);
+    let owed = searched_step::search_owed(units, false, position, credit, false);
+    assert(!owed <==> (passed && (read matches Some(through) && position <= through)));
+}
+
 /// UNNAMED-7: the usual first pass, which finds only roots from before the erase, leaves the search owed.
 fn a_pass_over_older_roots_leaves_the_search_owed(units: usize, first: u64, second: u64, erased_at: u64)
     requires units > 0, first < erased_at, second < erased_at,

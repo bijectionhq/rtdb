@@ -21,6 +21,8 @@
     "proof::laws::the_first_root_past_the_erase_is_asked": "verification/verus/unnamed_row/laws.rs",
     "proof::searched_step::read_through": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
     "proof::searched_step::search_owed": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "proof::searched_step::search_credit": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "proof::laws::only_a_passing_audit_clears_the_search": "verification/verus/unnamed_row/laws.rs",
     "proof::laws::no_receipt_without_a_search_past_the_erase": "verification/verus/unnamed_row/laws.rs",
     "proof::laws::a_pass_over_older_roots_leaves_the_search_owed": "verification/verus/unnamed_row/laws.rs",
     "proof::laws::one_root_past_the_erase_ends_the_search": "verification/verus/unnamed_row/laws.rs",
@@ -39,6 +41,23 @@
     "proof::laws::a_shared_search_never_clears_an_unfinished_read": "verification/verus/unnamed_row/laws.rs"
   },
   "controls": {
+    "a_failed_audit_reports_its_newest_read": {
+      "defect": "A failed audit still credits the newest root it reached.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "    if !passed { return None; }\n    read",
+          "replace": "    read"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "search_credit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unlisted_birth_root_is_lost": {
       "defect": "A birth root absent from the listing no longer blocks the end of the search.",
       "mutate": [

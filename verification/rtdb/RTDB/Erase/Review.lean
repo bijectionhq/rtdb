@@ -79,6 +79,26 @@ theorem an_unread_candidate_prevents_a_clean_answer {whole before named judged :
   | false => rfl
   | true => exact False.elim (complete h candidate)
 
+def AnswersForRows (units : Nat) (deferred : Bool) : Prop :=
+  0 < units ∧ deferred = false
+
+def Asked (covers erased : Nat) : Prop := erased ≤ covers
+
+def searchCredit (passed : Bool) (read : Option Nat) : Option Nat :=
+  if passed then read else none
+
+def SearchOwed (units : Nat) (deferred : Bool) (erased : Nat) (searched : Option Nat) (gone : Bool) : Prop :=
+  AnswersForRows units deferred ∧ gone = false ∧
+    ¬ ∃ through, searched = some through ∧ Asked through erased
+
+/-- Without prior credit or disposal, a live erase gets its search only from a passed audit
+that reached a root at or beyond this erase. -/
+theorem live_search_requires_pass {units erased : Nat} {deferred passed : Bool} {read : Option Nat}
+    (answers : AnswersForRows units deferred) :
+    ¬ SearchOwed units deferred erased (searchCredit passed read) false ↔
+      passed = true ∧ ∃ through, read = some through ∧ erased ≤ through := by
+  cases passed <;> cases read <;> simp [SearchOwed, answers, searchCredit, Asked]
+
 /-- Each register and the independent listing can witness a surviving root. -/
 def HasRoot (live pending : Nat) (birth : Bool) (listed : Nat) : Prop :=
   0 < live ∨ 0 < pending ∨ birth = true ∨ 0 < listed

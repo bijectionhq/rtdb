@@ -1586,7 +1586,7 @@ impl Collector {
                 outcome.audit = Some(audit);
                 audited = roots;
             }
-            let searched = audited.as_ref().and_then(|_| content.searched());
+            let searched = searched_step::search_credit(audited.is_some(), content.searched());
             if let Some(through) = searched { facts.write(issuer, position, &crate::progress::EraseProgress::Searched { through }).await?; }
             outcome.unsearched = searched_step::search_owed(closed_units.len(), entry.rows_owed, position, prior.searched.max(searched),
                 prior.nothing_left_to_search);

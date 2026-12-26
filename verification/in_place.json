@@ -22208,6 +22208,7 @@
         "rtdb_erasure::passes::erasure::searched_step::nothing_left": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::read_through": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::roots_remain": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+        "rtdb_erasure::passes::erasure::searched_step::search_credit": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::search_owed": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::searched_step::was_judged": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
         "rtdb_erasure::passes::erasure::swap::floor::SwapFloor::lease": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
@@ -22363,6 +22364,12 @@
           "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
           "find": "assert(judged@[next as int].database == database); }\n            return true;",
           "replace": "assert(judged@[next as int].database == database); }\n            return false;"
+        },
+        "an_empty_audit_fabricates_a_search": {
+          "function": "rtdb_erasure::passes::erasure::searched_step::search_credit",
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "    if !passed { return None; }\n    read",
+          "replace": "    if !passed { return Some(0); }\n    read"
         },
         "a_listing_alone_cannot_keep_a_root": {
           "function": "rtdb_erasure::passes::erasure::searched_step::roots_remain",

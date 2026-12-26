@@ -68,6 +68,23 @@ theorem link_owes_reading_spec (whole before named : Bool) :
     owes_reading_spec whole before named ↔ Review.NeedsReading whole before named := by
   cases whole <;> cases before <;> cases named <;> simp [owes_reading_spec, Review.NeedsReading]
 
+theorem link_answers_for_rows (units : Nat) (deferred : Bool) :
+    answers_for_rows units deferred ↔ Review.AnswersForRows units deferred := by
+  cases deferred <;> simp [answers_for_rows, Review.AnswersForRows]
+
+theorem link_is_asked (covers erased : Nat) :
+    is_asked covers erased ↔ Review.Asked covers erased := by
+  simp [is_asked, Review.Asked]
+
+theorem link_search_credit (passed : Bool) (read : Option Nat) :
+    search_credit passed read = Review.searchCredit passed read := by
+  cases passed <;> simp [search_credit, Review.searchCredit]
+
+theorem link_search_owed (units : Nat) (deferred : Bool) (erased : Nat) (searched : Option Nat) (gone : Bool) :
+    search_owed units deferred erased searched gone ↔ Review.SearchOwed units deferred erased searched gone := by
+  cases deferred <;> cases searched <;> cases gone <;>
+    simp [search_owed, Review.SearchOwed, Review.AnswersForRows, Review.Asked, and_assoc]
+
 theorem link_roots_remain (live pending : Nat) (birth : Bool) (listed : Nat) :
     roots_remain live pending birth listed ↔ Review.HasRoot live pending birth listed := by
   simp [roots_remain, Review.HasRoot]
@@ -121,6 +138,10 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db �
 #print axioms link_leave_open_spec
 #print axioms link_owes_reading_spec
 #print axioms link_passed_spec
+#print axioms link_answers_for_rows
+#print axioms link_is_asked
+#print axioms link_search_credit
+#print axioms link_search_owed
 #print axioms link_roots_remain
 #print axioms link_issuer_is_over
 #print axioms link_claim_ready_spec
