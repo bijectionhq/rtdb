@@ -9,6 +9,32 @@ use vstd::prelude::*;
 pub(crate) enum ReadPlan { Exact, Collapsed, CheckClearance }
 pub(crate) enum PieceEnd { Start, Finish, Interior }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: spatial_distance = RTDB.Query.Binary64.canonicalFinite
+pub open spec fn canonical_finite_spec(bits: u64) -> Option<u64> {
+    if bits < 9218868437227405312 || (bits >= 9223372036854775808 && bits < 18442240474082181120) {
+        Some(if bits == 9223372036854775808 { 0 } else { bits })
+    } else {
+        None
+    }
+}
+}
+
+/// Measurements and signed operation constants preserve every finite word except negative zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == canonical_finite_spec(bits)))]
+pub(crate) fn canonical_finite(bits: u64) -> Option<u64> {
+    if bits == 0x8000_0000_0000_0000 {
+        Some(0)
+    } else if bits < 0x7ff0_0000_0000_0000
+        || (bits > 0x8000_0000_0000_0000 && bits < 0xfff0_0000_0000_0000)
+    {
+        Some(bits)
+    } else {
+        None
+    }
+}
+
 /// An exact realization needs no clearance test.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Exact) == exact,

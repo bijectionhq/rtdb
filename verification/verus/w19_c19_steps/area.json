@@ -4,6 +4,8 @@
     "rust/crates/log/src/database_scope/keeper_release.rs",
     "rust/crates/log/src/lost_end.rs",
     "rust/crates/geometry/src/generator.rs",
+    "rust/crates/geometry/src/measure.rs",
+    "rust/crates/geometry/src/operations.rs",
     "rust/crates/grpc/src/status.rs",
     "rust/crates/cell-records/src/seal_history.rs",
     "rust/crates/cell/src/handoff.rs"
@@ -44,6 +46,8 @@
     "proof::lost_end_step::same_end": "rust/crates/log/src/lost_end_step.rs",
     "proof::lost_end_step::birth": "rust/crates/log/src/lost_end_step.rs",
     "proof::lost_end_step::given_up_range": "rust/crates/log/src/lost_end_step.rs",
+    "proof::measurement_step::canonical_finite": "rust/crates/geometry/src/measurement_step.rs",
+    "proof::laws::a_measurement_is_already_an_operation_constant": "verification/verus/w19_c19_steps/laws.rs",
     "proof::measurement_step::geodesic": "rust/crates/geometry/src/measurement_step.rs",
     "proof::measurement_step::deviation": "rust/crates/geometry/src/measurement_step.rs",
     "proof::measurement_step::read_plan": "rust/crates/geometry/src/measurement_step.rs",
@@ -222,6 +226,16 @@
       "defect": "A point is treated as a nondegenerate piece at its upper endpoint.",
       "mutate": [{"file": "verification/verus/w19_c19_steps/laws.rs", "find": "measurement_step::piece_end(at_start, true, at_end)", "replace": "measurement_step::piece_end(at_start, !at_end, at_end)"}],
       "expect": [{"file": "verification/verus/w19_c19_steps/laws.rs", "function": "a_point_stays_at_its_first_endpoint", "category": "postcondition not satisfied"}]
+    },
+    "measurement_keeps_negative_zero": {
+      "defect": "A finite operation constant retains the second encoding of zero.",
+      "mutate": [{"file": "rust/crates/geometry/src/measurement_step.rs", "find": "        Some(0)\n", "replace": "        Some(bits)\n"}],
+      "expect": [{"file": "rust/crates/geometry/src/measurement_step.rs", "function": "canonical_finite", "category": "postcondition not satisfied"}]
+    },
+    "measurement_admits_negative_infinity": {
+      "defect": "A negative infinite measurement becomes an operation constant.",
+      "mutate": [{"file": "rust/crates/geometry/src/measurement_step.rs", "find": "bits < 0xfff0_0000_0000_0000", "replace": "bits <= 0xfff0_0000_0000_0000"}],
+      "expect": [{"file": "rust/crates/geometry/src/measurement_step.rs", "function": "canonical_finite", "category": "postcondition not satisfied"}]
     },
     "measurement_geodesic": {
       "defect": "A geographic frame alone admits a non-ground operation.",

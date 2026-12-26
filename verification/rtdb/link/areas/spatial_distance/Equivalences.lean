@@ -5,6 +5,21 @@ namespace RTDB.Link.spatial_distance
 
 open RTDB.Query
 
+theorem link_canonical_finite_spec (bits : Nat) :
+    canonical_finite_spec bits = Binary64.canonicalFinite bits := by
+  have domain : (bits < 9218868437227405312 ∨
+      (bits ≥ 9223372036854775808 ∧ bits < 18442240474082181120)) ↔
+      Binary64.magnitude bits < 9218868437227405312 := by
+    unfold Binary64.magnitude
+    split <;> omega
+  unfold canonical_finite_spec Binary64.canonicalFinite
+  by_cases finite : Binary64.magnitude bits < 9218868437227405312
+  · have number : ¬ Binary64.isNan bits := Nat.not_lt_of_ge (Nat.le_of_lt finite)
+    rw [ite_eq_left (domain.mpr finite), ite_eq_left finite]
+    unfold Binary64.numeric
+    rw [ite_eq_right number]
+  · rw [ite_eq_right (mt domain.mp finite), ite_eq_right finite]
+
 theorem link_valid_distance_spec (bits : Nat) :
     valid_distance_spec bits ↔ Binary64.finiteNonnegative bits := by
   unfold valid_distance_spec Binary64.finiteNonnegative
@@ -75,6 +90,7 @@ theorem an_encounter_radius_is_a_finite_distance {bits : Nat} (accepted : admits
   have radius := (link_admits_radius_spec bits).mp accepted
   exact ⟨(link_valid_distance_spec bits).mpr radius.1, Binary64.encounterRadius_decodes radius⟩
 
+#print axioms link_canonical_finite_spec
 #print axioms link_admits_radius_spec
 #print axioms an_encounter_radius_is_a_finite_distance
 #print axioms link_valid_distance_spec

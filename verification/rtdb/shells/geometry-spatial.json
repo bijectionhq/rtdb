@@ -1,6 +1,20 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/geometry/src/measure.rs"],
+      "require": {
+        "measurement returns the canonical word or the finite binary64 refusal": "^fn finite\\(value: f64\\) -> Result<f64, GeometryRefusal> \\{\\s*crate::measurement_step::canonical_finite\\(value\\.to_bits\\(\\)\\)\\s*\\.map\\(f64::from_bits\\)\\s*\\.ok_or_else\\(\\|\\| crate::invalid\\(\"Measurement exceeds finite binary64\"\\)\\)\\s*\\}",
+        "boundary and direct sums both pass through finite admission": "sum = boundary_area\\(geometry, work, &exact_area, sum\\)\\?;\\s*\\}\\s*finite\\(sum\\)\\s*\\}[\\s\\S]*?sum = line_measure\\(geometry, measurement, work\\)\\?;\\s*\\},\\s*\\}\\s*finite\\(sum\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/geometry/src/operations.rs"],
+      "require": {
+        "an operation constant wraps only its canonical finite word": "impl TryFrom<f64> for Finite \\{\\s*type Error = String;\\s*fn try_from\\(value: f64\\) -> Result<Self, String> \\{\\s*crate::measurement_step::canonical_finite\\(value\\.to_bits\\(\\)\\)\\s*\\.map\\(\\|bits\\| Self\\(f64::from_bits\\(bits\\)\\)\\)\\s*\\.ok_or_else\\(\\|\\| \"A numerical constant is finite\"\\.into\\(\\)\\)\\s*\\}\\s*\\}",
+        "deserializing a constant admits the decoded number through the same constructor": "impl<'de> Deserialize<'de> for Finite \\{\\s*fn deserialize<D: Deserializer<'de>>\\(deserializer: D\\) -> Result<Self, D::Error> \\{\\s*let number = serde_json::Number::deserialize\\(deserializer\\)\\?;\\s*let value = number\\s*\\.as_f64\\(\\)\\s*\\.ok_or_else\\(\\|\\| serde::de::Error::custom\\(\"A numerical constant is finite\"\\)\\)\\?;\\s*Self::try_from\\(value\\)\\.map_err\\(serde::de::Error::custom\\)\\s*\\}\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/geometry/src/space.rs"],
       "require": {
         "a positive parameter checks the original bits and keeps the original value": "pub fn new\\(value: f64\\) -> Result<Self, String> \\{\\s*if space_step::is_positive\\(value\\.to_bits\\(\\)\\) \\{\\s*Ok\\(Self\\(value\\)\\)\\s*\\} else \\{\\s*Err\\(\"A numerical parameter is finite and positive\"\\.into\\(\\)\\)\\s*\\}\\s*\\}"

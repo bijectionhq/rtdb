@@ -43927,6 +43927,7 @@
         "rtdb_geometry::measure::measure_step::scratch_bytes": "rust/crates/geometry/src/measure_step.rs",
         "rtdb_geometry::measure::measure_step::seam_state": "rust/crates/geometry/src/measure_step.rs",
         "rtdb_geometry::measure::measure_step::use_boundary": "rust/crates/geometry/src/measure_step.rs",
+        "rtdb_geometry::measurement_step::canonical_finite": "rust/crates/geometry/src/measurement_step.rs",
         "rtdb_geometry::measurement_step::deviation": "rust/crates/geometry/src/measurement_step.rs",
         "rtdb_geometry::measurement_step::finite_pair": "rust/crates/geometry/src/measurement_step.rs",
         "rtdb_geometry::measurement_step::geodesic": "rust/crates/geometry/src/measurement_step.rs",
@@ -44538,6 +44539,12 @@
           "find": "matches!(self, Self::Touches | Self::Within { .. })",
           "replace": "matches!(self, Self::Touches)"
         },
+        "measurement_admits_negative_infinity": {
+          "function": "rtdb_geometry::measurement_step::canonical_finite",
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "bits < 0xfff0_0000_0000_0000",
+          "replace": "bits <= 0xfff0_0000_0000_0000"
+        },
         "measurement_deviation": {
           "function": "rtdb_geometry::measurement_step::deviation",
           "file": "rust/crates/geometry/src/measurement_step.rs",
@@ -44567,6 +44574,12 @@
           "file": "rust/crates/geometry/src/measurement_step.rs",
           "find": "    !zero && finite",
           "replace": "    finite"
+        },
+        "measurement_keeps_negative_zero": {
+          "function": "rtdb_geometry::measurement_step::canonical_finite",
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "        Some(0)\n",
+          "replace": "        Some(bits)\n"
         },
         "measurement_metric_error": {
           "function": "rtdb_geometry::measurement_step::metric_error",

@@ -60,6 +60,18 @@ proof fn different_hex_digits_remain_distinct(a: int, b: int)
 {
 }
 
+/// Feeding a measurement back into an operation preserves its exact canonical encoding.
+fn a_measurement_is_already_an_operation_constant(bits: u64) -> (out: Option<u64>)
+    ensures
+        out == measurement_step::canonical_finite_spec(bits),
+        out matches Some(stored) ==> stored != 9223372036854775808,
+{
+    match measurement_step::canonical_finite(bits) {
+        Some(stored) => measurement_step::canonical_finite(stored),
+        None => None,
+    }
+}
+
 /// A zero factor absorbs the work charge, including at the largest machine count.
 fn an_empty_panel_set_costs_nothing(n: usize) -> (work: (usize, usize))
     ensures work.0 == 0, work.1 == 0,

@@ -410,11 +410,9 @@ fn line_measure(geometry: &Geometry, measurement: Measurement, work: &mut Geomet
 }
 
 fn finite(value: f64) -> Result<f64, GeometryRefusal> {
-    if value.is_finite() {
-        Ok(if value == 0.0 { 0.0 } else { value })
-    } else {
-        Err(crate::invalid("Measurement exceeds finite binary64"))
-    }
+    crate::measurement_step::canonical_finite(value.to_bits())
+        .map(f64::from_bits)
+        .ok_or_else(|| crate::invalid("Measurement exceeds finite binary64"))
 }
 
 #[cfg(test)]
@@ -428,6 +426,21 @@ mod tests {
         LinearUnit,
         STANDARD,
     };
+
+    #[test]
+    fn measurements_and_operation_constants_have_one_finite_encoding() {
+        use crate::operations::Finite;
+
+        for value in [f64::MIN, -f64::from_bits(1), -0.0, 0.0, f64::from_bits(1), f64::MAX] {
+            let expected = if value == 0.0 { 0 } else { value.to_bits() };
+            assert_eq!(finite(value).map(f64::to_bits).ok(), Some(expected));
+            assert_eq!(Finite::try_from(value).map(|x| x.get().to_bits()).ok(), Some(expected));
+        }
+        for value in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN, -f64::NAN, f64::from_bits(u64::MAX)] {
+            assert!(finite(value).is_err());
+            assert!(Finite::try_from(value).is_err());
+        }
+    }
 
     #[test]
     fn measurements_preserve_units_empties_holes_and_union_reduction() -> anyhow::Result<()> {

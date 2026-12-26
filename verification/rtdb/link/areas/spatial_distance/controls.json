@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_signed_measurement_retains_negative_zero",
+    "file": "rust/crates/geometry/src/measurement_step.rs",
+    "find": "Some(if bits == 9223372036854775808 { 0 } else { bits })",
+    "replace": "Some(bits)",
+    "theorem": "link_canonical_finite_spec"
+  },
+  {
+    "name": "a_signed_measurement_includes_negative_infinity",
+    "file": "rust/crates/geometry/src/measurement_step.rs",
+    "find": "bits >= 9223372036854775808 && bits < 18442240474082181120",
+    "replace": "bits >= 9223372036854775808 && bits <= 18442240474082181120",
+    "theorem": "link_canonical_finite_spec"
+  },
+  {
     "name": "a_distance_includes_positive_infinity",
     "file": "rust/crates/typed/src/query/answer_admission.rs",
     "find": "bits < 9218868437227405312",

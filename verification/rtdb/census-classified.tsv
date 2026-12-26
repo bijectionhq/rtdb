@@ -15996,6 +15996,7 @@ rust/crates/geometry/src/lib.rs	write_array	shell	writes a JSON array via `write
 rust/crates/geometry/src/lib.rs	write_number	shell	writes a JSON number token
 rust/crates/geometry/src/lib.rs	write_object	shell	writes a JSON object via `write_value`
 rust/crates/geometry/src/lib.rs	write_value	shell	writes one `serde_json::Value` in canonical JS JSON format
+rust/crates/geometry/src/measure.rs	finite	shell	geometry-spatial checks canonical_finite receives the original word and its result is decoded or mapped to the measurement refusal
 rust/crates/geometry/src/offset.rs	bound_refusal	shell	Constructs the typed geometry refusal
 rust/crates/geometry/src/offset.rs	distance	shell	Dispatches the coordinate frame to its metric primitive
 rust/crates/geometry/src/offset.rs	line	shell	Maps consecutive edges using the sample and depth decisions of offset_step
@@ -16005,6 +16006,8 @@ rust/crates/geometry/src/offset.rs	mapped_points	shell	Dispatches geometry membe
 rust/crates/geometry/src/offset.rs	parts	shell	Reads coordinate arrays from the geometry value
 rust/crates/geometry/src/offset.rs	positions	shell	Reads coordinate arrays from the geometry value
 rust/crates/geometry/src/offset.rs	refused	shell	Constructs the typed geometry refusal
+rust/crates/geometry/src/operations.rs	deserialize	shell	geometry-spatial checks JSON number conversion hands its result to Finite::try_from or reports the conversion error
+rust/crates/geometry/src/operations.rs	try_from	shell	geometry-spatial checks the constant wraps the returned canonical_finite word and preserves the refusal
 rust/crates/geometry/src/overlay.rs	assemble	shell	the only kind of parts, or a collection of all kinds
 rust/crates/geometry/src/overlay.rs	assembled	shell	has_no_bound and is_lost of the verified overlay_step refuse; the parts are built in their order
 rust/crates/geometry/src/overlay.rs	chains	shell	appends a piece to the last chain where their vertices meet, or starts another chain

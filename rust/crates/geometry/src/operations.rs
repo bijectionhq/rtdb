@@ -69,10 +69,9 @@ impl TryFrom<f64> for Finite {
     type Error = String;
 
     fn try_from(value: f64) -> Result<Self, String> {
-        if !value.is_finite() {
-            return Err("A numerical constant is finite".into());
-        }
-        Ok(Self(if value == 0.0 { 0.0 } else { value }))
+        crate::measurement_step::canonical_finite(value.to_bits())
+            .map(|bits| Self(f64::from_bits(bits)))
+            .ok_or_else(|| "A numerical constant is finite".into())
     }
 }
 impl<'de> Deserialize<'de> for Finite {

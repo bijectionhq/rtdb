@@ -112,6 +112,19 @@ theorem decode_finite {a : Nat} (n : ¬ isNan a) (fin : ¬ magnitude a = 9218868
   unfold decode
   rw [ite_eq_right n, ite_eq_right fin]
 
+/-- Geometry constants and measurement results identify the zeros and retain signed finite values. -/
+def canonicalFinite (bits : Nat) : Option Nat :=
+  if magnitude bits < 9218868437227405312 then some (numeric bits) else none
+
+theorem canonicalFinite_decodes {bits stored : Nat} (admitted : canonicalFinite bits = some stored) :
+    decode bits = .finite bits ∧ stored = numeric bits := by
+  unfold canonicalFinite at admitted
+  split at admitted
+  · rename_i finite
+    exact ⟨decode_finite (Nat.not_lt_of_ge (Nat.le_of_lt finite)) (Nat.ne_of_lt finite),
+      (Option.some.inj admitted).symm⟩
+  · contradiction
+
 /-- A spatial distance is finite and has a clear sign after identifying both encodings of zero. -/
 def finiteNonnegative (bits : Nat) : Prop :=
   magnitude bits < 9218868437227405312 ∧ numeric bits < 9223372036854775808

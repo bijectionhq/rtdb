@@ -4,6 +4,21 @@ from shell_tests.base import ShellCase
 
 
 class GeometryShellTests(ShellCase):
+    def test_measurements_and_operation_constants_keep_the_canonical_word_and_refusal(self):
+        for law, original, mutant in (
+            ("measurement returns the canonical word or the finite binary64 refusal",
+             ".map(f64::from_bits)", ".map(|_| value)"),
+            ("boundary and direct sums both pass through finite admission",
+             "finite(sum)\n}\n\nfn add_boundary_piece", "Ok(sum)\n}\n\nfn add_boundary_piece"),
+            ("boundary and direct sums both pass through finite admission",
+             "finite(sum)\n}\n\nfn line_measure", "Ok(sum)\n}\n\nfn line_measure"),
+            ("an operation constant wraps only its canonical finite word",
+             "Self(f64::from_bits(bits))", "Self(value)"),
+            ("deserializing a constant admits the decoded number through the same constructor",
+             "Self::try_from(value).map_err", "Self::try_from(value.abs()).map_err"),
+        ):
+            self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
+
     def test_geodesic_encounters_keep_the_radius_and_the_distance_at_each_cut(self):
         for law, original, mutant in (
             ("the geodesic radius guard uses the received word and preserves the refusal",
