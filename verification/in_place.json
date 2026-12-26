@@ -26036,6 +26036,18 @@
           "find": "    through < floor\n}",
           "replace": "    through <= floor\n}"
         },
+        "head_step_missing_router_line": {
+          "function": "rtdb_erase_ledger::retirement::head_step::router_evidence_matches",
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "find": "    if !has_models && !has_line {",
+          "replace": "    if !has_line {"
+        },
+        "head_step_unsettled_archive": {
+          "function": "rtdb_erase_ledger::retirement::head_step::settled_mask_admitted",
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "find": "    same_issuer && same_position && is_settled && covers_entry && routers_ok && digest_matches\n}",
+          "replace": "    same_issuer && same_position && covers_entry && routers_ok && digest_matches\n}"
+        },
         "ledger_reads_never_erased_ignores_retired": {
           "function": "rtdb_erase_ledger::masking_mark::ledger::Listing::reads_as_never_erased",
           "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",

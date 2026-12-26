@@ -16,6 +16,7 @@
     "proof::head_step::record_floor_valid": "rust/crates/erase-ledger/src/retirement/head_step.rs",
     "proof::beside_loss::has_other_reader": "rust/crates/lineage/src/lineage/beside_loss.rs",
     "proof::laws::a_retired_erase_stays_retired": "verification/verus/erase_relatives/laws.rs",
+    "proof::laws::retirement_preserves_router_evidence": "verification/verus/erase_relatives/laws.rs",
     "proof::laws::the_next_entry_retires": "verification/verus/erase_relatives/laws.rs",
     "proof::laws::a_database_without_an_attempt_is_sound": "verification/verus/erase_relatives/laws.rs",
     "proof::laws::a_look_beside_a_loss_misses_nobody": "verification/verus/erase_relatives/laws.rs",
@@ -146,6 +147,28 @@
           "file": "verification/verus/erase_relatives/laws.rs",
           "function": "an_edge_that_goes_keeps_it",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settlement_without_router_evidence": {
+      "defect": "The contract and implementation both let a settled archive omit the required router line.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "find": "        && covers_entry && routers_ok && digest_matches",
+          "replace": "        && covers_entry && digest_matches"
+        },
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "find": "    same_issuer && same_position && is_settled && covers_entry && routers_ok && digest_matches\n}",
+          "replace": "    same_issuer && same_position && is_settled && covers_entry && digest_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_relatives/laws.rs",
+          "function": "retirement_preserves_router_evidence",
+          "category": "assertion failed"
         }
       ]
     },

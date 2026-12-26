@@ -1,0 +1,23 @@
+[
+  {
+    "name": "missing_line_is_zero_work",
+    "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+    "find": "(!has_models && !has_line) || (has_models && has_line && line_matches)",
+    "replace": "!has_line || (has_models && has_line && line_matches)",
+    "theorem": "link_router_evidence_matches_spec"
+  },
+  {
+    "name": "another_position_pays_for_the_entry",
+    "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+    "find": "same_issuer && same_position && is_settled\n",
+    "replace": "same_issuer && is_settled\n",
+    "theorem": "link_settled_mask_admitted_spec"
+  },
+  {
+    "name": "take_the_retired_position_as_the_floor",
+    "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+    "find": "{ through < floor }",
+    "replace": "{ through <= floor }",
+    "theorem": "link_record_floor_valid_spec"
+  }
+]

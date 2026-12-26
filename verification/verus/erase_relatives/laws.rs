@@ -18,7 +18,7 @@
 
 use crate::beside_loss::has_other_reader;
 use crate::fork_admission::{ParentAnswer, ParentHead, parent_answer};
-use crate::head_step::{advances, is_retired, reached};
+use crate::head_step::{advances, is_retired, reached, router_evidence_matches, settled_mask_admitted};
 use crate::membership::{Bearing, Fate, Membership, refused};
 use crate::record::Retirement;
 use crate::window::following;
@@ -27,6 +27,18 @@ use vstd::prelude::*;
 verus! {
 
 // A retired erase.
+
+/// Admission cannot discard a required router line, accept a spurious one or substitute another receipt.
+fn retirement_preserves_router_evidence(
+    issuer: bool, position: bool, settled: bool, covers: bool, models: bool, line: bool, exact: bool, digest: bool,
+) {
+    let routers = router_evidence_matches(models, line, exact);
+    if settled_mask_admitted(issuer, position, settled, covers, routers, digest) {
+        assert(models == line);
+        assert(models ==> exact);
+        assert(issuer && position && settled && covers && digest);
+    }
+}
 
 /// Whatever is published after it, a retired erase stays so.
 fn a_retired_erase_stays_retired(head: Option<Retirement>, next: Retirement, position: u64)
