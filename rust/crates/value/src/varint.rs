@@ -493,10 +493,21 @@ pub fn consume_u128(cursor: &mut &[u8]) -> Result<u128, Issue> {
     Ok(n)
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub open spec fn reason_for(issue: Issue) -> &'static str {
+        match issue {
+            Issue::Truncated => "it ends inside a number",
+            Issue::Overflow => "a number exceeds its width",
+            Issue::NonMinimal => "a number is not minimal",
+        }
+    }
+}
+
 /// Why bytes are not a canonical number, for a decoder's refusal.
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Issue {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == reason_for(self)))]
     pub const fn reason(self) -> &'static str {
         match self {
             Self::Truncated => "it ends inside a number",
@@ -508,17 +519,41 @@ impl Issue {
 
 /// [`consume`] for a decoder: a field that is not a canonical number is refused through `refuse` with its reason.
 /// Every catalog codec reads its counts and lengths through this one reader.
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|reason: &'static str| #[trigger] call_requires(refuse, (reason,)),
+    ensures
+        out matches Ok(n) ==> parse((*old(cursor))@, u64::MAX) == Ok((n, (*final(cursor))@)) &&
+            (*old(cursor))@ == bytes(n) + (*final(cursor))@,
+        out matches Err(error) ==> *final(cursor) == *old(cursor) &&
+            (match parse((*old(cursor))@, u64::MAX) {
+                Err(issue) => call_ensures(refuse, (reason_for(issue),), error),
+                Ok(_) => false,
+            }),
+))]
 pub fn read<E>(cursor: &mut &[u8], refuse: impl FnOnce(&'static str) -> E) -> Result<u64, E> {
-    consume(cursor).map_err(|why| refuse(why.reason()))
+    match consume(cursor) {
+        Ok(n) => Ok(n),
+        Err(issue) => Err(refuse(issue.reason())),
+    }
 }
 
 /// [`read`] at 128 bits.
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|reason: &'static str| #[trigger] call_requires(refuse, (reason,)),
+    ensures
+        out matches Ok(n) ==> parse_u128((*old(cursor))@, u128::MAX) == Ok((n, (*final(cursor))@)) &&
+            (*old(cursor))@ == bytes_u128(n) + (*final(cursor))@,
+        out matches Err(error) ==> *final(cursor) == *old(cursor) &&
+            (match parse_u128((*old(cursor))@, u128::MAX) {
+                Err(issue) => call_ensures(refuse, (reason_for(issue),), error),
+                Ok(_) => false,
+            }),
+))]
 pub fn read_u128<E>(cursor: &mut &[u8], refuse: impl FnOnce(&'static str) -> E) -> Result<u128, E> {
-    consume_u128(cursor).map_err(|why| refuse(why.reason()))
+    match consume_u128(cursor) {
+        Ok(n) => Ok(n),
+        Err(issue) => Err(refuse(issue.reason())),
+    }
 }
 
 #[cfg(test)]
@@ -583,6 +618,21 @@ mod tests {
             let mut cursor = input;
             assert_eq!(consume_u128(&mut cursor), Err(issue));
             assert_eq!(input, cursor);
+        }
+    }
+
+    #[test]
+    fn decoder_refusals_keep_the_cursor_and_report_the_specific_issue() {
+        for (input, reason) in [
+            (&[128][..], "it ends inside a number"),
+            (&[128, 0], "a number is not minimal"),
+            (&[255; 19], "a number exceeds its width"),
+        ] {
+            let mut cursor = input;
+            assert_eq!(read(&mut cursor, |reason| reason), Err(reason));
+            assert_eq!(cursor, input);
+            assert_eq!(read_u128(&mut cursor, |reason| reason), Err(reason));
+            assert_eq!(cursor, input);
         }
     }
 

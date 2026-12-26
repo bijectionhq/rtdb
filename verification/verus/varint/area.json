@@ -40,7 +40,10 @@
     "proof::varint::consume_u128": "rust/crates/value/src/varint.rs",
     "proof::varint::zigzag_u128": "rust/crates/value/src/varint.rs",
     "proof::varint::unzigzag_u128": "rust/crates/value/src/varint.rs",
-    "proof::varint::measured": "rust/crates/value/src/varint.rs"
+    "proof::varint::measured": "rust/crates/value/src/varint.rs",
+    "proof::varint::Issue::reason": "rust/crates/value/src/varint.rs",
+    "proof::varint::read": "rust/crates/value/src/varint.rs",
+    "proof::varint::read_u128": "rust/crates/value/src/varint.rs"
   },
   "controls": {
     "empty": {
@@ -345,6 +348,57 @@
         {
           "file": "rust/crates/value/src/varint.rs",
           "function": "append_u128",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "overflow_blames_truncation": {
+      "defect": "The refusal for an overflowing field reports a short input.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "Self::Overflow => \"a number exceeds its width\"",
+          "replace": "Self::Overflow => \"it ends inside a number\""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "reason",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decoded_zero": {
+      "defect": "The decoder discards a successful magnitude.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "match consume(cursor) {\n        Ok(n) => Ok(n),",
+          "replace": "match consume(cursor) {\n        Ok(_) => Ok(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decoded_zero_u128": {
+      "defect": "The decoder discards a successful magnitude.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "match consume_u128(cursor) {\n        Ok(n) => Ok(n),",
+          "replace": "match consume_u128(cursor) {\n        Ok(_) => Ok(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "read_u128",
           "category": "postcondition not satisfied"
         }
       ]
