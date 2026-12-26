@@ -72,7 +72,9 @@
     "proof::laws::what_was_told_is_read": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::only_a_settled_switch_goes_on": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::each_allocation_is_charged": "verification/verus/w22_c09_steps/laws.rs",
-    "proof::laws::a_charge_never_shrinks": "verification/verus/w22_c09_steps/laws.rs"
+    "proof::laws::a_charge_never_shrinks": "verification/verus/w22_c09_steps/laws.rs",
+    "proof::selection_step::same_cut": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "proof::laws::a_selection_reopens_at_the_same_named_cut": "verification/verus/w22_c09_steps/laws.rs"
   },
   "controls": {
     "selection_other_digest": {
@@ -431,6 +433,57 @@
       "defect": "Charges an allocation already paid for by a source.",
       "mutate": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "find": "charge_step::new_backing(capacity, lent)", "replace": "charge_step::new_backing(capacity, false)"}],
       "expect": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "function": "owed_bytes", "category": "postcondition not satisfied"}]
+    },
+    "selection_drops_time": {
+      "defect": "Reopen at a different or absent history time.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+          "find": "position && time && held.0 == asked.0",
+          "replace": "position && held.0 == asked.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+          "function": "same_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "selection_drops_position": {
+      "defect": "Treat a missing position as the sealed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+          "find": "position && time && held.0 == asked.0",
+          "replace": "time && held.0 == asked.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+          "function": "same_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "selection_wrong_database": {
+      "defect": "Allow any other database of the same width.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+          "find": "position && time && held.0 == asked.0",
+          "replace": "position && time && held.0.len() == asked.0.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+          "function": "same_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

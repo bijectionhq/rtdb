@@ -3,6 +3,26 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+pub(super) type Cut<'a> = (&'a [u8], Option<u64>, Option<i64>);
+
+/// Reopening a selection preserves presence as well as value for both optional fields.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (held.0@ =~= asked.0@ && held.1 == asked.1 && held.2 == asked.2),
+))]
+pub(super) fn same_cut(held: Cut<'_>, asked: Cut<'_>) -> bool {
+    let position = match (held.1, asked.1) {
+        (None, None) => true,
+        (Some(left), Some(right)) => left == right,
+        (None, Some(_)) | (Some(_), None) => false,
+    };
+    let time = match (held.2, asked.2) {
+        (None, None) => true,
+        (Some(left), Some(right)) => left == right,
+        (None, Some(_)) | (Some(_), None) => false,
+    };
+    position && time && held.0 == asked.0
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (signed == computed),
 ))]

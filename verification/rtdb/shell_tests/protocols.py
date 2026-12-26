@@ -32,6 +32,22 @@ class ProtocolsShellTests(ShellCase):
             "history-evidence-requests", "A census counter cannot reuse a group name",
             "groups.groups.binary_search_by(|group| group.name.cmp(&counter.name)).is_ok()", ("false",))
 
+    def test_placed_selection_framing_and_reopening(self):
+        frame = "The binding covers the named cut and frames every field after clearing only the selection seal"
+        pair = "A selection compares its stored cut and certificate against the presented pair"
+        catalog = "A catalog identifier is checked against its previous table before counting unique names"
+        for law, original, mutant in (
+            (frame, "digest.update(queries);", ""),
+            (frame, "digest.update(cut.encode_length_delimited_to_vec());", "digest.update(cut.encode_to_vec());"),
+            (frame, "digest.update(certificate.encode_length_delimited_to_vec());", ""),
+            (frame, ".seal = Bytes::new();", ".seal = Bytes::from_static(&[0]);"),
+            (pair, "(database_id, *position, *time_micros)", "(held, *at, *time)"),
+            (pair, "selection_step::attests(self.certificate_digest, super::certificate::page_digest(wire))", "true"),
+            (catalog, "selection_step::oid_stands(entry.oid, prior)", "selection_step::oid_stands(entry.oid, None)"),
+            (catalog, "oids.into_values().collect::<BTreeSet<_>>().len()", "tables.len()"),
+        ):
+            self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
+
     def test_epoch_observations_cannot_be_truncated_or_relabelled(self):
         self.check_rejected_replacements(
             "adapter-evidence", "Both epoch directions zip the full admitted frame",

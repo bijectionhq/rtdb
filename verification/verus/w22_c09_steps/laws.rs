@@ -89,6 +89,20 @@ fn a_seal_keeps_its_digest(digest: [u8; 32], expected: [u8; 32], finished: bool)
     }
 }
 
+fn a_selection_reopens_at_the_same_named_cut(
+    held: selection_step::Cut<'_>, asked: selection_step::Cut<'_>, version: u64,
+    stored: [u8; 32], presented: [u8; 32],
+) {
+    let valid = pool_step::selection_cut(held.0.len(), held.1, version);
+    let same = selection_step::same_cut(held, asked);
+    let bound = selection_step::attests(stored, presented);
+    if valid && same && bound {
+        let named = pool_step::selection_cut(asked.0.len(), asked.1, version);
+        assert(named && asked.1 == Some(version));
+        assert(asked.0@ == held.0@ && asked.2 == held.2 && presented == stored);
+    }
+}
+
 fn a_reused_oid_retains_its_name(oid: u32, same: bool, names: usize, ids: usize) {
     let allowed = selection_step::oid_stands(oid, Some(same));
     let complete = selection_step::one_oid_each(names, ids);

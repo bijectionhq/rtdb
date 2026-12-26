@@ -149,6 +149,7 @@
         "rtdb_adapter_api::evidence::read_selection::selection_step::binds": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
         "rtdb_adapter_api::evidence::read_selection::selection_step::oid_stands": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
         "rtdb_adapter_api::evidence::read_selection::selection_step::one_oid_each": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+        "rtdb_adapter_api::evidence::read_selection::selection_step::same_cut": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::are_numbered": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::bucket_holds": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::has_evidence": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
@@ -967,6 +968,24 @@
           "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
           "find": "exact && certified && queries == 1",
           "replace": "exact && certified"
+        },
+        "selection_drops_time": {
+          "function": "rtdb_adapter_api::evidence::read_selection::selection_step::same_cut",
+          "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+          "find": "position && time && held.0 == asked.0",
+          "replace": "position && held.0 == asked.0"
+        },
+        "selection_drops_position": {
+          "function": "rtdb_adapter_api::evidence::read_selection::selection_step::same_cut",
+          "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+          "find": "position && time && held.0 == asked.0",
+          "replace": "time && held.0 == asked.0"
+        },
+        "selection_wrong_database": {
+          "function": "rtdb_adapter_api::evidence::read_selection::selection_step::same_cut",
+          "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+          "find": "position && time && held.0 == asked.0",
+          "replace": "position && time && held.0.len() == asked.0.len()"
         },
         "selection_other_digest": {
           "function": "rtdb_adapter_api::evidence::read_selection::selection_step::attests",

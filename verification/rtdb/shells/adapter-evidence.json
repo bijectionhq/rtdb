@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/adapter-api/src/evidence/read_selection.rs"],
+      "require": {
+        "The binding covers the named cut and frames every field after clearing only the selection seal": "if !pool_step::selection_cut\\(cut\\.database_id\\.len\\(\\), cut\\.position, certificate\\.version\\) \\{\\s*return Err\\(Invalid::Malformed\\.anomaly\\(\\)\\);\\s*\\}\\s*let mut certificate = certificate\\.clone\\(\\);\\s*certificate\\s*\\.read_selection\\s*\\.as_mut\\(\\)\\s*\\.ok_or_else\\(\\|\\| Invalid::Malformed\\.anomaly\\(\\)\\)\\?\\s*\\.seal = Bytes::new\\(\\);\\s*let mut digest = Sha256::new\\(\\);\\s*digest\\.update\\(queries\\);\\s*digest\\.update\\(cut\\.encode_length_delimited_to_vec\\(\\)\\);\\s*digest\\.update\\(certificate\\.encode_length_delimited_to_vec\\(\\)\\);\\s*Ok\\(digest\\.finalize\\(\\)\\.into\\(\\)\\)",
+        "A selection compares its stored cut and certificate against the presented pair": "let proto::Cut \\{ database_id: held, position: at, time_micros: time \\} = &self\\.cut;\\s*let proto::Cut \\{ database_id, position, time_micros \\} = cut;\\s*selection_step::same_cut\\(\\(held, \\*at, \\*time\\), \\(database_id, \\*position, \\*time_micros\\)\\)\\s*&& selection_step::attests\\(self\\.certificate_digest, super::certificate::page_digest\\(wire\\)\\)",
+        "A catalog identifier is checked against its previous table before counting unique names": "let prior = oids\\.insert\\(entry\\.oid, table\\.clone\\(\\)\\)\\.map\\(\\|prior\\| prior == table\\);\\s*if !selection_step::oid_stands\\(entry\\.oid, prior\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}[\\s\\S]*?let \\(tables, windows\\) = ReadBinding::coverage\\(&bindings\\);\\s*if !selection_step::one_oid_each\\(oids\\.into_values\\(\\)\\.collect::<BTreeSet<_>>\\(\\)\\.len\\(\\), tables\\.len\\(\\)\\) \\{\\s*return Err\\(invalid\\(\\)\\);"
+      }
+    },
+    {
       "paths": ["rust/crates/adapter-api/src/typed/epochs.rs"],
       "require": {
         "Both epoch directions zip the full admitted frame": "(?s)let \\(entries, observations\\) = epoch_step::exact_frame\\(expected\\.domains\\(\\), &observed\\.domains\\)\\?;.*?domains: entries\\.iter\\(\\)\\s*\\.zip\\(observations\\).*?let \\(entries, observations\\) = epoch_step::exact_frame\\(expected\\.domains\\(\\), &wire\\.domains\\).*?for \\(want, got\\) in entries\\.iter\\(\\)\\.zip\\(observations\\)",

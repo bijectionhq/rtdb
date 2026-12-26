@@ -204,9 +204,11 @@ rust/crates/adapter-api/src/evidence/purge.rs	seal	shell	binds the computed rece
 rust/crates/adapter-api/src/evidence/purge.rs	verify	shell	delegates to verify_accepting with the default key home policy
 rust/crates/adapter-api/src/evidence/purge.rs	verify_accepting	shell	Verifies the signature and passes the exact activation, receipt image and requested home to signed_receipt and check.
 rust/crates/adapter-api/src/evidence/read_selection.rs	decode_cbor	shell	Reads the activation, cell, pool and fixed digest between is_seal and finish_seal.
+rust/crates/adapter-api/src/evidence/read_selection.rs	digest	shell	Checks selection_cut and hashes the original query digest, framed cut and framed certificate with only the selection seal cleared
 rust/crates/adapter-api/src/evidence/read_selection.rs	encode_cbor	shell	Writes the four signed fields in order under seal_items.
+rust/crates/adapter-api/src/evidence/read_selection.rs	opens	shell	Projects both complete cuts into same_cut before comparing the presented page digest with the stored one
 rust/crates/adapter-api/src/evidence/read_selection.rs	query_digest	shell	hashes the domain separator and length-delimited protobuf messages in request order
-rust/crates/adapter-api/src/evidence/read_selection.rs	seal	shell	can_seal checks fresh bindings before protobuf projection and signing the cut digest. The digest preimage remains open in digest
+rust/crates/adapter-api/src/evidence/read_selection.rs	seal	shell	can_seal checks fresh bindings before protobuf projection and signing the cut digest
 rust/crates/adapter-api/src/evidence/recovery_certificate.rs	census_micros	shell	Wire protobuf/CBOR codec and signature shell delegating validation and tag mapping to recovery_certificate_step and rtdb_keys
 rust/crates/adapter-api/src/evidence/recovery_certificate.rs	covered_cut	shell	Wire protobuf/CBOR codec and signature shell delegating validation and tag mapping to recovery_certificate_step and rtdb_keys
 rust/crates/adapter-api/src/evidence/recovery_certificate.rs	database_cut	shell	Wire protobuf/CBOR codec and signature shell delegating validation and tag mapping to recovery_certificate_step and rtdb_keys

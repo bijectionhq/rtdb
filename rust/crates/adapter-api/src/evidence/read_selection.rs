@@ -152,7 +152,10 @@ impl BoundSelection {
     pub fn row_cells(&self) -> &[Vec<RowCell>] { &self.row_cells }
 
     pub(super) fn opens(&self, cut: &proto::Cut, wire: &proto::CutCertificate) -> bool {
-        &self.cut == cut && selection_step::attests(self.certificate_digest, super::certificate::page_digest(wire))
+        let proto::Cut { database_id: held, position: at, time_micros: time } = &self.cut;
+        let proto::Cut { database_id, position, time_micros } = cut;
+        selection_step::same_cut((held, *at, *time), (database_id, *position, *time_micros))
+            && selection_step::attests(self.certificate_digest, super::certificate::page_digest(wire))
     }
 
 }
@@ -303,6 +306,15 @@ mod tests {
         assert_eq!(selected.selection().tables, [19]);
         assert_eq!(selected.selection().windows, windows);
         assert!(selected.opens(&cut, &certificate));
+        for other in [
+            proto::Cut { database_id: Bytes::from_static(&[6; 16]), ..cut.clone() },
+            proto::Cut { position: None, ..cut.clone() },
+            proto::Cut { position: Some(8), ..cut.clone() },
+            proto::Cut { time_micros: None, ..cut.clone() },
+            proto::Cut { time_micros: Some(0), ..cut.clone() },
+        ] {
+            assert!(!selected.opens(&other, &certificate));
+        }
         for (first, second, valid) in [(19, 19, true), (0, 0, false), (19, 20, false)] {
             let mut candidate = proto::CutCertificate { version: 7, ..Default::default() };
             let repeated = [request[0].clone(), request[0].clone()];
