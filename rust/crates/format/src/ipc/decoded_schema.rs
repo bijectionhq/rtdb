@@ -1,6 +1,6 @@
 #[path = "decoded_schema_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod decoded_schema_step;
+pub(super) mod decoded_schema_step;
 
 use std::{borrow::Cow, sync::Arc};
 

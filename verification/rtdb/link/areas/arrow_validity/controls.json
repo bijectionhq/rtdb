@@ -1,5 +1,12 @@
 [
   {
+    "name": "one_past_the_inventory_is_a_descriptor",
+    "file": "rust/crates/format/src/ipc/validity.rs",
+    "find": "out == (index < entries)",
+    "replace": "out == (index <= entries)",
+    "theorem": "link_in_inventory"
+  },
+  {
     "name": "a_trailing_byte_is_invisible",
     "file": "rust/crates/format/src/ipc/validity.rs",
     "find": "out == (expected == decoded)",

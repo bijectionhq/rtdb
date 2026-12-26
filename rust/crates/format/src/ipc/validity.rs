@@ -111,6 +111,30 @@ pub(super) fn patch_offset(node: usize, base: usize) -> Option<usize> {
     relative.checked_add(8)
 }
 
+/// A field node's null count occupies eight bytes, even at the last slot of the metadata.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum PatchError { Overflow, Outside }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> offset + 8 <= size,
+    out matches Ok(end) ==> end == offset + 8,
+    out == Err::<usize, PatchError>(PatchError::Overflow) <==> offset + 8 > usize::MAX,
+    out == Err::<usize, PatchError>(PatchError::Outside) <==> size < offset + 8 <= usize::MAX,
+))]
+pub(super) fn patch_end(offset: usize, size: usize) -> Result<usize, PatchError> {
+    match offset.checked_add(8) {
+        None => Err(PatchError::Overflow),
+        Some(end) => if end <= size { Ok(end) } else { Err(PatchError::Outside) },
+    }
+}
+
+/// Check each node, variadic count or validity buffer before asking FlatBuffers for its entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (index < entries)))]
+// lean-link: arrow_validity = RTDB.Read.ValueColumns.entryPresent
+pub(super) fn in_inventory(index: usize, entries: usize) -> bool { index < entries }
+
 /// The schema walk must consume the entire node, buffer and variadic count inventories.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> used == stated))]
 pub(super) fn exhausted(used: (usize, usize, usize), stated: (usize, usize, usize)) -> bool {
@@ -189,6 +213,12 @@ mod tests {
 
     #[test]
     fn a_count_is_patched_only_at_its_relative_slot() {
+        assert_eq!(patch_end(8, 16), Ok(16));
+        assert_eq!(patch_end(8, 15), Err(PatchError::Outside));
+        assert_eq!(patch_end(usize::MAX - 7, usize::MAX), Err(PatchError::Overflow));
+        assert!(in_inventory(usize::MAX - 1, usize::MAX));
+        assert!(!in_inventory(usize::MAX, usize::MAX));
+        assert!(!in_inventory(0, 0));
         assert_eq!(patch_offset(usize::MAX, usize::MAX), Some(8));
         assert_eq!(patch_offset(1, 2), None);
         assert_eq!(patch_offset(usize::MAX, 8), Some(usize::MAX));

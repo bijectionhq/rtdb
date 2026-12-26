@@ -37145,9 +37145,11 @@
         "rtdb_format::ipc::slice_rules::span_bitmap_matches": "rust/crates/format/src/ipc/slice_rules.rs",
         "rtdb_format::ipc::validity::decoded_exact": "rust/crates/format/src/ipc/validity.rs",
         "rtdb_format::ipc::validity::exhausted": "rust/crates/format/src/ipc/validity.rs",
+        "rtdb_format::ipc::validity::in_inventory": "rust/crates/format/src/ipc/validity.rs",
         "rtdb_format::ipc::validity::null_rows": "rust/crates/format/src/ipc/validity.rs",
         "rtdb_format::ipc::validity::observe": "rust/crates/format/src/ipc/validity.rs",
         "rtdb_format::ipc::validity::omitted": "rust/crates/format/src/ipc/validity.rs",
+        "rtdb_format::ipc::validity::patch_end": "rust/crates/format/src/ipc/validity.rs",
         "rtdb_format::ipc::validity::patch_offset": "rust/crates/format/src/ipc/validity.rs",
         "rtdb_format::ipc::validity::probe_limit": "rust/crates/format/src/ipc/validity.rs",
         "rtdb_format::ipc::write_step::alignment_padding_64": "rust/crates/format/src/ipc/write_step.rs",
@@ -38650,6 +38652,18 @@
           "find": "{ decoded == expected }",
           "replace": "{ decoded >= expected }",
           "defect": "Admits the first excess byte."
+        },
+        "validity_patch_excludes_last_node": {
+          "function": "rtdb_format::ipc::validity::patch_end",
+          "file": "rust/crates/format/src/ipc/validity.rs",
+          "find": "if end <= size { Ok(end) }",
+          "replace": "if end < size { Ok(end) }"
+        },
+        "validity_walks_past_inventory": {
+          "function": "rtdb_format::ipc::validity::in_inventory",
+          "file": "rust/crates/format/src/ipc/validity.rs",
+          "find": "{ index < entries }",
+          "replace": "{ index <= entries }"
         },
         "validity_patch_in_next_node": {
           "function": "rtdb_format::ipc::validity::patch_offset",

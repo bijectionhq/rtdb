@@ -44,6 +44,8 @@
     "proof::allocation::pages_only_add": "rust/crates/format/src/ipc/allocation.rs",
     "proof::validity::decoded_exact": "rust/crates/format/src/ipc/validity.rs",
     "proof::validity::exhausted": "rust/crates/format/src/ipc/validity.rs",
+    "proof::validity::in_inventory": "rust/crates/format/src/ipc/validity.rs",
+    "proof::validity::patch_end": "rust/crates/format/src/ipc/validity.rs",
     "proof::validity::null_rows": "rust/crates/format/src/ipc/validity.rs",
     "proof::validity::observe": "rust/crates/format/src/ipc/validity.rs",
     "proof::validity::omitted": "rust/crates/format/src/ipc/validity.rs",
@@ -62,6 +64,16 @@
       "defect": "The first unknown count makes a later malformed node acceptable.",
       "mutate": [{"file": "rust/crates/format/src/ipc/validity.rs", "find": "if count < -1 { None }", "replace": "if !unknown && count < -1 { None }"}],
       "expect": [{"file": "rust/crates/format/src/ipc/validity.rs", "function": "observe", "category": "postcondition not satisfied"}]
+    },
+    "validity_patch_excludes_last_node": {
+      "defect": "A complete final count word cannot be patched.",
+      "mutate": [{"file":"rust/crates/format/src/ipc/validity.rs","find":"if end <= size { Ok(end) }","replace":"if end < size { Ok(end) }"}],
+      "expect": [{"file":"rust/crates/format/src/ipc/validity.rs","function":"patch_end","category":"postcondition not satisfied"}]
+    },
+    "validity_walks_past_inventory": {
+      "defect": "A cursor at the first missing descriptor reaches the FlatBuffers accessor.",
+      "mutate": [{"file":"rust/crates/format/src/ipc/validity.rs","find":"{ index < entries }","replace":"{ index <= entries }"}],
+      "expect": [{"file":"rust/crates/format/src/ipc/validity.rs","function":"in_inventory","category":"postcondition not satisfied"}]
     },
     "patch_overwrites_row_count": {
       "defect": "The patch overwrites the length word in place of its null count.",

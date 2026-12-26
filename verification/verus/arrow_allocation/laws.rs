@@ -2,7 +2,7 @@
 
 use crate::allocation::{block_total, copies, copy_metadata, copy_summed, rounded, summed, CopyCost, BLOCK_ALIGNMENT};
 use crate::message_frame::least_multiple;
-use crate::validity::{decoded_exact, flags, null_rows, observe, omitted, patch_offset, probe_limit};
+use crate::validity::{decoded_exact, flags, in_inventory, null_rows, observe, omitted, patch_end, patch_offset, probe_limit};
 use vstd::prelude::*;
 
 verus! {
@@ -27,7 +27,18 @@ fn a_node_holds_its_count(node: usize, base: usize, size: usize)
     requires base <= node, node - base + 16 <= size,
 {
     match patch_offset(node, base) {
-        Some(at) => assert(at == node - base + 8 && at + 8 <= size),
+        Some(at) => {
+            assert(at == node - base + 8 && at + 8 <= size);
+            match patch_end(at, size) {
+                Ok(end) => {
+                    assert(end == node - base + 16 && end <= size);
+                    let last = in_inventory(end - 1, size);
+                    let next = in_inventory(end, size);
+                    assert(last && (next <==> node - base + 16 < size));
+                },
+                Err(_) => assert(false),
+            }
+        },
         None => assert(false),
     }
 }

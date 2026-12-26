@@ -2042,7 +2042,7 @@ rust/crates/format/src/ipc/flight/dictionary.rs	rust/crates/format	kernel+test	5
 rust/crates/format/src/ipc/flight_step.rs	rust/crates/format	kernel	15	14	0	0	0	0	0	0	0	1	14	0	w20_c07_steps
 rust/crates/format/src/ipc/funded.rs	rust/crates/format	kernel+test	56	0	0	9	0	1	0	39	7	0	0	0	-
 rust/crates/format/src/ipc/funded/funded_step.rs	rust/crates/format	kernel	15	13	0	0	0	0	0	0	0	2	13	0	w14_c03_steps
-rust/crates/format/src/ipc/nulls.rs	rust/crates/format	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
+rust/crates/format/src/ipc/nulls.rs	rust/crates/format	kernel	3	0	0	0	0	0	0	3	0	0	0	0	-
 rust/crates/format/src/ipc/nulls/tests.rs	rust/crates/format	test	6	0	0	0	0	0	0	0	6	0	0	0	-
 rust/crates/format/src/ipc/page_cut.rs	rust/crates/format	kernel+test	6	3	0	0	0	0	0	0	3	0	3	0	arrow_page_cut
 rust/crates/format/src/ipc/pages.rs	rust/crates/format	kernel+test	23	0	0	1	0	0	0	16	6	0	0	0	-
@@ -2057,7 +2057,7 @@ rust/crates/format/src/ipc/record_spans.rs	rust/crates/format	kernel+test	18	0	0
 rust/crates/format/src/ipc/record_spans_step.rs	rust/crates/format	kernel	14	13	0	0	0	0	0	0	0	1	13	0	w19_c13_steps;w20_c10_steps
 rust/crates/format/src/ipc/slice_rules.rs	rust/crates/format	kernel+test	9	5	0	0	0	0	0	0	4	0	5	0	arrow_slice_rules
 rust/crates/format/src/ipc/tests.rs	rust/crates/format	test	41	0	0	0	0	0	0	0	41	0	0	0	-
-rust/crates/format/src/ipc/validity.rs	rust/crates/format	kernel+test	11	5	2	0	0	0	0	0	4	0	7	0	arrow_allocation
+rust/crates/format/src/ipc/validity.rs	rust/crates/format	kernel+test	14	6	3	0	0	0	0	0	4	1	9	0	arrow_allocation
 rust/crates/format/src/ipc/write.rs	rust/crates/format	kernel	61	0	0	3	0	0	0	57	0	1	0	0	-
 rust/crates/format/src/ipc/write_step.rs	rust/crates/format	kernel	17	15	0	0	0	0	0	0	0	2	15	0	w9_ffcb_steps
 rust/crates/format/src/ipc_decimal.rs	rust/crates/format	kernel	14	0	0	1	0	5	0	8	0	0	0	0	-

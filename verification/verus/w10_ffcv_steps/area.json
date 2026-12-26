@@ -5,6 +5,7 @@
     "rust/crates/format/src/table_keys.rs",
     "rust/crates/format/src/zone_map.rs",
     "rust/crates/format/src/ipc/admission.rs",
+    "rust/crates/format/src/ipc/nulls.rs",
     "rust/crates/columnar/src/documents/batch.rs",
     "rust/crates/value/src/order.rs",
     "rust/crates/fold-persisted/src/meta/fold_meta.rs",

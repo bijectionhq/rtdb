@@ -3318,6 +3318,8 @@ rust/crates/format/src/ipc/nulls.rs	arrow_allocation	verus	keep	r-w1-core	What i
 rust/crates/format/src/ipc/nulls.rs	byte_fields	verus	keep	r-w1-core	Fixed-width field reader (no Lean rule): a field is read from untrusted bytes whole or not at all, and the bytes after it are left exactly (byte_fields)	inferred	active
 rust/crates/format/src/ipc/nulls.rs	column_shape	verus	keep	r-w1-core	the own buffers of a column in an Arrow message	design	active
 rust/crates/format/src/ipc/nulls.rs	packed_bits	verus	keep	r-w1-core	Packed bits (no Lean rule): marking one bit changes no other, a bit past the end is never held, and the words are the one form of their bits (packed_bits)	inferred	active
+rust/crates/format/src/ipc/nulls.rs	w10_ffcv_steps	verus	keep	r-w1-core	Advancing past a column's buffers refuses address overflow (w10_ffcv_steps)	inferred	active
+rust/crates/format/src/ipc/nulls.rs	w19_c12_steps	verus	keep	r-w1-core	Null normalization and schema adaptation admit the same nesting depth (w19_c12_steps)	inferred	active
 rust/crates/format/src/ipc/page_cut.rs	arrow_page_cut	verus	keep	r-w1-core	the pages of an Arrow file and the columns of a batch	design	active
 rust/crates/format/src/ipc/pages.rs	arrow_page_cut	verus	keep	r-w1-core	the pages of an Arrow file and the columns of a batch	design	active
 rust/crates/format/src/ipc/pages.rs	arrow_tail	verus	keep	r-w1-core	Arrow tail (no Lean rule): a footer has a place only before the magic that closes the file and inside it (arrow_tail)	inferred	active
@@ -3347,7 +3349,7 @@ rust/crates/format/src/ipc/record_spans.rs	w20_c10_steps	verus	keep	r-w1-core	W2
 rust/crates/format/src/ipc/record_spans_step.rs	w19_c13_steps	verus	keep	r-w1-core	W19-C13: Pure steps for Arrow spans, SQL traversal, member registrations, query traces, series reads and ledger incidents. (w19_c13_steps)	design	active
 rust/crates/format/src/ipc/record_spans_step.rs	w20_c10_steps	verus	keep	r-w1-core	W20-C10: Pure steps for IPC spans, plaintext retries, decimal storage, rank fusion, geometry measurements and control operands. (w20_c10_steps)	design	active
 rust/crates/format/src/ipc/slice_rules.rs	arrow_slice_rules	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
-rust/crates/format/src/ipc/validity.rs	arrow_allocation	verus	keep	r-w1-core	Arrow validity only patches the count word, accounts for all buffers and checks decoded extent before counting clear bits (RTDB.Read.ValueColumns.sameExtent, noSelection)	design	active
+rust/crates/format/src/ipc/validity.rs	arrow_allocation	verus	keep	r-w1-core	Arrow validity only patches a complete count word, accounts for all buffers and checks decoded extent before counting clear bits (RTDB.Read.ValueColumns.entryPresent, sameExtent, noSelection)	design	active
 rust/crates/format/src/ipc/write.rs	message_frame	verus	keep	r-w1-core	Arrow message on the wire (no Lean rule): the prefix states the metadata with its zeros or is refused, and no buffer of a body reaches into the next one (message_frame)	design	active
 rust/crates/format/src/ipc/write.rs	message_place	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
 rust/crates/format/src/ipc/write.rs	w9_ffcb_steps	verus	keep	r-w1-core	Pure state-machine steps carved from fold-persisted/{live/state/table,history}, format/{ipc/write,timeseries}, columnar/funded, blob/spaces, and value/list_value (w9_ffcb_steps)	inferred	active

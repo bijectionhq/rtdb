@@ -2,7 +2,10 @@ use std::{borrow::Cow, io::Read};
 use arrow_ipc::{CompressionType, MetadataVersion, RecordBatch};
 use arrow_schema::{DataType, Schema};
 use rtdb_value::error::Result;
-use super::{column_shape::ColumnShape, compressed_buffer_length, decoded_buffer_span, invalid, validity, within};
+use super::{
+    admission_step::checked_allocation_add, column_shape::ColumnShape, compressed_buffer_length, decoded_buffer_span,
+    decoded_schema::{MAX_DEPTH, decoded_schema_step::next_depth}, invalid, validity, within,
+};
 
 #[cfg(test)]
 mod tests;
@@ -36,8 +39,12 @@ pub(super) fn normalize(metadata: &mut [u8], body: &[u8], schema: &Schema) -> Re
         counts.patches
     };
     for (offset, count) in patches {
-        let end = offset.checked_add(8).ok_or_else(|| invalid("Arrow null-count offset overflow"))?;
-        metadata.get_mut(offset..end).ok_or_else(|| invalid("Arrow null-count slot exceeds metadata"))?.copy_from_slice(&count.to_le_bytes());
+        let end = validity::patch_end(offset, metadata.len()).map_err(|why| match why {
+            validity::PatchError::Overflow => invalid("Arrow null-count offset overflow"),
+            validity::PatchError::Outside => invalid("Arrow null-count slot exceeds metadata"),
+        })?;
+        #[allow(clippy::indexing_slicing, reason = "patch_end proves this eight-byte slot lies wholly inside metadata.")]
+        metadata[offset..end].copy_from_slice(&count.to_le_bytes());
     }
     Ok(())
 }
@@ -55,9 +62,9 @@ struct NullCounts<'a> {
 
 impl NullCounts<'_> {
     fn field(&mut self, data_type: &DataType, depth: usize) -> Result<()> {
-        if depth > 128 { return Err(invalid("Arrow null-count schema exceeds 128 levels")); }
+        let next = next_depth(depth, MAX_DEPTH).ok_or_else(|| invalid("Arrow null-count schema exceeds 128 levels"))?;
         let nodes = self.batch.nodes().ok_or_else(|| invalid("Arrow batch has no field nodes"))?;
-        if self.node >= nodes.len() { return Err(invalid("Arrow schema exceeds its field-node inventory")); }
+        if !validity::in_inventory(self.node, nodes.len()) { return Err(invalid("Arrow schema exceeds its field-node inventory")); }
         let node = nodes.get(self.node);
         self.node += 1;
         let length = usize::try_from(node.length()).map_err(invalid)?;
@@ -75,7 +82,7 @@ impl NullCounts<'_> {
         let further = match shape {
             ColumnShape::Views => {
                 let counts = self.batch.variadicBufferCounts().ok_or_else(|| invalid("Arrow view has no variadic buffer counts"))?;
-                if self.variadic >= counts.len() { return Err(invalid("Arrow view exceeds its variadic inventory")); }
+                if !validity::in_inventory(self.variadic, counts.len()) { return Err(invalid("Arrow view exceeds its variadic inventory")); }
                 let count = usize::try_from(counts.get(self.variadic)).map_err(invalid)?;
                 self.variadic += 1;
                 count
@@ -83,13 +90,13 @@ impl NullCounts<'_> {
             _ => 0,
         };
         let buffers = shape.buffers(self.version < MetadataVersion::V5, further).ok_or_else(|| invalid("Arrow view buffer-count overflow"))?;
-        self.buffer = self.buffer.checked_add(buffers).ok_or_else(|| invalid("Arrow buffer-count overflow"))?;
+        self.buffer = checked_allocation_add(self.buffer, buffers).ok_or_else(|| invalid("Arrow buffer-count overflow"))?;
         match physical {
-            DataType::Struct(fields) => for field in fields { self.field(field.data_type(), depth + 1)?; },
-            DataType::Union(fields, _) => for (_, field) in fields.iter() { self.field(field.data_type(), depth + 1)?; },
+            DataType::Struct(fields) => for field in fields { self.field(field.data_type(), next)?; },
+            DataType::Union(fields, _) => for (_, field) in fields.iter() { self.field(field.data_type(), next)?; },
             DataType::List(field) | DataType::LargeList(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _)
-                | DataType::ListView(field) | DataType::LargeListView(field) => self.field(field.data_type(), depth + 1)?,
-            DataType::RunEndEncoded(ends, values) => { self.field(ends.data_type(), depth + 1)?; self.field(values.data_type(), depth + 1)?; }
+                | DataType::ListView(field) | DataType::LargeListView(field) => self.field(field.data_type(), next)?,
+            DataType::RunEndEncoded(ends, values) => { self.field(ends.data_type(), next)?; self.field(values.data_type(), next)?; }
             _ => {}
         }
         Ok(())
@@ -97,7 +104,7 @@ impl NullCounts<'_> {
 
     fn validity_count(&self, length: usize) -> Result<usize> {
         let buffers = self.batch.buffers().ok_or_else(|| invalid("Arrow batch has no buffer inventory"))?;
-        if self.buffer >= buffers.len() { return Err(invalid("Arrow validity exceeds its buffer inventory")); }
+        if !validity::in_inventory(self.buffer, buffers.len()) { return Err(invalid("Arrow validity exceeds its buffer inventory")); }
         let buffer = buffers.get(self.buffer);
         let compression = self.batch.compression();
         let (span, expected, decompresses) = decoded_buffer_span(buffer, self.body.len(), compression.is_some(), |start| compressed_buffer_length(self.body, start))?;

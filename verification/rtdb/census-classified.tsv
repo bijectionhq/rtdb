@@ -14680,6 +14680,9 @@ rust/crates/format/src/ipc/funded.rs	with_reservation	shell	passes the call on w
 rust/crates/format/src/ipc/funded.rs	with_reserved_suffix	shell	funded_step::covers decides; slices the bytes
 rust/crates/format/src/ipc/funded.rs	write	shell	funded_step::frame_end decides the frame of a digest; hashes or holds the bytes, and the buffered output appends them
 rust/crates/format/src/ipc/funded.rs	write_stream	shell	reserves the schema, then passes the call on to the stream writer
+rust/crates/format/src/ipc/nulls.rs	field	shell	Traverses Arrow children using next_depth and in_inventory, delegates buffer counts to ColumnShape and records patch_offset for unknown counts.
+rust/crates/format/src/ipc/nulls.rs	normalize	shell	Walks the fields selected by the Arrow header, folds observe and writes each patch through patch_end only after exhausted.
+rust/crates/format/src/ipc/nulls.rs	validity_count	shell	Borrows or decompresses decoded_buffer_span under probe_limit and decoded_exact, then delegates bitmap counting to null_rows.
 rust/crates/format/src/ipc/pages.rs	arrow_pages	shell	reads the footer and lets page_cut::cut_file divide the file at its blocks
 rust/crates/format/src/ipc/pages.rs	buffers	shell	ColumnShape::buffers counts what a column owns itself, and pages_step::summed adds its children
 rust/crates/format/src/ipc/pages.rs	buffers_below	shell	names the children of each nested type, and pages_step::summed adds them

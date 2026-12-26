@@ -2,6 +2,7 @@
   "summary": "Arrow slice bounds, filter operands, request admission, reaction checkpoints, ranked framing and parent root reads.",
   "caller_sources": [
     "rust/crates/format/src/ipc/decoded_schema.rs",
+    "rust/crates/format/src/ipc/nulls.rs",
     "rust/crates/typed/src/filter/operand.rs",
     "rust/crates/adapter-api/src/evidence/retired_wire.rs",
     "rust/crates/row-deadlines/src/reaction_cuts.rs",

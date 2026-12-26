@@ -76,6 +76,15 @@ def sameExtent (a b : Nat) : Prop := ∀ i, i < a ↔ i < b
 
 def noSelection (count : Nat) : Prop := ¬ ∃ i, i < count
 
+/-- A cursor must name an actual descriptor, so an empty inventory admits no cursor. -/
+def entryPresent (index entries : Nat) : Prop := ∃ slot : Fin entries, slot.val = index
+
+theorem entryPresent_iff {index entries : Nat} : entryPresent index entries ↔ index < entries := by
+  constructor
+  · rintro ⟨slot, rfl⟩
+    exact slot.isLt
+  · exact fun h => ⟨⟨index, h⟩, rfl⟩
+
 theorem extent_eq (a b : Nat) : sameExtent a b ↔ a = b := by
   constructor
   · intro h
