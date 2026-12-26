@@ -23,6 +23,15 @@ pub(crate) fn after_insertion(pool: usize, held: usize, charge: usize) -> Option
     if held > limit || charge > limit - held { None } else { Some(held + charge) }
 }
 
+/// Remove the charge of a resident route from the total that includes it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires charge <= held,
+    ensures out + charge == held,
+))]
+pub(crate) fn released(held: usize, charge: usize) -> usize {
+    held - charge
+}
+
 /// One u32 fingerprint per row plus both key copies, tree and queue slack and reservation bookkeeping.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> (4 * rows + 1024 <= pool / 64 && 4 * rows + 1024 <= 4_194_304),

@@ -1,6 +1,6 @@
 //! Composition of the production steps at their boundary cases.
 
-use crate::{claim_step, position_step, record_reader_step, score_step, staged_step};
+use crate::{claim_step, point_evidence, position_step, record_reader_step, score_step, staged_step};
 use vstd::prelude::*;
 
 verus! {
@@ -40,7 +40,32 @@ proof fn database_reads_are_absorbing(read: Option<(usize, usize)>)
 {
 }
 
+/// Eviction commutes with any fitting insertion and gives back exactly the resident charge.
+fn evicting_a_route_preserves_room(pool: usize, held: usize, evicted: usize, incoming: usize)
+    requires evicted <= held,
+{
+    let remaining = point_evidence::released(held, evicted);
+    let room = point_evidence::after_insertion(pool, remaining, incoming);
+    if let Some(total) = point_evidence::after_insertion(pool, held, incoming) {
+        let after = point_evidence::released(total, evicted);
+        assert(room == Some(after));
+        assert(after + evicted == total);
+    }
+}
 
+/// A learned route is affordable in an empty cache.
+/// Publishing and then removing it restores the prior byte total.
+fn the_cache_never_exceeds_its_pool_share(pool: usize, held: usize, rows: usize) {
+    if let Some(charge) = point_evidence::learning_charge(pool, rows) {
+        let alone = point_evidence::after_insertion(pool, 0, charge);
+        assert(alone == Some(charge));
+        if let Some(total) = point_evidence::after_insertion(pool, held, charge) {
+            assert(total <= pool / 64 && total <= 4_194_304);
+            let restored = point_evidence::released(total, charge);
+            assert(restored == held);
+        }
+    }
+}
 
 proof fn consecutive_marker_reads_advance_to_distinct_ids(
     ids: Seq<u128>, start: usize, middle: usize, end: usize, first: u128, second: u128,

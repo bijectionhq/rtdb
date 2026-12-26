@@ -40,14 +40,10 @@
     "proof::claim_step::exceeds_limit": "rust/crates/domain/src/claim_step.rs",
     "proof::claim_step::batch": "rust/crates/domain/src/claim_step.rs",
     "proof::claim_step::iid_read": "rust/crates/domain/src/claim_step.rs",
-    "proof::point_routes_step::pool_share": "rust/crates/fold-persisted/src/persisted/point_routes_step.rs",
-    "proof::point_routes_step::cache_limit": "rust/crates/fold-persisted/src/persisted/point_routes_step.rs",
-    "proof::point_routes_step::route_bytes": "rust/crates/fold-persisted/src/persisted/point_routes_step.rs",
-    "proof::point_routes_step::can_learn": "rust/crates/fold-persisted/src/persisted/point_routes_step.rs",
-    "proof::point_routes_step::covers": "rust/crates/fold-persisted/src/persisted/point_routes_step.rs",
-    "proof::point_routes_step::must_evict": "rust/crates/fold-persisted/src/persisted/point_routes_step.rs",
-    "proof::point_routes_step::released": "rust/crates/fold-persisted/src/persisted/point_routes_step.rs",
-    "proof::point_routes_step::retained": "rust/crates/fold-persisted/src/persisted/point_routes_step.rs",
+    "proof::point_evidence::learning_charge": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+    "proof::point_evidence::after_insertion": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+    "proof::point_evidence::released": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+    "proof::point_evidence::Complete::excludes": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
     "proof::staged_step::needs_sort": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
     "proof::staged_step::has_marker": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
     "proof::staged_step::marker_at": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
@@ -484,6 +480,31 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w24_c14_route_pool_share": {
+      "defect": "Routes reserve twice the pool share.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","find":"let share = pool / 64;","replace":"let share = pool / 32;"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","function":"after_insertion","category":"postcondition not satisfied"}]
+    },
+    "w24_c14_route_absolute_limit": {
+      "defect": "A large pool bypasses the four MiB cap.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","find":"if share < 4_194_304 { share } else { 4_194_304 }","replace":"share"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","function":"after_insertion","category":"postcondition not satisfied"}]
+    },
+    "w24_c14_route_ignores_fingerprints": {
+      "defect": "Learning charges only the fixed bookkeeping.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","find":"Some(prints) => after_insertion(pool, 1024, prints),","replace":"Some(_) => after_insertion(pool, 1024, 0),"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","function":"learning_charge","category":"postcondition not satisfied"}]
+    },
+    "w24_c14_route_unaccounted_release": {
+      "defect": "An evicted reservation stays charged.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","find":"    held - charge\n","replace":"    held\n"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","function":"released","category":"postcondition not satisfied"}]
+    },
+    "w24_c14_route_crosses_lower_bound": {
+      "defect": "A complete route can exclude an earlier branch.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","find":"lower <= asked && asked <= upper && same_pool","replace":"asked <= upper && same_pool"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","function":"excludes","category":"postcondition not satisfied"}]
     },
     "w24_c14_staged_needs_sort": {
       "defect": "Leaves a pair of markers unordered.",

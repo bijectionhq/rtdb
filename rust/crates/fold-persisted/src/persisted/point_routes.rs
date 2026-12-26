@@ -6,7 +6,7 @@ use parking_lot::Mutex;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::CatalogTrie;
 use rtdb_value::id::Iid;
-use super::point_evidence::{Complete, Gathered, after_insertion, learning_charge};
+use super::point_evidence::{Complete, Gathered, after_insertion, learning_charge, released};
 use rtdb_format::run_index::{Membership, route_fingerprint};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -84,7 +84,7 @@ impl PointRoutes {
         let total = loop {
             if let Some(total) = after_insertion(pool, entries.bytes, route.charge.bytes()) { break total; }
             let Some(key) = entries.order.pop_front() else { return };
-            if let Some(route) = entries.routes.remove(&key) { entries.bytes -= route.charge.bytes(); }
+            if let Some(route) = entries.routes.remove(&key) { entries.bytes = released(entries.bytes, route.charge.bytes()); }
         };
         entries.bytes = total;
         entries.order.push_back(learned);
@@ -133,6 +133,8 @@ mod tests {
 
     #[test]
     fn route_charges_fit_both_caps_without_wrapping() {
+        assert_eq!(released(1028, 1028), 0);
+        assert_eq!(released(usize::MAX, usize::MAX - 1), 1);
         assert_eq!(learning_charge(1028 * 64, 1), Some(1028));
         assert_eq!(learning_charge(1028 * 64 - 1, 1), None);
         assert_eq!(learning_charge(usize::MAX, usize::MAX), None);
