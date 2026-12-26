@@ -75,6 +75,7 @@ pub fn each_record_reads_back(
     declaration: &Declaration, custody: &Custody, index: &Index, page: &Page, witness: &Witness,
     header: &ConflictHeader, cursor: &CursorHeader, memo: &Memo, root: &BirthRoot, birth: &FamilyBirth,
     posting: &crate::posting_suffix::PostingSuffix,
+    checkpoint: &crate::durable_headers::CheckpointHeader, frame: &crate::durable_headers::FrameHeader,
 ) {
     a_written_record_reads_back(declaration);
     a_written_record_reads_back(custody);
@@ -84,6 +85,8 @@ pub fn each_record_reads_back(
     a_written_record_reads_back(header);
     a_written_record_reads_back(cursor);
     a_written_record_reads_back(posting);
+    a_written_record_reads_back(checkpoint);
+    a_written_record_reads_back(frame);
     a_written_record_reads_back(memo);
     a_written_record_reads_back(root);
     a_written_record_reads_back(birth);

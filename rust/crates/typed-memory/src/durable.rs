@@ -2,6 +2,9 @@
 //! A sequence counts decisions, including decisions that leave the cut unchanged.
 use std::io::{self, Read, Write};
 
+use rtdb_value::codec::{CanonicalCodec, image, read_image};
+
+mod stored;
 pub mod wal;
 
 const HEADER: usize = 56;
@@ -102,7 +105,8 @@ pub fn replay<E: From<io::Error>>(
             crc(0, &header[..52]).to_le_bytes() == header[52..],
             "invalid WAL header CRC"
         );
-        let size = u64::from_le_bytes(header[..8].try_into().map_err(|_| invalid("invalid length"))?);
+        let frame: stored::FrameHeader = read_image(&header[..52]).map_err(|_| invalid("invalid length"))?;
+        let size = u64::from_le_bytes(frame.size);
         let payload = live.end + HEADER as u64;
         if size > length - payload {
             // A torn tail is discardable only if the existing bytes
@@ -139,7 +143,7 @@ pub fn replay<E: From<io::Error>>(
             checksum = crc(checksum, &body);
         }
         require!(
-            checksum.to_le_bytes() == header[48..52],
+            checksum.to_le_bytes() == frame.payload_crc,
             "invalid WAL payload CRC"
         );
         require!(width == 8, "missing WAL sequence");
@@ -156,7 +160,7 @@ pub fn replay<E: From<io::Error>>(
         }
         let stamp = apply(&body)?;
         require!(
-            stamp.position.to_le_bytes() == header[8..16] && stamp.digest == header[16..48],
+            stamp.position.to_le_bytes() == frame.position && stamp.digest == frame.digest,
             "divergent durable decision"
         );
     }
@@ -174,11 +178,12 @@ pub struct Checkpoint<'a> {
 
 impl<'a> Checkpoint<'a> {
     pub fn write(&self, format: &[u8; 8], mut output: impl Write) -> io::Result<()> {
+        let header = image(&stored::CheckpointHeader {
+            format: *format, database: self.database, host_key: self.host_key,
+            metadata_size: (self.metadata.len() as u64).to_le_bytes(),
+        });
         let mut checksum = 0;
-        for part in [
-            format.as_slice(), &self.database, &self.host_key,
-            &(self.metadata.len() as u64).to_le_bytes(), self.metadata, self.image,
-        ] {
+        for part in [header.as_slice(), self.metadata, self.image] {
             checksum = crc(checksum, part);
             output.write_all(part)?;
         }
@@ -189,11 +194,9 @@ impl<'a> Checkpoint<'a> {
         require!(bytes.len() >= 68 && bytes.starts_with(format), "invalid durable checkpoint");
         let (body, footer) = bytes.split_at(bytes.len() - 4);
         require!(crc(0, body).to_le_bytes() == footer, "invalid checkpoint CRC");
-        let (start, body) = body.split_at(64);
-        let malformed = |_| invalid("invalid checkpoint header");
-        let database = start[8..24].try_into().map_err(malformed)?;
-        let host_key = start[24..56].try_into().map_err(malformed)?;
-        let size = u64::from_le_bytes(start[56..64].try_into().map_err(malformed)?);
+        let (header, body) = stored::CheckpointHeader::restore(body).map_err(|_| invalid("invalid checkpoint header"))?;
+        let stored::CheckpointHeader { database, host_key, metadata_size, .. } = header;
+        let size = u64::from_le_bytes(metadata_size);
         let length = usize::try_from(size).map_err(|_| invalid("checkpoint metadata too large"))?;
         let (metadata, image) = body.split_at_checked(length).ok_or_else(|| invalid("incomplete checkpoint"))?;
         Ok(Self { database, host_key, metadata, image })
@@ -207,6 +210,27 @@ mod tests {
     fn frame(bytes: &mut Vec<u8>, sequence: u64, position: u64, digest: [u8; 32], body: &[u8]) {
         bytes.extend(head(sequence, position, digest, body));
         bytes.extend(body);
+    }
+
+    #[test]
+    fn durable_prefixes_have_exact_width_and_preserve_the_tail() -> io::Result<()> {
+        let checkpoint = Checkpoint { database: [2; 16], host_key: [3; 32], metadata: &[4, 5], image: &[6] };
+        let mut bytes = Vec::new();
+        checkpoint.write(&[1; 8], &mut bytes)?;
+        assert_eq!(&bytes[..64], &[&[1; 8][..], &[2; 16], &[3; 32], &2u64.to_le_bytes()].concat());
+        let restored = Checkpoint::read(&[1; 8], &bytes)?;
+        assert_eq!(restored.metadata, checkpoint.metadata);
+        assert_eq!(restored.image, checkpoint.image);
+        assert!(stored::CheckpointHeader::restore(&bytes[..63]).is_err());
+
+        let prefix = head(7, 9, [8; 32], &[1, 2]);
+        let frame: stored::FrameHeader = read_image(&prefix[..52]).unwrap();
+        assert_eq!(u64::from_le_bytes(frame.size), 10);
+        assert_eq!(u64::from_le_bytes(frame.position), 9);
+        assert_eq!(frame.digest, [8; 32]);
+        assert_eq!(image(&frame), prefix[..52]);
+        assert!(read_image::<stored::FrameHeader>(&prefix[..53]).is_err());
+        Ok(())
     }
 
     #[test]
