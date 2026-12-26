@@ -12,6 +12,7 @@ Area owners can register additional links as the source definitions and projecti
 
 | Verus area | Lean reference and spec surface | Emitter fit and mappings | Foreign contracts or differential |
 | --- | --- | --- | --- |
+| `binary_like` | `Query.BinaryLike.{isPercent,consumesByte}` over `lang/src/regex_step.rs` | Tokens and input bytes are `UInt8`. | The token predicates determine the empty-input and adjacent-percent laws. Equivalence of the whole checkpoint search to `matchesBytes` remains open. |
 | `spatial_distance` | `Query.Binary64.finiteNonnegative` over `typed/src/query/answer_admission.rs` and `geometry/src/predicates/predicates_step.rs` | Distance, radius and accuracy words map to naturals. Both signed zeros are admitted and every admitted word decodes as finite. | Spatial reads and joins project the supplied radius or measured distance with `to_bits`. Computing the distance and comparing it to the radius are separate obligations. |
 | `whole_answer` | `Query.Aggregates.combine` and `Query.Semantics.sliceEnd` over typed groups and windows | Signed subtotals map to optional mathematical integers. Page offsets, sizes and lengths are naturals. | Verus checks the signed 128-bit range and the last delivered index. Callers project null and integer fragments, validate positive page size and locate a cursor key in the same complete order. |
 | `column_cell` | `Read.ValueColumns.cellInLayout`, `absentCell`, `ordinaryBinary`, `sameExtent` and `noSelection` over `columnar/src/{cell_step,selection_step}.rs` | Row indices and lengths are naturals. `admitted_cell_reads` applies `Reads` at each admitted row. `mask_reuse_iff_no_hidden_bits` compares the raw and valid bit counts. | Arrow supplies type equality, null status, extension membership and mask counts for the same slice. Leg selection and decoding are separate obligations. |
@@ -259,6 +260,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`batch_clock`](areas/batch_clock/Equivalences.lean) | `link_later`, `link_read_order`, `link_trailing`, `link_covers_time` |
 | [`batch_length`](areas/batch_length/Equivalences.lean) | `link_origin_size`, `link_reach`, `link_length`, `link_delimited` |
 | [`batch_order`](areas/batch_order/Equivalences.lean) | `link_covers`, `link_closes_spec` |
+| [`binary_like`](areas/binary_like/Equivalences.lean) | `link_percent_spec`, `link_consumes_spec` |
 | [`birth_debt`](areas/birth_debt/Equivalences.lean) | - |
 | [`birth_release`](areas/birth_release/Equivalences.lean) | `link_releasable` |
 | [`bound_cutoff`](areas/bound_cutoff/Equivalences.lean) | `link_word_decides`, `link_may_consult`, `link_breaks_ties_by_iid`, `link_iid_before`, `link_row_before` |

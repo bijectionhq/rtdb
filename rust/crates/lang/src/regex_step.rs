@@ -17,9 +17,11 @@ type Cursor = (usize, usize, Checkpoint);
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn many(token: u8) -> bool { token == 37 }
+// lean-link: binary_like = RTDB.Query.BinaryLike.isPercent
+pub open spec fn percent_spec(token: u8) -> bool { token == 37 }
 
-pub open spec fn one(token: u8, byte: u8) -> bool {
+// lean-link: binary_like = RTDB.Query.BinaryLike.consumesByte
+pub open spec fn consumes_spec(token: u8, byte: u8) -> bool {
     token != 37 && (token == 95 || token == byte)
 }
 
@@ -52,11 +54,11 @@ pub open spec fn accepts(input: Seq<u8>, pattern: Seq<u8>, at: usize, next: usiz
     if !in_bounds(input, pattern, at, next, open) {
         false
     } else if at == input.len() {
-        forall|i: int| next <= i < pattern.len() ==> many(#[trigger] pattern[i])
-    } else if next < pattern.len() && many(pattern[next as int]) {
+        forall|i: int| next <= i < pattern.len() ==> percent_spec(#[trigger] pattern[i])
+    } else if next < pattern.len() && percent_spec(pattern[next as int]) {
         let after = (next + 1) as usize;
         accepts(input, pattern, at, after, Some((at, after)))
-    } else if next < pattern.len() && one(pattern[next as int], input[at as int]) {
+    } else if next < pattern.len() && consumes_spec(pattern[next as int], input[at as int]) {
         accepts(input, pattern, (at + 1) as usize, (next + 1) as usize, open)
     } else {
         match open {
@@ -71,21 +73,21 @@ pub open spec fn accepts(input: Seq<u8>, pattern: Seq<u8>, at: usize, next: usiz
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> many(token)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> percent_spec(token)))]
 pub(crate) fn percent(token: u8) -> bool {
     token == b'%'
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> one(token, byte)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> consumes_spec(token, byte)))]
 fn consumes(token: u8, byte: u8) -> bool {
     !percent(token) && (token == b'_' || token == byte)
 }
 
 /// A percent always starts a new retry point, even when the input byte is itself a percent.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Open <==> (token matches Some(t) && many(t)),
-    out is Consume <==> (token matches Some(t) && one(t, byte)),
-    out is Retry <==> (token is None || (token matches Some(t) && !many(t) && !one(t, byte))),
+    out is Open <==> (token matches Some(t) && percent_spec(t)),
+    out is Consume <==> (token matches Some(t) && consumes_spec(t, byte)),
+    out is Retry <==> (token is None || (token matches Some(t) && !percent_spec(t) && !consumes_spec(t, byte))),
 ))]
 pub(crate) fn like_transition(token: Option<u8>, byte: u8) -> LikeAction {
     let Some(t) = token else { return LikeAction::Retry };
@@ -105,14 +107,14 @@ pub(crate) fn extend_percent(checkpoint: Checkpoint) -> Option<Cursor> {
 /// Only percent tokens can match an empty suffix.
 #[allow(clippy::indexing_slicing, reason = "The loop guard bounds the pattern index.")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (forall|i: int| start <= i < pattern@.len() ==> many(#[trigger] pattern@[i])),
+    out <==> (forall|i: int| start <= i < pattern@.len() ==> percent_spec(#[trigger] pattern@[i])),
 ))]
 fn empty_suffix(pattern: &[u8], start: usize) -> bool {
     let mut next = start;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             start <= next,
-            forall|i: int| start <= i < next ==> many(#[trigger] pattern@[i]),
+            forall|i: int| start <= i < next ==> percent_spec(#[trigger] pattern@[i]),
         decreases pattern@.len() - next,
     ))]
     while next < pattern.len() {

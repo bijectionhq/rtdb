@@ -60,8 +60,8 @@ proof fn merging_consumes_the_database(blanket: bool, wildcard: bool)
 
 /// Even a literal percent in the input cannot make a percent token a single-byte match.
 proof fn like_actions_are_disjoint(token: u8, byte: u8)
-    requires regex::many(token),
-    ensures !regex::one(token, byte),
+    requires regex::percent_spec(token),
+    ensures !regex::consumes_spec(token, byte),
 {
 }
 

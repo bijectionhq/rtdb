@@ -1,0 +1,16 @@
+[
+  {
+    "name": "underscore_opens_a_retry",
+    "file": "rust/crates/lang/src/regex_step.rs",
+    "find": "{ token == 37 }",
+    "replace": "{ token == 95 }",
+    "theorem": "link_percent_spec"
+  },
+  {
+    "name": "percent_also_consumes_a_literal_percent",
+    "file": "rust/crates/lang/src/regex_step.rs",
+    "find": "token != 37 && (token == 95 || token == byte)",
+    "replace": "token == 95 || token == byte",
+    "theorem": "link_consumes_spec"
+  }
+]
