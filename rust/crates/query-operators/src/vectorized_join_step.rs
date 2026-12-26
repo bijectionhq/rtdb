@@ -1,4 +1,4 @@
-//! Flat join eligibility, checked reservations and build-row chains.
+//! Flat join eligibility, shared index sizing and build-row chains.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -33,11 +33,20 @@ pub(crate) fn nonempty(rows: usize) -> bool {
     rows != 0
 }
 
+/// Both join indexes number only a signed count of build rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> rows <= i32::MAX,
+    out matches Some(count) ==> count == rows,
+))]
+pub(crate) fn indexed_rows(rows: usize) -> Option<u32> {
+    if rows > i32::MAX as usize { None } else { Some(rows as u32) }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if buildable(boolean, uniform, rows) { Some(rows as u32) } else { None },
 ))]
 pub(crate) fn build_rows(boolean: bool, uniform: bool, rows: usize) -> Option<u32> {
-    if boolean || !uniform || rows > i32::MAX as usize { None } else { Some(rows as u32) }
+    if boolean || !uniform { None } else { indexed_rows(rows) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -57,11 +66,33 @@ pub(crate) fn array_bytes(count: usize, width: usize) -> Option<usize> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == allocation(rows + slots + 256),
 ))]
-pub(crate) fn index_bytes(rows: usize, slots: usize) -> Option<usize> {
+fn index_bytes(rows: usize, slots: usize) -> Option<usize> {
     match rows.checked_add(slots) {
         Some(total) => total.checked_add(256),
         None => None,
     }
+}
+
+/// The retained index holds the full slot table, even when many rows share a chain.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == allocation(rows * row_width + slots * slot_width + 256),
+))]
+pub(crate) fn index_storage(rows: usize, row_width: usize, slots: usize, slot_width: usize) -> Option<usize> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(rows * row_width >= 0) by (nonlinear_arith) requires rows >= 0, row_width >= 0;
+        assert(slots * slot_width >= 0) by (nonlinear_arith) requires slots >= 0, slot_width >= 0;
+    }
+    let records = match array_bytes(rows, row_width) { Some(n) => n, None => return None };
+    let table = match array_bytes(slots, slot_width) { Some(n) => n, None => return None };
+    index_bytes(records, table)
+}
+
+/// A slot collision alone never identifies the candidate chain.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> held == wanted))]
+pub(crate) fn hash_matches(held: u32, wanted: u32) -> bool {
+    held == wanted
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -101,4 +132,23 @@ pub(crate) fn probe_kind(same: Option<bool>) -> bool {
 ))]
 pub(crate) fn word_matches(stored: u64, probe: u64) -> bool {
     stored == probe
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_join_index_admits_the_last_signed_row_and_the_last_byte() {
+        let last = i32::MAX as usize;
+        assert_eq!(indexed_rows(last), Some(i32::MAX as u32));
+        assert_eq!(indexed_rows(last + 1), None);
+        assert_eq!(build_rows(false, true, last + 1), None);
+        assert_eq!(index_storage(3, 5, 1, usize::MAX - 271), Some(usize::MAX));
+        assert_eq!(index_storage(3, 5, 1, usize::MAX - 270), None);
+        assert_eq!(index_storage(2, usize::MAX, 0, 0), None);
+        assert_eq!(index_storage(0, 0, 2, usize::MAX), None);
+        assert!(hash_matches(u32::MAX, u32::MAX));
+        assert!(!hash_matches(u32::MAX, 0x7fff_ffff));
+    }
 }

@@ -8,6 +8,7 @@
 #[path = "vectorized_join_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod vectorized_join_step;
+pub(crate) use vectorized_join_step::{array_bytes, hash_matches, index_storage, indexed_rows};
 
 use std::sync::Arc;
 
@@ -61,9 +62,7 @@ fn build_layout(batches: &[ColumnBatch], key: usize, rows: usize) -> Option<(Key
 
 fn reservation_bytes(rows: usize, size: usize, is_bytes: bool) -> Option<usize> {
     let slot = vectorized_join_step::slot_width(is_bytes, size_of::<Option<HashedPlace>>(), size_of::<Option<WordKey>>());
-    let row_bytes = vectorized_join_step::array_bytes(rows, size_of::<(u32, u32)>() + size_of::<Row<u32>>())?;
-    let slot_bytes = vectorized_join_step::array_bytes(size, slot)?;
-    vectorized_join_step::index_bytes(row_bytes, slot_bytes)
+    index_storage(rows, size_of::<(u32, u32)>() + size_of::<Row<u32>>(), size, slot)
 }
 
 fn reserve_index(
@@ -72,7 +71,7 @@ fn reserve_index(
     let bytes = reservation_bytes(rows, size, is_bytes)?;
     let memory = work.memory();
     let index = memory.try_reserve(bytes)?;
-    let ends = memory.try_reserve(vectorized_join_step::array_bytes(rows, size_of::<u32>())?)?;
+    let ends = memory.try_reserve(array_bytes(rows, size_of::<u32>())?)?;
     Some((index, ends))
 }
 
@@ -170,7 +169,7 @@ impl FlatJoinIndex {
     fn find_bytes(&self, batches: &[ColumnBatch], bytes: &[u8]) -> std::result::Result<Place, Vacancy> {
         let FirstRows::Bytes(slots) = &self.firsts else { unreachable!("verified build key") };
         let hash = slot_hash(bytes_hash(bytes));
-        slots.find(hash, |key| key.hash == hash && self.held_bytes(batches, key.place) == bytes).map(|key| key.place)
+        slots.find(hash, |key| hash_matches(key.hash, hash) && self.held_bytes(batches, key.place) == bytes).map(|key| key.place)
     }
 
     /// The text or binary key of build row `ordinal`, whose column was bound when the index was built.

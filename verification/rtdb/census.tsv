@@ -3383,7 +3383,7 @@ rust/crates/query-operators/src/join_sides.rs	rust/crates/query-operators	kernel
 rust/crates/query-operators/src/join_spill.rs	rust/crates/query-operators	kernel	31	0	0	1	0	0	0	30	0	0	0	0	-
 rust/crates/query-operators/src/join_spill/join_spill_step.rs	rust/crates/query-operators	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w16_c07_steps
 rust/crates/query-operators/src/join_spill/replay_stats.rs	rust/crates/query-operators	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	work_counts
-rust/crates/query-operators/src/join_storage.rs	rust/crates/query-operators	kernel+test	8	0	0	1	0	2	0	2	3	0	0	0	-
+rust/crates/query-operators/src/join_storage.rs	rust/crates/query-operators	kernel+test	8	0	0	1	0	1	0	3	3	0	0	0	-
 rust/crates/query-operators/src/key_kind.rs	rust/crates/query-operators	kernel	3	2	0	0	0	0	0	0	0	1	2	0	key_kind
 rust/crates/query-operators/src/keys/batch.rs	rust/crates/query-operators	kernel+test	149	0	0	5	0	2	1	92	44	5	0	0	-
 rust/crates/query-operators/src/keys/batch/list_node.rs	rust/crates/query-operators	kernel+test	5	1	0	0	0	2	0	0	1	1	1	0	flat_key
@@ -3456,7 +3456,7 @@ rust/crates/query-operators/src/vectorized_agg_step.rs	rust/crates/query-operato
 rust/crates/query-operators/src/vectorized_filter.rs	rust/crates/query-operators	kernel+test	71	0	0	2	0	0	0	62	2	5	0	0	-
 rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs	rust/crates/query-operators	kernel	15	15	0	0	0	0	0	0	0	0	15	0	w14_c07_steps
 rust/crates/query-operators/src/vectorized_join.rs	rust/crates/query-operators	kernel	21	0	0	1	0	0	0	19	0	1	0	0	-
-rust/crates/query-operators/src/vectorized_join_step.rs	rust/crates/query-operators	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w20_c18_steps
+rust/crates/query-operators/src/vectorized_join_step.rs	rust/crates/query-operators	kernel+test	15	13	0	0	0	0	0	0	1	1	13	0	w20_c18_steps
 rust/crates/query-operators/src/vectorized_tests.rs	rust/crates/query-operators	test	46	0	0	0	0	0	0	0	46	0	0	0	-
 rust/crates/query-operators/src/window.rs	rust/crates/query-operators	kernel	38	0	0	0	0	0	0	38	0	0	0	0	-
 rust/crates/query-operators/src/window/order.rs	rust/crates/query-operators	kernel	3	0	0	0	0	2	0	1	0	0	0	0	-

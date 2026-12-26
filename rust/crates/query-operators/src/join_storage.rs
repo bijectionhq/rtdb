@@ -5,6 +5,7 @@ use crate::flat_keys::{HashedPlace, Place};
 use crate::hash_split::{JoinParts, join_parts};
 use crate::row_chains::{Chains, Row, Runs};
 use crate::slot_table::{SlotTable, size_for, slot_hash, word_hash};
+use crate::vectorized_join::{array_bytes, hash_matches, index_storage, indexed_rows};
 use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
 
 pub(crate) fn partition_count(blocks: usize, minimum: usize) -> Result<usize> {
@@ -27,19 +28,17 @@ fn slot_of(hash: u32) -> u32 { slot_hash(word_hash(u64::from(hash))) }
 
 impl HashIndex {
     pub(crate) fn new(hashes: &[u32], memory: &Arc<MemoryBudget>) -> Result<Self> {
-        if hashes.len() > i32::MAX as usize { return Err(size_error()); }
-        let size = size_for(hashes.len() as u32).ok_or_else(size_error)?;
-        let bytes = size.checked_mul(size_of::<Option<HashedPlace>>())
-            .and_then(|slots| hashes.len().checked_mul(size_of::<Row<()>>())?.checked_add(slots))
-            .and_then(|bytes| bytes.checked_add(256))
+        let count = indexed_rows(hashes.len()).ok_or_else(size_error)?;
+        let size = size_for(count).ok_or_else(size_error)?;
+        let bytes = index_storage(hashes.len(), size_of::<Row<()>>(), size, size_of::<Option<HashedPlace>>())
             .ok_or_else(size_error)?;
         let reservation = memory.reserve(bytes)?;
-        let _temporary = memory.reserve(hashes.len().checked_mul(size_of::<u32>()).ok_or_else(size_error)?)?;
+        let _temporary = memory.reserve(array_bytes(hashes.len(), size_of::<u32>()).ok_or_else(size_error)?)?;
         let mut firsts = SlotTable::sized(size);
         let mut rows = Runs::new();
         rows.reserve(hashes.len());
         for (row, &hash) in hashes.iter().enumerate() {
-            let appended = match firsts.find(slot_of(hash), |held: HashedPlace| held.hash == hash) {
+            let appended = match firsts.find(slot_of(hash), |held: HashedPlace| hash_matches(held.hash, hash)) {
                 Ok(held) => rows.extend(held.place.number(), ()),
                 Err(vacancy) => {
                     let place = Place::new(row).ok_or_else(size_error)?;
@@ -54,7 +53,7 @@ impl HashIndex {
 
     /// The rows with this hash, in input order.
     pub(crate) fn candidates(&self, hash: u32) -> impl Iterator<Item = usize> + '_ {
-        let first = self.firsts.find(slot_of(hash), |held: HashedPlace| held.hash == hash).ok();
+        let first = self.firsts.find(slot_of(hash), |held: HashedPlace| hash_matches(held.hash, hash)).ok();
         std::iter::successors(first.map(|held| held.place.number()), move |&row| self.rows.after(row))
     }
 }

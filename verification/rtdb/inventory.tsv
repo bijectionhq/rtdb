@@ -5376,6 +5376,7 @@ rust/crates/query-operators/src/join_spill/replay_stats.rs	work_counts	verus	kee
 rust/crates/query-operators/src/join_storage.rs	hash_split	verus	keep	r-w4-query	Join spills choose the first larger signed power of two or the probe minimum, preserving minimum and block-count refusals (hash_split)	design	active
 rust/crates/query-operators/src/join_storage.rs	row_chains	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: every row of a key is met once, in input order (spec sql.allium)	inferred	active
 rust/crates/query-operators/src/join_storage.rs	slot_table	verus	keep	r-w4-query	RTDB.Query.Relational grouping: a key is one group, found by hash and equality (spec sql.allium, Equality and order)	inferred	active
+rust/crates/query-operators/src/join_storage.rs	w20_c18_steps	verus	keep	r-w4-query	General and flat indexes share signed row admission, exact retained and temporary charges and the hash collision predicate (w20_c18_steps)	design	active
 rust/crates/query-operators/src/key_kind.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
 rust/crates/query-operators/src/keys/batch.rs	aggregate_rules	verus	keep	r-w4-query	A DISTINCT aggregate counts a value once for each group, and too few values give NULL (aggregate_rules).	design	active
 rust/crates/query-operators/src/keys/batch.rs	flat_key	verus	keep	r-w4-query	A list member retains its source reader and absolute row (flat_key)	design	active

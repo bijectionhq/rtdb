@@ -2,6 +2,7 @@
   "summary": "Login headers, flat join chains, spatial arguments, query CPU windows, read-token widths and seed-tree partitioning.",
   "caller_sources": [
     "rust/crates/grpc/src/login.rs",
+    "rust/crates/query-operators/src/join_storage.rs",
     "rust/crates/query-operators/src/vectorized_join.rs",
     "rust/crates/lang/src/functions/spatial.rs",
     "rust/crates/query/src/query_cpu.rs",
@@ -25,6 +26,9 @@
     "proof::login_step::chain_only": "rust/crates/grpc/src/login_step.rs",
     "proof::login_step::unmatched_basic": "rust/crates/grpc/src/login_step.rs",
     "proof::vectorized_join_step::nonempty": "rust/crates/query-operators/src/vectorized_join_step.rs",
+    "proof::vectorized_join_step::indexed_rows": "rust/crates/query-operators/src/vectorized_join_step.rs",
+    "proof::vectorized_join_step::index_storage": "rust/crates/query-operators/src/vectorized_join_step.rs",
+    "proof::vectorized_join_step::hash_matches": "rust/crates/query-operators/src/vectorized_join_step.rs",
     "proof::vectorized_join_step::build_rows": "rust/crates/query-operators/src/vectorized_join_step.rs",
     "proof::vectorized_join_step::slot_width": "rust/crates/query-operators/src/vectorized_join_step.rs",
     "proof::vectorized_join_step::array_bytes": "rust/crates/query-operators/src/vectorized_join_step.rs",
@@ -232,13 +236,28 @@
         }
       ]
     },
+    "join_index_excludes_last_count": {
+      "defect": "The last signed count no longer fits.",
+      "mutate": [{"file": "rust/crates/query-operators/src/vectorized_join_step.rs", "find": "if rows > i32::MAX as usize", "replace": "if rows >= i32::MAX as usize"}],
+      "expect": [{"file": "rust/crates/query-operators/src/vectorized_join_step.rs", "function": "indexed_rows", "category": "postcondition not satisfied"}]
+    },
+    "join_index_charges_only_occupied_slots": {
+      "defect": "The reservation ignores vacant slots.",
+      "mutate": [{"file": "rust/crates/query-operators/src/vectorized_join_step.rs", "find": "array_bytes(slots, slot_width)", "replace": "array_bytes(rows, slot_width)"}],
+      "expect": [{"file": "rust/crates/query-operators/src/vectorized_join_step.rs", "function": "index_storage", "category": "postcondition not satisfied"}]
+    },
+    "join_index_accepts_other_hash": {
+      "defect": "A slot collision can select another hash chain.",
+      "mutate": [{"file": "rust/crates/query-operators/src/vectorized_join_step.rs", "find": "    held == wanted\n", "replace": "    held <= wanted\n"}],
+      "expect": [{"file": "rust/crates/query-operators/src/vectorized_join_step.rs", "function": "hash_matches", "category": "postcondition not satisfied"}]
+    },
     "w20_c18_vectorized_join_build_rows": {
       "defect": "Allows boolean build keys.",
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
-          "find": "    if boolean || !uniform || rows > i32::MAX as usize { None } else { Some(rows as u32) }\n",
-          "replace": "    if !uniform || rows > i32::MAX as usize { None } else { Some(rows as u32) }\n"
+          "find": "    if boolean || !uniform { None } else { indexed_rows(rows) }\n",
+          "replace": "    if !uniform { None } else { indexed_rows(rows) }\n"
         }
       ],
       "expect": [
