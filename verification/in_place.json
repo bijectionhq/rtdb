@@ -72809,6 +72809,9 @@
         "rtdb_query_operators::batch_shape::coalesce": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::cross_pair": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::estimate_distinct": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::record_charge": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::record_header": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::record_layout": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::excess_backing": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::full": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::gather_extent": "rust/crates/query-operators/src/batch_shape.rs",
@@ -74237,6 +74240,24 @@
           "file": "rust/crates/query-operators/src/result/funding.rs",
           "find": "Some((source, owner)) => EmittedFunding::Relayout(source, owner),",
           "replace": "Some((source, owner)) => EmittedFunding::Shared(owner),"
+        },
+        "owned_record_omits_array": {
+          "function": "rtdb_query_operators::batch_shape::record_charge",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "RecordCharge::Owned(array) => match array.checked_add(field)",
+          "replace": "RecordCharge::Owned(array) => match 0usize.checked_add(field)"
+        },
+        "record_header_undercount": {
+          "function": "rtdb_query_operators::batch_shape::record_header",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "schema.checked_add(8192)",
+          "replace": "schema.checked_add(8191)"
+        },
+        "record_accepts_unstable_column": {
+          "function": "rtdb_query_operators::batch_shape::record_layout",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "Some((bottom, stable)) => !bottom && stable,",
+          "replace": "Some((bottom, stable)) => !bottom,"
         },
         "result_drop_borrowed": {
           "function": "rtdb_query_operators::result::funding::needs_page_backing",

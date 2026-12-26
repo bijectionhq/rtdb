@@ -24119,6 +24119,9 @@ rust/crates/query-operators/src/patch.rs	read_iid	shell	Decodes either binary re
 rust/crates/query-operators/src/patch.rs	read_time	shell	Uses patch_step for unbounded ends and passes other values to timestamp conversion
 rust/crates/query-operators/src/patch.rs	size_error	shell	Constructs the typed patch allocation error
 rust/crates/query-operators/src/patch.rs	span_column	shell	Builds the requested identifier, time or null column from the spans
+rust/crates/query-operators/src/record.rs	owned_record	shell	Requests an owned physical record and returns its reservation.
+rust/crates/query-operators/src/record.rs	physical_record	shell	Reads equal-width Arrow or uniform selected columns, consults record_layout, and applies record_header and record_charge to the reservation before building the Arrow record.
+rust/crates/query-operators/src/record.rs	with_borrowed_record	shell	Holds the borrowed record and scratch through the callback and propagates any write refusal.
 rust/crates/query-operators/src/reduction.rs	add	shell	thin reduction wrapper delegating filter mode, decimal matching, retained/fraction charges, square/duration scaling, variance divisors, and SUM factory matrix to reduction_step
 rust/crates/query-operators/src/reduction.rs	add_decimal	shell	thin reduction wrapper delegating filter mode, decimal matching, retained/fraction charges, square/duration scaling, variance divisors, and SUM factory matrix to reduction_step
 rust/crates/query-operators/src/reduction.rs	add_decimal_float	shell	thin reduction wrapper delegating filter mode, decimal matching, retained/fraction charges, square/duration scaling, variance divisors, and SUM factory matrix to reduction_step

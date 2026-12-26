@@ -5,6 +5,65 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum RecordCharge<S> {
+    Borrowed(Option<S>),
+    Owned(usize),
+}
+
+/// A borrowed array keeps its fragment scratch, while an owned one funds the complete array.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match charge {
+        RecordCharge::Borrowed(scratch) => Some((field, scratch)),
+        RecordCharge::Owned(array) => if array + field <= usize::MAX {
+            Some(((array + field) as usize, None))
+        } else { None },
+    },
+))]
+pub(crate) fn record_charge<S>(field: usize, charge: RecordCharge<S>) -> Option<(usize, Option<S>)> {
+    match charge {
+        RecordCharge::Borrowed(scratch) => Some((field, scratch)),
+        RecordCharge::Owned(array) => match array.checked_add(field) {
+            Some(bytes) => Some((bytes, None)),
+            None => None,
+        },
+    }
+}
+
+/// A physical record exposes values only from a known, inhabited and stable logical layout.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> description == Some((false, true)),
+))]
+pub(crate) fn record_layout(description: Option<(bool, bool)>) -> bool {
+    match description {
+        Some((bottom, stable)) => !bottom && stable,
+        None => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> schema + 8192 > usize::MAX,
+    out matches Some(bytes) ==> bytes == schema + 8192,
+))]
+pub(crate) fn record_header(schema: usize) -> Option<usize> {
+    schema.checked_add(8192)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn borrowed_and_owned_records_retain_different_storage() {
+    assert_eq!(record_charge(7, RecordCharge::Borrowed(Some(11))), Some((7, Some(11))));
+    assert_eq!(record_charge::<u8>(7, RecordCharge::Borrowed(None)), Some((7, None)));
+    assert_eq!(record_charge::<u8>(7, RecordCharge::Owned(11)), Some((18, None)));
+    assert_eq!(record_charge::<u8>(1, RecordCharge::Owned(usize::MAX)), None);
+    assert_eq!(record_header(usize::MAX - 8192), Some(usize::MAX));
+    assert_eq!(record_header(usize::MAX - 8191), None);
+    assert!(!record_layout(None));
+    assert!(!record_layout(Some((true, true))));
+    assert!(!record_layout(Some((false, false))));
+    assert!(record_layout(Some((false, true))));
+}
+
 /// How SQL operators read dates from a stream of batches.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq, Debug))]

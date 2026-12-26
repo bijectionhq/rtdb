@@ -6,6 +6,7 @@ use rtdb_columnar::{Column, ColumnBatch, size_error, stable_read_layout};
 use rtdb_value::{error::Result, logical::LogicalType};
 
 use crate::invalid;
+use crate::batch_shape::{RecordCharge, record_charge, record_header, record_layout};
 
 #[derive(Clone, Copy)]
 enum RecordCustody {
@@ -28,7 +29,8 @@ pub fn with_borrowed_record(batch: &ColumnBatch, schema: &rtdb_plan::Schema, mem
 fn physical_record(batch: &ColumnBatch, schema: &rtdb_plan::Schema, memory: &Arc<MemoryBudget>, custody: RecordCustody)
     -> Result<Option<(arrow_array::RecordBatch, Arc<MemoryReservation>)>> {
     if batch.columns.len() != schema.len() { return Ok(None); }
-    let mut reservation = memory.reserve(rtdb_plan::schema_allocation_bound(schema)?.checked_add(8192).ok_or_else(size_error)?)?;
+    let header = record_header(rtdb_plan::schema_allocation_bound(schema)?).ok_or_else(size_error)?;
+    let mut reservation = memory.reserve(header)?;
     let mut fields = Vec::with_capacity(batch.columns.len());
     let mut arrays = Vec::with_capacity(batch.columns.len());
     for (column, output) in batch.columns.iter().zip(schema.fields()) {
@@ -40,20 +42,15 @@ fn physical_record(batch: &ColumnBatch, schema: &rtdb_plan::Schema, memory: &Arc
             },
         };
         let (array, field, logical) = vector;
-        if !logical.as_ref().is_some_and(|logical| *logical != LogicalType::Nothing && stable_read_layout(logical, &field)) {
-            return Ok(None);
-        }
+        let description = logical.as_ref().map(|ty| (*ty == LogicalType::Nothing, stable_read_layout(ty, &field)));
+        if !record_layout(description) { return Ok(None); }
         let lease = crate::sole(&mut reservation)?;
-        let bytes = match custody {
-            RecordCustody::Borrowed => {
-                // The caller holds the input batch for the lifetime of the borrowed record.
-                if let Some(mut scratch) = scratch {
-                    lease.absorb(crate::sole(&mut scratch)?)?;
-                }
-                field.size()
-            }
-            RecordCustody::Owned => array.get_array_memory_size().checked_add(field.size()).ok_or_else(size_error)?,
+        let charge = match custody {
+            RecordCustody::Borrowed => RecordCharge::Borrowed(scratch),
+            RecordCustody::Owned => RecordCharge::Owned(array.get_array_memory_size()),
         };
+        let (bytes, retained) = record_charge(field.size(), charge).ok_or_else(size_error)?;
+        if let Some(mut retained) = retained { lease.absorb(crate::sole(&mut retained)?)?; }
         lease.extend(bytes)?;
         fields.push(field.as_ref().clone().with_name(output.name.clone()));
         arrays.push(array);

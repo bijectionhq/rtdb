@@ -11,6 +11,7 @@
     "rust/crates/query-operators/src/cursors.rs",
     "rust/crates/query-operators/src/literals.rs",
     "rust/crates/query-operators/src/materialized.rs",
+    "rust/crates/query-operators/src/record.rs",
     "rust/crates/query-operators/src/result.rs",
     "rust/crates/query-operators/src/unnest.rs"
   ],
@@ -32,6 +33,9 @@
     "proof::funding::schema_bytes": "rust/crates/query-operators/src/result/funding.rs",
     "proof::funding::page_bytes": "rust/crates/query-operators/src/result/funding.rs",
     "proof::funding::conform_scratch": "rust/crates/query-operators/src/result/funding.rs",
+    "proof::batch_shape::record_charge": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::record_header": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::record_layout": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::excess_backing": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::estimate_distinct": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::spill_distinct": "rust/crates/query-operators/src/batch_shape.rs",
@@ -53,6 +57,21 @@
     "proof::batch_shape::key_scratch": "rust/crates/query-operators/src/batch_shape.rs"
   },
   "controls": {
+    "borrowed_record_loses_fragment": {
+      "defect": "A borrowed fragment drops its scratch lease while the record is still live.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"RecordCharge::Borrowed(scratch) => Some((field, scratch)),\n        RecordCharge::Owned(array) => match","replace":"RecordCharge::Borrowed(scratch) => Some((field, None)),\n        RecordCharge::Owned(array) => match"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"record_charge","category":"postcondition not satisfied"}]
+    },
+    "record_header_drops_schema": {
+      "defect": "Record allocation omits the schema charge.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"schema.checked_add(8192)","replace":"Some(8192)"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"record_header","category":"postcondition not satisfied"}]
+    },
+    "record_accepts_bottom": {
+      "defect": "A logical type with no values stands for a physical input column.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"Some((bottom, stable)) => !bottom && stable,","replace":"Some((bottom, stable)) => stable,"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"record_layout","category":"postcondition not satisfied"}]
+    },
     "cross_poll_too_early": {
       "defect": "Read the next right page before the current page met the entire left input.",
       "mutate": [{"file": "rust/crates/query-operators/src/batch_shape.rs", "find": "let advance = !current || at == pages.len();", "replace": "let advance = !current || at <= pages.len();"}],
