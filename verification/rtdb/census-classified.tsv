@@ -24126,8 +24126,8 @@ rust/crates/query-operators/src/keys/batch.rs	is_null	shell	thin batch key index
 rust/crates/query-operators/src/keys/batch.rs	key	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	key_hash	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	len	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
-rust/crates/query-operators/src/keys/batch.rs	list_hash	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
-rust/crates/query-operators/src/keys/batch.rs	lists_equal	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
+rust/crates/query-operators/src/keys/batch.rs	list_hash	shell	Passes the reader's root to gather and folds the supplied hash of each absolute child in list order.
+rust/crates/query-operators/src/keys/batch.rs	lists_equal	shell	Passes both roots to agree and reads the two child positions with the supplied null policy before scalar equality.
 rust/crates/query-operators/src/keys/batch.rs	mark_column	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	matches	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	matches_key	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
@@ -24144,6 +24144,7 @@ rust/crates/query-operators/src/keys/batch.rs	primitive_key	shell	thin batch key
 rust/crates/query-operators/src/keys/batch.rs	push	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	push_page	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	read	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
+rust/crates/query-operators/src/keys/batch.rs	read_cell	shell	Reads the supplied absolute row from the bound scalar column or float vector, wrapping an absent component as ScalarKey::Null.
 rust/crates/query-operators/src/keys/batch.rs	read_direct_hint	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	read_raw_cell	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	read_resolved	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
@@ -24151,6 +24152,7 @@ rust/crates/query-operators/src/keys/batch.rs	read_resolved_temporal	shell	thin 
 rust/crates/query-operators/src/keys/batch.rs	read_value	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	read_with_temporals	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	reserve_page	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
+rust/crates/query-operators/src/keys/batch.rs	root	shell	Passes the same reader and both stored range endpoints to list_node::list for either layout.
 rust/crates/query-operators/src/keys/batch.rs	size_error	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	stored_hash	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	validate_distinct_types	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step

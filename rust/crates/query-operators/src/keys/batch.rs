@@ -1836,6 +1836,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_float_slice_hashes_and_compares_only_its_absolute_children() {
+        let child = Arc::new(Field::new("item", DataType::Float64, true));
+        let cells = Arc::new(Float64Array::from(vec![Some(-5.0), None, Some(1.25), Some(42.0)]));
+        let offsets = arrow_buffer::OffsetBuffer::new(vec![0, 1, 3, 4].into());
+        let array = ListArray::new(child, offsets, cells, None);
+        let field = Field::new("key", array.data_type().clone(), false);
+        let logical = rtdb_columnar::from_field(&field).unwrap();
+        let cell = ArrowCell { array: &array, field: &field, row: 1 };
+        let slice = ListReader::Floats(FloatVector::arrow(cell, &logical).unwrap());
+        let value = Value::list(vec![Value::Null, Value::F64(1.25)]);
+        let decoded = ListReader::Floats(FloatVector::value(&value).unwrap());
+        assert_eq!(lists_equal(&slice, &decoded, NullEquality::Grouped), Some(true));
+        assert_eq!(lists_equal(&slice, &decoded, NullEquality::Unknown), None);
+        let hashing = KeyHash::group("UTC");
+        assert_eq!(list_hash(&slice, |key| hashing.scalar(key)), hashing.value(&value).unwrap());
+    }
+
     /// A column of each list type holds the same elements, with the other side read from its column and as a value.
     #[test]
     fn a_list_equals_a_fixed_size_list_of_the_same_elements() {

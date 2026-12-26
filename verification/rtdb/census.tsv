@@ -3509,7 +3509,7 @@ rust/crates/query-operators/src/join_spill/join_spill_step.rs	rust/crates/query-
 rust/crates/query-operators/src/join_spill/replay_stats.rs	rust/crates/query-operators	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	work_counts
 rust/crates/query-operators/src/join_storage.rs	rust/crates/query-operators	kernel+test	8	0	0	1	0	0	0	4	3	0	0	0	-
 rust/crates/query-operators/src/key_kind.rs	rust/crates/query-operators	kernel	3	2	0	0	0	0	0	0	0	1	2	0	key_kind
-rust/crates/query-operators/src/keys/batch.rs	rust/crates/query-operators	kernel+test	149	0	0	5	0	2	1	92	44	5	0	0	-
+rust/crates/query-operators/src/keys/batch.rs	rust/crates/query-operators	kernel+test	150	0	0	5	0	0	1	94	45	5	0	0	-
 rust/crates/query-operators/src/keys/batch/list_node.rs	rust/crates/query-operators	kernel+test	7	3	0	2	0	0	0	0	1	1	3	0	flat_key
 rust/crates/query-operators/src/keys/equality.rs	rust/crates/query-operators	kernel+test	37	0	0	4	0	2	0	17	13	1	0	0	-
 rust/crates/query-operators/src/keys/equality/equality_step.rs	rust/crates/query-operators	kernel+test	12	10	0	0	0	0	0	0	1	1	10	0	w17_c05_steps
