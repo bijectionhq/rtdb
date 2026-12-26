@@ -128,8 +128,8 @@
   {
     "name": "marker_truncates_checkpoint",
     "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-    "find": "checkpoint <= committed && committed as nat",
-    "replace": "committed as nat",
+    "find": "checkpoint <= committed && committed as nat <= checkpoint as nat + suffix as nat",
+    "replace": "committed as nat <= checkpoint as nat + suffix as nat",
     "theorem": "link_journal_lengths"
   },
   {
