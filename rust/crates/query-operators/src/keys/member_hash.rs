@@ -16,9 +16,11 @@ use vstd::prelude::*;
 verus! {
 
 /// The hash of a list after one more member.
+// lean-link: member_hash = RTDB.Query.KeyHash.foldMember
 pub open spec fn folded(hash: nat, member: nat) -> nat { (hash * 31 + member) % 4294967296 }
 
 /// The hash of a set, a map or a struct after one more member.
+// lean-link: member_hash = RTDB.Query.KeyHash.addMember
 pub open spec fn added(sum: nat, member: nat) -> nat { (sum + member) % 4294967296 }
 
 /// Lean `RTDB.Query.KeyHash.total`.

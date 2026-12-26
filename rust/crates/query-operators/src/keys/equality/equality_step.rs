@@ -165,6 +165,7 @@ pub(crate) fn is_first(at: usize) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if at == 0 { first } else { second },
 ))]
+// lean-link: member_hash = RTDB.Query.KeyHash.pairAt
 pub(crate) fn pair_at<T>(at: usize, first: T, second: T) -> T {
     if is_first(at) { first } else { second }
 }

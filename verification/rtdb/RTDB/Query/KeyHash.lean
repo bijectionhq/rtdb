@@ -212,6 +212,25 @@ theorem summed_of_tied {same : α → α → Bool} {member : α → Nat} (word :
 section
 variable {κ υ : Type}
 
+def pairAt (position : Nat) (first second : α) : α := if position = 0 then first else second
+
+def foldMember (hash member : Nat) : Nat := (hash * 31 + member) % 4294967296
+
+def addMember (sum member : Nat) : Nat := (sum + member) % 4294967296
+
+private theorem reduce_accumulator (a b n : Nat) : (a + b) % n = (a % n + b) % n := by
+  rw [Nat.add_mod a b n, Nat.add_mod (a % n) b n, Nat.mod_mod]
+
+theorem addMember_total (xs : List Nat) (acc : Nat) (fits : acc < 4294967296) :
+    xs.foldl addMember acc = (acc + total xs) % 4294967296 := by
+  induction xs generalizing acc with
+  | nil => simp [total, Nat.mod_eq_of_lt fits]
+  | cons x xs ih =>
+    have next : addMember acc x < 4294967296 :=
+      Nat.mod_lt (acc + x) (show 0 < 4294967296 by decide)
+    rw [List.foldl_cons, ih _ next, total, ← Nat.add_assoc]
+    exact (reduce_accumulator (acc + x) (total xs) 4294967296).symm
+
 def sameEntry (key : κ → κ → Bool) (value : υ → υ → Bool) (x y : κ × υ) : Bool :=
   key x.1 y.1 && value x.2 y.2
 
@@ -219,6 +238,19 @@ def sameEntry (key : κ → κ → Bool) (value : υ → υ → Bool) (x y : κ 
 The enclosing sum mixes the completed entry once. -/
 def entryHash (key : κ → Nat) (value : υ → Nat) (mix : Nat → Nat) (entry : κ × υ) : Nat :=
   mix ((key entry.1 * 31 + value entry.2) % 4294967296)
+
+/-- The two children can have different types, as a field name and its payload do.
+The same selector and fold visit a map entry. -/
+def walkedEntry (key : κ → Nat) (value : υ → Nat) (mix : Nat → Nat) (entry : κ × υ) : Nat :=
+  let child := fun i => pairAt (α := Sum κ υ) i (.inl entry.1) (.inr entry.2)
+  let read := Sum.elim key value
+  mix (foldMember (foldMember 0 (read (child 0))) (read (child 1)))
+
+theorem walked_entry_hash (key : κ → Nat) (value : υ → Nat) (mix : Nat → Nat) (entry : κ × υ)
+    (fits : key entry.1 < 4294967296) :
+    walkedEntry key value mix entry = entryHash key value mix entry := by
+  change mix (foldMember (foldMember 0 (key entry.1)) (value entry.2)) = _
+  simp only [foldMember, entryHash, Nat.zero_mul, Nat.zero_add, Nat.mod_eq_of_lt fits]
 
 /-- Keys and values may use different equalities, as names and values do in a record.
 Only the order of whole entries can change between storage and comparison. -/
@@ -235,6 +267,21 @@ theorem entry_sum_of_tied {keyEq : κ → κ → Bool} {valueEq : υ → υ → 
   intro x y h
   simp only [sameEntry, Bool.and_eq_true] at h
   simp only [entryHash, keys x.1 y.1 h.1, values x.2 y.2 h.2]
+
+/-- The actual ordered pair walk and wrapping accumulator preserve equality across storage permutations. -/
+theorem walked_sum_of_tied {keyEq : κ → κ → Bool} {valueEq : υ → υ → Bool}
+    {key : κ → Nat} {value : υ → Nat} (mix : Nat → Nat)
+    (fits : ∀ a, key a < 4294967296)
+    (keys : ∀ a b, keyEq a b = true → key a = key b)
+    (values : ∀ a b, valueEq a b = true → value a = value b)
+    {xs ys sx sy : List (κ × υ)} (left : List.Perm xs sx) (right : List.Perm ys sy)
+    (together : tied (sameEntry keyEq valueEq) sx sy = true) :
+    (xs.map (walkedEntry key value mix)).foldl addMember 0 =
+      (ys.map (walkedEntry key value mix)).foldl addMember 0 := by
+  have pair : walkedEntry key value mix = entryHash key value mix :=
+    funext fun entry => walked_entry_hash key value mix entry (fits entry.1)
+  rw [pair, addMember_total _ 0 (by decide), addMember_total _ 0 (by decide), Nat.zero_add, Nat.zero_add]
+  exact entry_sum_of_tied mix keys values left right together
 
 theorem swapping_the_children_changes_an_entry :
     entryHash id id id (17, 19) ≠ entryHash id id id (19, 17) := by decide

@@ -1,0 +1,23 @@
+[
+  {
+    "name": "read_the_second_child_first",
+    "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+    "find": "out == if at == 0 { first } else { second },",
+    "replace": "out == if at == 0 { second } else { first },",
+    "theorem": "link_pair_at"
+  },
+  {
+    "name": "add_the_key_and_value_without_order",
+    "file": "rust/crates/query-operators/src/keys/member_hash.rs",
+    "find": "(hash * 31 + member) % 4294967296",
+    "replace": "(hash + member) % 4294967296",
+    "theorem": "link_folded"
+  },
+  {
+    "name": "fold_complete_entries_in_storage_order",
+    "file": "rust/crates/query-operators/src/keys/member_hash.rs",
+    "find": "(sum + member) % 4294967296",
+    "replace": "(sum * 31 + member) % 4294967296",
+    "theorem": "link_added"
+  }
+]
