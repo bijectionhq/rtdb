@@ -730,7 +730,8 @@ rust/crates/cell/src/lifecycle/desk/admission.rs	rust/crates/cell	kernel	27	0	0	
 rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs	rust/crates/cell	kernel	6	6	0	0	0	0	0	0	0	0	6	0	w16_c03_steps
 rust/crates/cell/src/lifecycle/desk/attach_run.rs	rust/crates/cell	kernel	8	3	0	0	0	0	0	0	0	5	2	0	attach_run
 rust/crates/cell/src/lifecycle/desk/desk_step.rs	rust/crates/cell	kernel	11	9	0	0	0	0	0	0	0	2	9	0	w15_c02_steps
-rust/crates/cell/src/lifecycle/desk/genesis.rs	rust/crates/cell	kernel	11	0	0	1	0	9	0	0	0	1	0	0	-
+rust/crates/cell/src/lifecycle/desk/genesis.rs	rust/crates/cell	kernel	11	0	0	1	0	2	0	7	0	1	0	0	-
+rust/crates/cell/src/lifecycle/desk/genesis_step.rs	rust/crates/cell	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w21_c13_steps
 rust/crates/cell/src/lifecycle/desk/loss.rs	rust/crates/cell	kernel	7	0	0	0	0	6	0	1	0	0	0	0	-
 rust/crates/cell/src/lifecycle/desk/move_order.rs	rust/crates/cell	kernel	19	8	0	0	0	0	0	0	0	11	6	0	move_order
 rust/crates/cell/src/lifecycle/desk/operations.rs	rust/crates/cell	kernel	30	0	0	0	0	8	1	19	0	2	0	0	-

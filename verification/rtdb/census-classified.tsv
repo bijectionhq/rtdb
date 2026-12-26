@@ -5094,6 +5094,13 @@ rust/crates/cell/src/lifecycle/desk/admission.rs	recorded_name	shell	reads the n
 rust/crates/cell/src/lifecycle/desk/admission.rs	refused_restore	shell	asks what became of the restore; refusal_stands decides
 rust/crates/cell/src/lifecycle/desk/admission.rs	replay_fork	shell	reads the evidence, the receipt and the watermark in that order; no_fork_step decides
 rust/crates/cell/src/lifecycle/desk/admission.rs	retire_pool	shell	gives each retirement its fingerprint and runs it under its receipt; open callees: with_receipt (this file)
+rust/crates/cell/src/lifecycle/desk/genesis.rs	audience	shell	resolves the local tenant selectors for the declared account and incarnation
+rust/crates/cell/src/lifecycle/desk/genesis.rs	awaited_in	shell	reads the parsed name and exact declaration, then genesis_step::awaited selects the unfinished pool
+rust/crates/cell/src/lifecycle/desk/genesis.rs	birth_access	shell	applies the tenant ceiling check to the declared audience and wraps the resulting grant
+rust/crates/cell/src/lifecycle/desk/genesis.rs	conflict	shell	formats the genesis conflict for this name and database
+rust/crates/cell/src/lifecycle/desk/genesis.rs	declared	shell	reads the permanent declaration and resolves its grant only after genesis_step::check_access matches both identifiers
+rust/crates/cell/src/lifecycle/desk/genesis.rs	matches_birth	shell	projects the eight observations of the named record into genesis_step::matches_birth
+rust/crates/cell/src/lifecycle/desk/genesis.rs	require_pending	shell	reads the declaration and maps the pool, required-record and pending decisions of genesis_step to typed errors
 rust/crates/cell/src/lifecycle/desk/loss.rs	plan_unavailable	shell	constructs OUTCOME_UNKNOWN for an unavailable loss plan
 rust/crates/cell/src/lifecycle/desk/operations.rs	carry_move	shell	drives the verified move_order and names its end; moved_generation of the verified operations_step decides the generation; open callees: carry_act (this file)
 rust/crates/cell/src/lifecycle/desk/operations.rs	complete_attach	shell	drives the verified attach_run after selected_attach; open callees: attach_act (this file)
@@ -34282,25 +34289,14 @@ rust/crates/cell/src/lifecycle/acts/restoration.rs	restore_error	shell	Maps each
 rust/crates/cell/src/lifecycle/acts/restoration.rs	restored_by	shell	Reads the recorded receipt and takes the authenticated marker before the sealed fallback
 rust/crates/cell/src/lifecycle/acts/restoration.rs	seal	shell	Executes the parked seal plan and translates the writer outcome for restore_run
 rust/crates/cell/src/lifecycle/acts/restoration.rs	settle_hidden_restore	shell	Acquires the turn for a busy standing read and delegates settlement
-rust/crates/cell/src/lifecycle/desk/genesis.rs	audience	shell	constructs local tenant selectors from the creator and grants
-rust/crates/cell/src/lifecycle/desk/genesis.rs	awaited_in	shell	parses the birth and projects the pool from an unfinished exact declaration
-rust/crates/cell/src/lifecycle/desk/genesis.rs	birth_access	shell	checks explicit ceilings against the local audience
-rust/crates/cell/src/lifecycle/desk/genesis.rs	conflict	shell	formats the typed conflict for the declared database
-rust/crates/cell/src/lifecycle/desk/genesis.rs	declared	shell	reads the declaration and checks access only for the matching identity
-rust/crates/cell/src/lifecycle/desk/genesis.rs	matches_birth	shell	checks the locked standalone birth shape and exact grant and statement
-rust/crates/cell/src/lifecycle/desk/genesis.rs	require_pending	shell	maps pool absence and prior completion to distinct typed anomalies
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	answer	shell	samples the relay age and supplies witness status to region_answer
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	check	shell	reads the matching cell and translates the generation decision to a refusal
-rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	coverage	shell	queries the configured observer about this database
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	enroll	shell	opens optional cut coverage and the writer generation
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	observe	shell	reads and verifies the latest certificate and stores its living cuts
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	observe_generation	shell	runs the spaced generation read and logs failures
-rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	of	shell	copies one covered database from the monitor and attaches the shipped limit
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	open	shell	loads the first witness observation into the monitor
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	read	shell	dates the generation request and latches retirement under the monitor lock
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	region	shell	returns the observed regional answer
-rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	run	shell	runs the generation and coverage observers together
-rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	unanswered	shell	constructs the typed witness timeout
 rust/crates/cell/src/lifecycle/region_recovery/source.rs	assemble	shell	Collects the birth, founder and lost region evidence into the exported image
 rust/crates/cell/src/lifecycle/region_recovery/source.rs	bind	shell	Reads the committed family and witness state and selects the bucket at barrier or keeper time
 rust/crates/cell/src/lifecycle/region_recovery/source.rs	birth	shell	Projects the Cell binding and birth statement into image fields after checking the realm

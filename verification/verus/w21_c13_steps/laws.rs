@@ -18,6 +18,14 @@ proof fn only_unfinished_declarations_can_resume(db: u128, created: bool)
 {
 }
 
+proof fn a_retry_cannot_adopt_another_origin(birth: genesis_step::Birth, created: bool, pool: u128)
+    requires genesis_step::genesis(birth),
+        genesis_step::selected(genesis_step::unfinished(created, pool) is Ok, pool) is Some,
+    ensures !created && !birth.provisioned && !birth.forked && !birth.successor,
+        birth.same_name && birth.data && birth.standalone && birth.same_access && birth.same_statement,
+{
+}
+
 proof fn later_observations_cannot_revive_expired_routes(at: i64, now: i64, later: i64, ttl: i64)
     requires now <= later, !routing_step::usable(routing_step::age(now, at), ttl),
     ensures !routing_step::usable(routing_step::age(later, at), ttl),

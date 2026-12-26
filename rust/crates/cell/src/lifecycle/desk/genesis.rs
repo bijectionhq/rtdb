@@ -96,13 +96,16 @@ impl GenesisDatabase {
     }
 
     pub(crate) fn matches_birth(name: &DatabaseName, access: &TenantAccess, statement: BirthStatement, birth: &NamedRecord) -> bool {
-        birth.name.as_deref() == Some(name.as_str())
-            && birth.class == DatabaseClass::Data && birth.custody == rtdb_history::disposal::Custody::Standalone
-            && birth.birth_access.as_ref() == Some(access)
-            && birth.statement == Some(statement)
-            && birth.provisioned.is_none()
-            && birth.fork_source.is_none()
-            && birth.succeeds.is_none()
+        genesis_step::matches_birth(genesis_step::Birth {
+            same_name: birth.name.as_deref() == Some(name.as_str()),
+            data: birth.class == DatabaseClass::Data,
+            standalone: birth.custody == rtdb_history::disposal::Custody::Standalone,
+            same_access: birth.birth_access.as_ref() == Some(access),
+            same_statement: birth.statement == Some(statement),
+            provisioned: birth.provisioned.is_some(),
+            forked: birth.fork_source.is_some(),
+            successor: birth.succeeds.is_some(),
+        })
     }
 
     pub(crate) async fn require_pending(
@@ -148,7 +151,7 @@ impl GenesisDatabase {
             return Ok(None);
         }
         let declared = Self::declared(records, cell, &name, db, access, statement).await?;
-        Ok(declared.filter(|record| !record.created).map(|record| record.database.pool))
+        Ok(declared.and_then(|record| genesis_step::awaited(record.created, record.database.pool)))
     }
 }
 

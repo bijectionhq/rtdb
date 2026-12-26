@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::genesis_step::matches_birth": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+    "proof::genesis_step::awaited": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
     "proof::genesis_step::same_database": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
     "proof::genesis_step::same_name": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
     "proof::genesis_step::check_access": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
@@ -65,6 +67,7 @@
     "proof::memory_step::recovery_seals": "rust/crates/unit-store/src/memory_step.rs",
     "proof::memory_step::retired": "rust/crates/unit-store/src/memory_step.rs",
     "proof::laws::a_conflicting_birth_cannot_be_selected": "verification/verus/w21_c13_steps/laws.rs",
+    "proof::laws::a_retry_cannot_adopt_another_origin": "verification/verus/w21_c13_steps/laws.rs",
     "proof::laws::only_unfinished_declarations_can_resume": "verification/verus/w21_c13_steps/laws.rs",
     "proof::laws::later_observations_cannot_revive_expired_routes": "verification/verus/w21_c13_steps/laws.rs",
     "proof::laws::only_the_first_lookup_can_refresh": "verification/verus/w21_c13_steps/laws.rs",
@@ -78,6 +81,40 @@
     "proof::laws::restaging_keeps_the_certified_seal": "verification/verus/w21_c13_steps/laws.rs"
   },
   "controls": {
+    "w21_c13_genesis_awaited": {
+      "defect": "Retains the deployment pool for a completed declaration.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "find": "    match pending(created, pool) {",
+          "replace": "    match pending(false, pool) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "function": "awaited",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_genesis_matches_birth": {
+      "defect": "Adopts a loss successor as a genesis birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "find": "        && !birth.provisioned && !birth.forked && !birth.successor",
+          "replace": "        && !birth.provisioned && !birth.forked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "function": "matches_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w21_c13_genesis_same_database": {
       "defect": "Accepts a foreign database identifier.",
       "mutate": [

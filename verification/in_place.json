@@ -8532,10 +8532,12 @@
         "rtdb_cell::lifecycle::acts::restoration::restoration_step::records_custody": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
         "rtdb_cell::lifecycle::acts::restoration::restoration_step::refusal_recorded": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
         "rtdb_cell::lifecycle::acts::restoration::restoration_step::settle_hidden": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+        "rtdb_cell::lifecycle::desk::genesis::genesis_step::awaited": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
         "rtdb_cell::lifecycle::desk::genesis::genesis_step::check_access": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
         "rtdb_cell::lifecycle::desk::genesis::genesis_step::declaration": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
         "rtdb_cell::lifecycle::desk::genesis::genesis_step::exact_terms": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
         "rtdb_cell::lifecycle::desk::genesis::genesis_step::in_pool": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+        "rtdb_cell::lifecycle::desk::genesis::genesis_step::matches_birth": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
         "rtdb_cell::lifecycle::desk::genesis::genesis_step::pending": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
         "rtdb_cell::lifecycle::desk::genesis::genesis_step::required": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
         "rtdb_cell::lifecycle::desk::genesis::genesis_step::same_database": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
@@ -12065,6 +12067,12 @@
           "find": "    same && seat_can_lend(epoch, wanted, transient)\n",
           "replace": "    seat_can_lend(epoch, wanted, transient)\n"
         },
+        "w21_c13_genesis_awaited": {
+          "function": "rtdb_cell::lifecycle::desk::genesis::genesis_step::awaited",
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "find": "    match pending(created, pool) {",
+          "replace": "    match pending(false, pool) {"
+        },
         "w21_c13_genesis_check_access": {
           "function": "rtdb_cell::lifecycle::desk::genesis::genesis_step::check_access",
           "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
@@ -12088,6 +12096,12 @@
           "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
           "find": "    actual == requested\n",
           "replace": "    actual != requested\n"
+        },
+        "w21_c13_genesis_matches_birth": {
+          "function": "rtdb_cell::lifecycle::desk::genesis::genesis_step::matches_birth",
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
+          "find": "        && !birth.provisioned && !birth.forked && !birth.successor",
+          "replace": "        && !birth.provisioned && !birth.forked"
         },
         "w21_c13_genesis_pending": {
           "function": "rtdb_cell::lifecycle::desk::genesis::genesis_step::pending",

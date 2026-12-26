@@ -494,6 +494,12 @@ async fn genesis_finishes_a_lost_reply_and_never_recreates_a_disposed_name() {
     let birth = records.named(&cell, db).await.unwrap().unwrap().value;
     assert_eq!(GenesisDatabase::awaited_in(&records, &cell, db, &birth).await.unwrap(), Some(pool.clone()), "the timer leaves it to genesis");
     assert_eq!(GenesisDatabase::awaited_in(&records, &cell, Db(Uuid::from_u128(13)), &birth).await.unwrap(), None);
+    let mut successor = birth.clone();
+    successor.succeeds = Some(Db(Uuid::from_u128(11)));
+    assert_eq!(GenesisDatabase::awaited_in(&records, &cell, db, &successor).await.unwrap(), None);
+    let mut other_statement = birth.clone();
+    other_statement.statement = Some(rtdb_history::lineage::BirthStatement::new([0x5b; 32]).unwrap());
+    assert_eq!(GenesisDatabase::awaited_in(&records, &cell, db, &other_statement).await.unwrap(), None);
     records.bind_name(&cell, &pool, name.as_str(), db, rtdb_cell_records::records::RouteClaim::Claim).await.unwrap();
     desk.genesis_database(&database).await.unwrap();
     let birth = records.named(&cell, db).await.unwrap().unwrap().value;

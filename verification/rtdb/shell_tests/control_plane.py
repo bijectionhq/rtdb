@@ -1675,7 +1675,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a first claim that meets the birth of the same reservation is answered as its retry",
              'let own = (held && created_fresh && !continued)', ('let own = (created_fresh && !continued)',)),
             ("only an unfinished declaration of the same birth keeps an id for genesis",
-             'declared.filter(|record| !record.created)', ('declared',)),
+             'genesis_step::awaited(record.created, record.database.pool)', ('Some(record.database.pool)',)),
             ("a recovery barrier passes over a birth record without a route only when its head slot holds no database",
              'if self.unborn(db).await? { return Ok(None); }', ('if true { return Ok(None); }',)),
             ("a recovery barrier passes over a birth record without a route only when its head slot holds no database",

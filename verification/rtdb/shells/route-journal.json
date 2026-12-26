@@ -86,7 +86,7 @@
         "rust/crates/cell/src/lifecycle/desk/genesis.rs"
       ],
       "require": {
-        "only an unfinished declaration of the same birth keeps an id for genesis": "if !Self::matches_birth\\(&name, access, statement, birth\\) \\{\\s+return Ok\\(None\\);\\s+\\}\\s+let declared = Self::declared\\(records, cell, &name, db, access, statement\\)\\.await\\?;\\s+Ok\\(declared\\.filter\\(\\|record\\| !record\\.created\\)\\.map\\(\\|record\\| record\\.database\\.pool\\)\\)"
+        "only an unfinished declaration of the same birth keeps an id for genesis": "if !Self::matches_birth\\(&name, access, statement, birth\\) \\{\\s+return Ok\\(None\\);\\s+\\}\\s+let declared = Self::declared\\(records, cell, &name, db, access, statement\\)\\.await\\?;\\s+Ok\\(declared\\.and_then\\(\\|record\\| genesis_step::awaited\\(record\\.created, record\\.database\\.pool\\)\\)\\)"
       }
     },
     {

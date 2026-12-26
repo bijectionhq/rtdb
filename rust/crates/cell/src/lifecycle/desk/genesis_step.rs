@@ -6,6 +6,18 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct Birth {
+    pub same_name: bool,
+    pub data: bool,
+    pub standalone: bool,
+    pub same_access: bool,
+    pub same_statement: bool,
+    pub provisioned: bool,
+    pub forked: bool,
+    pub successor: bool,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn identifies(id: bool, name: bool) -> bool {
@@ -23,6 +35,31 @@ pub open spec fn selected<T>(exact: bool, record: T) -> Option<T> {
 pub open spec fn unfinished<T>(created: bool, database: T) -> Result<T, ()> {
     if !created { Ok(database) } else { Err(()) }
 }
+
+pub(crate) open spec fn genesis(birth: Birth) -> bool {
+    birth.data && birth.standalone && birth.same_name
+        && terms(birth.same_access, birth.same_statement)
+        && !(birth.provisioned || birth.forked || birth.successor)
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> genesis(birth),
+))]
+pub(crate) fn matches_birth(birth: Birth) -> bool {
+    birth.same_name && birth.data && birth.standalone
+        && exact_terms(birth.same_access, birth.same_statement)
+        && !birth.provisioned && !birth.forked && !birth.successor
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == selected(unfinished(created, pool) is Ok, pool),
+))]
+pub(crate) fn awaited<T>(created: bool, pool: T) -> Option<T> {
+    match pending(created, pool) {
+        Ok(target) => Some(target),
+        Err(()) => None,
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
