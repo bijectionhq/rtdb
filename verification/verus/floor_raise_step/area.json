@@ -13,7 +13,11 @@
     "proof::raise_step::unfinished": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
     "proof::laws::the_lowest_is_below_each": "verification/verus/floor_raise_step/laws.rs",
     "proof::laws::a_raise_never_passes_a_hold": "verification/verus/floor_raise_step/laws.rs",
-    "proof::laws::a_finished_raise_is_in_both_places": "verification/verus/floor_raise_step/laws.rs"
+    "proof::laws::a_finished_raise_is_in_both_places": "verification/verus/floor_raise_step/laws.rs",
+    "proof::raise_step::within_head": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "proof::raise_step::limits_raise": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "proof::raise_step::collection_owed": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "proof::laws::collection_respects_the_reported_clamp": "verification/verus/floor_raise_step/laws.rs"
   },
   "controls": {
     "a_higher_hold_wins": {
@@ -81,6 +85,62 @@
           "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
           "function": "unfinished",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "within_head_boundary": {
+      "defect": "A request beyond the head can slip through admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "    requested <= head\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "function": "within_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "limits_raise_boundary": {
+      "defect": "The clamp report includes a pin at the requested cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "    at < requested\n}",
+          "replace": "    at <= requested\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "function": "limits_raise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "collection_owed_boundary": {
+      "defect": "A raise still arms collection when the effective floor is already collected.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "    collected < end && collected < in_force\n}",
+          "replace": "    collected < end\n}"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "    out == (collected < (if end < in_force { end } else { in_force })),",
+          "replace": "    out == (collected < end),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/floor_raise_step/laws.rs",
+          "function": "collection_respects_the_reported_clamp",
+          "category": "assertion failed"
         }
       ]
     }

@@ -1,5 +1,5 @@
 // What a raise of the history floor keeps (`spec/history.allium` `RaiseFloor`, `rtdb_writer` `raise_floor`).
-use crate::raise_step::{clamps_further, lowest, raise_end, unfinished};
+use crate::raise_step::{clamps_further, collection_owed, limits_raise, lowest, raise_end, unfinished, within_head};
 use vstd::prelude::*;
 
 verus! {
@@ -29,6 +29,22 @@ pub fn a_raise_never_passes_a_hold(requested: u64, holds: &[u64]) {
     assert(end <= requested);
     assert forall|j: int| 0 <= j < holds.len() implies end <= holds[j] by {
         the_lowest_is_below_each(holds@, holds.len() as int, j);
+    }
+}
+
+/// Filtering out a nonbinding hold preserves the end, and no collection is owed
+/// once the collected prefix reaches the hold, the head, or the effective floor.
+pub fn collection_respects_the_reported_clamp(
+    requested: u64, head: u64, held: u64, collected: u64, in_force: u64,
+) {
+    if within_head(requested, head) {
+        let limits = limits_raise(held, requested);
+        let end = raise_end(requested, if limits { Some(held) } else { None });
+        let unfiltered = raise_end(requested, Some(held));
+        assert(end == unfiltered);
+        if collection_owed(collected, end, in_force) {
+            assert(collected < held && collected < head && collected < in_force);
+        }
     }
 }
 

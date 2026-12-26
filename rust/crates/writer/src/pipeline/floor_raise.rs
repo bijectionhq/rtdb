@@ -35,11 +35,11 @@ impl WriterCore {
         self.refresh().await?;
         let writer_epoch = self.authority()?;
         let head = self.require_prefix()?.transactions.head().clone();
-        if requested > head.cut().basis.position() {
+        if !raise_step::within_head(requested, head.cut().basis.position()) {
             return Err(Anomaly::from_code(crate::errors::FLOOR_PAST_HEAD, "A history floor is raised to a batch at or below the head")
                 .with_remedy(Remedy::CutPastHead { greatest: Some(head.cut().basis.position()) }));
         }
-        let clamp = self.floor_clamp(&head).await?.filter(|clamp| clamp.at < requested);
+        let clamp = self.floor_clamp(&head).await?.filter(|clamp| raise_step::limits_raise(clamp.at, requested));
         let pins = match clamp {
             Some(FloorClamp { holder: FloorHolder::Hold, at }) => self.pins_that_clamp(&head, at, requested).await?,
             _ => None,
@@ -70,7 +70,7 @@ impl WriterCore {
         let history = rtdb_log::restorable_floor::RetainedHistory::from_head(&observed.head).map_err(rtdb_log::log_error)?;
         let floor = history.in_force;
         self.end_passed_answers(floor.position).await?;
-        if history.collected_before < raised_to.min(floor.position) {
+        if raise_step::collection_owed(history.collected_before, raised_to, floor.position) {
             // The next root or the park reports the collection again.
             self.flush_read().arm_collect().await;
         }
@@ -192,7 +192,7 @@ impl WriterCore {
         let mut below = Vec::new();
         for (name, pin) in head.meta.live_pins(None) {
             let at = self.held_at(head, pin).await?;
-            if at < requested { below.push((at, name, pin)); }
+            if raise_step::limits_raise(at, requested) { below.push((at, name, pin)); }
         }
         if !below.iter().any(|(at, ..)| *at == clamp) { return Ok(None); }
         Ok(HoldingPins::of(below))

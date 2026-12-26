@@ -33,6 +33,26 @@ pub open spec fn lowest(holds: Seq<u64>, n: int) -> Option<u64>
 
 } // verus!
 
+/// A request past the head is refused even when a lower hold would clamp it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (requested <= head)))]
+pub(super) fn within_head(requested: u64, head: u64) -> bool {
+    requested <= head
+}
+
+/// Equal holds leave the requested cut reachable and are omitted from the clamp report.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (at < requested)))]
+pub(super) fn limits_raise(at: u64, requested: u64) -> bool {
+    at < requested
+}
+
+/// Collection stops at the smaller of the clamped raise and the floor in force.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (collected < (if end < in_force { end } else { in_force })),
+))]
+pub(super) fn collection_owed(collected: u64, end: u64, in_force: u64) -> bool {
+    collected < end && collected < in_force
+}
+
 /// Whether a hold at `at` clamps a raise further than the `clamp` found so far. The first of equal holds stays.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (clamp is None || at < clamp->0)))]
 pub(super) fn clamps_further(clamp: Option<u64>, at: u64) -> bool {
@@ -73,6 +93,9 @@ pub(super) fn unfinished(end: u64, in_force: u64, root: Option<u64>) -> bool {
 
 #[test]
 fn a_raise_stops_at_the_lowest_hold_and_is_recorded_once() {
+    assert!(within_head(7, 7) && !within_head(8, 7));
+    assert!(!limits_raise(7, 7) && limits_raise(6, 7));
+    assert!(collection_owed(5, 6, 7) && !collection_owed(6, 6, 7) && !collection_owed(6, 7, 6));
     assert!(clamps_further(None, 9) && clamps_further(Some(9), 8) && !clamps_further(Some(9), 9));
     assert_eq!([None, Some(4), Some(7), Some(9)].map(|clamp| raise_end(7, clamp)), [7, 4, 7, 7]);
     assert!(needs_record(7, 6, None) && needs_record(7, 6, Some(6)));
