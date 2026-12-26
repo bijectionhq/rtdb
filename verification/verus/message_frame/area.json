@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/columnar/src/ipc.rs",
     "rust/crates/columnar/src/ipc/framing.rs",
+    "rust/crates/columnar/src/ipc/message_place.rs",
     "rust/crates/format/src/ipc/canonical.rs",
     "rust/crates/format/src/ipc/write.rs"
   ],

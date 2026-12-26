@@ -13052,6 +13052,7 @@
         "rtdb_columnar::ipc::message_frame::MessageFrame::padding": "rust/crates/columnar/src/ipc/message_frame.rs",
         "rtdb_columnar::ipc::message_frame::MessageFrame::whole": "rust/crates/columnar/src/ipc/message_frame.rs",
         "rtdb_columnar::ipc::message_frame::placed_buffer": "rust/crates/columnar/src/ipc/message_frame.rs",
+        "rtdb_columnar::ipc::message_place::MessagePrefix::aligned_prefix": "rust/crates/columnar/src/ipc/message_place.rs",
         "rtdb_columnar::ipc::message_place::MessagePrefix::bytes": "rust/crates/columnar/src/ipc/message_place.rs",
         "rtdb_columnar::ipc::message_place::MessagePrefix::has_continuation": "rust/crates/columnar/src/ipc/message_place.rs",
         "rtdb_columnar::ipc::message_place::MessagePrefix::new": "rust/crates/columnar/src/ipc/message_place.rs",
@@ -13467,6 +13468,12 @@
           "file": "rust/crates/columnar/src/charge_step.rs",
           "find": "count.checked_mul(slot_size)",
           "replace": "vectors.checked_mul(slot_size)"
+        },
+        "padding_is_not_written": {
+          "function": "rtdb_columnar::ipc::message_place::MessagePrefix::aligned_prefix",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "frame.metadata_length()), frame.padding()))",
+          "replace": "frame.metadata_length()), 0))"
         },
         "vector_family_count": {
           "function": "rtdb_columnar::hash::family::Family::count",

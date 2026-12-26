@@ -6510,6 +6510,8 @@ rust/crates/columnar/src/ipc.rs	text_bound	shell	ipc_step::text_bound or the one
 rust/crates/columnar/src/ipc.rs	type_metrics	shell	walks the parts of a type; ipc_step::is_too_deep ends it and ipc_step::together adds them
 rust/crates/columnar/src/ipc.rs	with_part	shell	ipc_step::together or the one error
 rust/crates/columnar/src/ipc.rs	zeroed_blocks	shell	allocates and zeroes the blocks that its caller counted
+rust/crates/columnar/src/ipc/framing.rs	padded	shell	maps aligned_prefix refusal to an invalid-input I/O error
+rust/crates/columnar/src/ipc/framing.rs	read_message_prefix	shell	reads the extent selected by prefix_extent and delegates decoding to MessagePrefix::take
 rust/crates/columnar/src/join_positions.rs	end_row	shell	delegates run length and insertion to ProbeRows and reservation to grow
 rust/crates/columnar/src/join_positions.rs	grow	shell	Reserves the temporary and retained amounts computed by join_growth and hands the old buffer lease to the caller
 rust/crates/columnar/src/join_positions.rs	next	shell	advances the span cursor by the count and run returned by ProbeRows::span

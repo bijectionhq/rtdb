@@ -1179,6 +1179,7 @@ rust/crates/columnar/src/ipc/ipc_step.rs	w17_c10_steps	verus	keep	r-w1-core	W17-
 rust/crates/columnar/src/ipc/message_frame.rs	arrow_allocation	verus	keep	r-w1-core	What is reserved for an Arrow message covers what its lengths make the decoder allocate (arrow_allocation)	design	active
 rust/crates/columnar/src/ipc/message_frame.rs	message_frame	verus	keep	r-w1-core	Arrow message on the wire (no Lean rule): the prefix states the metadata with its zeros or is refused, and no buffer of a body reaches into the next one (message_frame)	design	active
 rust/crates/columnar/src/ipc/message_frame.rs	message_place	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
+rust/crates/columnar/src/ipc/message_place.rs	message_frame	verus	keep	r-w1-core	Arrow message on the wire (no Lean rule): the prefix states the metadata with its zeros or is refused, and no buffer of a body reaches into the next one (message_frame)	design	active
 rust/crates/columnar/src/ipc/message_place.rs	message_place	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
 rust/crates/columnar/src/join_growth.rs	probe_rows	verus	keep	r-w4-query	Join row limits, capacity growth and peak reservation charges	design	active
 rust/crates/columnar/src/join_positions.rs	probe_rows	verus	keep	r-w4-query	Probe rows behind a join output: each output row reads the probe row that wrote it (probe_rows)	design	active

@@ -16,6 +16,7 @@
     "proof::message_place::signed": "rust/crates/columnar/src/ipc/message_place.rs",
     "proof::message_place::prefix_extent": "rust/crates/columnar/src/ipc/message_place.rs",
     "proof::message_place::MessagePrefix::new": "rust/crates/columnar/src/ipc/message_place.rs",
+    "proof::message_place::MessagePrefix::aligned_prefix": "rust/crates/columnar/src/ipc/message_place.rs",
     "proof::message_place::MessagePrefix::take": "rust/crates/columnar/src/ipc/message_place.rs",
     "proof::message_place::MessagePrefix::bytes": "rust/crates/columnar/src/ipc/message_place.rs",
     "proof::message_place::MessagePrefix::has_continuation": "rust/crates/columnar/src/ipc/message_place.rs",
@@ -37,6 +38,23 @@
     "proof::message_place::may_decode_to": "rust/crates/columnar/src/ipc/message_place.rs"
   },
   "controls": {
+    "padding_is_not_written": {
+      "defect": "The writer skips the zeros included in the stated metadata length.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "frame.metadata_length()), frame.padding()))",
+          "replace": "frame.metadata_length()), 0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "function": "aligned_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_negative_length_is_written_as_none": {
       "defect": "A negative length is stated as zero.",
       "mutate": [

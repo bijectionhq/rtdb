@@ -124,6 +124,30 @@ pub fn prefix_extent(first: [u8; 4]) -> usize {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl MessagePrefix {
+    /// The length on the wire counts the padding but excludes the prefix itself.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires alignment > 0,
+        ensures ({
+            let width = prefix_of(continuation);
+            let end = next_multiple_of(width + metadata, alignment as int);
+            match out {
+                Some((prefix, pad)) => prefix.well()
+                    && prefix.parts() == (continuation, metadata + pad)
+                    && width + metadata + pad == end
+                    && pad < alignment,
+                None => end > usize::MAX || end - width > i32::MAX,
+            }
+        }),
+    ))]
+    pub(super) fn aligned_prefix(metadata: usize, continuation: bool, alignment: usize) -> Option<(Self, usize)> {
+        #[cfg(verus_keep_ghost)]
+        proof! { least_multiple(prefix_of(continuation) + metadata, alignment as int); }
+        match MessageFrame::of(metadata, continuation, alignment) {
+            Some(frame) => Some((Self::new(continuation, frame.metadata_length()), frame.padding())),
+            None => None,
+        }
+    }
+
     /// The prefix of metadata whose length already counts its zeros.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.well(), out.parts() == (continuation, metadata_length as int),

@@ -2,7 +2,7 @@
 
 use std::io::{self, Read};
 
-use super::{message_frame::MessageFrame, message_place::prefix_extent};
+use super::message_place::prefix_extent;
 
 pub use super::message_place::MessagePrefix;
 
@@ -11,10 +11,10 @@ pub const END_OF_STREAM: [u8; 8] = [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0];
 
 impl MessagePrefix {
     /// The prefix plus metadata must end at the selected alignment.
+    /// The alignment must be nonzero.
     pub fn padded(metadata_length: usize, continuation: bool, alignment: usize) -> io::Result<(Self, usize)> {
-        let frame = MessageFrame::of(metadata_length, continuation, alignment)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Arrow IPC metadata framing exceeds its wire length"))?;
-        Ok((Self::new(continuation, frame.metadata_length()), frame.padding()))
+        Self::aligned_prefix(metadata_length, continuation, alignment)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Arrow IPC metadata framing exceeds its wire length"))
     }
 }
 
@@ -48,6 +48,8 @@ mod tests {
             assert!(read_message_prefix(&mut &encoded[..encoded.len() - 1]).is_err());
         }
         assert!(MessagePrefix::padded(i32::MAX as usize, true, 64).is_err());
+        assert_eq!(MessagePrefix::padded(4, false, 8).unwrap().1, 0);
+        assert_eq!(MessagePrefix::padded(4, true, 8).unwrap().1, 4);
         assert_eq!(MessagePrefix::new(true, 0).bytes(), END_OF_STREAM);
     }
 }
