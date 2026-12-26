@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/fold-core/src/temporal/basis.rs"],
+      "require": {
+        "the selector preserves inclusive and exclusive ends": "let \\(lo, hi\\) = match self \\{\\s*Self::Default => return Interval::at\\(default\\),\\s*Self::All => return Ok\\(Interval::ALL\\),\\s*Self::At\\(at\\) => return Interval::at\\(at\\),\\s*Self::FromTo \\{ from, to \\} => basis_step::from_to\\(from\\.0, to\\.0\\),\\s*Self::Between \\{ from, to \\} => basis_step::between\\(from\\.0, to\\.0\\),\\s*\\};\\s*Interval::from_micros\\(lo, hi\\)",
+        "only the system window is capped at the cut successor": "let valid_time = valid\\.interval\\(clock\\)\\?;\\s*let system = system\\.interval\\(cut\\)\\?;\\s*let cutoff = cut\\.next\\(\\)\\?;\\s*let \\(lo, hi\\) = basis_step::cap_system\\(cut\\.0, cutoff\\.0, system\\.lower\\(\\)\\.0, system\\.upper\\(\\)\\.0\\);\\s*let system_time = Interval::from_micros\\(lo, hi\\)\\?;\\s*Ok\\(TemporalBounds \\{\\s*valid_time,\\s*system_time,\\s*\\}\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/query-scan/src/scan_parts.rs"
       ],

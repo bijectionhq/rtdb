@@ -24,7 +24,8 @@
     "proof::bound_step::within": "rust/crates/fold-core/src/erasure/bound_step.rs",
     "proof::bound_step::fits": "rust/crates/fold-core/src/erasure/bound_step.rs",
     "proof::bound_step::admits_regime": "rust/crates/fold-core/src/erasure/bound_step.rs",
-    "proof::laws::an_erase_is_collected_after_the_last_work_that_misses_it": "verification/verus/bound_fit/laws.rs"
+    "proof::laws::an_erase_is_collected_after_the_last_work_that_misses_it": "verification/verus/bound_fit/laws.rs",
+    "proof::laws::delivery_has_strictly_more_than_the_margin": "verification/verus/bound_fit/laws.rs"
   },
   "controls": {
     "a_late_erase_forgets_the_window_budget": {
@@ -329,6 +330,40 @@
         {
           "file": "verification/verus/bound_fit/laws.rs",
           "function": "an_erase_is_collected_after_the_last_work_that_misses_it",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_witness_at_the_delivery_cutoff_is_admitted": {
+      "defect": "A witness exactly at the cutoff is taken to leave strictly more than the margin.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_fit/laws.rs",
+          "find": "cutoff matches Some(at) && upper.0 < at.0",
+          "replace": "cutoff matches Some(at) && upper.0 <= at.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_fit/laws.rs",
+          "function": "delivery_has_strictly_more_than_the_margin",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_delivery_margin_that_overflows_is_ignored": {
+      "defect": "An unrepresentable delivery margin falls back to zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_fit/laws.rs",
+          "find": "deadline.before_or_never(bounded_micros(margin))",
+          "replace": "deadline.before_or_never(crate::bound_step::recorded_budget(margin))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_fit/laws.rs",
+          "function": "delivery_has_strictly_more_than_the_margin",
           "category": "assertion failed"
         }
       ]

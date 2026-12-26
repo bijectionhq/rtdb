@@ -3529,6 +3529,15 @@ class HistoryShellTests(ShellCase):
     def test_inflight_deadline_controls(self):
         shell = "predicate-erasure"
         self.check_rejected_replacements(
+            shell, "the in-flight deadline arms by the one rule and an unarmed window is empty, never held open (G3)",
+            "bound_step::inflight_cutoff(t_e, lapse::arm(t_e, self.0))",
+            ("bound_step::inflight_cutoff(Timestamp::MAX, lapse::arm(t_e, self.0))",),
+        )
+        self.check_rejected_replacements(
+            shell, "a failed arming closes the window at admission",
+            "None => admission,", ("None => Timestamp::MAX,",),
+        )
+        self.check_rejected_replacements(
             shell, "restore binds the erase section to the recorded head",
             "HeadCut::anchored(cut, witness.bytes(), section.bytes(), erase_section.bytes())",
             ("HeadCut::anchored(cut, witness.bytes(), section.bytes(), &[])",
@@ -3542,6 +3551,15 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(
             shell, "the fresh upper bound must precede the cutoff less the margin",
             "lapse::before(cutoff, witnessed_upper)", ("witnessed_upper <= cutoff",),
+        )
+        self.check_rejected_replacements(
+            shell, "the fresh upper bound must precede the cutoff less the margin",
+            "cutoff.is_some_and(|cutoff| lapse::before(cutoff, witnessed_upper))",
+            ("cutoff.is_none_or(|cutoff| lapse::before(cutoff, witnessed_upper))",),
+        )
+        self.check_rejected_replacements(
+            shell, "the default in-flight bound is the declared deployment default",
+            "fn default() -> Self { Self::DEFAULT }", ("fn default() -> Self { Self(Self::MAX) }",),
         )
         self.check_rejected_replacements(
             shell, "closed and straddling spans refuse delivery", "self.open.told_above(position)",

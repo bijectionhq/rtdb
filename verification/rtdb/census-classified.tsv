@@ -10041,17 +10041,21 @@ rust/crates/fold-core/src/erasure/policy.rs	acknowledge_by	shell	passes the reco
 rust/crates/fold-core/src/erasure/policy.rs	collected_in_window	shell	passes the collection key and the window end armed by lapse::arm to bound_step::collects
 rust/crates/fold-core/src/erasure/policy.rs	collection_deadline	shell	passes the two durations in whole microseconds to bound_step::collection_key
 rust/crates/fold-core/src/erasure/policy.rs	deadline	shell	passes the admission and lapse::arm result to bound_step::inflight_cutoff
+rust/crates/fold-core/src/erasure/policy.rs	default	shell	forwards the declared EraseInflight::DEFAULT value
 rust/crates/fold-core/src/erasure/policy.rs	is_offered	shell	converts durations to nanoseconds for bound_step::within
 rust/crates/fold-core/src/erasure/policy.rs	micros	shell	passes whole microseconds to bound_step::bounded_micros
 rust/crates/fold-core/src/erasure/policy.rs	new	shell	bound_step::within and fits decide in-flight admission, policy construction copies deployment constants
 rust/crates/fold-core/src/erasure/policy.rs	recorded	shell	maps is_offered to the recorded-bound refusal or the duration wrapper
 rust/crates/fold-core/src/erasure/policy.rs	recorded_micros	shell	passes whole microseconds to bound_step::recorded_budget
 rust/crates/fold-core/src/erasure/policy.rs	require_acknowledged	shell	maps lapse::before_reserve to the acknowledgement result
+rust/crates/fold-core/src/erasure/policy.rs	require_within	shell	maps a representable delivery cutoff and lapse::before on the keeper upper witness to success, otherwise ERASED_SINCE_BASIS
 rust/crates/fold-core/src/erasure/policy.rs	rewrite_deadline	shell	passes the rewrite budget in whole microseconds to bound_step::plan_before
 rust/crates/fold-core/src/erasure/policy.rs	with_bounds	shell	bound_step::admits_regime decides acceptance before the policy is constructed
 rust/crates/fold-core/src/temporal/basis.rs	at_genesis	shell	maps event_step::genesis to a basis at the minimum cap or a typed refusal
 rust/crates/fold-core/src/temporal/basis.rs	from_floor	shell	basis_step::from_floor decides
+rust/crates/fold-core/src/temporal/basis.rs	interval	shell	maps selector variants to the Interval constructors and the from_to or between endpoint rules
 rust/crates/fold-core/src/temporal/basis.rs	new	shell	maps basis_step::addresses to an applied horizon or a typed refusal
+rust/crates/fold-core/src/temporal/basis.rs	window	shell	resolves the two selector defaults and passes the checked cut successor to basis_step::cap_system
 rust/crates/fold-core/src/temporal/mod.rs	admit	shell	settles pending cells before admitting the next interval
 rust/crates/fold-core/src/temporal/mod.rs	calculate	shell	materializes a visited polygon
 rust/crates/fold-core/src/temporal/mod.rs	ceiling_size	shell	constructs the allocation overflow error

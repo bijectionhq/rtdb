@@ -61,4 +61,11 @@ fn a_longer_bound_is_counted_for_no_less(short: u128, long: u128)
     assert(first <= second);
 }
 
+/// BOUND-FIT-6: an upper witness before the computed cutoff leaves the full margin.
+/// A margin outside the timestamp range leaves no admissible witness.
+fn delivery_has_strictly_more_than_the_margin(deadline: Timestamp, margin: u128, upper: Timestamp) {
+    let cutoff = deadline.before_or_never(bounded_micros(margin));
+    assert((cutoff matches Some(at) && upper.0 < at.0) <==> upper.0 as int + (margin as int) < deadline.0);
+}
+
 }

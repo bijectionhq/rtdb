@@ -6,6 +6,14 @@ from shell_tests.base import ShellCase
 class ReadShellTests(ShellCase):
     def test_temporal_scan_consumes_the_captured_admission(self):
         for law, original, replacement in (
+            ("the selector preserves inclusive and exclusive ends",
+             "basis_step::between(from.0, to.0)", "basis_step::from_to(from.0, to.0)"),
+            ("the selector preserves inclusive and exclusive ends",
+             "basis_step::from_to(from.0, to.0)", "basis_step::between(from.0, to.0)"),
+            ("only the system window is capped at the cut successor",
+             "valid.interval(clock)?", "valid.interval(cut)?"),
+            ("only the system window is capped at the cut successor",
+             "basis_step::cap_system(cut.0, cutoff.0,", "basis_step::cap_system(cut.0, cut.0,"),
             ("point and range resolvers use the same policy basis",
              "point_resolver(bounds, self.read.scan.clamp_valid_time, admitted)",
              "point_resolver(bounds, self.read.scan.clamp_valid_time, None)"),

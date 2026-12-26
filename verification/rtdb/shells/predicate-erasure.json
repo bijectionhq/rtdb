@@ -5,7 +5,8 @@
         "rust/crates/fold-core/src/erasure/policy.rs"
       ],
       "require": {
-        "the fresh upper bound must precede the cutoff less the margin": "let cutoff = deadline\\.before_or_never\\(micros\\(EraseInflight::DELIVERY_MARGIN\\)\\);\\s*if cutoff\\.is_some_and\\(\\|cutoff\\| lapse::before\\(cutoff, witnessed_upper\\)\\) \\{ return Ok\\(\\(\\)\\); \\}"
+        "the fresh upper bound must precede the cutoff less the margin": "fn micros\\(duration: Duration\\) -> u64 \\{ bound_step::bounded_micros\\(duration\\.as_micros\\(\\)\\) \\}[\\s\\S]*?fn require_within\\(deadline: Timestamp, witnessed_upper: WitnessedUpper\\) -> Result<\\(\\)> \\{\\s*let cutoff = deadline\\.before_or_never\\(micros\\(EraseInflight::DELIVERY_MARGIN\\)\\);\\s*if cutoff\\.is_some_and\\(\\|cutoff\\| lapse::before\\(cutoff, witnessed_upper\\)\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*Err\\(Anomaly::from_code\\(crate::errors::ERASED_SINCE_BASIS,",
+        "the default in-flight bound is the declared deployment default": "impl Default for EraseInflight \\{\\s*fn default\\(\\) -> Self \\{ Self::DEFAULT \\}\\s*\\}"
       }
     },
     {
@@ -65,7 +66,13 @@
         "configured and recorded durations must lie in the valid interval": "bound_step::within\\(inflight\\.as_nanos\\(\\),\\s*Self::MIN\\.as_nanos\\(\\),\\s*Self::MAX\\.as_nanos\\(\\)\\)[\\s\\S]*?pub fn new\\([^{]*\\{\\s*if !Self::is_offered\\(inflight\\) \\{[\\s\\S]*?pub fn recorded\\([^{]*\\{\\s*if !Self::is_offered\\(inflight\\) \\{",
         "the configured in-flight interval is one minute through one day": "pub\\s+const\\s+MIN:\\s+Duration\\s+=\\s+Duration::from_secs\\(60\\);\\s+pub\\s+const\\s+MAX:\\s+Duration\\s+=\\s+Duration::from_secs\\(24\\s+\\*\\s+60\\s+\\*\\s+60\\);",
         "the configured rewrite bound is twenty-eight days": "pub\\s+const\\s+ERASE_REWRITE_BOUND:\\s+Duration\\s+=\\s+Duration::from_secs\\(28\\s+\\*\\s+24\\s+\\*\\s+60\\s+\\*\\s+60\\);",
-        "the in-flight deadline arms by the one rule and an unarmed window is empty, never held open (G3)": "pub fn deadline\\(self, t_e: Timestamp\\) -> Timestamp \\{\\s*lapse::arm\\(t_e, self\\.0\\)\\.unwrap_or\\(t_e\\)\\s*\\}"
+        "the in-flight deadline arms by the one rule and an unarmed window is empty, never held open (G3)": "pub fn deadline\\(self, t_e: Timestamp\\) -> Timestamp \\{\\s*bound_step::inflight_cutoff\\(t_e, lapse::arm\\(t_e, self\\.0\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-core/src/erasure/bound_step.rs"],
+      "require": {
+        "a failed arming closes the window at admission": "fn inflight_cutoff\\(admission: Timestamp, armed: Option<Timestamp>\\) -> Timestamp \\{\\s*match armed \\{\\s*Some\\(end\\) => end,\\s*None => admission,\\s*\\}\\s*\\}"
       }
     },
     {
