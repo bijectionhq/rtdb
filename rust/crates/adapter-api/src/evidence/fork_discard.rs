@@ -48,7 +48,19 @@ impl ForkRequest {
         }
         Ok(ForkEnd::Lost { successor, surviving_prefix: target.surviving_prefix })
     }
+}
 
+impl From<&ForkRequest> for ForkReservationQuery {
+    fn from(order: &ForkRequest) -> Self {
+        Self {
+            child_database_id: order.child_database_id.clone(),
+            parent_cut: order.parent_cut.clone(),
+            feed_key: order.feed_key.clone(),
+        }
+    }
+}
+
+impl ForkReservationQuery {
     /// The directory read that recovers this fork's preparation pool. The
     /// order, including its original key and evidence, stays with the caller.
     pub fn reservation_route(&self) -> Result<RouteRequest> {
@@ -200,21 +212,22 @@ mod tests {
             feed_key: Bytes::from_static(b"fork"),
             ..Default::default()
         };
-        let request = fork.reservation_route().unwrap();
+        let query = ForkReservationQuery::from(&fork);
+        let request = query.reservation_route().unwrap();
         let reply = RouteReply {
             database_id: request.database_id,
             outcome: Some(Outcome::ForkReservation(crate::cell::v1::ForkReservationRoute {
                 query: request.fork_reservation, pool: "original".to_owned(),
             })),
         };
-        assert_eq!(fork.reservation_pool(reply.clone()).unwrap().unwrap(), "original");
-        let mut other = fork.clone();
+        assert_eq!(query.reservation_pool(reply.clone()).unwrap().unwrap(), "original");
+        let mut other = query.clone();
         other.parent_cut.as_mut().unwrap().time_micros = Some(10);
         assert!(other.reservation_pool(reply.clone()).is_err());
-        other = fork.clone();
+        other = query.clone();
         other.child_database_id = Bytes::from_static(&[8; 16]);
         assert!(other.reservation_pool(reply.clone()).is_err());
-        other = fork;
+        other = query;
         other.feed_key = Bytes::from_static(b"another");
         assert!(other.reservation_pool(reply).is_err());
     }
@@ -222,7 +235,7 @@ mod tests {
     #[test]
     fn a_parent_lookup_requires_a_named_generation_and_binds_the_refusal_to_its_database() {
         let database_id = Bytes::from_static(&[1; 16]);
-        let mut fork = ForkRequest::default();
+        let mut fork = ForkReservationQuery::default();
         assert!(fork.reservation_route().is_err());
         fork.parent_cut = Some(crate::data::v1::Cut { database_id: database_id.clone(), ..Default::default() });
         let parent = |pool: &str, route_generation| RouteReply {
