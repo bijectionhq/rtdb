@@ -54,6 +54,7 @@
     "rust/crates/tx/src/transact.rs",
     "rust/crates/tx/src/transact/decide.rs",
     "rust/crates/tx/src/model/receipt.rs",
+    "rust/crates/reclaim-ledger/src/receipt_seals.rs",
     "rust/crates/reclaim-ledger/src/seal_archive.rs",
     "rust/crates/value/src/retry_identity.rs"
   ],
@@ -141,6 +142,9 @@
     "proof::width::rank_bound": "verification/verus/restore_spans/width.rs",
     "proof::width::faithful": "verification/verus/restore_spans/width.rs",
     "proof::width::lower_bound": "verification/verus/restore_spans/width.rs",
+    "proof::restore_address::at_position": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+    "proof::restore_address::at_version": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+    "proof::opening::indexed": "verification/rtdb/dependencies/receipt_lifetime/opening.rs",
     "proof::opening::prefix": "verification/rtdb/dependencies/receipt_lifetime/opening.rs",
     "proof::opening::reopen": "verification/rtdb/dependencies/receipt_lifetime/opening.rs",
     "proof::opening::round_trip": "verification/rtdb/dependencies/receipt_lifetime/opening.rs",
@@ -320,6 +324,74 @@
     "proof::deadline::before_reserve": "rust/crates/value/src/lapse/deadline.rs"
   },
   "controls": {
+    "opening_of_another_database": {
+      "defect": "The requested position admits the signed opening of a different database.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+          "find": "same_database && fields.marker_position.0 == at.0",
+          "replace": "fields.marker_position.0 == at.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+          "function": "at_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opening_addressed_by_version": {
+      "defect": "The signed logical version serves as the physical slot of a different opening.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+          "find": "fields.marker_position.0 == at.0",
+          "replace": "fields.marker_version.0 == at.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+          "function": "at_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_cap_as_marker_version": {
+      "defect": "The cap answers a request for the marker version.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+          "find": "fields.marker_version.0 == version.0",
+          "replace": "fields.cap_position.0 == version.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+          "function": "at_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pointer_never_rechecks_signed_version": {
+      "defect": "A pointer to a different restore answers the requested version.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/opening.rs",
+          "find": "    if !crate::restore_address::at_version(version, &fields) { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/opening.rs",
+          "function": "indexed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "both_masks_are_the_earlier_one": {
       "defect": "The answer under the later mask is read under the earlier one.",
       "mutate": [

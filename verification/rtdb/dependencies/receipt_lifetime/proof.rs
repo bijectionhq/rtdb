@@ -131,6 +131,13 @@ mod marker_bytes;
 #[path = "../../../../rust/crates/history/src/frame_header/restored.rs"]
 mod restored;
 
+pub mod frame_header {
+    pub use crate::restored::RestoredControlFields;
+}
+
+#[path = "../../../../rust/crates/reclaim-ledger/src/receipt_seals/address.rs"]
+mod restore_address;
+
 #[path = "../../../../verification/verus/restore_spans/width.rs"]
 mod width;
 mod opening;

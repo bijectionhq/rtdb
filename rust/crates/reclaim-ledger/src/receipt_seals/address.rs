@@ -1,0 +1,47 @@
+//! A restore opening binds a database and physical slot before it can answer a logical version.
+
+#![allow(unexpected_cfgs)]
+
+use logkeeper_contract::Lsn;
+use rtdb_history::frame_header::RestoredControlFields;
+use rtdb_value::coord::Version;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (same_database && fields.marker_position == at),
+))]
+pub(super) fn at_position(same_database: bool, at: Lsn, fields: &RestoredControlFields) -> bool {
+    same_database && fields.marker_position.0 == at.0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> fields.marker_version == version,
+))]
+pub(super) fn at_version(version: Version, fields: &RestoredControlFields) -> bool {
+    fields.marker_version.0 == version.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signed_slot_version_and_database_are_independent_requirements() {
+        let fields = RestoredControlFields {
+            marker_position: Lsn(27),
+            marker_version: Version(11),
+            cap_position: Version(4),
+            cap_time_micros: Some(50),
+            previous_marker: Some(Version(7)),
+            restore_time_micros: Some(75),
+        };
+        assert!(at_position(true, Lsn(27), &fields));
+        assert!(!at_position(false, Lsn(27), &fields));
+        assert!(!at_position(true, Lsn(11), &fields));
+        assert!(at_version(Version(11), &fields));
+        assert!(!at_version(Version(27), &fields));
+        assert!(!at_version(Version(7), &fields));
+        assert!(!at_version(Version(4), &fields));
+    }
+}

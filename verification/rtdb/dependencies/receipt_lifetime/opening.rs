@@ -42,6 +42,20 @@ fn reopen(raw: &[u8]) -> (out: Option<(Fields, Option<u64>)>)
     }
 }
 
+/// Read a retained opening through the version pointer.
+/// Authentication and database identity are supplied by the seal reader.
+fn indexed(raw: &[u8], same_database: bool, at: Lsn, version: Version) -> (out: Option<Fields>)
+    ensures
+        out is Some <==> (Fields::parse(raw@) matches Some(f) && same_database
+            && f.marker_position == at && f.marker_version == version),
+        out matches Some(f) ==> Fields::parse(raw@) == Some(f) && raw@ == f.image(),
+{
+    let (fields, _) = reopen(raw)?;
+    if !crate::restore_address::at_position(same_database, at, &fields) { return None; }
+    if !crate::restore_address::at_version(version, &fields) { return None; }
+    Some(fields)
+}
+
 fn round_trip(fields: Fields) -> (out: Option<usize>)
     ensures
         out is Some <==> fields.admitted(),

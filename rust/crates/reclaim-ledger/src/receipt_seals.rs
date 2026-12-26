@@ -10,6 +10,8 @@ use rtdb_history::frame_facts::FrameFacts;
 use rtdb_value::{codec::{image, read_image}, coord::Version, error::Result, format_tag};
 use uuid::Uuid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod address;
 mod stored;
 
 const RESTORE_VERSION: &[u8] = format_tag::named(b"rtdb/restore-version/v1\0");
@@ -55,7 +57,7 @@ pub async fn restore_marker(
     let stored::RestorePointer { at } = read_image(pointer).map_err(|_| rtdb_log::seal_pack::malformed())?;
     let at = Lsn(at);
     let restore = restore_opening(store, domain, db, at, facts, Replication::Standard).await?.ok_or_else(rtdb_log::seal_pack::malformed)?;
-    if restore.marker_version() != version { return Err(rtdb_log::seal_pack::malformed()); }
+    if !address::at_version(version, &restore.opening.fields) { return Err(rtdb_log::seal_pack::malformed()); }
     Ok(Some(restore))
 }
 
@@ -67,7 +69,7 @@ pub async fn restore_opening(
     let database = rtdb_log::log_address::database(db);
     let Some(bytes) = read(store, &restore_opening_key(domain, database, at)?).await? else { return Ok(None); };
     let restore = SealedRestore::decode_with_replication(&bytes, facts, replication)?;
-    if !restore.sealed.genesis.db.same_database(db) || restore.marker_position() != at {
+    if !address::at_position(restore.sealed.genesis.db.same_database(db), at, &restore.opening.fields) {
         return Err(rtdb_log::seal_pack::malformed());
     }
     Ok(Some(restore))

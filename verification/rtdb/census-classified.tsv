@@ -23020,6 +23020,8 @@ rust/crates/reclaim-ledger/src/receipt_seals.rs	read	shell	reads one object; a m
 rust/crates/reclaim-ledger/src/receipt_seals.rs	record_restore	shell	keeps the receipt under its key
 rust/crates/reclaim-ledger/src/receipt_seals.rs	restore	shell	reads the receipt under its key
 rust/crates/reclaim-ledger/src/receipt_seals.rs	restore_key	shell	formats the retry digest under the scoped restores directory
+rust/crates/reclaim-ledger/src/receipt_seals.rs	restore_marker	shell	reads and decodes the version pointer, requires its opening to exist, and translates at_version refusal to malformed
+rust/crates/reclaim-ledger/src/receipt_seals.rs	restore_opening	shell	decodes one signed opening with the requested replication and translates at_position refusal to malformed
 rust/crates/reclaim-ledger/src/receipt_seals.rs	restore_opening_key	shell	formats the log position under the scoped restore openings directory
 rust/crates/reclaim-ledger/src/receipt_seals.rs	restore_version_key	shell	formats the version under the scoped restore versions directory
 rust/crates/reclaim-ledger/src/recovery.rs	bucket_name	shell	forwards the bucket name from RecoveryHistory unchanged

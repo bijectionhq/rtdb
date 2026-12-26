@@ -61342,6 +61342,8 @@
         "rtdb_reclaim_ledger::held_answers::ended::may_hold": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
         "rtdb_reclaim_ledger::held_answers::ended::read_size": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
         "rtdb_reclaim_ledger::held_answers::ended::redeem": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+        "rtdb_reclaim_ledger::receipt_seals::address::at_position": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+        "rtdb_reclaim_ledger::receipt_seals::address::at_version": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootCheckpoint::open": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootHistory::checkpoint": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootHistory::projection": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
@@ -61641,6 +61643,24 @@
           "file": "rust/crates/reclaim-ledger/src/collection/release.rs",
           "find": "(Owed, MemberEvidence::Answered) => Released,",
           "replace": "(Owed, MemberEvidence::Answered) => Owed,"
+        },
+        "restore_opening_ignores_database": {
+          "function": "rtdb_reclaim_ledger::receipt_seals::address::at_position",
+          "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+          "find": "same_database && fields.marker_position.0 == at.0",
+          "replace": "fields.marker_position.0 == at.0"
+        },
+        "restore_opening_uses_logical_slot": {
+          "function": "rtdb_reclaim_ledger::receipt_seals::address::at_position",
+          "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+          "find": "fields.marker_position.0 == at.0",
+          "replace": "fields.marker_version.0 == at.0"
+        },
+        "restore_version_uses_log_position": {
+          "function": "rtdb_reclaim_ledger::receipt_seals::address::at_version",
+          "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+          "find": "fields.marker_version.0 == version.0",
+          "replace": "fields.marker_position.0 == version.0"
         },
         "retirement_prepared_drops_shared": {
           "function": "rtdb_reclaim_ledger::collection::retirement::SegmentRetirementState::prepared",
