@@ -1,4 +1,4 @@
-//! Emit one marker read for each run of equal IIDs in a sorted batch.
+//! Certify staged guard prefixes and emit one marker read for each run of equal IIDs.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -8,6 +8,16 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.reviewChanges
+pub open spec fn review_changes_spec(wholesale: bool, expiring: usize, redacted: bool) -> bool {
+    !wholesale && expiring == 0 && !redacted
+}
+
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.hasCertificate
+pub open spec fn has_certificate_spec(unchanged: usize, absent: usize) -> bool {
+    unchanged > 0 || absent > 0
+}
+
 pub open spec fn present(index: usize, count: usize) -> bool {
     count > index
 }
@@ -21,6 +31,48 @@ pub open spec fn run(ids: Seq<u128>, start: usize, end: usize, id: u128) -> bool
     &&& forall|i: int| start <= i < end ==> #[trigger] ids[i] == id
     &&& at(ids, end) != Some(id)
 }
+}
+
+/// A redacted address cannot be checked again after the guard is certified.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == review_changes_spec(wholesale, expiring, redacted),
+))]
+pub(crate) fn review_changes(wholesale: bool, expiring: usize, redacted: bool) -> bool {
+    !redacted && !wholesale && expiring == 0
+}
+
+/// One conflict vetoes the entire guard, including a conflict on the final image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|i: int| 0 <= i < images@.len() ==> #[trigger] call_requires(clear, (&images@[i],)),
+    ensures
+        out ==> forall|i: int| 0 <= i < images@.len() ==> #[trigger] call_ensures(clear, (&images@[i],), true),
+        !out ==> exists|i: int| 0 <= i < images@.len() && #[trigger] call_ensures(clear, (&images@[i],), false),
+))]
+pub(crate) fn all_clear<T, F: Fn(&T) -> bool>(images: &[T], clear: F) -> bool {
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= images@.len(),
+            forall|i: int| 0 <= i < images@.len() ==> #[trigger] call_requires(clear, (&images@[i],)),
+            forall|i: int| 0 <= i < at ==> #[trigger] call_ensures(clear, (&images@[i],), true),
+        decreases images@.len() - at,
+    ))]
+    while at < images.len() {
+        if !clear(&images[at]) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(call_ensures(clear, (&images@[at as int],), false)); }
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == has_certificate_spec(unchanged, absent),
+))]
+pub(crate) fn has_certificate(unchanged: usize, absent: usize) -> bool {
+    unchanged != 0 || absent != 0
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

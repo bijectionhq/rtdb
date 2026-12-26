@@ -5,6 +5,19 @@ namespace RTDB.Link.predecessor_step
 
 open RTDB.Transaction
 
+theorem link_review_changes_spec (wholesale : Bool) (expiring : Nat) (redacted : Bool) :
+    review_changes_spec wholesale expiring redacted ↔ Predecessor.reviewChanges wholesale expiring redacted := by
+  cases wholesale <;> cases redacted <;> simp [review_changes_spec, Predecessor.reviewChanges]
+
+theorem link_has_certificate_spec (unchanged absent : Nat) :
+    has_certificate_spec unchanged absent ↔ Predecessor.hasCertificate unchanged absent := by
+  simp [has_certificate_spec, Predecessor.hasCertificate]
+
+#print axioms link_review_changes_spec
+#print axioms link_has_certificate_spec
+#print axioms Predecessor.a_redaction_blocks_review
+#print axioms Predecessor.an_absence_alone_can_supply_the_certificate
+
 theorem link_prefix_span_spec (since through head : Nat) (eligible : Bool) :
     prefix_span_spec since through head eligible = Predecessor.prefixSpan since through head eligible := by
   cases eligible <;> simp [prefix_span_spec, Predecessor.prefixSpan, and_assoc]

@@ -79,6 +79,7 @@
     "proof::due_step::pool_level": "rust/crates/writer/src/due/due_step.rs",
     "proof::due_step::cover": "rust/crates/writer/src/due/due_step.rs",
     "proof::due_step::seal_position": "rust/crates/writer/src/due/due_step.rs",
+    "proof::laws::a_reusable_absence_has_a_bounded_scan_but_no_new_guard_basis": "verification/verus/w13_c08_steps/laws.rs",
     "proof::laws::scoped_publication_needs_home": "verification/verus/w13_c08_steps/laws.rs",
     "proof::laws::consumed_stock_stays_blocked": "verification/verus/w13_c08_steps/laws.rs",
     "proof::laws::larger_groups_keep_offload": "verification/verus/w13_c08_steps/laws.rs",
@@ -771,6 +772,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w13_c08_rows_step_prefix_composition": {
+      "defect": "The staged scan substitutes its suffix for the original guard basis.",
+      "mutate": [{"file": "verification/verus/w13_c08_steps/laws.rs", "find": "rows_step::prefix_span(since, through, head, eligible)", "replace": "rows_step::prefix_span(through, through, head, eligible)"}],
+      "expect": [{"file": "verification/verus/w13_c08_steps/laws.rs", "function": "a_reusable_absence_has_a_bounded_scan_but_no_new_guard_basis", "category": "assertion failed"}]
     },
     "w13_c08_rows_step_absence_prefix": {
       "defect": "A later restore keeps a certificate of absence usable.",

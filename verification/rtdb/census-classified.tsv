@@ -30945,6 +30945,7 @@ rust/crates/tx/src/transact/adapter_resolve/rows.rs	unmasked_generation	shell	re
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	untold	shell	reads selected versions and maps erase slots to visible rows or tombstones
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	visible_points	shell	collects read-set entries and opens the indexed rows selected by the predicate
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	witnesses_change	shell	decodes the index key and checks its coordinates and row evidence with rows_step
+rust/crates/tx/src/transact/adapter_resolve/staged.rs	check_staged_guards	shell	Passes the full row and image reads to all_clear after checking eligibility and review_changes. The staged-publication shell pins the ordinal sets, mask, closure and read errors.
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	staged_guard_reads	shell	requests the definition registry for the first guard round
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	staging_unit_reads	shell	derives marker IIDs under the held lineage and emits the distinct read plan
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	commit_images	shell	pushes the slice that a commit put, and each older image that prior_images shows it ended

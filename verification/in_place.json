@@ -94111,11 +94111,14 @@
         "rtdb_tx::transact::adapter_resolve::rows::rows_step::table_generation": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
         "rtdb_tx::transact::adapter_resolve::rows::rows_step::written_here": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
         "rtdb_tx::transact::adapter_resolve::staged::staged_step::advance": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+        "rtdb_tx::transact::adapter_resolve::staged::staged_step::all_clear": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
         "rtdb_tx::transact::adapter_resolve::staged::staged_step::continues": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+        "rtdb_tx::transact::adapter_resolve::staged::staged_step::has_certificate": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
         "rtdb_tx::transact::adapter_resolve::staged::staged_step::has_marker": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
         "rtdb_tx::transact::adapter_resolve::staged::staged_step::marker_at": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
         "rtdb_tx::transact::adapter_resolve::staged::staged_step::needs_sort": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
         "rtdb_tx::transact::adapter_resolve::staged::staged_step::next_marker": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+        "rtdb_tx::transact::adapter_resolve::staged::staged_step::review_changes": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
         "rtdb_tx::transact::adapter_resolve::staged::staged_step::run_end": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
         "rtdb_tx::transact::adapter_resolve::staged::staged_step::same_marker": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
         "rtdb_tx::transact::adapter_resolve::whole_change::earliest": "rust/crates/tx/src/transact/adapter_resolve/whole_change.rs",
@@ -98015,11 +98018,23 @@
           "find": "    index + 1\n",
           "replace": "    index\n"
         },
+        "w24_c14_staged_all_clear": {
+          "function": "rtdb_tx::transact::adapter_resolve::staged::staged_step::all_clear",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "find": "            return false;",
+          "replace": "            return true;"
+        },
         "w24_c14_staged_continues": {
           "function": "rtdb_tx::transact::adapter_resolve::staged::staged_step::continues",
           "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
           "find": "    same_marker(marker_at(ids, index), id)\n",
           "replace": "    !same_marker(marker_at(ids, index), id)\n"
+        },
+        "w24_c14_staged_has_certificate": {
+          "function": "rtdb_tx::transact::adapter_resolve::staged::staged_step::has_certificate",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "find": "unchanged != 0 || absent != 0",
+          "replace": "unchanged != 0"
         },
         "w24_c14_staged_has_marker": {
           "function": "rtdb_tx::transact::adapter_resolve::staged::staged_step::has_marker",
@@ -98044,6 +98059,12 @@
           "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
           "find": "        Some(id) => Some((id, run_end(ids, start, id))),\n",
           "replace": "        Some(id) => Some((id, start)),\n"
+        },
+        "w24_c14_staged_review_changes": {
+          "function": "rtdb_tx::transact::adapter_resolve::staged::staged_step::review_changes",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "find": "!redacted && !wholesale && expiring == 0",
+          "replace": "!wholesale && expiring == 0"
         },
         "w24_c14_staged_run_end": {
           "function": "rtdb_tx::transact::adapter_resolve::staged::staged_step::run_end",

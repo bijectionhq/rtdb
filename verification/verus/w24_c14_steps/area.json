@@ -56,6 +56,9 @@
     "proof::point_evidence::after_insertion": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
     "proof::point_evidence::released": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
     "proof::point_evidence::Complete::excludes": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+    "proof::staged_step::all_clear": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+    "proof::staged_step::has_certificate": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+    "proof::staged_step::review_changes": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
     "proof::staged_step::needs_sort": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
     "proof::staged_step::has_marker": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
     "proof::staged_step::marker_at": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
@@ -563,6 +566,21 @@
       "defect": "A complete route can exclude an earlier branch.",
       "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","find":"lower <= asked && asked <= upper && same_pool","replace":"asked <= upper && same_pool"}],
       "expect": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","function":"excludes","category":"postcondition not satisfied"}]
+    },
+    "w24_c14_staged_all_clear": {
+      "defect": "A conflicting image certifies the whole prefix.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs", "find": "            return false;", "replace": "            return true;"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs", "function": "all_clear", "category": "postcondition not satisfied"}]
+    },
+    "w24_c14_staged_review_changes": {
+      "defect": "A redacted address is accepted for prefix certification.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs", "find": "!redacted && !wholesale && expiring == 0", "replace": "!wholesale && expiring == 0"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs", "function": "review_changes", "category": "postcondition not satisfied"}]
+    },
+    "w24_c14_staged_has_certificate": {
+      "defect": "A part with only a checked absence loses its certificate.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs", "find": "unchanged != 0 || absent != 0", "replace": "unchanged != 0"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs", "function": "has_certificate", "category": "postcondition not satisfied"}]
     },
     "w24_c14_staged_needs_sort": {
       "defect": "Leaves a pair of markers unordered.",

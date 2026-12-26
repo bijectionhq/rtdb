@@ -4298,8 +4298,8 @@ rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs	rust/crates/tx
 rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs	rust/crates/tx	kernel	12	11	0	0	0	0	0	0	0	1	11	0	w16_c01_steps
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	rust/crates/tx	kernel+test	37	0	0	1	0	4	0	29	3	0	0	0	-
 rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs	rust/crates/tx	kernel+test	13	10	2	0	0	0	0	0	1	0	12	0	w13_c08_steps
-rust/crates/tx/src/transact/adapter_resolve/staged.rs	rust/crates/tx	kernel+test	6	0	0	0	0	3	0	2	1	0	0	0	-
-rust/crates/tx/src/transact/adapter_resolve/staged_step.rs	rust/crates/tx	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c14_steps
+rust/crates/tx/src/transact/adapter_resolve/staged.rs	rust/crates/tx	kernel+test	7	0	0	0	0	2	0	3	2	0	0	0	-
+rust/crates/tx/src/transact/adapter_resolve/staged_step.rs	rust/crates/tx	kernel	11	9	2	0	0	0	0	0	0	0	11	0	w24_c14_steps
 rust/crates/tx/src/transact/adapter_resolve/tests.rs	rust/crates/tx	test	46	0	0	0	0	0	0	0	46	0	0	0	-
 rust/crates/tx/src/transact/adapter_resolve/whole_change.rs	rust/crates/tx	kernel+test	3	0	2	0	0	0	0	0	1	0	2	0	-
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	rust/crates/tx	kernel+test	39	0	0	3	0	3	0	32	1	0	0	0	-

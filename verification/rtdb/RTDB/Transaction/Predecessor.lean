@@ -2,6 +2,22 @@ import Std
 
 namespace RTDB.Transaction.Predecessor
 
+def reviewChanges (wholesale : Bool) (expiring : Nat) (redacted : Bool) : Prop :=
+  wholesale = false ∧ expiring = 0 ∧ redacted = false
+
+def hasCertificate (unchanged absent : Nat) : Prop := 0 < unchanged ∨ 0 < absent
+
+theorem a_redaction_blocks_review (wholesale : Bool) (expiring : Nat) :
+    ¬ reviewChanges wholesale expiring true := by
+  simp [reviewChanges]
+
+theorem an_absence_alone_can_supply_the_certificate (absent : Nat) :
+    hasCertificate 0 absent ↔ 0 < absent := by
+  simp [hasCertificate]
+
+#print axioms a_redaction_blocks_review
+#print axioms an_absence_alone_can_supply_the_certificate
+
 def prefixSpan (since through head : Nat) (eligible : Bool) : Option (Nat × Nat) :=
   if eligible = true ∧ since ≤ through ∧ through ≤ head then some (since, through) else none
 

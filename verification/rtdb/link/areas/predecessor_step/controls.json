@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_redacted_change_is_reviewable",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+    "find": "!wholesale && expiring == 0 && !redacted",
+    "replace": "!wholesale && expiring == 0",
+    "theorem": "link_review_changes_spec"
+  },
+  {
+    "name": "a_certificate_needs_both_kinds_of_guard",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+    "find": "unchanged > 0 || absent > 0",
+    "replace": "unchanged > 0 && absent > 0",
+    "theorem": "link_has_certificate_spec"
+  },
+  {
     "name": "a_scan_prefix_moves_the_original_basis",
     "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
     "find": "through <= head { Some((since, through)) }",

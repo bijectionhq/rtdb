@@ -2,7 +2,7 @@
 
 #[path = "staged_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-#[allow(clippy::indexing_slicing, reason = "The marker cursor checks the batch bound before reading.")]
+#[allow(clippy::indexing_slicing, reason = "The marker and image cursors check the slice bound before reading.")]
 mod staged_step;
 
 use super::*;
@@ -26,7 +26,7 @@ impl TransactState {
                     if !predicate.has_membership() && predicate.pinned_keys().is_none()
                         && definition_at_or_before(view, &predicate.table.table_ref(), through)
                         && predicate.check(&def.def).is_ok()
-                        && !sought_rows(view, def, predicate)?.iter().any(|row| predicate.matches(row))
+                        && staged_step::all_clear(&sought_rows(view, def, predicate)?, |row| !predicate.matches(row))
                     {
                         absent_guards.insert(u32::try_from(index).map_err(|_| invalid_record())?);
                     }
@@ -36,19 +36,16 @@ impl TransactState {
                 let Some(def) = definitions.get(&predicate.table).filter(|def| prefix_eligible(view, def)) else { continue; };
                 if *since > through || predicate.check(&def.def).is_err() { continue; }
                 if let Ok(changes) = place_changes(view, def, predicate, Version(*since), view.cut.system_time)?
-                    && changes.wholesale.is_none()
-                    && changes.expiring.is_empty()
-                    && changes.images.iter().all(|(at, row)| {
+                    && staged_step::review_changes(changes.wholesale.is_some(), changes.expiring.len(), changes.redacted.is_some())
+                    && staged_step::all_clear(&changes.images, |(at, row)| {
                         rtdb_typed::judge::judge_step::image_in_window(*since, through, at.0)
                             .is_some_and(|in_window| !in_window || !predicate.matches(row))
                     })
-                    // A redacted address in the prefix is never read again once certified: certify no guard over one.
-                    && changes.redacted.is_none()
                 {
                     guards.insert(u32::try_from(index).map_err(|_| invalid_record())?);
                 }
             }
-            Ok((!guards.is_empty() || !absent_guards.is_empty()).then(|| StagedUnchangedPrefix {
+            Ok(staged_step::has_certificate(guards.len(), absent_guards.len()).then(|| StagedUnchangedPrefix {
                 through, mask: view.head.snapshot().lineage_erasures().read_fingerprint(), guards, absent_guards,
             }))
         })
@@ -127,6 +124,20 @@ impl TransactState {
 #[cfg(test)]
 mod tests {
     use super::staged_step;
+
+    #[test]
+    fn a_staged_guard_needs_every_image_and_no_hidden_address() {
+        assert!(staged_step::review_changes(false, 0, false));
+        assert!(!staged_step::review_changes(false, 0, true));
+        assert!(!staged_step::review_changes(false, 1, false));
+        assert!(!staged_step::review_changes(true, 0, false));
+        assert!(staged_step::all_clear::<u64, _>(&[], |_| false));
+        assert!(!staged_step::all_clear(&[4, 5, 6], |at| *at != 6));
+        assert!(staged_step::all_clear(&[4, 5, 6], |at| *at < 7));
+        assert!(staged_step::has_certificate(1, 0));
+        assert!(staged_step::has_certificate(0, 1));
+        assert!(!staged_step::has_certificate(0, 0));
+    }
 
     #[test]
     fn marker_reads_consume_whole_runs_including_the_final_one() {
