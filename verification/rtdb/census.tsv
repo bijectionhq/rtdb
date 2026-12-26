@@ -1384,8 +1384,8 @@ rust/crates/erasure/src/passes/collection/tests.rs	rust/crates/erasure	test	204	
 rust/crates/erasure/src/passes/collection/unrooted_uploads.rs	rust/crates/erasure	kernel	8	0	0	0	0	0	0	8	0	0	0	0	-
 rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs	rust/crates/erasure	kernel+test	8	2	4	0	0	0	0	0	2	0	6	0	w22_c05_steps
 rust/crates/erasure/src/passes/collection/withdrawal.rs	rust/crates/erasure	kernel+test	9	4	0	0	0	0	0	0	4	1	4	0	point_withdrawal
-rust/crates/erasure/src/passes/collector.rs	rust/crates/erasure	kernel	18	0	0	2	0	15	0	1	0	0	0	0	-
-rust/crates/erasure/src/passes/collector/collector_step.rs	rust/crates/erasure	kernel	7	5	0	0	0	0	0	0	0	2	5	0	w19_c05_steps
+rust/crates/erasure/src/passes/collector.rs	rust/crates/erasure	kernel	22	0	0	2	0	1	0	19	0	0	0	0	-
+rust/crates/erasure/src/passes/collector/collector_step.rs	rust/crates/erasure	kernel+test	10	6	1	0	0	0	0	0	1	2	7	0	w19_c05_steps
 rust/crates/erasure/src/passes/erasure.rs	rust/crates/erasure	kernel+test	82	0	0	4	0	11	0	59	4	4	0	0	-
 rust/crates/erasure/src/passes/erasure/answers.rs	rust/crates/erasure	kernel+test	4	0	0	1	0	0	0	2	1	0	0	0	-
 rust/crates/erasure/src/passes/erasure/answers/retirement.rs	rust/crates/erasure	kernel+test	6	4	0	0	0	0	0	0	1	1	4	0	erase_joins

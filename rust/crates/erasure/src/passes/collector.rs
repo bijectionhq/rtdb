@@ -321,8 +321,17 @@ impl Collector {
         let records = CollectionRecords::new(store);
         let mark = self.closed_mark(marks, log, ended, order).await?;
         if !lineage_secrets::has_birth(store, ended.db()).await? {
-            let born = ended.kind() == EndKind::Dropped || lineage::lineage(store, ended.db()).await?.birth_admitted();
-            if born && !records.disposal_admitted(ended.db()).await? {
+            let fork = if ended.kind() == EndKind::Dropped {
+                None
+            } else {
+                Some(lineage::lineage(store, ended.db()).await?.birth_admitted())
+            };
+            let disposal = if collector_step::needs_admission(fork) {
+                Some(records.disposal_admitted(ended.db()).await?)
+            } else {
+                None
+            };
+            if !collector_step::may_lack_birth(fork, disposal) {
                 return Err(self.keeps_open(ended.db(), UnreadWait::Birth));
             }
         } else if let Some(mark) = &mark {

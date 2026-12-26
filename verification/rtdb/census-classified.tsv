@@ -9858,11 +9858,11 @@ rust/crates/erasure/src/passes/collector.rs	birth_without_head	shell	asks the lo
 rust/crates/erasure/src/passes/collector.rs	clear_late_writes	shell	destroy_late_writes decides; raises an incident for each damaged object
 rust/crates/erasure/src/passes/collector.rs	clear_unread_deadlines	shell	birth_without_head decides; clears the copies
 rust/crates/erasure/src/passes/collector.rs	close_mark	shell	same_database decides; opens the lost holds, then closes the mark
-rust/crates/erasure/src/passes/collector.rs	closed_mark	shell	the standing of the mark decides; closes an open one
-rust/crates/erasure/src/passes/collector.rs	dispose	shell	calls dispose_ordered without an order; open callees: dispose_ordered (this file)
+rust/crates/erasure/src/passes/collector.rs	closed_mark	shell	Dispatches MarkStanding and obtains close admission before closing an open mark or reporting unadmitted ledger loss
+rust/crates/erasure/src/passes/collector.rs	dispose	shell	Supplies DropOrder::unknown and forwards the unchanged result from dispose_ordered
 rust/crates/erasure/src/passes/collector.rs	dispose_ordered	shell	retained_disposal_until decides; then one disposal pass
 rust/crates/erasure/src/passes/collector.rs	found	shell	names a finding for collector_step
-rust/crates/erasure/src/passes/collector.rs	hold_evidence	shell	reads the destroyed keys and the keeper time, each only where it is needed
+rust/crates/erasure/src/passes/collector.rs	hold_evidence	shell	Collects only confirmed key destruction or a keeper witness, retaining absence on either error for retention_hold_active under terminal-disposal
 rust/crates/erasure/src/passes/collector.rs	keeps_uncertified	shell	raises the incident of a wait and words the refusal
 rust/crates/erasure/src/passes/collector.rs	name_lost_regions	shell	is_outstanding decides; raises the incident
 rust/crates/erasure/src/passes/collector.rs	of	shell	answers that no drop was read
@@ -9870,7 +9870,7 @@ rust/crates/erasure/src/passes/collector.rs	page_unfinished_drop	shell	within_ma
 rust/crates/erasure/src/passes/collector.rs	release_holds	shell	HoldRelease::decide and needs_custodian decide; writes the release
 rust/crates/erasure/src/passes/collector.rs	retained_disposal_until	shell	retention_hold_active decides; reads the tombstone and the evidence
 rust/crates/erasure/src/passes/collector.rs	retained_disposal_until_for_test	shell	passes to retained_disposal_until for tests
-rust/crates/erasure/src/passes/collector.rs	settle_issuer	shell	closes the mark, then asks for the birth record or settles the slot
+rust/crates/erasure/src/passes/collector.rs	settle_issuer	shell	Closes the mark and reads lineage and disposal admission for may_lack_birth or settles the slot under the recorded lineage
 rust/crates/erasure/src/passes/collector.rs	unknown	shell	builds the order that counts as a hold
 rust/crates/erasure/src/passes/collector.rs	wait_of	shell	wait_told decides; hands on the wait
 rust/crates/erasure/src/passes/erasure.rs	accounts_for	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step

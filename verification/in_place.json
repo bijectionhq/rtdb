@@ -26795,6 +26795,8 @@
         "rtdb_erasure::passes::collection::withdrawal::withdrawable": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
         "rtdb_erasure::passes::collector::collector_step::is_admitted_incident": "rust/crates/erasure/src/passes/collector/collector_step.rs",
         "rtdb_erasure::passes::collector::collector_step::is_outstanding": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+        "rtdb_erasure::passes::collector::collector_step::may_lack_birth": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+        "rtdb_erasure::passes::collector::collector_step::needs_admission": "rust/crates/erasure/src/passes/collector/collector_step.rs",
         "rtdb_erasure::passes::collector::collector_step::needs_custodian": "rust/crates/erasure/src/passes/collector/collector_step.rs",
         "rtdb_erasure::passes::collector::collector_step::same_database": "rust/crates/erasure/src/passes/collector/collector_step.rs",
         "rtdb_erasure::passes::collector::collector_step::wait_told": "rust/crates/erasure/src/passes/collector/collector_step.rs",
@@ -28594,6 +28596,20 @@
           "find": "if newest { MemberHold::Newest }",
           "replace": "if newest && !registered { MemberHold::Newest }",
           "defect": "Registration hides that a newer publication is owed."
+        },
+        "collector_skips_drop_admission": {
+          "function": "rtdb_erasure::passes::collector::collector_step::needs_admission",
+          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+          "find": "match fork { Some(admitted) => admitted, None => true }",
+          "replace": "match fork { Some(admitted) => admitted, None => false }",
+          "defect": "The missing birth of a dropped database skips the admission reading."
+        },
+        "collector_uses_absent_admission": {
+          "function": "rtdb_erasure::passes::collector::collector_step::may_lack_birth",
+          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+          "find": "!needs_admission(fork) || matches!(disposal, Some(true))",
+          "replace": "!needs_admission(fork) || !matches!(disposal, Some(false))",
+          "defect": "A skipped disposal reading excuses a known birth."
         },
         "w19_c05_collector_is_admitted_incident": {
           "function": "rtdb_erasure::passes::collector::collector_step::is_admitted_incident",

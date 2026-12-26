@@ -298,7 +298,7 @@
       ],
       "require": {
         "the masking mark of an ended database closes only once the erase its log owes is judged": "MarkStanding::Open\\(mark\\) => \\{\\s*let admission = self\\.admit_close\\(marks, log, ended, order, mark\\.erase, false\\)\\.await\\?;\\s*Some\\(self\\.close_mark\\(marks, ended, admission\\)\\.await\\?\\)",
-        "a dropped database without its birth record is kept unless its disposal was admitted": "if !lineage_secrets::has_birth\\(store, ended\\.db\\(\\)\\)\\.await\\? \\{\\s*let born = ended\\.kind\\(\\) == EndKind::Dropped \\|\\| lineage::lineage\\(store, ended\\.db\\(\\)\\)\\.await\\?\\.birth_admitted\\(\\);\\s*if born && !records\\.disposal_admitted\\(ended\\.db\\(\\)\\)\\.await\\? \\{\\s*return Err\\(self\\.keeps_open\\(ended\\.db\\(\\), UnreadWait::Birth\\)\\);"
+        "a dropped database without its birth record is kept unless its disposal was admitted": "if !lineage_secrets::has_birth\\(store, ended\\.db\\(\\)\\)\\.await\\? \\{\\s*let fork = if ended\\.kind\\(\\) == EndKind::Dropped \\{\\s*None\\s*\\} else \\{\\s*Some\\(lineage::lineage\\(store, ended\\.db\\(\\)\\)\\.await\\?\\.birth_admitted\\(\\)\\)\\s*\\};\\s*let disposal = if collector_step::needs_admission\\(fork\\) \\{\\s*Some\\(records\\.disposal_admitted\\(ended\\.db\\(\\)\\)\\.await\\?\\)\\s*\\} else \\{\\s*None\\s*\\};\\s*if !collector_step::may_lack_birth\\(fork, disposal\\) \\{\\s*return Err\\(self\\.keeps_open\\(ended\\.db\\(\\), UnreadWait::Birth\\)\\);"
       }
     },
     {

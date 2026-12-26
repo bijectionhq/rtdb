@@ -98,6 +98,13 @@
     "theorem": "link_roots_remain"
   },
   {
+    "name": "disposal_refusal_excuses_a_missing_birth",
+    "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+    "find": "disposal matches Some(admitted) && admitted",
+    "replace": "disposal matches Some(admitted) && !admitted",
+    "theorem": "link_may_lack_birth"
+  },
+  {
     "name": "a_held_relative_is_excused_from_search",
     "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
     "find": "ended_roots matches Some(held) && !held",

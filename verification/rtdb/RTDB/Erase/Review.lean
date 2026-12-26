@@ -172,6 +172,15 @@ theorem incomplete_search_preserves_findings (missed : Nat) :
 def HasRoot (live pending : Nat) (birth : Bool) (listed : Nat) : Prop :=
   0 < live ∨ 0 < pending ∨ birth = true ∨ 0 < listed
 
+/-- Only an unadmitted fork or an admitted disposal explains a missing birth record. -/
+def MayLackBirth (fork disposal : Option Bool) : Prop :=
+  fork = some false ∨ disposal = some true
+
+theorem a_missing_birth_after_admission_requires_a_disposal {fork disposal : Option Bool}
+    (born : fork ≠ some false) (released : MayLackBirth fork disposal) :
+    disposal = some true := by
+  exact Or.resolve_left released born
+
 /-- A relative still owes a search until its disposal settles or its final reading rules out every root. -/
 def RelativeGone (settled : Bool) (endedRoots : Option Bool) : Prop :=
   settled = true ∨ endedRoots = some false

@@ -105,6 +105,14 @@ proof fn cuts_are_told_apart(one: u64, one_time: Option<i64>, other: u64, other_
 {
 }
 
+fn a_born_issuer_needs_positive_admission(fork: Option<bool>, admitted: bool) {
+    let read = collector_step::needs_admission(fork);
+    let release = collector_step::may_lack_birth(fork, if read { Some(admitted) } else { None });
+    let missing = collector_step::may_lack_birth(fork, None);
+    assert(release <==> (fork == Some(false) || admitted));
+    assert(!missing <==> read);
+}
+
 /// Where the verdict does not wait, no finding is told as a staging that is still under way.
 proof fn a_verdict_to_go_on_tells_of_no_staging(found: collector_step::Found)
     ensures !collector_step::is_staged(found, false),

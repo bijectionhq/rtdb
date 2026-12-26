@@ -127,6 +127,18 @@ theorem link_roots_remain (live pending : Nat) (birth : Bool) (listed : Nat) :
     roots_remain live pending birth listed ↔ Review.HasRoot live pending birth listed := by
   simp [roots_remain, Review.HasRoot]
 
+theorem link_may_lack_birth (fork disposal : Option Bool) :
+    may_lack_birth fork disposal ↔ Review.MayLackBirth fork disposal := by
+  cases fork with
+  | none =>
+    cases disposal with
+    | none => simp [may_lack_birth, Review.MayLackBirth]
+    | some admitted => cases admitted <;> simp [may_lack_birth, Review.MayLackBirth]
+  | some born =>
+    cases disposal with
+    | none => cases born <;> simp [may_lack_birth, Review.MayLackBirth]
+    | some admitted => cases born <;> cases admitted <;> simp [may_lack_birth, Review.MayLackBirth]
+
 theorem link_relative_gone (settled : Bool) (endedRoots : Option Bool) :
     relative_gone settled endedRoots ↔ Review.RelativeGone settled endedRoots := by
   cases endedRoots with
@@ -196,6 +208,7 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db �
 #print axioms link_search_owed
 #print axioms link_shared_findings
 #print axioms link_roots_remain
+#print axioms link_may_lack_birth
 #print axioms link_relative_gone
 #print axioms link_issuer_is_over
 #print axioms link_claim_ready_spec

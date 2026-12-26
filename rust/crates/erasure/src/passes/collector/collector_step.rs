@@ -34,6 +34,23 @@ pub(super) open spec fn is_staged(found: Found, awaits: bool) -> bool { found is
 
 }
 
+/// A drop was born. An unsealed fork tells whether its birth was admitted.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> fork == Some(false),
+))]
+pub(super) fn needs_admission(fork: Option<bool>) -> bool {
+    match fork { Some(admitted) => admitted, None => true }
+}
+
+/// Only a fork whose birth was never admitted can proceed without reading the disposal record.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((fork matches Some(born) && !born) || (disposal matches Some(admitted) && admitted)),
+))]
+// lean-link: erase_review = RTDB.Erase.Review.MayLackBirth
+pub(super) fn may_lack_birth(fork: Option<bool>, disposal: Option<bool>) -> bool {
+    !needs_admission(fork) || matches!(disposal, Some(true))
+}
+
 /// Whether an admission is about this database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> admitted == database))]
 pub(super) fn same_database(admitted: u128, database: u128) -> bool {
@@ -75,4 +92,21 @@ pub(super) fn needs_custodian(decided: bool, waits: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> regions == 0))]
 pub(super) fn is_outstanding(regions: usize) -> bool {
     regions != 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_fork_before_birth_can_skip_disposal_evidence() {
+        for fork in [None, Some(true)] {
+            assert!(needs_admission(fork));
+            assert!(!may_lack_birth(fork, None));
+            assert!(!may_lack_birth(fork, Some(false)));
+            assert!(may_lack_birth(fork, Some(true)));
+        }
+        assert!(!needs_admission(Some(false)));
+        assert!(may_lack_birth(Some(false), None));
+    }
 }
