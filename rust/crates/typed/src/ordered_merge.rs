@@ -8,6 +8,8 @@
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod keyset;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod candidate;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod observed;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod page;
@@ -50,7 +52,8 @@ impl<'a, T> Candidate<'a, T> {
     /// Its logical keys, each once. Slices of one version timeline share a key and arrive together.
     pub fn keys(&self) -> impl Iterator<Item = &'a [u8]> {
         let mut previous = None;
-        std::iter::once(&self.first).chain(&self.ties).map(|(key, _)| *key).filter(move |key| previous.replace(*key) != Some(*key))
+        std::iter::once(&self.first).chain(&self.ties).map(|(key, _)| *key)
+            .filter(move |key| candidate::first_of_key(&mut previous, *key))
     }
 }
 
@@ -96,7 +99,7 @@ impl<'a, I: Iterator<Item = (&'a [u8], T)>, T> OrderedMerge<'a, I, T> {
         let Some(&(suffix, place, _)) = self.heads.first() else { return Ok(None) };
         let first = self.advance()?;
         let mut ties = Vec::new();
-        while self.heads.first().is_some_and(|next| ordered_position(self.reverse, next.0, next.1, suffix, place).is_eq()) {
+        while candidate::tied(self.reverse, suffix, place, self.heads.first().map(|next| (next.0, next.1))) {
             ties.push(self.advance()?);
         }
         Ok(Some(Candidate { suffix, place, first, ties }))
@@ -120,7 +123,7 @@ impl<'a, I: Iterator<Item = (&'a [u8], T)>, T> OrderedMerge<'a, I, T> {
 /// The sort is stable, and the slices of one row are disjoint.
 pub fn order_slices<T>(slices: &mut [T], valid_from: impl FnMut(&T) -> i64) { slices.sort_by_key(valid_from); }
 
-fn suffix_of(key: &[u8], start: usize) -> Result<&[u8]> { key.get(start..).ok_or_else(disordered) }
+fn suffix_of(key: &[u8], start: usize) -> Result<&[u8]> { candidate::suffix(key, start).ok_or_else(disordered) }
 
 fn disordered() -> Anomaly { Anomaly::from_code(CORRUPT_SECTION, "An ordered index range is not in key order") }
 
@@ -198,6 +201,32 @@ mod tests {
             assert_eq!(drain(false, &turned).unwrap(), expected);
             turned.reverse();
             assert_eq!(drain(false, &turned).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn only_a_complete_prefix_can_leave_an_empty_suffix() {
+        for reverse in [false, true] {
+            let entries = [range(b"p", vec![entry(b"x", 1), entry(b"x", 2)]), range(b"q", vec![entry(b"y", 3)])];
+            assert_eq!(drain(reverse, &entries).unwrap(), vec![emitted(b"", b"p", vec![1, 2]), emitted(b"", b"q", vec![3])]);
+            for keys in [vec![entry(b"", 1)], vec![entry(b"x", 1), entry(b"", 2)]] {
+                assert_eq!(drain(reverse, &[range(b"p", keys)]).unwrap_err().code, CORRUPT_SECTION);
+            }
+        }
+        assert_eq!(candidate::suffix(b"k", 0), Some(&b"k"[..]));
+        assert_eq!(candidate::suffix(b"k", usize::MAX), None);
+    }
+
+    #[test]
+    fn equal_suffixes_share_one_candidate_but_keep_distinct_logical_keys() {
+        for reverse in [false, true] {
+            let mut merged = merge(reverse, &[
+                range(b"p", vec![entry(b"xa", 1), entry(b"xa", 2)]),
+                range(b"p", vec![entry(b"ya", 3)]),
+            ]).unwrap();
+            let row = merged.next_candidate().unwrap().unwrap();
+            assert_eq!(row.keys().collect::<Vec<_>>(), vec![&b"xa"[..], &b"ya"[..]]);
+            assert!(!merged.has_more());
         }
     }
 

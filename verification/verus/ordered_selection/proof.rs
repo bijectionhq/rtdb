@@ -37,6 +37,8 @@ pub mod index_key {
 
 #[path = "../../../rust/crates/typed/src/ordered_merge/selection.rs"]
 mod production;
+#[path = "../../../rust/crates/typed/src/ordered_merge/candidate.rs"]
+mod candidate;
 use production as selection;
 
 #[path = "../../../rust/crates/typed/src/ordered_merge/page.rs"]

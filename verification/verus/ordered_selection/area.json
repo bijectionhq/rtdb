@@ -101,6 +101,9 @@
     "proof::page::stops_short": "rust/crates/typed/src/ordered_merge/page.rs",
     "proof::page::suffix_decides": "rust/crates/typed/src/ordered_merge/page.rs",
     "proof::page::through": "rust/crates/typed/src/ordered_merge/page.rs",
+    "proof::candidate::first_of_key": "rust/crates/typed/src/ordered_merge/candidate.rs",
+    "proof::candidate::suffix": "rust/crates/typed/src/ordered_merge/candidate.rs",
+    "proof::candidate::tied": "rust/crates/typed/src/ordered_merge/candidate.rs",
     "proof::production::advance": "rust/crates/typed/src/ordered_merge/selection.rs",
     "proof::production::arrange": "rust/crates/typed/src/ordered_merge/selection.rs",
     "proof::production::ordered_position": "rust/crates/typed/src/ordered_merge/selection.rs",
@@ -131,6 +134,21 @@
     "proof::laws::a_page_without_an_end_depends_on_its_whole_ranges": "verification/verus/ordered_selection/laws.rs"
   },
   "controls": {
+    "a_whole_prefix_loses_its_empty_suffix": {
+      "defect": "Refuse a key exactly as long as its fixed prefix.",
+      "mutate": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "find": "if start > key.len()", "replace": "if start >= key.len()"}],
+      "expect": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "function": "suffix", "category": "postcondition not satisfied"}]
+    },
+    "a_tie_crosses_places": {
+      "defect": "One candidate consumes every place with the same suffix.",
+      "mutate": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "find": "ordered_position(reverse, key, origin, suffix, place)", "replace": "ordered_position(reverse, key, place, suffix, place)"}],
+      "expect": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "function": "tied", "category": "postcondition not satisfied"}]
+    },
+    "a_timeline_forgets_its_key": {
+      "defect": "The next slice emits its key again.",
+      "mutate": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "find": "*previous = Some(key);", "replace": "*previous = None;"}],
+      "expect": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "function": "first_of_key", "category": "postcondition not satisfied"}]
+    },
     "a_lesser_value_is_told_as_the_greater": {
       "defect": "the lesser of two values is told as the greater one",
       "mutate": [

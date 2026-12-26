@@ -65863,6 +65863,9 @@
         "rtdb_typed::ordered_merge::page::stops_short": "rust/crates/typed/src/ordered_merge/page.rs",
         "rtdb_typed::ordered_merge::page::suffix_decides": "rust/crates/typed/src/ordered_merge/page.rs",
         "rtdb_typed::ordered_merge::page::through": "rust/crates/typed/src/ordered_merge/page.rs",
+        "rtdb_typed::ordered_merge::candidate::first_of_key": "rust/crates/typed/src/ordered_merge/candidate.rs",
+        "rtdb_typed::ordered_merge::candidate::suffix": "rust/crates/typed/src/ordered_merge/candidate.rs",
+        "rtdb_typed::ordered_merge::candidate::tied": "rust/crates/typed/src/ordered_merge/candidate.rs",
         "rtdb_typed::ordered_merge::selection::advance": "rust/crates/typed/src/ordered_merge/selection.rs",
         "rtdb_typed::ordered_merge::selection::arrange": "rust/crates/typed/src/ordered_merge/selection.rs",
         "rtdb_typed::ordered_merge::selection::ordered_position": "rust/crates/typed/src/ordered_merge/selection.rs",
@@ -67547,6 +67550,24 @@
           "file": "rust/crates/typed/src/ordered_merge/step_parts.rs",
           "find": "{ fronts == runs }",
           "replace": "{ fronts >= runs }"
+        },
+        "a_whole_prefix_loses_its_empty_suffix": {
+          "function": "rtdb_typed::ordered_merge::candidate::suffix",
+          "file": "rust/crates/typed/src/ordered_merge/candidate.rs",
+          "find": "if start > key.len()",
+          "replace": "if start >= key.len()"
+        },
+        "a_tie_crosses_places": {
+          "function": "rtdb_typed::ordered_merge::candidate::tied",
+          "file": "rust/crates/typed/src/ordered_merge/candidate.rs",
+          "find": "ordered_position(reverse, key, origin, suffix, place)",
+          "replace": "ordered_position(reverse, key, place, suffix, place)"
+        },
+        "a_timeline_forgets_its_key": {
+          "function": "rtdb_typed::ordered_merge::candidate::first_of_key",
+          "file": "rust/crates/typed/src/ordered_merge/candidate.rs",
+          "find": "*previous = Some(key);",
+          "replace": "*previous = None;"
         },
         "heads_are_arranged_backwards": {
           "function": "rtdb_typed::ordered_merge::selection::arrange",

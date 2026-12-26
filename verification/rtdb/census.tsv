@@ -4303,7 +4303,8 @@ rust/crates/typed/src/model/table_name.rs	rust/crates/typed	kernel+test	4	3	0	0	
 rust/crates/typed/src/model/table_names.rs	rust/crates/typed	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	table_names
 rust/crates/typed/src/model/valid_time.rs	rust/crates/typed	kernel+test	14	4	7	0	0	0	0	0	3	0	11	0	series_window;time_spans;valid_selection
 rust/crates/typed/src/optimizer.rs	rust/crates/typed	kernel+test	21	0	0	0	0	10	0	0	8	3	0	0	-
-rust/crates/typed/src/ordered_merge.rs	rust/crates/typed	kernel+test	23	0	0	3	0	10	0	0	10	0	0	0	-
+rust/crates/typed/src/ordered_merge.rs	rust/crates/typed	kernel+test	25	0	0	3	0	2	0	8	12	0	0	0	-
+rust/crates/typed/src/ordered_merge/candidate.rs	rust/crates/typed	kernel	3	3	0	0	0	0	0	0	0	0	3	0	ordered_selection
 rust/crates/typed/src/ordered_merge/keyset.rs	rust/crates/typed	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	interval_tree;keyset_order
 rust/crates/typed/src/ordered_merge/observed.rs	rust/crates/typed	kernel+test	6	1	2	0	0	0	0	0	3	0	3	0	ordered_selection;page_note;page_steps
 rust/crates/typed/src/ordered_merge/page.rs	rust/crates/typed	kernel	10	4	6	0	0	0	0	0	0	0	10	0	interval_tree;ordered_selection;page_note;page_steps
