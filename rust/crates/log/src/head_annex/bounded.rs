@@ -11,12 +11,8 @@ const CEILING: u16 = 1 << 2;
 const SLOTS: u16 = 1 << 3;
 const FIRED: u16 = 1 << 4;
 const RETAINED_SLOTS: u16 = 1 << 7;
-const NEUTRAL: u16 = 1 << 8;
-const CONTROL: u16 = 1 << 9;
-const PENDING_APPEND: u16 = 1 << 10;
 /// Only the End of a drop has it. Such an annex has no open slots, whose room the digest takes.
 const END_ORDER: u16 = 1 << 11;
-const KNOWN: u16 = (1 << 12) - 1;
 const MAX_BYTES: usize = 238;
 const _: () = assert!(TAG.len() + 219 <= MAX_BYTES);
 
@@ -36,11 +32,7 @@ pub(super) fn body(bytes: &[u8]) -> Option<&[u8]> { bytes.strip_prefix(TAG) }
 
 pub(super) fn decode(mut input: &[u8]) -> Option<HeadAnnex> {
     let flags = u16::from_be_bytes(take(&mut input)?);
-    if !control::valid_flags(
-        flags & !KNOWN != 0, flags & CONTROL != 0, flags & PENDING_APPEND != 0, flags & NEUTRAL != 0,
-    ) {
-        return None;
-    }
+    let pending = control::read_control_flags(flags)?;
     let position = u64::from_be_bytes(take(&mut input)?);
     let time_micros = optional(&mut input, flags, FLOOR_TIME)?.map(i64::from_be_bytes);
     let floor_lsn = optional(&mut input, flags, FLOOR_LSN)?.map(u64::from_be_bytes).map(Lsn);
@@ -51,9 +43,10 @@ pub(super) fn decode(mut input: &[u8]) -> Option<HeadAnnex> {
     };
     let (collected_before, collection_candidate, mut input) = collection::read(input, position, flags)?;
     let retained_deadline_slots = optional(&mut input, flags, RETAINED_SLOTS)?;
-    let neutral_digest = optional(&mut input, flags, NEUTRAL)?.map(|digest| NeutralDigest {
-        digest, pending_append: flags & PENDING_APPEND != 0,
-    });
+    let neutral_digest = match pending {
+        Some(pending_append) => Some(NeutralDigest { digest: take(&mut input)?, pending_append }),
+        None => None,
+    };
     let end_order = optional(&mut input, flags, END_ORDER)?.map(EndOrder::named);
     let [kind] = take(&mut input)?;
     let kind = control::decode(kind)?;
@@ -73,7 +66,7 @@ pub(super) fn decode(mut input: &[u8]) -> Option<HeadAnnex> {
 }
 
 pub(super) fn encode(annex: &HeadAnnex, control: ControlDigest) -> Bytes {
-    let mut flags = CONTROL;
+    let mut flags = control::control_flags(annex.neutral_digest.map(|neutral| neutral.pending_append));
     // The flags stand before the fields that set them, so the fields are written apart.
     let mut out = Vec::with_capacity(MAX_BYTES);
     out.extend_from_slice(&annex.floor.position.to_be_bytes());
@@ -86,8 +79,6 @@ pub(super) fn encode(annex: &HeadAnnex, control: ControlDigest) -> Bytes {
     flags |= collection::append(&mut out, annex.collected_before, annex.collection_candidate);
     write(&mut out, &mut flags, RETAINED_SLOTS, annex.retained_deadline_slots);
     if let Some(neutral) = annex.neutral_digest {
-        flags |= NEUTRAL;
-        if neutral.pending_append { flags |= PENDING_APPEND; }
         out.extend_from_slice(&neutral.digest);
     }
     write(&mut out, &mut flags, END_ORDER, annex.end_order.map(|order| *order.bytes()));
@@ -101,6 +92,23 @@ pub(super) fn encode(annex: &HeadAnnex, control: ControlDigest) -> Bytes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bounded_control_requires_its_own_bit_and_a_digest_for_any_pending_append() {
+        let control = ControlDigest { kind: ControlKind::Standing, digest: [3; 32] };
+        for pending in [None, Some(false), Some(true)] {
+            let neutral_digest = pending.map(|pending_append| NeutralDigest { digest: [7; 32], pending_append });
+            let annex = HeadAnnex { control_digest: Some(control), neutral_digest, ..HeadAnnex::default() };
+            let wire = encode(&annex, control);
+            assert_eq!(HeadAnnex::decode(&wire), Some(annex));
+        }
+        let wire = encode(&HeadAnnex::default(), control);
+        for bad in [0u16, 0x0600, 0x1200, 0x8200] {
+            let mut body = body(&wire).unwrap().to_vec();
+            body.first_chunk_mut::<2>().unwrap().copy_from_slice(&bad.to_be_bytes());
+            assert_eq!(decode(&body), None);
+        }
+    }
 
     #[test]
     fn bounded_annex_has_238_bytes_with_every_section_present() {

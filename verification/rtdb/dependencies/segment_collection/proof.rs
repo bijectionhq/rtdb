@@ -2005,6 +2005,41 @@ fn fenced_park(
     private_park(pending, base, version, epoch, hot.0, hot.1, through, installed, ask.chain, working, batch)
 }
 
+/// Every accepted word has the required control bit, no unknown bits
+/// and no pending append without a neutral digest. Readback is canonical.
+fn bounded_control_word(flags: u16) {
+    let read = control::read_control_flags(flags);
+    proof {
+        assert((flags & 0xf700u16 == 0x0200u16 || flags & 0xf700u16 == 0x0300u16
+            || flags & 0xf700u16 == 0x0700u16) == (
+            flags & 0xf000u16 == 0 && flags & 0x0200u16 != 0
+                && (flags & 0x0400u16 != 0 ==> flags & 0x0100u16 != 0)
+        )) by (bit_vector);
+        assert((read is Some) == (flags & 0xf000u16 == 0 && flags & 0x0200u16 != 0
+            && (flags & 0x0400u16 != 0 ==> flags & 0x0100u16 != 0)));
+    }
+    if let Some(pending) = read {
+        let bits = control::control_flags(pending);
+        assert(bits == flags & 0xf700u16);
+    }
+}
+
+/// Neither collection, deadlines nor an end order can affect this field.
+fn bounded_control_roundtrip(pending: Option<bool>, other: u16)
+    requires other & 0xf700u16 == 0,
+{
+    let bits = control::control_flags(pending);
+    let flags = other | bits;
+    proof {
+        assert((other | bits) & 0xf700u16 == bits && (other | bits) & 0x08ffu16 == other)
+            by (bit_vector) requires
+                bits == 0x0200u16 || bits == 0x0300u16 || bits == 0x0700u16, other & 0xf700u16 == 0;
+        assert(flags & 0x08ffu16 == other);
+    }
+    let recovered = control::read_control_flags(flags);
+    assert(recovered == Some(pending));
+}
+
 /// The kind octet in a bounded annex and in its control record
 /// determines exactly which preparation the register must check.
 fn control_octet(

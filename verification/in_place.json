@@ -55960,9 +55960,10 @@
         "rtdb_log::head_annex::control::ControlKind::wire": "rust/crates/log/src/head_annex/control.rs",
         "rtdb_log::head_annex::control::admitted": "rust/crates/log/src/head_annex/control.rs",
         "rtdb_log::head_annex::control::complete": "rust/crates/log/src/head_annex/control.rs",
+        "rtdb_log::head_annex::control::control_flags": "rust/crates/log/src/head_annex/control.rs",
         "rtdb_log::head_annex::control::decode": "rust/crates/log/src/head_annex/control.rs",
         "rtdb_log::head_annex::control::has_room": "rust/crates/log/src/head_annex/control.rs",
-        "rtdb_log::head_annex::control::valid_flags": "rust/crates/log/src/head_annex/control.rs",
+        "rtdb_log::head_annex::control::read_control_flags": "rust/crates/log/src/head_annex/control.rs",
         "rtdb_log::head_annex::control::valid_order": "rust/crates/log/src/head_annex/control.rs",
         "rtdb_log::head_annex::head_annex_step::append_tag": "rust/crates/log/src/head_annex_step.rs",
         "rtdb_log::head_annex::head_annex_step::first_difference": "rust/crates/log/src/head_annex_step.rs",
@@ -56704,6 +56705,18 @@
           "file": "rust/crates/log/src/head_annex/collection.rs",
           "find": "    COLLECTED | CANDIDATE\n}",
           "replace": "    COLLECTED\n}"
+        },
+        "head_annex_control_drops_neutral_digest": {
+          "function": "rtdb_log::head_annex::control::control_flags",
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "        Some(false) => 0x0300,\n        Some(true) => 0x0700,\n    }\n}",
+          "replace": "        Some(false) => 0x0200,\n        Some(true) => 0x0700,\n    }\n}"
+        },
+        "head_annex_control_ignores_unknown_bits": {
+          "function": "rtdb_log::head_annex::control::read_control_flags",
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "    match flags & 0xf700 {",
+          "replace": "    match flags & 0x0700 {"
         },
         "head_annex_control_spends_the_last_reserved_version": {
           "function": "rtdb_log::head_annex::control::has_room",

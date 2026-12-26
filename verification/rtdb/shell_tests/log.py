@@ -262,6 +262,20 @@ class LogShellTests(ShellCase):
         ):
             self.check_rejected_replacements("head-annex-budget", law, original, (changed,))
 
+    def test_bounded_head_rejects_a_substituted_neutral_digest(self):
+        read = "the bounded reader checks the complete word and takes precisely the named neutral digest"
+        write = "the bounded writer emits the digest that supplies its pending bit"
+        for law, original, changed in (
+            ("the bounded body starts immediately after the v10 tag", "bytes.strip_prefix(TAG)", "Some(bytes)"),
+            (read, "control::read_control_flags(flags)?", "control::read_control_flags(flags & 0x0fff)?"),
+            (read, "digest: take(&mut input)?, pending_append", "digest: take(&mut input)?, pending_append: false"),
+            (read, "control::complete(input.len(),", "control::complete(0,"),
+            (write, "annex.neutral_digest.map(|neutral| neutral.pending_append)", "None"),
+            (write, "out.extend_from_slice(&neutral.digest);", "out.extend_from_slice(&control.digest);"),
+            (write, "&flags.to_be_bytes()", "&flags.to_le_bytes()"),
+        ):
+            self.check_rejected_replacements("head-annex-budget", law, original, (changed,))
+
     def test_bounded_head_annex_rejects_an_oversized_prefix(self):
         self.check_rejected_replacements(
             "head-annex-budget",
