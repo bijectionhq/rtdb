@@ -74135,6 +74135,7 @@
         "rtdb_query_operators::vectorized_filter::vectorized_filter_step::parallel_stages": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
         "rtdb_query_operators::vectorized_filter::vectorized_filter_step::selection_drops": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
         "rtdb_query_operators::vectorized_filter::vectorized_filter_step::typed_column": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+        "rtdb_query_operators::vectorized_join::vectorized_join_step::hash_chain": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
         "rtdb_query_operators::vectorized_join::vectorized_join_step::array_bytes": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
         "rtdb_query_operators::vectorized_join::vectorized_join_step::boolean_word": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
         "rtdb_query_operators::vectorized_join::vectorized_join_step::build_rows": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
@@ -76996,6 +76997,12 @@
           "file": "rust/crates/query-operators/src/unnest/unnest_step.rs",
           "find": "Some((first + place + 1) as i64)",
           "replace": "Some((first + place) as i64)"
+        },
+        "join_hash_chain": {
+          "function": "rtdb_query_operators::vectorized_join::vectorized_join_step::hash_chain",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+          "find": "match found {\n        Ok(head) => HashChain::Extend(head),\n        Err(vacancy) =>",
+          "replace": "match found {\n        Ok(head) => HashChain::Extend(row),\n        Err(vacancy) =>"
         },
         "w20_c18_vectorized_join_array_bytes": {
           "function": "rtdb_query_operators::vectorized_join::vectorized_join_step::array_bytes",

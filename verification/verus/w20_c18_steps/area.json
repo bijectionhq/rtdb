@@ -17,6 +17,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::vectorized_join_step::hash_chain": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
     "proof::login_step::header_count": "rust/crates/grpc/src/login_step.rs",
     "proof::login_step::chain_fits": "rust/crates/grpc/src/login_step.rs",
     "proof::login_step::has_identity": "rust/crates/grpc/src/login_step.rs",
@@ -74,6 +75,7 @@
     "proof::laws::bearer_cannot_skip_listener": "verification/verus/w20_c18_steps/laws.rs",
     "proof::laws::admitting_a_build_preserves_row_numbers": "verification/verus/w20_c18_steps/laws.rs",
     "proof::laws::a_duplicate_extends_the_original_head": "verification/verus/w20_c18_steps/laws.rs",
+    "proof::laws::both_join_indexes_keep_the_original_head": "verification/verus/w20_c18_steps/laws.rs",
     "proof::laws::spatial_catalog_agrees_with_dispatch": "verification/verus/w20_c18_steps/laws.rs",
     "proof::laws::the_lower_bound_is_exclusive": "verification/verus/w20_c18_steps/laws.rs",
     "proof::laws::a_charge_never_reopens_a_spent_window": "verification/verus/w20_c18_steps/laws.rs",
@@ -83,6 +85,21 @@
     "proof::laws::cached_objects_have_a_bucket": "verification/verus/w20_c18_steps/laws.rs"
   },
   "controls": {
+    "join_hash_chain": {
+      "defect": "A later row of the same hash is chained to itself instead of extending the original head.",
+      "mutate": [{"file":"rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs","find":"match found {\n        Ok(head) => HashChain::Extend(head),\n        Err(vacancy) =>","replace":"match found {\n        Ok(head) => HashChain::Extend(row),\n        Err(vacancy) =>"}],
+      "expect": [{"file":"rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs","function":"hash_chain","category":"postcondition not satisfied"}]
+    },
+    "join_vacancy_drops_hash": {
+      "defect": "A newly occupied slot forgets the raw hash that a later probe compares.",
+      "mutate": [{"file":"rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs","find":"Err(vacancy) => HashChain::Start { vacancy, hash: key, first: row },","replace":"Err(vacancy) => HashChain::Start { vacancy, hash: 0, first: row },"}],
+      "expect": [{"file":"rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs","function":"hash_chain","category":"postcondition not satisfied"}]
+    },
+    "join_indexes_disagree_on_duplicate": {
+      "defect": "The general join is claimed to extend the duplicate row in place of its original head.",
+      "mutate": [{"file":"verification/verus/w20_c18_steps/laws.rs","find":"assert(hashed == vectorized_join_step::HashChain::Extend(head));","replace":"assert(hashed == vectorized_join_step::HashChain::Extend(row));"}],
+      "expect": [{"file":"verification/verus/w20_c18_steps/laws.rs","function":"both_join_indexes_keep_the_original_head","category":"assertion failed"}]
+    },
     "w20_c18_login_header_count": {
       "defect": "Accepts a repeated credential header.",
       "mutate": [

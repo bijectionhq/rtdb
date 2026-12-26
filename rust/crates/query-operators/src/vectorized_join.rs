@@ -7,7 +7,7 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod vectorized_join_step;
-pub(crate) use vectorized_join_step::{array_bytes, hash_matches, index_storage, indexed_rows};
+pub(crate) use vectorized_join_step::{HashChain, array_bytes, hash_chain, hash_matches, index_storage, indexed_rows};
 
 use std::sync::Arc;
 

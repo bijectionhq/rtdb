@@ -23992,6 +23992,7 @@ rust/crates/query-operators/src/join_spill.rs	spilled_array	shell	passes the arr
 rust/crates/query-operators/src/join_spill.rs	write_compacted_records	shell	copies the queued records into one frame
 rust/crates/query-operators/src/join_spill.rs	write_part	shell	writes one part as a record or as columns
 rust/crates/query-operators/src/join_storage.rs	candidates	shell	Passes hash_matches to the slot search and iterates Chains::after from the returned first position.
+rust/crates/query-operators/src/join_storage.rs	new	shell	Funds the table and row chains under indexed_rows and index_storage, searches with hash_matches and executes the hash_chain instruction using the slot table and Runs.
 rust/crates/query-operators/src/join_storage.rs	partition_count	shell	Transfers the count from join_parts or maps InvalidMinimum and Oversized to JOIN_PARTITIONS and JOIN_SIZE respectively.
 rust/crates/query-operators/src/join_storage.rs	size_error	shell	Constructs JOIN_SIZE for callers that rejected an index or allocation bound
 rust/crates/query-operators/src/keys/batch.rs	absent_hash	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step

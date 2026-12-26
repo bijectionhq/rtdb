@@ -5,7 +5,7 @@ use crate::flat_keys::{HashedPlace, Place};
 use crate::hash_split::{JoinParts, join_parts};
 use crate::row_chains::{Chains, Row, Runs};
 use crate::slot_table::{SlotTable, size_for, slot_hash, word_hash};
-use crate::vectorized_join::{array_bytes, hash_matches, index_storage, indexed_rows};
+use crate::vectorized_join::{HashChain, array_bytes, hash_chain, hash_matches, index_storage, indexed_rows};
 use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
 
 pub(crate) fn partition_count(blocks: usize, minimum: usize) -> Result<usize> {
@@ -38,10 +38,11 @@ impl HashIndex {
         let mut rows = Runs::new();
         rows.reserve(hashes.len());
         for (row, &hash) in hashes.iter().enumerate() {
-            let appended = match firsts.find(slot_of(hash), |held: HashedPlace| hash_matches(held.hash, hash)) {
-                Ok(held) => rows.extend(held.place.number(), ()),
-                Err(vacancy) => {
-                    let place = Place::new(row).ok_or_else(size_error)?;
+            let found = firsts.find(slot_of(hash), |held: HashedPlace| hash_matches(held.hash, hash));
+            let appended = match hash_chain(found.map(|held| held.place.number()), hash, row) {
+                HashChain::Extend(head) => rows.extend(head, ()),
+                HashChain::Start { vacancy, hash, first } => {
+                    let place = Place::new(first).ok_or_else(size_error)?;
                     if !firsts.store(vacancy, HashedPlace { hash, place }) { return Err(crate::broken("The slot of a new hash is taken")); }
                     rows.start(())
                 }

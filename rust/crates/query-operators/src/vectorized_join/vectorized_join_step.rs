@@ -95,6 +95,28 @@ pub(crate) fn hash_matches(held: u32, wanted: u32) -> bool {
     held == wanted
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum HashChain<V> {
+    Start { vacancy: V, hash: u32, first: usize },
+    Extend(usize),
+}
+
+/// A repeated hash keeps the first row as the chain head.
+/// A new hash belongs in the vacancy returned by this search, with the unmixed hash for later probes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match found {
+        Ok(head) => HashChain::Extend(head),
+        Err(slot) => HashChain::Start { vacancy: slot, hash: key, first: row },
+    },
+))]
+pub(crate) fn hash_chain<V>(found: Result<usize, V>, key: u32, row: usize) -> HashChain<V> {
+    match found {
+        Ok(head) => HashChain::Extend(head),
+        Err(vacancy) => HashChain::Start { vacancy, hash: key, first: row },
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == link(first, row),
 ))]
@@ -137,6 +159,15 @@ pub(crate) fn word_matches(stored: u64, probe: u64) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_hash_keeps_its_vacancy_and_duplicates_keep_its_first_row() {
+        assert_eq!(
+            hash_chain(Err("wrapped"), u32::MAX, 7),
+            HashChain::Start { vacancy: "wrapped", hash: u32::MAX, first: 7 },
+        );
+        assert_eq!(hash_chain::<&str>(Ok(7), u32::MAX, 20), HashChain::Extend(7));
+    }
 
     #[test]
     fn a_join_index_admits_the_last_signed_row_and_the_last_byte() {

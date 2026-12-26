@@ -28,6 +28,16 @@ proof fn a_duplicate_extends_the_original_head(head: usize, row: usize)
 {
 }
 
+/// When the hash search selects the same head as a flat key lookup, both indexes extend that row.
+fn both_join_indexes_keep_the_original_head(head: usize, row: usize, hash: u32) {
+    if head < row {
+        let hashed = vectorized_join_step::hash_chain::<u32>(Ok(head), hash, row);
+        let flat = vectorized_join_step::row_link(Some(head), row);
+        assert(hashed == vectorized_join_step::HashChain::Extend(head));
+        assert(flat == vectorized_join_step::Link::Extend(head));
+    }
+}
+
 proof fn spatial_catalog_agrees_with_dispatch(distance: bool, bounds: usize)
     ensures spatial_step::accepts(distance, bounds) <==> 3 + bounds <= spatial_step::max_args(distance),
 {
