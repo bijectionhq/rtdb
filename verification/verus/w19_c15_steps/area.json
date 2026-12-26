@@ -2,6 +2,7 @@
   "summary": "Streaming Parquet groups, column batches, relay witnesses, series, fresh reads and retired authorities.",
   "caller_sources": [
     "rust/crates/format/src/parquet/write.rs",
+    "rust/crates/query-operators/src/batch_shape.rs",
     "rust/crates/query-operators/src/batches.rs",
     "rust/crates/database/src/delivery.rs",
     "rust/crates/lang/src/series.rs",
@@ -386,8 +387,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/batches_step.rs",
-          "find": "    count + 1\n",
-          "replace": "    count\n"
+          "find": "    count.checked_add(1)\n",
+          "replace": "    Some(count)\n"
         }
       ],
       "expect": [

@@ -66,12 +66,16 @@ pub(crate) fn excess_backing(backing: usize, visible: usize) -> bool {
     backing > visible.saturating_add(visible).saturating_add(4096)
 }
 
+/// Empty pages are skipped before charging the layout, even with previously retained keys.
 /// A small initial batch can stream without asking the layout for a cost.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> (seen == 0 && rows < 128),
+    ensures
+        out is None <==> rows == 0,
+        out matches Some(estimate) ==> (!estimate <==> (seen == 0 && rows < 128)),
 ))]
-pub(crate) fn estimate_distinct(seen: usize, rows: usize) -> bool {
-    seen > 0 || rows >= 128
+pub(crate) fn estimate_distinct(seen: usize, rows: usize) -> Option<bool> {
+    if !crate::batches_step::nonempty(rows) { return None; }
+    Some(crate::batches_step::estimate_needed(seen, rows))
 }
 
 /// Saturation at the machine limit cannot exceed an unlimited budget.
@@ -79,10 +83,8 @@ pub(crate) fn estimate_distinct(seen: usize, rows: usize) -> bool {
     ensures out <==> (limit < usize::MAX && batch + seen * 192 > limit),
 ))]
 pub(crate) fn spill_distinct(seen: usize, batch: usize, limit: usize) -> bool {
-    match seen.checked_mul(192) {
-        None => limit < usize::MAX,
-        Some(keys) => batch.saturating_add(keys) > limit,
-    }
+    let keys = crate::batches_step::seen_bytes(seen);
+    crate::batches_step::spill_required(batch, keys, limit)
 }
 
 /// A cross product must fit both the machine and the signed page row count.
@@ -153,10 +155,22 @@ mod expansion_tests {
     }
 
     #[test]
+    fn unnest_checks_each_inventory_boundary() {
+        use crate::batches_step::*;
+        assert_eq!(child_number(0), Some(1));
+        assert_eq!(child_number(usize::MAX), None);
+        assert_eq!(next_capacity(0), Some(1));
+        assert_eq!(next_capacity(usize::MAX / 2 + 1), None);
+        assert_eq!(field_charge(usize::MAX - 512), Some(usize::MAX));
+        assert_eq!(inventory_charge(usize::MAX - 255), None);
+    }
+
+    #[test]
     fn distinct_spills_only_above_budget() {
-        assert!(!estimate_distinct(0, 127));
-        assert!(estimate_distinct(0, 128));
-        assert!(estimate_distinct(1, 1));
+        assert_eq!(estimate_distinct(1, 0), None);
+        assert_eq!(estimate_distinct(0, 127), Some(false));
+        assert_eq!(estimate_distinct(0, 128), Some(true));
+        assert_eq!(estimate_distinct(1, 1), Some(true));
         assert!(!spill_distinct(1, 8, 200));
         assert!(spill_distinct(1, 9, 200));
         assert!(spill_distinct(usize::MAX, 0, usize::MAX - 1));

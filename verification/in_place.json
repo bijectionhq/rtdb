@@ -45368,17 +45368,17 @@
         "rtdb_query_operators::batch_shape::product_rows": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::spill_distinct": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::unnest_width": "rust/crates/query-operators/src/batch_shape.rs",
-        "rtdb_query_operators::batches::batches_step::child_number": "rust/crates/query-operators/src/batches_step.rs",
-        "rtdb_query_operators::batches::batches_step::estimate_needed": "rust/crates/query-operators/src/batches_step.rs",
-        "rtdb_query_operators::batches::batches_step::field_charge": "rust/crates/query-operators/src/batches_step.rs",
-        "rtdb_query_operators::batches::batches_step::full": "rust/crates/query-operators/src/batches_step.rs",
-        "rtdb_query_operators::batches::batches_step::inventory_charge": "rust/crates/query-operators/src/batches_step.rs",
-        "rtdb_query_operators::batches::batches_step::next_capacity": "rust/crates/query-operators/src/batches_step.rs",
-        "rtdb_query_operators::batches::batches_step::nonempty": "rust/crates/query-operators/src/batches_step.rs",
-        "rtdb_query_operators::batches::batches_step::seen_bytes": "rust/crates/query-operators/src/batches_step.rs",
-        "rtdb_query_operators::batches::batches_step::side_budget": "rust/crates/query-operators/src/batches_step.rs",
-        "rtdb_query_operators::batches::batches_step::skip_pages": "rust/crates/query-operators/src/batches_step.rs",
-        "rtdb_query_operators::batches::batches_step::spill_required": "rust/crates/query-operators/src/batches_step.rs",
+        "rtdb_query_operators::batches_step::child_number": "rust/crates/query-operators/src/batches_step.rs",
+        "rtdb_query_operators::batches_step::estimate_needed": "rust/crates/query-operators/src/batches_step.rs",
+        "rtdb_query_operators::batches_step::field_charge": "rust/crates/query-operators/src/batches_step.rs",
+        "rtdb_query_operators::batches_step::full": "rust/crates/query-operators/src/batches_step.rs",
+        "rtdb_query_operators::batches_step::inventory_charge": "rust/crates/query-operators/src/batches_step.rs",
+        "rtdb_query_operators::batches_step::next_capacity": "rust/crates/query-operators/src/batches_step.rs",
+        "rtdb_query_operators::batches_step::nonempty": "rust/crates/query-operators/src/batches_step.rs",
+        "rtdb_query_operators::batches_step::seen_bytes": "rust/crates/query-operators/src/batches_step.rs",
+        "rtdb_query_operators::batches_step::side_budget": "rust/crates/query-operators/src/batches_step.rs",
+        "rtdb_query_operators::batches_step::skip_pages": "rust/crates/query-operators/src/batches_step.rs",
+        "rtdb_query_operators::batches_step::spill_required": "rust/crates/query-operators/src/batches_step.rs",
         "rtdb_query_operators::cell_scan::cells_where": "rust/crates/query-operators/src/cell_scan.rs",
         "rtdb_query_operators::cell_scan::double_admitted": "rust/crates/query-operators/src/cell_scan.rs",
         "rtdb_query_operators::cell_scan::pairs_where": "rust/crates/query-operators/src/cell_scan.rs",
@@ -46124,14 +46124,14 @@
         "distinct_late_estimate": {
           "function": "rtdb_query_operators::batch_shape::estimate_distinct",
           "file": "rust/crates/query-operators/src/batch_shape.rs",
-          "find": "seen > 0 || rows >= 128",
-          "replace": "seen > 0 || rows > 128"
+          "find": "crate::batches_step::estimate_needed(seen, rows)",
+          "replace": "crate::batches_step::estimate_needed(seen, rows - 1)"
         },
         "distinct_overflow_spill": {
           "function": "rtdb_query_operators::batch_shape::spill_distinct",
           "file": "rust/crates/query-operators/src/batch_shape.rs",
-          "find": "None => limit < usize::MAX,",
-          "replace": "None => true,"
+          "find": "crate::batches_step::spill_required(batch, keys, limit)",
+          "replace": "seen > usize::MAX / 192 || crate::batches_step::spill_required(batch, keys, limit)"
         },
         "every_integer_has_one_word": {
           "function": "rtdb_query_operators::keys::number_word::NumberWord::integer",
@@ -47817,67 +47817,67 @@
           "replace": "    0\n"
         },
         "w19_c15_batches_child_number": {
-          "function": "rtdb_query_operators::batches::batches_step::child_number",
+          "function": "rtdb_query_operators::batches_step::child_number",
           "file": "rust/crates/query-operators/src/batches_step.rs",
-          "find": "    count + 1\n",
-          "replace": "    count\n"
+          "find": "    count.checked_add(1)\n",
+          "replace": "    Some(count)\n"
         },
         "w19_c15_batches_estimate_needed": {
-          "function": "rtdb_query_operators::batches::batches_step::estimate_needed",
+          "function": "rtdb_query_operators::batches_step::estimate_needed",
           "file": "rust/crates/query-operators/src/batches_step.rs",
           "find": "pub(crate) fn estimate_needed(seen: usize, rows: usize) -> bool {\n    seen > 0 || rows >= 128\n",
           "replace": "pub(crate) fn estimate_needed(seen: usize, rows: usize) -> bool {\n    seen > 0 || rows > 128\n"
         },
         "w19_c15_batches_field_charge": {
-          "function": "rtdb_query_operators::batches::batches_step::field_charge",
+          "function": "rtdb_query_operators::batches_step::field_charge",
           "file": "rust/crates/query-operators/src/batches_step.rs",
           "find": "    if size <= usize::MAX - 512 { Some(size + 512) } else { None }\n",
           "replace": "    if size <= usize::MAX - 512 { Some(size) } else { None }\n"
         },
         "w19_c15_batches_full": {
-          "function": "rtdb_query_operators::batches::batches_step::full",
+          "function": "rtdb_query_operators::batches_step::full",
           "file": "rust/crates/query-operators/src/batches_step.rs",
           "find": "    count == capacity\n",
           "replace": "    count != capacity\n"
         },
         "w19_c15_batches_inventory_charge": {
-          "function": "rtdb_query_operators::batches::batches_step::inventory_charge",
+          "function": "rtdb_query_operators::batches_step::inventory_charge",
           "file": "rust/crates/query-operators/src/batches_step.rs",
           "find": "    if bytes <= usize::MAX - 256 { Some(bytes + 256) } else { None }\n",
           "replace": "    if bytes <= usize::MAX - 256 { Some(bytes) } else { None }\n"
         },
         "w19_c15_batches_next_capacity": {
-          "function": "rtdb_query_operators::batches::batches_step::next_capacity",
+          "function": "rtdb_query_operators::batches_step::next_capacity",
           "file": "rust/crates/query-operators/src/batches_step.rs",
           "find": "    if capacity == 0 { Some(1) } else if capacity <= usize::MAX / 2 { Some(capacity * 2) } else { None }\n",
           "replace": "    if capacity == 0 { Some(0) } else if capacity <= usize::MAX / 2 { Some(capacity * 2) } else { None }\n"
         },
         "w19_c15_batches_nonempty": {
-          "function": "rtdb_query_operators::batches::batches_step::nonempty",
+          "function": "rtdb_query_operators::batches_step::nonempty",
           "file": "rust/crates/query-operators/src/batches_step.rs",
           "find": "    rows != 0\n",
           "replace": "    rows > 1\n"
         },
         "w19_c15_batches_seen_bytes": {
-          "function": "rtdb_query_operators::batches::batches_step::seen_bytes",
+          "function": "rtdb_query_operators::batches_step::seen_bytes",
           "file": "rust/crates/query-operators/src/batches_step.rs",
           "find": "    if seen > usize::MAX / 192 { usize::MAX } else { seen * 192 }\n",
           "replace": "    if seen > usize::MAX / 192 { usize::MAX } else { seen }\n"
         },
         "w19_c15_batches_side_budget": {
-          "function": "rtdb_query_operators::batches::batches_step::side_budget",
+          "function": "rtdb_query_operators::batches_step::side_budget",
           "file": "rust/crates/query-operators/src/batches_step.rs",
           "find": "    limit / 2\n",
           "replace": "    limit\n"
         },
         "w19_c15_batches_skip_pages": {
-          "function": "rtdb_query_operators::batches::batches_step::skip_pages",
+          "function": "rtdb_query_operators::batches_step::skip_pages",
           "file": "rust/crates/query-operators/src/batches_step.rs",
           "find": "    offset != 0\n",
           "replace": "    offset > 1\n"
         },
         "w19_c15_batches_spill_required": {
-          "function": "rtdb_query_operators::batches::batches_step::spill_required",
+          "function": "rtdb_query_operators::batches_step::spill_required",
           "file": "rust/crates/query-operators/src/batches_step.rs",
           "find": "    limit < usize::MAX && (batch > limit || keys > limit - batch)\n",
           "replace": "    limit < usize::MAX && batch > limit\n"

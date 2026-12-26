@@ -7,6 +7,8 @@
 mod batch_input;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod batch_shape;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod batches_step;
 pub use batch_input::BatchInput;
 pub use batch_shape::BatchShape;
 

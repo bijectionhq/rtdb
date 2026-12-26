@@ -1,4 +1,4 @@
-use crate::{BatchInput, BatchShape, join_sides, row_slice::RowSlice};
+use crate::{BatchInput, BatchShape, batches_step, join_sides, row_slice::RowSlice};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -43,14 +43,14 @@ impl BatchCursor for BatchLimit {
             self.context.check_cancelled()?;
             if self.slice.is_done() { self.input = None; }
             let Some(input) = &mut self.input else { return Ok(None); };
-            if self.slice.offset() > 0 {
+            if batches_step::skip_pages(self.slice.offset()) {
                 let skipped = input.skip_complete_pages(self.slice.offset())?;
                 if !self.slice.pass(skipped) { return Err(crate::broken("An input skipped rows past the offset")); }
                 if self.slice.is_done() { self.input = None; return Ok(None); }
             }
             let Some(batch) = poll_nested_batch(input.as_mut()).await? else { self.input = None; return Ok(None); };
             let (start, count) = self.slice.take(batch.len);
-            if count == 0 { continue; }
+            if !batches_step::nonempty(count) { continue; }
             if self.slice.is_done() { self.input = None; }
             return batch.slice(start, count, self.context.memory()).map(Some);
         }
@@ -62,12 +62,12 @@ impl BatchCursor for BatchUnion {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         if let Some(left) = &mut self.left {
             while let Some(batch) = left.next_batch().await? {
-                if batch.len != 0 { return Ok(Some(batch)); }
+                if batches_step::nonempty(batch.len) { return Ok(Some(batch)); }
             }
         }
         self.left = None;
         while let Some(batch) = self.right.next_batch().await? {
-            if batch.len != 0 { return Ok(Some(batch)); }
+            if batches_step::nonempty(batch.len) { return Ok(Some(batch)); }
         }
         Ok(None)
     }
@@ -131,8 +131,11 @@ impl BatchCursor for BatchDistinct {
             match state {
                 DistinctState::Streaming { mut input, mut seen } => {
                     let Some(batch) = poll_nested_batch(input.as_mut()).await? else { return Ok(None); };
-                    if batch.len == 0 { state = DistinctState::Streaming { input, seen }; continue; }
-                    let forced = crate::batch_shape::estimate_distinct(seen.len(), batch.len)
+                    let Some(estimate) = crate::batch_shape::estimate_distinct(seen.len(), batch.len) else {
+                        state = DistinctState::Streaming { input, seen };
+                        continue;
+                    };
+                    let forced = estimate
                         && crate::batch_shape::spill_distinct(
                             seen.len(), self.layout.cost(&batch, self.context.memory())?, self.memory_limit,
                         );
@@ -241,8 +244,9 @@ impl BatchSet {
         let left_layout = HashLayout::set(Arc::new(self.runtime.child(0)?.schema().clone()), self.shape[0]);
         let right_layout = HashLayout::set(Arc::new(self.runtime.child(1)?.schema().clone()), self.shape[1]);
         let limit = hash_memory(work.memory());
-        let right = hash_spill::buffer(right, &right_layout, limit / 2, work, &self.spill).await?;
-        let left = hash_spill::buffer(left, &left_layout, limit / 2, work, &self.spill).await?;
+        let side = batches_step::side_budget(limit);
+        let right = hash_spill::buffer(right, &right_layout, side, work, &self.spill).await?;
+        let left = hash_spill::buffer(left, &left_layout, side, work, &self.spill).await?;
         let (left, right) = match (left, right) {
             (BufferedInput::Memory(left), BufferedInput::Memory(right)) => {
                 return self.build([left.open(), right.open()]).await.map(SetState::Memory);
@@ -270,7 +274,7 @@ impl BatchSet {
         let context = self.context.as_ref();
         let memory = context.memory();
         while let Some(batch) = poll_nested_batch(run.left.as_mut()).await? {
-            if batch.len == 0 { continue; }
+            if !batches_step::nonempty(batch.len) { continue; }
             validate_set_types(&self.runtime)?;
             let selection = PredicateSelection::build(batch.len, memory, |bits| {
                 let intersect = self.operator == SetOperator::Intersect;
@@ -363,7 +367,7 @@ impl BatchCursor for BatchUnnest {
                 None
             };
             if let Some(output) = output {
-                if output.len != 0 { return Ok(Some(output)); }
+                if batches_step::nonempty(output.len) { return Ok(Some(output)); }
                 continue;
             }
             if let Some(output) = self.expand_expression(&batch).await? {
@@ -404,7 +408,7 @@ impl BatchUnnest {
                         cell.sequence_range().map(|(field, array, rows)| (field, array, rows, backing))
                     });
                     if let Some((field, array, rows, backing)) = span.filter(|(_, _, rows, _)| !rows.is_empty()) {
-                        let bytes = field.size().checked_add(512).ok_or_else(size_error)?;
+                        let bytes = batches_step::field_charge(field.size()).ok_or_else(size_error)?;
                         let reservation = memory.reserve(bytes)?;
                         Some(batch_from_packed_list(array.slice(rows.start, rows.len()), Arc::new(field.clone()), reservation, Some(Arc::clone(backing)))?)
                     } else {
@@ -432,11 +436,12 @@ impl BatchUnnest {
                 if self.outer { runs.push(row, None, self.ordinality.is_some(), memory)?; }
                 continue;
             };
-            runs.push(row, Some((children.len() + 1, 0..child.len)), self.ordinality.is_some(), memory)?;
-            if children.len() == children.capacity() {
-                let capacity = children.capacity().checked_mul(2).ok_or_else(too_large)?.max(1);
+            let number = batches_step::child_number(children.len()).ok_or_else(too_large)?;
+            runs.push(row, Some((number, 0..child.len)), self.ordinality.is_some(), memory)?;
+            if batches_step::full(children.len(), children.capacity()) {
+                let capacity = batches_step::next_capacity(children.capacity()).ok_or_else(too_large)?;
                 let bytes = capacity.checked_mul(std::mem::size_of::<ColumnBatch>())
-                    .and_then(|bytes| bytes.checked_add(256)).ok_or_else(too_large)?;
+                    .and_then(batches_step::inventory_charge).ok_or_else(too_large)?;
                 let charge = memory.reserve(bytes)?;
                 children.reserve_exact(capacity - children.len());
                 inventory = charge;

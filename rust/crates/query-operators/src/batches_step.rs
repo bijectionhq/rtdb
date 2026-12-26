@@ -67,11 +67,12 @@ pub(crate) fn field_charge(size: usize) -> Option<usize> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires count < usize::MAX,
-    ensures out == count as int + 1,
+    ensures
+        out is None <==> count == usize::MAX,
+        out matches Some(child) ==> child == count as int + 1,
 ))]
-pub(crate) fn child_number(count: usize) -> usize {
-    count + 1
+pub(crate) fn child_number(count: usize) -> Option<usize> {
+    count.checked_add(1)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

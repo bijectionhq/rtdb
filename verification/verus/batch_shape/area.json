@@ -45,8 +45,8 @@
       "defect": "Skip the layout charge on an initial batch of exactly 128 rows.",
       "mutate": [{
         "file": "rust/crates/query-operators/src/batch_shape.rs",
-        "find": "seen > 0 || rows >= 128",
-        "replace": "seen > 0 || rows > 128"
+        "find": "crate::batches_step::estimate_needed(seen, rows)",
+        "replace": "crate::batches_step::estimate_needed(seen, rows - 1)"
       }],
       "expect": [{
         "file": "rust/crates/query-operators/src/batch_shape.rs",
@@ -58,8 +58,8 @@
       "defect": "Spill even with an unlimited budget when the key charge overflows.",
       "mutate": [{
         "file": "rust/crates/query-operators/src/batch_shape.rs",
-        "find": "None => limit < usize::MAX,",
-        "replace": "None => true,"
+        "find": "crate::batches_step::spill_required(batch, keys, limit)",
+        "replace": "seen > usize::MAX / 192 || crate::batches_step::spill_required(batch, keys, limit)"
       }],
       "expect": [{
         "file": "rust/crates/query-operators/src/batch_shape.rs",
