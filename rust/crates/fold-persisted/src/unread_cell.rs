@@ -7,13 +7,16 @@ use std::convert::Infallible;
 
 use rtdb_catalog::CatalogTrie;
 use rtdb_format::{batch::EventBatch, event::StoredEvent};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, row_fate::{RowFate, RowRead, row_fate}};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, row_fate::row_fate};
 use serde::{Deserialize, Serialize};
 
 use crate::live::RowSource;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod evidence;
+#[path = "unread_cell_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod unread_cell_step;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnreadCell {
@@ -30,6 +33,11 @@ impl UnreadCell {
     /// The cell that `error` was refused for, none for any other error.
     pub fn of(error: &Anomaly) -> Option<Self> { error.context.get(CONTEXT).and_then(|cell| Self::deserialize(cell).ok()) }
 
+    /// A cell of a row in `file`, or in no file yet. Its page is not known here.
+    fn placed(file: Option<&CatalogTrie>, iid: String, column: String) -> Self {
+        Self { file: file.map(|file| file.data_key().to_string()), page: None, iid, column }
+    }
+
     fn told_by(&self, refusal: Anomaly) -> Anomaly {
         match serde_json::to_value(self) {
             Ok(cell) => refusal.with_context(CONTEXT, cell),
@@ -41,9 +49,21 @@ impl UnreadCell {
 /// `error` with the page that its row was read from.
 pub(crate) fn on_page(error: Anomaly, page: usize) -> Anomaly {
     match UnreadCell::of(&error) {
-        Some(cell) => UnreadCell { page: Some(page as u64), ..cell }.told_by(error),
+        Some(cell) => UnreadCell { page: unread_cell_step::on_page_number(page), ..cell }.told_by(error),
         None => error,
     }
+}
+
+/// `row` as the decoder gave it, or as a second read gives it beside the cell that was refused.
+fn marked_row(
+    batch: &EventBatch, row: usize, read: Result<StoredEvent>,
+) -> Result<(StoredEvent, Option<(String, Anomaly)>)> {
+    let refusal = match read {
+        Ok(event) => return Ok((event, None)),
+        Err(refusal) => refusal,
+    };
+    let retry = batch.read_event_set_aside(row).ok().map(|(event, columns)| (event, columns.into_iter().next()));
+    evidence::recover(refusal, retry).map(unread_cell_step::damaged)
 }
 
 /// `row` of `batch`, which lies in `file`, as `judge` shows it or the reason that hides it. `read` is what the decoder gave. A
@@ -52,27 +72,16 @@ pub(crate) fn judged_row<W>(
     batch: &EventBatch, row: usize, file: Option<&CatalogTrie>, read: Result<StoredEvent>,
     judge: impl FnOnce(StoredEvent) -> std::result::Result<StoredEvent, W>,
 ) -> Result<std::result::Result<StoredEvent, W>> {
-    let (event, unread) = match read {
-        Ok(event) => (event, None),
-        Err(refusal) => {
-            let retry = batch.read_event_set_aside(row).ok().map(|(event, columns)| (event, columns.into_iter().next()));
-            let (event, column, refusal) = evidence::recover(refusal, retry)?;
-            (event, Some((column, refusal)))
-        },
-    };
+    let (event, mark) = marked_row(batch, row, read)?;
     let iid = event.iid;
     let judged = judge(event);
-    let shown = judged.as_ref().ok().map(|event| event.header().op);
-    let read = match unread {
-        Some((column, refusal)) if evidence::keeps_mark(shown) => RowRead::Unread((
-            UnreadCell { file: file.map(|file| file.data_key().to_string()), page: None, iid: iid.to_string(), column }, refusal,
-        )),
-        _ => RowRead::Whole,
-    };
-    match row_fate(read, judged.is_ok()) {
-        RowFate::Taken | RowFate::Hidden => Ok(judged),
-        RowFate::Refused((cell, refusal)) => Err(cell.told_by(refusal)),
-        RowFate::Again(error) => Err(error),
+    let needed = evidence::keeps_mark(judged.as_ref().ok().map(|event| event.header().op));
+    let mark = unread_cell_step::kept(mark, needed)
+        .map(|(column, refusal)| (UnreadCell::placed(file, iid.to_string(), column), refusal));
+    let read = unread_cell_step::as_read::<_, Anomaly>(mark);
+    match unread_cell_step::ending(row_fate(read, judged.is_ok()))? {
+        Some((cell, refusal)) => Err(cell.told_by(refusal)),
+        None => Ok(judged),
     }
 }
 

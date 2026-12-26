@@ -11,6 +11,10 @@ use rtdb_keys::lineage::LineageKeys;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_value::{error::Result, time::EventOp, timestamp::Timestamp};
 
+#[path = "census_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod census_step;
+
 pub(super) struct MaterializedCensus {
     cut: Cut,
     fold: CensusFold,
@@ -25,10 +29,8 @@ impl MaterializedCensus {
         let table = rows.table();
         if !census::includes(table) { return Ok(()); }
         let definition = meta.definition_at_version(table, self.cut.basis.version());
-        let generation = match definition {
-            Some(definition) if definition.dropped => return Ok(()),
-            Some(definition) => definition.generation,
-            None => 0,
+        let Some(generation) = census_step::counted_generation(definition.map(|held| (held.dropped, held.generation))) else {
+            return Ok(());
         };
         let table_id = census::table_id(keys, table);
         let credit = Credit::new(memory);

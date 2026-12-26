@@ -3,6 +3,10 @@
 //! A listing passes such a key and counts it. Its caller learns the count only: the key may say something of a database that
 //! the caller may not see. The key itself goes to an operator as an incident.
 
+#[path = "stray_keys_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod stray_keys_step;
+
 use std::collections::BTreeSet;
 
 use parking_lot::Mutex;
@@ -17,14 +21,18 @@ pub(crate) struct StrayKeys(Mutex<BTreeSet<String>>);
 impl StrayKeys {
     /// Tells an operator that `key` of `index` names no database. The key is written as hex, whatever bytes it holds.
     pub(crate) fn tell(&self, index: &'static str, key: &str) {
-        {
-            let mut told = self.0.lock();
-            if told.contains(key) { return; }
-            if told.len() >= TOLD_KEYS { told.clear(); }
-            told.insert(key.to_owned());
+        if self.keeps(key) {
+            tracing::error!(target: "rtdb::incident", index, key = %crate::fired_dues::hex(key.as_bytes()),
+                "A key of a pool's index names no database. A deadline may stand behind it, and no listing can tell which");
         }
-        tracing::error!(target: "rtdb::incident", index, key = %crate::fired_dues::hex(key.as_bytes()),
-            "A key of a pool's index names no database. A deadline may stand behind it, and no listing can tell which");
+    }
+
+    /// Keeps a key that nobody was told of, and says whether it was one.
+    fn keeps(&self, key: &str) -> bool {
+        let mut told = self.0.lock();
+        let telling = stray_keys_step::telling(told.contains(key), told.len(), TOLD_KEYS);
+        if stray_keys_step::forgets(telling) { told.clear(); }
+        stray_keys_step::tells(telling) && told.insert(key.to_owned())
     }
 }
 

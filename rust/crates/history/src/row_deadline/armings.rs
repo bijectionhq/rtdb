@@ -8,6 +8,10 @@ use uuid::Uuid;
 
 use super::{Armed, RowAddress, Slots, removal::{self, Written}};
 
+#[path = "armings_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod armings_step;
+
 pub type Armings = BTreeMap<RowAddress, BTreeMap<String, Armed>>;
 
 /// The armings live at a history cut, with the version that wrote each.
@@ -25,7 +29,7 @@ impl WrittenArmings {
         let written = &self.written;
         self.rows.retain(|_, roles| {
             roles.retain(|_, armed| removal::written_above(written.get(&armed.event_id).map(|at| at.0), floor.0));
-            !roles.is_empty()
+            armings_step::keeps_row(roles.len())
         });
     }
 }
@@ -67,7 +71,7 @@ pub struct SlotWrite {
 
 impl SlotWrite {
     pub fn coordinate(self) -> (Timestamp, u64) {
-        (self.time, self.version.and_then(|version| u64::try_from(version.0).ok()).unwrap_or_default())
+        (self.time, armings_step::place(self.version.map(|version| version.0)))
     }
 
     fn written(self) -> Written { (self.time.0, self.version.map(|version| version.0)) }
@@ -79,21 +83,40 @@ impl From<EventHeader> for SlotWrite {
     }
 }
 
+/// The arms of the folded table, beside the newest removal of each row and of each table.
+#[derive(Default)]
+struct Folded {
+    armed: Vec<(SlotWrite, FoldedRow, String, Armed)>,
+    rows: BTreeMap<FoldedRow, Written>,
+    tables: BTreeMap<TableRef, Written>,
+}
+
+impl Folded {
+    fn read(entries: impl IntoIterator<Item = (SlotWrite, FoldedRowDeadline)>) -> Self {
+        let mut folded = Self::default();
+        for (at, entry) in entries {
+            match entry {
+                FoldedRowDeadline::Armed { row, role, armed } => folded.armed.push((at, row, role, armed)),
+                FoldedRowDeadline::Cleared(row) => mark(&mut folded.rows, row, at),
+                FoldedRowDeadline::TableCleared(table) => mark(&mut folded.tables, table, at),
+            }
+        }
+        folded
+    }
+}
+
+/// Notes that `removed` was removed at `at`, where no later removal of it is known.
+fn mark<Name: Ord>(removals: &mut BTreeMap<Name, Written>, removed: Name, at: SlotWrite) {
+    let newest = armings_step::newest(removals.get(&removed).copied(), at.written());
+    removals.insert(removed, newest);
+}
+
 /// An armed slot stays unless its row's or table's removal marker was committed later.
 /// Within one commit, removals take effect before its own arms ([`removal::stands`]).
 pub fn live_folded_slots(entries: impl IntoIterator<Item = (SlotWrite, FoldedRowDeadline)>) -> FoldedArmings {
-    let mut armed = Vec::new();
-    let mut rows: BTreeMap<FoldedRow, SlotWrite> = BTreeMap::new();
-    let mut tables: BTreeMap<TableRef, SlotWrite> = BTreeMap::new();
-    for (at, entry) in entries {
-        match entry {
-            FoldedRowDeadline::Armed { row, role, armed: slot } => armed.push((at, row, role, slot)),
-            FoldedRowDeadline::Cleared(row) => { rows.entry(row).and_modify(|time| *time = (*time).max(at)).or_insert(at); }
-            FoldedRowDeadline::TableCleared(table) => { tables.entry(table).and_modify(|time| *time = (*time).max(at)).or_insert(at); }
-        }
-    }
+    let Folded { armed, rows, tables } = Folded::read(entries);
     collect_armings(armed.into_iter().filter_map(|(at, row, role, slot)| {
-        let marker = |removed: Option<&SlotWrite>| removed.copied().map(SlotWrite::written);
+        let marker = |removed: Option<&Written>| removed.copied();
         removal::stands(at.written(), marker(rows.get(&row)), marker(tables.get(&row.table))).then_some((row, role, slot))
     }))
 }

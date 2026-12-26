@@ -1,0 +1,571 @@
+{
+  "summary": "Pure decisions for page assembly, object sequence numbers, commit-time timers, unread cells and the register contract.",
+  "caller_sources": [
+    "rust/crates/typed/src/changes/assembly.rs",
+    "rust/crates/unit-store/src/allocation.rs",
+    "rust/crates/cell-due/src/due.rs",
+    "rust/crates/fold-persisted/src/unread_cell.rs",
+    "rust/crates/log/src/contract.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::assembly_page_step::counted": "rust/crates/typed/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::range_bytes": "rust/crates/typed/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::within": "rust/crates/typed/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::cursor_moves": "rust/crates/typed/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::seam": "rust/crates/typed/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::next_group": "rust/crates/typed/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::pays": "rust/crates/typed/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::closes": "rust/crates/typed/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::continues_tail": "rust/crates/typed/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::meets_tail": "rust/crates/typed/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::tail_work": "rust/crates/typed/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::standing": "rust/crates/typed/src/changes/assembly_page_step.rs",
+    "proof::allocation_step::advanced": "rust/crates/unit-store/src/allocation_step.rs",
+    "proof::allocation_step::object_span": "rust/crates/unit-store/src/allocation_step.rs",
+    "proof::allocation_step::file_span": "rust/crates/unit-store/src/allocation_step.rs",
+    "proof::allocation_step::data_at": "rust/crates/unit-store/src/allocation_step.rs",
+    "proof::allocation_step::metadata_at": "rust/crates/unit-store/src/allocation_step.rs",
+    "proof::allocation_step::unit_set_at": "rust/crates/unit-store/src/allocation_step.rs",
+    "proof::due_commit_step::kind": "rust/crates/cell-due/src/due_commit_step.rs",
+    "proof::due_commit_step::deadline": "rust/crates/cell-due/src/due_commit_step.rs",
+    "proof::due_commit_step::fires_at": "rust/crates/cell-due/src/due_commit_step.rs",
+    "proof::due_commit_step::armed": "rust/crates/cell-due/src/due_commit_step.rs",
+    "proof::unread_cell_step::damaged": "rust/crates/fold-persisted/src/unread_cell_step.rs",
+    "proof::unread_cell_step::kept": "rust/crates/fold-persisted/src/unread_cell_step.rs",
+    "proof::unread_cell_step::as_read": "rust/crates/fold-persisted/src/unread_cell_step.rs",
+    "proof::unread_cell_step::ending": "rust/crates/fold-persisted/src/unread_cell_step.rs",
+    "proof::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs",
+    "proof::contract_step::lands": "rust/crates/log/src/contract_step.rs",
+    "proof::contract_step::held_after": "rust/crates/log/src/contract_step.rs",
+    "proof::contract_step::read_since": "rust/crates/log/src/contract_step.rs",
+    "proof::laws::charges_do_not_depend_on_their_grouping": "verification/verus/w28_c09_steps/laws.rs",
+    "proof::laws::a_reader_without_a_tail_gets_only_new_commits": "verification/verus/w28_c09_steps/laws.rs",
+    "proof::laws::a_page_that_moves_no_cursor_moves_the_prefix": "verification/verus/w28_c09_steps/laws.rs",
+    "proof::laws::a_file_shares_no_number_with_the_next_allocation": "verification/verus/w28_c09_steps/laws.rs",
+    "proof::laws::what_does_not_fit_does_not_fit_with_more": "verification/verus/w28_c09_steps/laws.rs",
+    "proof::laws::no_timer_fires_before_its_deadline": "verification/verus/w28_c09_steps/laws.rs",
+    "proof::laws::a_purpose_without_a_timer_has_no_deadline": "verification/verus/w28_c09_steps/laws.rs",
+    "proof::laws::a_mark_that_is_not_needed_refuses_nothing": "verification/verus/w28_c09_steps/laws.rs",
+    "proof::laws::a_replaced_version_never_lands_again": "verification/verus/w28_c09_steps/laws.rs",
+    "proof::laws::a_writer_finds_its_own_put": "verification/verus/w28_c09_steps/laws.rs"
+  },
+  "controls": {
+    "w28_c09_assembly_page_counted": {
+      "defect": "A sum past the largest number loses its second part.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "find": "{ usize::MAX } else { used + more }",
+          "replace": "{ used } else { used + more }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_assembly_page_range_bytes": {
+      "defect": "A range without an end costs nothing for its start.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "find": "        None => start,\n",
+          "replace": "        None => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "function": "range_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_assembly_page_within": {
+      "defect": "A turn may not use its whole item allowance.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "find": "} else if items > most_items {",
+          "replace": "} else if items >= most_items {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "function": "within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_assembly_page_cursor_moves": {
+      "defect": "A page that ends before the held cursor counts as progress.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "find": "Some(precedes) => held && precedes,",
+          "replace": "Some(_) => held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "function": "cursor_moves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_assembly_page_seam": {
+      "defect": "A page that moves nothing is taken, and one that moves the cursor is not.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "find": "(high == opening && !moves)",
+          "replace": "(high == opening && moves)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "function": "seam",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_assembly_page_next_group": {
+      "defect": "A commit already given is given again without a tail.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "find": "(at == opening && !held) || ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "function": "next_group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_assembly_page_pays": {
+      "defect": "A page is taken although its events cost more than it declares.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "find": "items < events || bytes < least",
+          "replace": "items < events"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "function": "pays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_assembly_page_closes": {
+      "defect": "A page of whole commits needs a group at its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "find": "if unfinished && !reaches",
+          "replace": "if !reaches"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "function": "closes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_assembly_page_continues_tail": {
+      "defect": "A later commit is joined to the tail.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "find": "    at == opening\n}",
+          "replace": "    at >= opening\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "function": "continues_tail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_assembly_page_meets_tail": {
+      "defect": "The first group joins the tail under another cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "find": "if (high == opening && !same_through) || other_stamp {",
+          "replace": "if high == opening && !same_through {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "function": "meets_tail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_assembly_page_tail_work": {
+      "defect": "A run inside one commit forgets what it already owes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "find": "if high != opening { page } else { run }",
+          "replace": "if high != opening { run } else { page }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "function": "tail_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_assembly_page_standing": {
+      "defect": "A read starts before the tail that is held.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "find": "        Some(at) => at,\n        None => covered,",
+          "replace": "        Some(_) => covered,\n        None => covered,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/assembly_page_step.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_allocation_advanced": {
+      "defect": "The last whole range is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/allocation_step.rs",
+          "find": "if count > u64::MAX - next",
+          "replace": "if count >= u64::MAX - next"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/allocation_step.rs",
+          "function": "advanced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_allocation_object_span": {
+      "defect": "One object takes two numbers.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/allocation_step.rs",
+          "find": "-> u64 {\n    1\n}",
+          "replace": "-> u64 {\n    2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/allocation_step.rs",
+          "function": "object_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_allocation_file_span": {
+      "defect": "The unit set of a file has a number that the next allocation gets.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/allocation_step.rs",
+          "find": "-> u64 {\n    3\n}",
+          "replace": "-> u64 {\n    2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/allocation_step.rs",
+          "function": "file_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_allocation_data_at": {
+      "defect": "The data of a file takes the number of its metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/allocation_step.rs",
+          "find": "    start\n}",
+          "replace": "    start + 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/allocation_step.rs",
+          "function": "data_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_allocation_metadata_at": {
+      "defect": "The metadata of a file takes the number of its data.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/allocation_step.rs",
+          "find": "    start + 1\n}",
+          "replace": "    start\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/allocation_step.rs",
+          "function": "metadata_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_allocation_unit_set_at": {
+      "defect": "The unit set of a file takes the number of its metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/allocation_step.rs",
+          "find": "    start + 2\n}",
+          "replace": "    start + 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/allocation_step.rs",
+          "function": "unit_set_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_due_commit_kind": {
+      "defect": "An erase arms a collection.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_commit_step.rs",
+          "find": "fn kind(owed: Owed) -> Option<DueKind> {\n    match owed {\n        Owed::Erase(_) => Some(DueKind::Erasure),",
+          "replace": "fn kind(owed: Owed) -> Option<DueKind> {\n    match owed {\n        Owed::Erase(_) => Some(DueKind::Collect),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_commit_step.rs",
+          "function": "kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_due_commit_deadline": {
+      "defect": "An erase with a deadline is due now.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_commit_step.rs",
+          "find": "fn deadline(owed: Owed) -> Option<i64> {\n    match owed {\n        Owed::Erase(at) | Owed::Collect(at) => at,",
+          "replace": "fn deadline(owed: Owed) -> Option<i64> {\n    match owed {\n        Owed::Erase(_) | Owed::Collect(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_commit_step.rs",
+          "function": "deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_due_commit_fires_at": {
+      "defect": "A timer is armed at the number of microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_commit_step.rs",
+          "find": "Some(at) => pacing_millis(at),",
+          "replace": "Some(at) => at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_commit_step.rs",
+          "function": "fires_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_due_commit_armed": {
+      "defect": "Every timer is due now.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_commit_step.rs",
+          "find": "fires_at(deadline(owed))",
+          "replace": "fires_at(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_commit_step.rs",
+          "function": "armed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_unread_cell_damaged": {
+      "defect": "A row read without its damaged cell carries no mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/unread_cell_step.rs",
+          "find": "(row, Some((cell, refusal)))",
+          "replace": "(row, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/unread_cell_step.rs",
+          "function": "damaged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_unread_cell_kept": {
+      "defect": "A hidden row keeps the mark of its damaged cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/unread_cell_step.rs",
+          "find": "    if needed { mark } else { None }\n}\n\n#[cfg_attr",
+          "replace": "    mark\n}\n\n#[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/unread_cell_step.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_unread_cell_as_read": {
+      "defect": "A marked row counts as read whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/unread_cell_step.rs",
+          "find": "-> RowRead<M, E> {\n    match mark {\n        Some(place) => RowRead::Unread(place),\n        None => RowRead::Whole,\n    }\n}\n\n/// The place",
+          "replace": "-> RowRead<M, E> {\n    match mark {\n        Some(_) => RowRead::Whole,\n        None => RowRead::Whole,\n    }\n}\n\n/// The place"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/unread_cell_step.rs",
+          "function": "as_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_unread_cell_ending": {
+      "defect": "A refused row goes on as if it were whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/unread_cell_step.rs",
+          "find": "RowFate::Refused(place) => Ok(Some(place)),",
+          "replace": "RowFate::Refused(_) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/unread_cell_step.rs",
+          "function": "ending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_unread_cell_on_page_number": {
+      "defect": "A cell does not state the page it lies on.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/unread_cell_step.rs",
+          "find": "    Some(page as u64)\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/unread_cell_step.rs",
+          "function": "on_page_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_contract_lands": {
+      "defect": "A put over a replaced version takes effect.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/contract_step.rs",
+          "find": "(Some(held), Some(named)) => held == named,",
+          "replace": "(Some(_), Some(_)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/contract_step.rs",
+          "function": "lands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_contract_held_after": {
+      "defect": "A lost put replaces the version.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/contract_step.rs",
+          "find": "if lands(held, named) { Some(written) } else { held }",
+          "replace": "if lands(held, named) { Some(written) } else { Some(written) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/contract_step.rs",
+          "function": "held_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_contract_read_since": {
+      "defect": "A caller with the current version is told of a change.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/contract_step.rs",
+          "find": "if lands(held, seen) { Found::Unchanged } else",
+          "replace": "if lands(held, seen) { Found::Changed(version) } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/contract_step.rs",
+          "function": "read_since",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

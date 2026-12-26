@@ -1,13 +1,18 @@
 //! One admission fold for the native and wire representations of a change page.
 //! The caller authenticates the cut and decides which rows may be disclosed.
 //! Validate the page before filtering any fragments or acknowledging the cursor.
-use super::{ChangeCursor, ChangeGroup, ChangeLimits, RangeCompleteness, ReceiptedChange, RowChange, ChangeAction,
+use super::{ChangeCursor, ChangeGroup, ChangeLimits, RangeCompleteness, ReceiptedChange, Replaced, RowChange, ChangeAction,
     ChangeTransition, delivery, group_limit, series_event_bytes};
+use crate::model::Row;
 use rtdb_value::coord::Cut;
 
 #[path = "change_page_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod change_page_step;
+#[path = "page_evidence_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod page_evidence_step;
+use page_evidence_step::Claim;
 
 pub use super::cursor_order::complete_through;
 pub use super::delivery::{may_name_events, partly_shown, within_limits};
@@ -33,47 +38,48 @@ impl RowChange {
     pub fn admit_shape(&self) -> Result<(), InvalidPage> {
         self.action.tag().admit_delivery(true, true, false,
             (&self.place, &self.id), self.before.len())?;
-        if matches!(self.action, ChangeAction::Erased) && self.id.is_empty() {
-            return Err(InvalidPage::PartialEvidence);
-        }
-        let put = match &self.action {
-            ChangeAction::Put(row) => Some(row),
-            ChangeAction::InstantSeries(edit) => {
-                if edit.place != self.place || edit.table != self.table || edit.series_id != self.id
-                    || matches!(&edit.op, crate::instant::Op::Put(sample) if !sample.units.is_empty())
-                {
-                    return Err(InvalidPage::PartialEvidence);
-                }
-                None
-            }
-            _ => None,
-        };
-        if self.before.iter().chain(put).any(|row| row.place != self.place || row.id != self.id || !row.units.is_empty()) {
-            return Err(InvalidPage::PartialEvidence);
-        }
-        Ok(())
+        let erased = matches!(self.action, ChangeAction::Erased);
+        evidence(page_evidence_step::erase_names_row(erased, self.id.len()))?;
+        evidence(self.series_agrees())?;
+        let put = if let ChangeAction::Put(row) = &self.action { Some(row) } else { None };
+        evidence(self.before.iter().chain(put).all(|row| self.image_agrees(row)))
+    }
+
+    /// Whether the edit of a series is of the event's own address. Any other action has no edit.
+    fn series_agrees(&self) -> bool {
+        let ChangeAction::InstantSeries(edit) = &self.action else { return true; };
+        let units = if let crate::instant::Op::Put(sample) = &edit.op { Some(sample.units.len()) } else { None };
+        page_evidence_step::series_agrees(
+            edit.place == self.place, edit.table == self.table, edit.series_id == self.id, units,
+        )
+    }
+
+    fn image_agrees(&self, row: &Row) -> bool {
+        page_evidence_step::image_agrees(row.place == self.place, row.id == self.id, row.units.len())
+    }
+}
+
+fn evidence(agrees: bool) -> Result<(), InvalidPage> {
+    if agrees { Ok(()) } else { Err(InvalidPage::PartialEvidence) }
+}
+
+fn claim(replaced: Replaced) -> Claim {
+    match replaced {
+        Replaced::NotStated => Claim::Unstated,
+        Replaced::Nothing | Replaced::PutAgain => Claim::Fresh,
+        Replaced::Shown => Claim::Shown,
+        Replaced::Masked | Replaced::Expired | Replaced::Unselected => Claim::Withheld,
     }
 }
 
 fn admit_evidence(entry: &ReceiptedChange, partial: bool) -> Result<(), InvalidPage> {
-    use super::Replaced;
     entry.change.admit_shape()?;
     let put = matches!(entry.change.action, ChangeAction::Put(_));
+    let delete = matches!(entry.change.action, ChangeAction::Delete);
     let before = entry.change.before.len();
-    let agrees = match entry.replaced {
-        Replaced::NotStated => true,
-        Replaced::Nothing | Replaced::PutAgain => put && before == 0,
-        Replaced::Shown => put && before > 0,
-        Replaced::Masked | Replaced::Expired | Replaced::Unselected => put,
-    };
-    if !agrees { return Err(InvalidPage::PartialEvidence); }
-    if let Some(transition) = entry.transition {
-        let eligible = put || (matches!(entry.change.action, ChangeAction::Delete) && before == 1);
-        if partial || !eligible || before > 1 || transition.matched as usize != before {
-            return Err(InvalidPage::PartialEvidence);
-        }
-    }
-    Ok(())
+    evidence(page_evidence_step::claim_agrees(claim(entry.replaced), put, before))?;
+    let matched = entry.transition.map(|transition| transition.matched);
+    evidence(page_evidence_step::transition_agrees(matched, partial, put, delete, before))
 }
 
 /// Bounds of the requested scan. A zero group limit selects RTDB's maximum.
@@ -239,7 +245,7 @@ mod tests {
     use super::*;
     use std::num::NonZeroU64;
     use rtdb_value::coord::Version;
-    use crate::{changes::{ChangeReceipt, Replaced}, model::TableName};
+    use crate::{changes::ChangeReceipt, model::TableName};
 
     #[test]
     fn disclosure_requires_the_action_address_and_a_positioned_receipt() {

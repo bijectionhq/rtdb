@@ -1,5 +1,9 @@
 //! Requests and admission for database births and fork attachments placed through control.
 
+#[path = "placement_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod placement_step;
+
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -71,7 +75,7 @@ impl InstallationCreate {
     /// Admits the exact founder request that `node`, a live member of `pool`, brought. The certificate proves the pool. The
     /// account is the node's word, because it proved itself to the node alone.
     pub async fn admit(self, desk: &LifecycleDesk, pool: Pool, node: NodeId, order: &ReceiptKey, now: i64) -> Result<LifecycleOutcome> {
-        if self.database.0.is_nil() {
+        if !placement_step::names_database(self.database.0.as_u128()) {
             return Err(Anomaly::from_code(rtdb_head_look::errors::DATABASE_ID, "An installation needs a nonzero database ID"));
         }
         let principal = rtdb_trust::actor::installation_principal(&self.actor);

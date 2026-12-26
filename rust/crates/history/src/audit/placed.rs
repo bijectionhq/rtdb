@@ -5,6 +5,10 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[path = "placed_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(super) mod placed_step;
+
 /// Whether `needle` stands in `haystack` at `offset`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (offset + needle@.len() <= haystack@.len()
@@ -12,7 +16,7 @@ use vstd::prelude::*;
 ))]
 pub(super) fn contains_at(haystack: &[u8], offset: u32, needle: &[u8]) -> bool {
     let start = offset as usize;
-    if start > haystack.len() || needle.len() > haystack.len() - start { return false; }
+    if !placed_step::has_room(haystack.len(), start, needle.len()) { return false; }
     let mut at = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant

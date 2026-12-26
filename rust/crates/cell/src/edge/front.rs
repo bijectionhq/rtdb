@@ -11,6 +11,12 @@ use tokio_util::sync::CancellationToken;
 
 use super::opening_step::{Served, select_ingress};
 
+#[path = "front_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod front_step;
+
+use front_step::{Refusal, admitted, required};
+
 /// ALPN of pgwire over direct TLS (PostgreSQL 17 `sslnegotiation=direct`).
 pub const PGWIRE_ALPN: &[u8] = b"postgresql";
 /// ALPN of the gRPC listener's HTTP/2, which serves Flight SQL and RTDB's gRPC services.
@@ -81,11 +87,9 @@ pub async fn serve(
 
 impl HelloPolicy for Front {
     fn choose(&self, hello: &Hello<'_>) -> Result<Arc<ServerConfig>> {
-        if hello.server_name.and_then(crate::edge::ingress::sni_pool).as_deref() != Some(self.pool.as_str()) {
-            return Err(refused("The client must name this node's pool by SNI"));
-        }
-        let served = Served::chosen(&hello.alpn, self.pgwire.as_ref(), self.grpc.as_ref())
-            .ok_or_else(|| refused("The client offered no ALPN this node serves (postgresql or h2)"))?;
+        let own_pool = hello.server_name.and_then(crate::edge::ingress::sni_pool).map(|pool| pool == self.pool);
+        let served = Served::chosen(&hello.alpn, self.pgwire.as_ref(), self.grpc.as_ref());
+        let served = admitted(own_pool, served).map_err(refused)?;
         let mut config = (*self.tls).clone();
         config.alpn_protocols = vec![served.alpn().to_vec()];
         Ok(Arc::new(config))
@@ -94,16 +98,25 @@ impl HelloPolicy for Front {
 
 impl Front {
     fn dispatch(&self, stream: NetStream) -> Result<()> {
-        let Some(alpn) = stream.alpn_protocol() else { return Err(refused("No ALPN was negotiated")) };
-        match Served::chosen(&[alpn], self.pgwire.as_ref(), self.grpc.as_ref()) {
-            Some(Served::Pgwire(pgwire)) => pgwire.client(stream),
-            Some(Served::Grpc(grpc)) => grpc.client(stream),
-            None => Err(refused("The negotiated ALPN is unavailable")),
+        let alpn = required(stream.alpn_protocol(), Refusal::Unnegotiated).map_err(refused)?;
+        let served = Served::chosen(&[alpn], self.pgwire.as_ref(), self.grpc.as_ref());
+        match required(served, Refusal::Unserved).map_err(refused)? {
+            Served::Pgwire(pgwire) => pgwire.client(stream),
+            Served::Grpc(grpc) => grpc.client(stream),
         }
     }
 }
 
-fn refused(message: &str) -> Anomaly { Anomaly::from_code(crate::edge::errors::FRONT_REFUSED, message.to_owned()) }
+fn refused(refusal: Refusal) -> Anomaly { Anomaly::from_code(crate::edge::errors::FRONT_REFUSED, message(refusal).to_owned()) }
+
+fn message(refusal: Refusal) -> &'static str {
+    match refusal {
+        Refusal::OtherPool => "The client must name this node's pool by SNI",
+        Refusal::NoOffer => "The client offered no ALPN this node serves (postgresql or h2)",
+        Refusal::Unnegotiated => "No ALPN was negotiated",
+        Refusal::Unserved => "The negotiated ALPN is unavailable",
+    }
+}
 
 #[cfg(test)]
 mod tests {

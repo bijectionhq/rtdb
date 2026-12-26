@@ -5,6 +5,10 @@
 //! Both admissions read the public head register. A restore reads the head through a private view, which can be cancelled
 //! back to its base version, so a log bound to a restore authorizes no deletion.
 
+#[path = "dead_key_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod dead_key_step;
+
 use logkeeper_contract::{DeadKey, ListedSegmentKey, ReadResult, Refusal, SegmentId};
 use rtdb_value::error::Result;
 
@@ -27,7 +31,7 @@ impl PreBarrierAuthorization {
 impl DatabaseLog {
     /// Refuses a log whose head reads go through a restore's private view.
     pub(super) fn require_public_head(&self) -> ReadResult<()> {
-        if self.restore.is_some() { Err(Refusal::InvalidBasis) } else { Ok(()) }
+        if dead_key_step::head_is_public(self.restore.is_some()) { Ok(()) } else { Err(Refusal::InvalidBasis) }
     }
 
     /// The only place this crate deletes a segment key.

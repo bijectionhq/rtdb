@@ -7,9 +7,13 @@ use rtdb_domain::revision::RevisionSet;
 use rtdb_store::register::{Attempts, NumberedEdit};
 use serde::{Deserialize, Serialize};
 
-use super::admission_floor_step::{HeldFloor, generation_available, opening_floor, replay_candidate, settling};
+use self::store_admission_step::{Numbers, exhausted, opening, round, settled, unchanged, written};
+use super::admission_floor_step::{self, generation_available, replay_candidate};
 use super::{Anomaly, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Register, RegisterKey, Result, UpdateOutcome};
 use crate::timing::ForkTimeWitness;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod store_admission_step;
 
 /// How far past the keeper time of one observation of the record an append made under it may be accepted.
 /// Each append carries that instant as its keeper ceiling, so it bounds a process that pauses after its last check.
@@ -63,9 +67,9 @@ impl ControlRecords {
         let edit = self.store_admissions().edit_numbered(
             &key(cell)?, expected, |record| record.generation, repeats,
             |current, generation| {
-                let next = opening_floor(current.map(|record| record.floor));
+                let next = opening(generation.get(), current.map(|record| record.floor));
                 StoreAdmissionRecord {
-                    generation: generation.get(), revisions: revisions.clone(),
+                    generation: next.generation, revisions: revisions.clone(),
                     floor: next.floor, closes_after_micros: next.closes_after_micros,
                 }
             },
@@ -84,19 +88,20 @@ impl ControlRecords {
         let key = key(cell)?;
         let behind = witness.effective_bounds().into_inner().max_behind_us;
         let outcome = self.store_admissions().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
-            let floor = held.map(|record| (record, HeldFloor {
+            let numbers = held.map(|record| (record, Numbers {
                 generation: record.generation, floor: record.floor, closes_after_micros: record.closes_after_micros,
             }));
-            settling(floor, generation, witness.lo_micros(), witness.hi_micros(), TERM_MICROS, behind)
+            round(numbers, generation, witness.lo_micros(), witness.hi_micros(), TERM_MICROS, behind)
                 .map(|(record, next)| StoreAdmissionRecord {
-                    floor: next.floor, closes_after_micros: next.closes_after_micros, ..record.clone()
+                    generation: next.generation, revisions: record.revisions.clone(),
+                    floor: next.floor, closes_after_micros: next.closes_after_micros,
                 })
         }).await?.into_update(&key)?;
-        match outcome {
-            UpdateOutcome::Applied(record) => Ok(Some(record.value)),
-            UpdateOutcome::Unchanged(current) => Ok(current.map(|record| record.value)),
-            UpdateOutcome::Contended => Err(contended()),
-        }
+        settled(match outcome {
+            UpdateOutcome::Applied(record) => written(record.value),
+            UpdateOutcome::Unchanged(current) => unchanged(current.map(|record| record.value)),
+            UpdateOutcome::Contended => exhausted(),
+        }).map_err(|()| contended())
     }
 }
 

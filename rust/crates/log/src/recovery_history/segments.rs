@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use bytes::{BufMut, Bytes, BytesMut};
-use logkeeper::{KeeperInspection, KeeperPort};
-use logkeeper_contract::{DbRef, EvidenceVerifier, Lsn, Predecessor, Refusal, SegmentId, SegmentRef};
+use logkeeper::{FencedExport, KeeperInspection, KeeperPort};
+use logkeeper_contract::{DbRef, Digest32, EvidenceVerifier, FenceCertificate, Lsn, Predecessor, Refusal, SegmentId, SegmentRef};
 use rtdb_blob::ObjectKey;
 use rtdb_value::error::Result;
 
@@ -47,20 +47,18 @@ impl SegmentShipper {
 
         let keys = SegmentKeys::new(segment.db(), *id);
         let manifest = keys.manifest()?;
-        let genesis = segment.genesis.bytes();
-        let mut encoded = Vec::from(SEGMENT_TAG);
-        encoded.put_u64(end.0);
-        encoded.extend_from_slice(chain);
-        encoded.put_u32(ship_step::wire_length(genesis.len()).ok_or_else(|| crate::log_error(Refusal::Corrupted))?);
-        encoded.extend_from_slice(&genesis);
-        fence.put(&mut encoded);
-        let encoded = Bytes::from(encoded);
+        let encoded = manifest_bytes(segment, *end, chain, fence)?;
         if self.history.already_shipped(&manifest, &encoded).await? {
             return Ok(());
         }
+        self.publish(source, (base, end), &keys, manifest, encoded).await
+    }
 
-        // RTDB owns object extents and their durable encoding. The same
-        // partition is used by retirement, including the final short chunk.
+    /// RTDB owns object extents and their durable encoding. The same partition is used by retirement, including the final
+    /// short chunk. The manifest follows the last chunk.
+    async fn publish(
+        &self, source: FencedExport<'_>, (base, end): (&Lsn, &Lsn), keys: &SegmentKeys, manifest: ObjectKey, encoded: Bytes,
+    ) -> Result<()> {
         let mut ranges = chunks(*base, *end)?;
         let mut export = source.authenticate(CHUNK_RECORDS as u32).await.map_err(crate::log_error)?;
         loop {
@@ -103,6 +101,18 @@ impl SegmentShipper {
         }
         Ok(())
     }
+}
+
+/// The object that names the end of a shipped segment and carries what proves it: its genesis and its fence.
+fn manifest_bytes(segment: &SegmentRef, end: Lsn, chain: &Digest32, fence: &FenceCertificate) -> Result<Bytes> {
+    let genesis = segment.genesis.bytes();
+    let mut encoded = Vec::from(SEGMENT_TAG);
+    encoded.put_u64(end.0);
+    encoded.extend_from_slice(chain);
+    encoded.put_u32(ship_step::wire_length(genesis.len()).ok_or_else(|| crate::log_error(Refusal::Corrupted))?);
+    encoded.extend_from_slice(&genesis);
+    fence.put(&mut encoded);
+    Ok(Bytes::from(encoded))
 }
 
 struct SegmentKeys(String);

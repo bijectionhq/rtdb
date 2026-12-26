@@ -1,15 +1,21 @@
 //! Reusable behavioural contract suite for [`BlobStore`] implementations and decorators
 //! (Pass O §3.2, N10(b), N23).
 
+#[path = "contract_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod contract_step;
+
 use bytes::Bytes;
 
 use crate::{
+    Tag,
     error::Error,
     io_region::ReadContext,
     key::ObjectKey,
-    object::{AbortOutcome, CreateOutcome, DeleteOutcome, ReplaceOutcome, StagePayload},
+    object::{AbortOutcome, CreateOutcome, DeleteOutcome, ReplaceOutcome, StagePayload, UploadToken},
     store::{BlobStore, list_all},
 };
+use contract_step::AbortSeen;
 
 /// Exercises create/occupied, replace/conflict, read/range, head, get_tagged, list_page,
 /// staged upload + complete/abort, and tagged delete over any [`BlobStore`].
@@ -17,75 +23,100 @@ pub async fn exercise(store: &dyn BlobStore, prefix: &str) {
     let ctx = ReadContext::foreground();
     let k1 = ObjectKey::new(format!("{prefix}/alpha")).unwrap();
     let k2 = ObjectKey::new(format!("{prefix}/beta")).unwrap();
-    let missing = ObjectKey::new(format!("{prefix}/missing")).unwrap();
 
-    assert!(matches!(store.read(&missing, None, &ctx).await, Err(Error::MissingObject(_))));
-    assert!(matches!(store.head(&missing, &ctx).await, Err(Error::MissingObject(_))));
-    assert_eq!(store.get_tagged(&missing, &ctx).await.unwrap(), None);
+    reads_nothing_at(store, &ObjectKey::new(format!("{prefix}/missing")).unwrap(), &ctx).await;
+    let t1 = creates_once(store, &k1, &ctx).await;
+    let t2 = replaces_only_its_tag(store, &k1, &t1).await;
+    let aborted = aborts_for_good(store, &k2, &ctx).await;
+    completes_once(store, &k2, &aborted).await;
 
-    let CreateOutcome::Created(t1) = store.create(&k1, Bytes::from_static(b"hello world")).await.unwrap() else {
+    let listed = list_all(store, Some(&ObjectKey::new(prefix).unwrap()), 1, &ctx).await.unwrap();
+    assert_eq!(listed.len(), 2);
+
+    deletes_only_its_tag(store, &k1, [&t1, &t2], &ctx).await;
+}
+
+async fn reads_nothing_at(store: &dyn BlobStore, missing: &ObjectKey, ctx: &ReadContext) {
+    assert!(matches!(store.read(missing, None, ctx).await, Err(Error::MissingObject(_))));
+    assert!(matches!(store.head(missing, ctx).await, Err(Error::MissingObject(_))));
+    assert_eq!(store.get_tagged(missing, ctx).await.unwrap(), None);
+}
+
+async fn creates_once(store: &dyn BlobStore, key: &ObjectKey, ctx: &ReadContext) -> Tag {
+    let CreateOutcome::Created(tag) = store.create(key, Bytes::from_static(b"hello world")).await.unwrap() else {
         panic!("expected Created");
     };
-    assert_eq!(
-        store.create(&k1, Bytes::from_static(b"dup")).await.unwrap(),
-        CreateOutcome::Occupied
-    );
+    assert_eq!(store.create(key, Bytes::from_static(b"dup")).await.unwrap(), CreateOutcome::Occupied);
 
-    assert_eq!(store.read(&k1, None, &ctx).await.unwrap(), Bytes::from_static(b"hello world"));
-    assert_eq!(store.read(&k1, Some(6..11), &ctx).await.unwrap(), Bytes::from_static(b"world"));
-    assert_eq!(store.head(&k1, &ctx).await.unwrap().size, 11);
-    let (body, observed_tag) = store.get_tagged(&k1, &ctx).await.unwrap().unwrap();
+    assert_eq!(store.read(key, None, ctx).await.unwrap(), Bytes::from_static(b"hello world"));
+    assert_eq!(store.read(key, Some(6..11), ctx).await.unwrap(), Bytes::from_static(b"world"));
+    assert_eq!(store.head(key, ctx).await.unwrap().size, 11);
+    let (body, observed_tag) = store.get_tagged(key, ctx).await.unwrap().unwrap();
     assert_eq!(body, Bytes::from_static(b"hello world"));
-    assert_eq!(observed_tag, t1);
+    assert_eq!(observed_tag, tag);
+    tag
+}
 
-    let ReplaceOutcome::Replaced(t2) = store.replace(&k1, &t1, Bytes::from_static(b"updated")).await.unwrap() else {
+async fn replaces_only_its_tag(store: &dyn BlobStore, key: &ObjectKey, tag: &Tag) -> Tag {
+    let ReplaceOutcome::Replaced(next) = store.replace(key, tag, Bytes::from_static(b"updated")).await.unwrap() else {
         panic!("expected Replaced");
     };
-    assert_eq!(
-        store.replace(&k1, &t1, Bytes::from_static(b"stale")).await.unwrap(),
-        ReplaceOutcome::Conflict
-    );
+    assert_eq!(store.replace(key, tag, Bytes::from_static(b"stale")).await.unwrap(), ReplaceOutcome::Conflict);
+    next
+}
 
-    // Staged upload: invisible until complete; aborted stage cannot complete.
-    let aborted = store.stage(&k2, StagePayload::Bytes(Bytes::from_static(b"aborted"))).await.unwrap();
-    assert!(matches!(store.read(&k2, None, &ctx).await, Err(Error::MissingObject(_))));
+/// A staged upload is invisible until it completes, and an aborted one cannot complete.
+async fn aborts_for_good(store: &dyn BlobStore, key: &ObjectKey, ctx: &ReadContext) -> UploadToken {
+    let aborted = store.stage(key, StagePayload::Bytes(Bytes::from_static(b"aborted"))).await.unwrap();
+    assert!(matches!(store.read(key, None, ctx).await, Err(Error::MissingObject(_))));
     let first_abort = store.abort(&aborted).await.unwrap();
     assert!(
-        matches!(first_abort, AbortOutcome::Revoked | AbortOutcome::Unconfirmed),
+        contract_step::first_abort_holds(abort_seen(&first_abort)),
         "first abort of an uncompleted upload must be Revoked (fencing store) or Unconfirmed (S3/Azure): {first_abort:?}"
     );
     let second_abort = store.abort(&aborted).await.unwrap();
     assert!(
-        matches!(second_abort, AbortOutcome::AlreadyEnded { completed: None } | AbortOutcome::Unconfirmed),
+        contract_step::second_abort_holds(abort_seen(&second_abort)),
         "second abort of an uncompleted upload must not fabricate completion: {second_abort:?}"
     );
     assert!(store.complete(&aborted).await.is_err());
+    aborted
+}
 
-    let staged = store.stage(&k2, StagePayload::Bytes(Bytes::from_static(b"staged-ok"))).await.unwrap();
+fn abort_seen(outcome: &AbortOutcome) -> AbortSeen {
+    match outcome {
+        AbortOutcome::Revoked => AbortSeen::Revoked,
+        AbortOutcome::AlreadyEnded { completed: None } => AbortSeen::EndedUnpublished,
+        AbortOutcome::AlreadyEnded { completed: Some(_) } => AbortSeen::EndedPublished,
+        AbortOutcome::Unconfirmed => AbortSeen::Unconfirmed,
+    }
+}
+
+async fn completes_once(store: &dyn BlobStore, key: &ObjectKey, aborted: &UploadToken) {
+    let staged = store.stage(key, StagePayload::Bytes(Bytes::from_static(b"staged-ok"))).await.unwrap();
     let CreateOutcome::Created(staged_tag) = store.complete(&staged).await.unwrap() else {
         panic!("expected Created");
     };
     let completed = store.completed(&staged).await.unwrap().expect("staged completed");
     assert_eq!(completed.tag, staged_tag);
-    assert_eq!(store.completed(&aborted).await.unwrap(), None);
+    assert_eq!(store.completed(aborted).await.unwrap(), None);
     assert_eq!(
         store.abort(&staged).await.unwrap(),
         AbortOutcome::AlreadyEnded { completed: Some(completed) }
     );
+}
 
-    let listed = list_all(store, Some(&ObjectKey::new(prefix).unwrap()), 1, &ctx).await.unwrap();
-    assert_eq!(listed.len(), 2);
-
-    let deleted = store.delete_tagged(&k1, &t1).await.unwrap();
-    let retained = store.get_tagged(&k1, &ctx).await.unwrap();
+async fn deletes_only_its_tag(store: &dyn BlobStore, key: &ObjectKey, [stale, held]: [&Tag; 2], ctx: &ReadContext) {
+    let deleted = store.delete_tagged(key, stale).await.unwrap();
+    let retained = store.get_tagged(key, ctx).await.unwrap();
     assert_eq!(
         (deleted, retained),
-        (DeleteOutcome::Conflict, Some((Bytes::from_static(b"updated"), t2.clone()))),
+        (DeleteOutcome::Conflict, Some((Bytes::from_static(b"updated"), held.clone()))),
         "a stale delete must report a conflict and preserve the replacement and its tag",
     );
-    assert_eq!(store.delete_tagged(&k1, &t2).await.unwrap(), DeleteOutcome::Deleted);
-    assert_eq!(store.delete_tagged(&k1, &t2).await.unwrap(), DeleteOutcome::Missing);
-    assert!(matches!(store.read(&k1, None, &ctx).await, Err(Error::MissingObject(_))));
+    assert_eq!(store.delete_tagged(key, held).await.unwrap(), DeleteOutcome::Deleted);
+    assert_eq!(store.delete_tagged(key, held).await.unwrap(), DeleteOutcome::Missing);
+    assert!(matches!(store.read(key, None, ctx).await, Err(Error::MissingObject(_))));
 }
 
 #[cfg(test)]

@@ -8,15 +8,16 @@ use crate::durable::stored::FamilyRecordHeader;
 
 use super::{Families, FamilyMetadata, FamilyState, Id, Members, MemoryDatabase, Opening, Roster, delta, family_step, invalid, journal::IMAGE_LIMIT};
 
+#[path = "manifest_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod manifest_step;
 mod tree;
+use manifest_step::{CONTROL, CUT, Edit, HOST, Role, Turn};
 use tree::Node;
 
 type Digest = [u8; 32];
 type Key = [u8; 25];
 const DIRECTORY: Key = [0; 25];
-const CONTROL: u8 = 1;
-const CUT: u8 = 2;
-const HOST: u8 = 3;
 const FIXED: usize = 25 + 4;
 
 fn key(kind: u8, id: Id, at: u64) -> Key {
@@ -31,6 +32,60 @@ fn append_record(bytes: &mut Framing, index: Key, body: &[u8]) {
     let size = u32::try_from(body.len()).expect("bounded family record").to_le_bytes();
     FamilyRecordHeader { index, size }.commit(bytes);
     bytes.fixed(body);
+}
+
+/// The membership with its keys and the projection of the host, as one record.
+fn encode_directory(keys: &Opening, directory: &[u8], projection: &[u8]) -> io::Result<Vec<u8>> {
+    bincode::DefaultOptions::new().with_fixint_encoding().with_limit(IMAGE_LIMIT as u64)
+        .serialize(&(keys, directory, projection)).map_err(|error| match *error {
+            bincode::ErrorKind::SizeLimit => io::Error::from(io::ErrorKind::FileTooLarge),
+            _ => invalid("invalid family directory"),
+        })
+}
+
+fn decode_directory(bytes: &[u8]) -> io::Result<(Opening, Vec<u8>, Vec<u8>)> {
+    bincode::DefaultOptions::new().with_fixint_encoding().with_limit(bytes.len() as u64).reject_trailing_bytes()
+        .deserialize(bytes).map_err(|_| invalid("invalid family directory"))
+}
+
+/// The first record of `bytes`, its body, and what follows. Its key has to come after `prior`.
+fn next_record<'a>(bytes: &'a [u8], prior: Option<&Key>) -> io::Result<(Key, &'a [u8], &'a [u8])> {
+    let next = bytes.first_chunk::<25>().ok_or_else(|| invalid("short family record key"))?;
+    require!(prior.is_none_or(|old| old < next), "family records out of order");
+    let (FamilyRecordHeader { index, size }, rest) = FamilyRecordHeader::restore(bytes)
+        .map_err(|_| invalid("short family record length"))?;
+    let (body, rest) = rest.split_at_checked(u32::from_le_bytes(size) as usize).ok_or_else(|| invalid("short family record"))?;
+    Ok((index, body, rest))
+}
+
+/// The records of an image, sorted by what they hold.
+#[derive(Default)]
+struct Parts {
+    /// The controls of each member, followed by its cuts in their order.
+    records: BTreeMap<Id, Vec<u8>>,
+    timeline: BTreeMap<(Id, u64), Arc<[u8]>>,
+    cuts: usize,
+}
+
+impl Parts {
+    /// Takes the records in the order of their keys, so the controls of a member come before its cuts.
+    fn take(&mut self, keys: &Opening, index: Key, part: Arc<[u8]>) -> io::Result<()> {
+        if index == DIRECTORY { return Ok(()); }
+        let mut id = [0; 16];
+        id.copy_from_slice(&index[1..17]);
+        require!(keys.contains_key(&id), "record outside family roster");
+        let at = u64::from_be_bytes(index[17..].try_into().expect("fixed record key"));
+        match manifest_step::role_of(index[0], at) {
+            Role::Controls => { self.records.insert(id, part.to_vec()); }
+            Role::Cut => {
+                self.records.get_mut(&id).ok_or_else(|| invalid("cut without controls"))?.extend_from_slice(&part);
+                self.cuts += 1;
+            }
+            Role::Host => { self.timeline.insert((id, at), part); }
+            Role::Unknown => return Err(invalid("unknown family record")),
+        }
+        Ok(())
+    }
 }
 
 /// The changed keys describe the transition from the immediate predecessor.
@@ -55,15 +110,12 @@ impl Image {
     }
 
     fn edit(&mut self, index: Key, next: Option<Arc<[u8]>>) {
-        match next {
-            Some(data) => {
-                if self.get(&index).is_some_and(|prior| prior == &data) { return; }
-                self.root = Some(Node::put(self.root.as_ref(), index, data));
-            }
-            None => {
-                if self.get(&index).is_none() { return; }
-                self.root = self.root.as_ref().and_then(|tree| tree.without(&index));
-            }
+        let prior = self.get(&index);
+        let (present, same) = (prior.is_some(), prior == next.as_ref());
+        match manifest_step::edit_of(present, same, next) {
+            Edit::Keep => return,
+            Edit::Put(data) => self.root = Some(Node::put(self.root.as_ref(), index, data)),
+            Edit::Drop => self.root = self.root.as_ref().and_then(|tree| tree.without(&index)),
         }
         self.changed.insert(index);
     }
@@ -108,9 +160,9 @@ impl Image {
             for at in db.retained_positions() { self.cut(db, at)?; }
         }
         let root = self.root.as_ref().ok_or_else(|| invalid("empty family manifest"))?;
-        require!(root.count(&key(CUT, id, floor), &key(CUT, id, head)) == expected
-            && root.count(&key(CUT, id, 0), &key(CUT, id, u64::MAX)) == expected,
-            "inconsistent family history");
+        let spanned = root.count(&key(CUT, id, floor), &key(CUT, id, head));
+        let held = root.count(&key(CUT, id, 0), &key(CUT, id, u64::MAX));
+        require!(manifest_step::history_is_whole(spanned, held, expected), "inconsistent family history");
         Ok(())
     }
 
@@ -124,11 +176,7 @@ impl Image {
             Roster::Directory => families.snapshot(),
             Roster::Members => families.journal_controls(members, &mut controls),
         }.map_err(io::Error::other)?;
-        let envelope = bincode::DefaultOptions::new().with_fixint_encoding().with_limit(IMAGE_LIMIT as u64)
-            .serialize(&(&keys, directory, &metadata.directory)).map_err(|error| match *error {
-                bincode::ErrorKind::SizeLimit => io::Error::from(io::ErrorKind::FileTooLarge),
-                _ => invalid("invalid family directory"),
-            })?;
+        let envelope = encode_directory(&keys, &directory, &metadata.directory)?;
         let mut image = Self::begin(previous);
         image.retire(&keys);
         image.edit(DIRECTORY, Some(envelope.into()));
@@ -150,54 +198,51 @@ impl Image {
     /// family decoder to validate the ledger, leases and every native cut.
     pub(super) fn restore(&self) -> io::Result<FamilyState> {
         let bytes = self.get(&DIRECTORY).ok_or_else(|| invalid("missing family directory"))?;
-        let (keys, directory, projection): (Opening, Vec<u8>, Vec<u8>) =
-            bincode::DefaultOptions::new().with_fixint_encoding().with_limit(bytes.len() as u64).reject_trailing_bytes()
-                .deserialize(bytes).map_err(|_| invalid("invalid family directory"))?;
-        let mut timeline = BTreeMap::new();
-        let mut records = BTreeMap::new();
-        let mut cuts = 0usize;
-        let mut ordered = Vec::new();
-        self.visit(DIRECTORY, [255; 25], |index, part| ordered.push((index, part.clone())));
-        for (index, part) in ordered {
-            if index == DIRECTORY { continue; }
-            let mut id = [0; 16];
-            id.copy_from_slice(&index[1..17]);
-            require!(keys.contains_key(&id), "record outside family roster");
-            let at = u64::from_be_bytes(index[17..].try_into().expect("fixed record key"));
-            match index[0] {
-                CONTROL if at == 0 => { records.insert(id, part.to_vec()); }
-                CUT => {
-                    let record = records.get_mut(&id).ok_or_else(|| invalid("cut without controls"))?;
-                    record.extend_from_slice(&part);
-                    cuts += 1;
-                }
-                HOST => { timeline.insert((id, at), part); }
-                _ => return Err(invalid("unknown family record")),
-            }
-        }
+        let (keys, directory, projection) = decode_directory(bytes)?;
+        let parts = self.parts(&keys)?;
         let (families, members) = match family_step::roster_form(keys.len()) {
             Roster::Directory => {
                 let families = Families::reopen(&directory).map_err(io::Error::other)?;
                 require!(family_step::needs_no_key(families.len()), "missing member tokens");
                 (families, Members::new())
             }
-            Roster::Members => Families::from_journal(&keys, &directory, records).map_err(io::Error::other)?,
+            Roster::Members => Families::from_journal(&keys, &directory, parts.records).map_err(io::Error::other)?,
         };
-        for (&id, db) in &members {
-            let mut pending = imbl::OrdSet::new();
-            for at in db.retained_positions() {
-                let part = self.get(&key(CUT, id, at)).ok_or_else(|| invalid("misplaced history record"))?;
-                // Reopening may shed ended rows at the retained floor. Such
-                // a root must publish its new encoding at the next turn.
-                if db.journal_entry(at).map_err(io::Error::other)?.as_deref() != Some(&**part) {
-                    pending.insert(at);
-                }
-                cuts -= 1;
+        let mut read = 0usize;
+        for (&id, db) in &members { read += self.baseline(id, db)?; }
+        require!(manifest_step::cuts_are_read(parts.cuts, read), "orphan family cut");
+        Ok(FamilyState { families, members, metadata: projection, timeline: parts.timeline, identity: Arc::new(()) })
+    }
+
+    fn parts(&self, keys: &Opening) -> io::Result<Parts> {
+        let mut ordered = Vec::new();
+        self.visit(DIRECTORY, [255; 25], |index, part| ordered.push((index, part.clone())));
+        let mut parts = Parts::default();
+        for (index, part) in ordered { parts.take(keys, index, part)?; }
+        Ok(parts)
+    }
+
+    /// Starts the publications of a reopened member from the cuts that this image holds, and counts them.
+    fn baseline(&self, id: Id, db: &MemoryDatabase) -> io::Result<usize> {
+        let mut pending = imbl::OrdSet::new();
+        let mut read = 0usize;
+        for at in db.retained_positions() {
+            let part = self.get(&key(CUT, id, at)).ok_or_else(|| invalid("misplaced history record"))?;
+            // Reopening may shed ended rows at the retained floor. Such
+            // a root must publish its new encoding at the next turn.
+            if db.journal_entry(at).map_err(io::Error::other)?.as_deref() != Some(&**part) {
+                pending.insert(at);
             }
-            db.journal_baseline(pending);
+            read += 1;
         }
-        require!(cuts == 0, "orphan family cut");
-        Ok(FamilyState { families, members, metadata: projection, timeline, identity: Arc::new(()) })
+        db.journal_baseline(pending);
+        Ok(read)
+    }
+
+    /// The decoded image obeys the limit that its writer had to meet.
+    fn bound(&self) -> io::Result<()> {
+        require!(family_step::manifest_fits(self.root.as_ref().map(|node| node.extent), IMAGE_LIMIT), "invalid family image extent");
+        Ok(())
     }
 
     fn admit(&self, limit: usize) -> io::Result<()> {
@@ -232,33 +277,36 @@ impl Image {
         bytes.into_bytes()
     }
 
+    /// The bytes of a record: a checkpoint holds them, and a change holds a delta against the previous image.
+    fn decoded(previous: Option<&Self>, index: &Key, body: &[u8], available: usize) -> io::Result<Vec<u8>> {
+        match previous {
+            Some(old) => delta::apply(old.get(index).map_or(&[][..], |p| &**p), body, available),
+            None => Ok(body.to_vec()),
+        }
+    }
+
     pub(super) fn read(mut bytes: &[u8], previous: Option<&Self>) -> io::Result<Self> {
         let mut image = Self::begin(previous);
         let mut prior = None;
         let mut room = IMAGE_LIMIT;
         while !bytes.is_empty() {
-            let next = bytes.first_chunk::<25>().ok_or_else(|| invalid("short family record key"))?;
-            require!(prior.is_none_or(|old| old < next), "family records out of order");
-            prior = Some(next);
-            let (FamilyRecordHeader { index, size }, rest) = FamilyRecordHeader::restore(bytes)
-                .map_err(|_| invalid("short family record length"))?;
-            let (body, rest) = rest.split_at_checked(u32::from_le_bytes(size) as usize).ok_or_else(|| invalid("short family record"))?;
+            let (index, body, rest) = next_record(bytes, prior.as_ref())?;
+            prior = Some(index);
             bytes = rest;
-            if family_step::drops_record(previous.is_some(), body.len()) {
-                require!(image.get(&index).is_some(), "missing removed family record");
-                image.edit(index, None);
-                continue;
-            }
-            let available = family_step::manifest_space(room, 0).ok_or_else(|| invalid("too many family records"))?;
-            let data = if let Some(old) = previous {
-                delta::apply(old.get(&index).map_or(&[][..], |p| &**p), body, available)?
-            } else {
-                body.to_vec()
+            let available = match manifest_step::record_turn(previous.is_some(), body.len(), room) {
+                Turn::Drop => {
+                    require!(image.get(&index).is_some(), "missing removed family record");
+                    image.edit(index, None);
+                    continue;
+                }
+                Turn::Full => return Err(invalid("too many family records")),
+                Turn::Decode(available) => available,
             };
+            let data = Self::decoded(previous, &index, body, available)?;
             room = family_step::manifest_space(room, data.len()).ok_or_else(|| invalid("oversize family record"))?;
             image.edit(index, Some(data.into()));
         }
-        image.admit(IMAGE_LIMIT).map_err(|_| invalid("invalid family image extent"))?;
+        image.bound()?;
         Ok(image)
     }
 }

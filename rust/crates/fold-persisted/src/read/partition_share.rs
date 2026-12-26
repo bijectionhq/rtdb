@@ -6,6 +6,8 @@ use super::Suffix;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod share;
 pub use share::PartitionShare;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod extension_step;
 
 /// Only the aligned log has a producer for historical ownership. Logical PlaceBy
 /// columns do not change that authority. Retired admissions include inherited ones.
@@ -22,15 +24,16 @@ pub fn require_single_log_meta(meta: &DbHead) -> Result<()> {
 pub(super) fn require_extension(root: &DbHead, suffix: Suffix<'_>) -> Result<()> {
     require_single_log_meta(suffix.meta)?;
     suffix.meta.require_applied(root.head().basis)?;
-    if suffix.meta.last_restore_marker() != root.last_restore_marker() {
+    let restored = |head: &DbHead| head.last_restore_marker().map(|marker| marker.0);
+    if !extension_step::same_restore(restored(suffix.meta), restored(root)) {
         return Err(Anomaly::from_code(crate::errors::SUFFIX_CUT, "A staged read crosses a restore marker"));
     }
     let tip = suffix.meta.head();
-    let matches = suffix.writes.last().is_some_and(|last| {
+    let last = suffix.writes.last().map(|last| {
         let key = last.tx_key();
-        u64::try_from(key.tx_id.0) == Ok(tip.basis.position()) && key.system_time == tip.system_time
+        (key.tx_id.0, key.system_time.0)
     });
-    if !matches || tip.basis.version() == root.head().basis.version() {
+    if !extension_step::is_extension(last, (tip.basis.position(), tip.system_time.0), root.head().basis.position()) {
         return Err(Anomaly::from_code(crate::errors::SUFFIX_CUT, "The staged writes must end at the advancing fold tip"));
     }
     Ok(())

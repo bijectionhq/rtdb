@@ -1,5 +1,9 @@
 //! Passive reads of original frame and birth evidence on the Home log.
 
+#[path = "evidence_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod evidence_step;
+
 use logkeeper_contract::{Lsn, Replication, SegmentRef};
 use rtdb_log::{
     DatabaseLog,
@@ -33,11 +37,10 @@ pub async fn archived_frame(store: &UnitStore, domain: &str, database: Uuid, at:
 pub async fn archived_birth(
     archive: &Archive<'_>, admits: impl FnOnce(&logkeeper_contract::DbRef) -> bool,
 ) -> Result<Option<SealedBirth>> {
-    let Some((frame, witness)) = archive.birth().await? else { return Ok(None); };
-    if !admits(&witness.genesis.db) {
-        return Ok(None);
-    }
+    let found = archive.birth().await?;
+    let admitted = found.as_ref().is_some_and(|(_, witness)| admits(&witness.genesis.db));
+    let Some((frame, witness)) = evidence_step::admitted(found, admitted) else { return Ok(None); };
     let birth = SealedBirth { witness, frame };
-    birth.verify()?;
-    Ok(Some(birth))
+    let verdict = birth.verify();
+    evidence_step::opened(birth, verdict)
 }

@@ -15,6 +15,9 @@ use super::{DbHead, HeldScope};
 mod floor;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod readable_window;
+#[path = "retention_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod retention_step;
 
 pub use floor::RaisedFloor;
 pub(crate) use floor::{BadOrigin, floor_passes, pin_origin};
@@ -81,9 +84,10 @@ impl Retention {
     pub(crate) fn end_undone_claims(&mut self, database: [u8; 16], position: u64, cap: Timestamp) {
         self.pins = self.pins.iter().filter(|(_, pin)| pin_stays(pin.after, pin.time, position, cap))
             .map(|(name, pin)| (name.clone(), *pin)).collect();
+        let line = u128::from_be_bytes(database);
         self.scoped = self.scoped.iter().filter(|(_, held)| {
             let basis = &held.hold.basis;
-            hold_stays(basis.database_id() != database, basis.position(), position)
+            hold_stays(retention_step::is_other_line(u128::from_be_bytes(basis.database_id()), line), basis.position(), position)
         }).map(|(key, held)| (*key, held.clone())).collect();
     }
 

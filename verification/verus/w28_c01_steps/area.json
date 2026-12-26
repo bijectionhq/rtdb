@@ -1,0 +1,149 @@
+{
+  "summary": "Pure decisions of archived birth evidence, units that end in a tagged digest and the negative zeros of a value.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/evidence.rs",
+    "rust/crates/value/src/order.rs",
+    "rust/crates/value/src/unit_digest.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::zeros::list": "rust/crates/value/src/order/zeros.rs",
+    "proof::zeros::by_zeros": "rust/crates/value/src/order/zeros.rs",
+    "proof::held_form::is_tagged": "rust/crates/value/src/unit_digest/held_form.rs",
+    "proof::held_form::is_anchored": "rust/crates/value/src/unit_digest/held_form.rs",
+    "proof::evidence_step::admitted": "rust/crates/fold-persisted/src/history/evidence_step.rs",
+    "proof::evidence_step::opened": "rust/crates/fold-persisted/src/history/evidence_step.rs",
+    "proof::laws::a_failed_proof_never_reads_as_no_birth": "verification/verus/w28_c01_steps/laws.rs",
+    "proof::laws::a_foreign_birth_stays_unseen": "verification/verus/w28_c01_steps/laws.rs",
+    "proof::laws::a_held_unit_has_one_tag": "verification/verus/w28_c01_steps/laws.rs",
+    "proof::laws::one_shape_reads_the_same_from_either_side": "verification/verus/w28_c01_steps/laws.rs",
+    "proof::laws::a_negative_zero_is_below_the_other": "verification/verus/w28_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w28_c01_zeros_list": {
+      "defect": "Lists a negative zero as one without a sign.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/zeros.rs",
+          "find": "out.push(*negative);",
+          "replace": "if *negative { out.push(false); return; }\n            out.push(*negative);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/zeros.rs",
+          "function": "list",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c01_zeros_by_zeros": {
+      "defect": "Compares the zeros of the left value with themselves.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/zeros.rs",
+          "find": "one.as_slice(), other.as_slice())",
+          "replace": "one.as_slice(), one.as_slice())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/zeros.rs",
+          "function": "by_zeros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c01_held_form_is_tagged": {
+      "defect": "Takes a cut digest for a whole one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/unit_digest/held_form.rs",
+          "find": "digest.len() == 32",
+          "replace": "digest.len() <= 32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/unit_digest/held_form.rs",
+          "function": "is_tagged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c01_held_form_is_anchored": {
+      "defect": "Looks for the tag in the anchor.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/unit_digest/held_form.rs",
+          "find": "is_tagged(tag, rest)",
+          "replace": "is_tagged(tag, unit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/unit_digest/held_form.rs",
+          "function": "is_anchored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c01_evidence_admitted": {
+      "defect": "Shows the births of foreign lineages and hides the admitted ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/evidence_step.rs",
+          "find": "pub(super) fn admitted<T>(found: Option<T>, admits: bool) -> Option<T> {\n    if admits { found } else { None }\n",
+          "replace": "pub(super) fn admitted<T>(found: Option<T>, admits: bool) -> Option<T> {\n    if admits { None } else { found }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/evidence_step.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c01_evidence_opened": {
+      "defect": "Reads a birth whose proof holds as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/evidence_step.rs",
+          "find": "        Ok(()) => Ok(Some(birth)),",
+          "replace": "        Ok(()) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/evidence_step.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c01_law_a_failed_proof_never_reads_as_no_birth": {
+      "defect": "Promises that only an empty archive reads as no birth.",
+      "mutate": [
+        {
+          "file": "verification/verus/w28_c01_steps/laws.rs",
+          "find": "        out matches Ok(None) ==> found is None || !admits,\n",
+          "replace": "        out matches Ok(None) ==> found is None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w28_c01_steps/laws.rs",
+          "function": "a_failed_proof_never_reads_as_no_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -9,6 +9,10 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "matching_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod matching_step;
+
 use crate::tree::Node;
 #[cfg(verus_keep_ghost)]
 use crate::{
@@ -665,18 +669,7 @@ where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
     let many = left.count();
     if many != right.count() { return false; }
     // The places of the right side that are not taken, the first one last. Sides in one order then never search.
-    let mut rest: Vec<usize> = Vec::with_capacity(many);
-    let mut place = many;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            place <= many, rest@.len() == many - place,
-            forall|i: int| 0 <= i < rest@.len() ==> #[trigger] rest@[i] == many - 1 - i,
-        decreases place,
-    ))]
-    while place > 0 {
-        place -= 1;
-        rest.push(place);
-    }
+    let mut rest = matching_step::places(many);
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost ours = left.tree().members;

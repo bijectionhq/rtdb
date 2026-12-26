@@ -21,6 +21,9 @@ use crate::typed::derive::RowHistories;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod removed_label_step;
 use removed_label_step::{gives_label, has_columns, takes_place};
+#[path = "unnamed_label_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod unnamed_label_step;
 
 /// The part of a stored row that an effect takes from its readers.
 pub(super) enum Ended<'a> {
@@ -71,11 +74,11 @@ impl Row<'_> {
     fn part_of(&self, ended: &Ended<'_>, event: &StoredEvent) -> Part {
         let header = event.header();
         let mark = EraseMark { time: event.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal() };
-        let (put, earlier) = match &event.operation {
+        let (put, earlier) = unnamed_label_step::put_facts(match &event.operation {
             StoredOperation::Put(cells) =>
-                (true, rtdb_fold_persisted::census::predates_generation(self.generation, crate::typed::cells::written_position(cells))),
-            _ => (false, false),
-        };
+                Some(rtdb_fold_persisted::census::predates_generation(self.generation, crate::typed::cells::written_position(cells))),
+            _ => None,
+        });
         part(ended.taking(), Version { put, left: self.left(&mark), earlier, named: ended.names(&mark) })
     }
 
@@ -134,7 +137,7 @@ pub(super) fn ended_labels(
 fn name_taken(row: &Row<'_>, ended: &Ended<'_>, held: &[StoredEvent], labels: &mut BTreeSet<Vec<u8>>) {
     // Newest first: nothing below an erase of the row stands.
     let standing = held.iter()
-        .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
+        .take_while(|event| unnamed_label_step::is_standing(matches!(event.operation, StoredOperation::Erase)))
         .map(|event| (event, row.part_of(ended, event)));
     match ended {
         Ended::Slice(valid) => {
@@ -157,9 +160,10 @@ pub(super) fn slice(valid: Interval) -> ValidTime {
 pub(super) fn ends_unknown_labels(base: &HeadState, metadata: &super::Metadata, effects: &[crate::record_effect::Effect]) -> bool {
     // An ancestor's erase already hides the inherited rows it reached, whose labels this member can no longer read.
     // An erase that leaves its rows to later records ends rows it does not name.
-    let resolves = effects.iter().any(|effect| effect.kind().ends_unnamed_rows())
-        && base.meta.has_visibility_history();
-    resolves || redeclares_labels(base, metadata)
+    let resolves = unnamed_label_step::ends_unnamed_labels(
+        effects.iter().any(|effect| effect.kind().ends_unnamed_rows()), base.meta.has_visibility_history(),
+    );
+    unnamed_label_step::is_unknown(resolves, redeclares_labels(base, metadata))
 }
 
 /// Whether a declaration takes the rows of a table that has labels, without naming them.

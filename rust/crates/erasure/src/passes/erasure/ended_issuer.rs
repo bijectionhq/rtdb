@@ -28,10 +28,7 @@ impl Collector {
         let store = self.storage.store().as_ref();
         // Its disposal found no reader and takes the ledger away. Each swap asks for the mark once more.
         if is_closed(store, issuer, EndMark::Erases).await? { return Ok(()); }
-        match rtdb_lineage::lineage_secrets::lineage_of(store, issuer).await {
-            Err(error) if error.code == rtdb_lineage::errors::LINEAGE_UNRESOLVED => return Ok(()),
-            founder => { founder?; }
-        }
+        if !self.issuer_lineage_resolved(issuer).await? { return Ok(()); }
         let family = plan::family(issuer, &rtdb_lineage::lineage::recorded_links(store, [issuer]).await?);
         let (marks, marking) = self.storage.issuer_marks(issuer).await?;
         // The issuer still owes its own end, so the caller keeps each erase as outstanding.
@@ -46,10 +43,7 @@ impl Collector {
     pub(super) async fn end_searches(&self, issuer: Uuid, positions: impl Iterator<Item = u64>) -> Result<()> {
         if !self.ended(issuer).await? { return Ok(()); }
         let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
-        match rtdb_lineage::lineage_secrets::lineage_of(store, issuer).await {
-            Err(error) if error.code == rtdb_lineage::errors::LINEAGE_UNRESOLVED => return Ok(()),
-            founder => { founder?; }
-        }
+        if !self.issuer_lineage_resolved(issuer).await? { return Ok(()); }
         let records = EraseProgressRecords::new(store, domain);
         for position in positions {
             let evidence = records.evidence(issuer, position).await?;

@@ -22,6 +22,9 @@ mod carried_step;
 pub mod errors;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lawful_step;
+#[path = "next_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod next_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod parked_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -106,12 +109,9 @@ impl SuspensionId {
     /// caller or an operator put into the retry key, and not before the last commit under the fence. The key of a fence
     /// rebuild has no time. `None` where nothing tells.
     pub fn began_at(&self, fence: &SuspensionCut, now: i64) -> Option<i64> {
-        let keyed = match &self.began_by {
-            SuspensionParty::Caller { .. } | SuspensionParty::Operator { .. } =>
-                self.retry_key.split_first_chunk::<8>().map(|(issued, _)| i64::from_be_bytes(*issued)),
-            SuspensionParty::Control { .. } => None,
-        };
-        suspension_began(fence.time_micros.map(|micros| micros.div_euclid(1_000)), keyed, now)
+        let by_control = matches!(&self.began_by, SuspensionParty::Control { .. });
+        let issued = self.retry_key.split_first_chunk::<8>().map(|(issued, _)| i64::from_be_bytes(*issued));
+        suspension_began(fence.time_micros.map(|micros| micros.div_euclid(1_000)), next_step::order_time(by_control, issued), now)
     }
 
     /// Admits the Resume of `target`, or refuses it and leaves the suspension as it is. An epoch that a resume or a
@@ -542,8 +542,7 @@ impl StandingEvent {
         if let Some(act) = self.act_service().or_else(|| self.act_quarantine()) { return act; }
         match self {
             Self::WithdrawResume { .. } => Act::WithdrawResume,
-            Self::RetireMove { fenced: None, .. } => Act::RetireMove,
-            Self::RetireMove { fenced: Some(_), .. } => Act::TakeBack,
+            Self::RetireMove { fenced, .. } => next_step::retiring_act(fenced.is_some()),
             _ => Act::End,
         }
     }
@@ -672,13 +671,13 @@ impl Standing {
     /// Refuses an edit of the head annex that would begin or end a suspension, a Resume or the database. Each of those has a seal
     /// of its own.
     pub fn require_annex_preserves_suspension(&self, next: &Self) -> Result<()> {
-        let one_suspension = matches!(
-            (self, next),
+        let one_suspension = match (self, next) {
             (
                 Self::Live { service: Service::Suspended { identity: current, fence: sealed, fence_sealed: kept, .. }, .. },
                 Self::Live { service: Service::Suspended { identity, fence, fence_sealed, .. }, .. },
-            ) if identity == current && fence == sealed && fence_sealed == kept
-        );
+            ) => next_step::one_suspension(identity == current, fence == sealed, fence_sealed == kept),
+            _ => false,
+        };
         if !annex_keeps(self.stand(), next.stand(), one_suspension) {
             return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE,
                 "An edit of the head annex begins and ends no suspension, no Resume and no database"));
@@ -767,12 +766,7 @@ impl Standing {
         };
 
         if let Service::Resuming { selected, .. } = service
-            && !matches!(&event, StandingEvent::CompleteResume { .. }
-                | StandingEvent::RecordQuarantine(_)
-                | StandingEvent::QuarantineUnseatedResume { .. }
-                | StandingEvent::WithdrawResume { .. }
-                | StandingEvent::RaiseFloor { .. }
-                | StandingEvent::PoolMove { .. })
+            && !next_step::passes_resume(event.act())
         {
             return Err(StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint });
         }
@@ -905,11 +899,14 @@ impl Standing {
                     }
                     ResumeStep::After(retired_through) => retired_through,
                 };
-                if selected.fence_sealed != *fence_sealed {
-                    return Err(StandingRefusal::InvalidState { expected: "the seal kept with the suspension" });
-                }
-                if !selected.ordered(identity, retired_through) {
-                    return Err(StandingRefusal::InvalidState { expected: "an ordered Resume selection" });
+                match next_step::selection(selected.fence_sealed == *fence_sealed, selected.ordered(identity, retired_through)) {
+                    next_step::Selection::Admitted => {}
+                    next_step::Selection::OtherSeal => {
+                        return Err(StandingRefusal::InvalidState { expected: "the seal kept with the suspension" });
+                    }
+                    next_step::Selection::Unordered => {
+                        return Err(StandingRefusal::InvalidState { expected: "an ordered Resume selection" });
+                    }
                 }
                 Ok(Self::Live {
                     service: Service::Resuming { identity: identity.clone(), retired_through, selected },
@@ -970,7 +967,7 @@ impl Standing {
                 };
                 let database = identity.database_id;
                 let identity = taken_over_by.as_ref().unwrap_or(identity);
-                if identity.database_id != database {
+                if !next_step::same_database(database.as_u128(), identity.database_id.as_u128()) {
                     return Err(StandingRefusal::InvalidState { expected: "a suspension of this database" });
                 }
                 Ok(Self::Live {
@@ -985,7 +982,7 @@ impl Standing {
                     service: service.clone(),
                     quarantine: Some(Quarantine {
                         evidence_digest: existing.evidence_digest,
-                        verified_through: Some(existing.verified_through.map_or(verified_through, |v| v.max(verified_through))),
+                        verified_through: Some(next_step::verified_through(existing.verified_through, verified_through)),
                     }),
                     retired_move: *retired_move, unbound: *unbound,
                 }),

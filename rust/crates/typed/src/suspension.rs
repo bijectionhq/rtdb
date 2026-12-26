@@ -5,6 +5,12 @@ pub mod recovery;
 
 use serde::{Deserialize, Serialize};
 
+#[path = "suspension_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod suspension_step;
+use suspension_step as step;
+pub use suspension_step::Refused;
+
 pub trait Writer: Copy + Eq {
     fn epoch(self) -> u64;
     fn at_epoch(self, epoch: u64) -> Option<Self>;
@@ -32,15 +38,6 @@ pub struct Lift<'a, W, C> {
     pub head: &'a C,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum Refused {
-    Replaced,
-    Suspended,
-    Running,
-    HeadMoved,
-    Exhausted,
-}
-
 impl<W: Writer, S, R> Standing<W, S, R> {
     pub fn serving(writer: W) -> Self { Self { writer, state: State::Serving } }
 
@@ -54,22 +51,20 @@ impl<W: Writer, S, R> Standing<W, S, R> {
     }
 
     pub fn valid_image(&self, durable: bool, held: impl FnOnce(&S) -> bool, lifted: impl FnOnce(&R) -> bool) -> bool {
-        match &self.state {
-            State::Serving => true,
-            State::Suspended(fence) => durable && held(fence),
-            State::Resumed(receipt) => lifted(receipt),
-        }
+        if !step::may_state(self.held().is_some(), durable) { return false; }
+        step::is_borne_out(match &self.state {
+            State::Serving => None,
+            State::Suspended(fence) => Some(held(fence)),
+            State::Resumed(receipt) => Some(lifted(receipt)),
+        })
     }
 
     pub fn require_writer(&self, expected: W) -> Result<(), Refused> {
-        if self.writer != expected { return Err(Refused::Replaced); }
-        Ok(())
+        step::require_same(self.writer == expected)
     }
 
     pub fn admit(&self, expected: W) -> Result<(), Refused> {
-        self.require_writer(expected)?;
-        if self.held().is_some() { return Err(Refused::Suspended); }
-        Ok(())
+        step::admitted(self.writer == expected, self.held().is_some())
     }
 
     pub fn suspend(&mut self, writer: W, receipt: S) -> Result<(), Refused> {
@@ -79,15 +74,15 @@ impl<W: Writer, S, R> Standing<W, S, R> {
     }
 
     pub fn successor(&self) -> Result<W, Refused> {
-        let epoch = self.writer.epoch().checked_add(1).ok_or(Refused::Exhausted)?;
-        self.writer.at_epoch(epoch).ok_or(Refused::Exhausted)
+        let epoch = step::next_epoch(self.writer.epoch())?;
+        step::issued(self.writer.at_epoch(epoch))
     }
 
     /// Check replay before judging the usual retired-writer refusal.
     pub fn lifted_by<C: Eq>(&self, request: Lift<'_, W, C>, identity: fn(&R) -> Lift<'_, W, C>) -> Option<&R> {
         match &self.state {
-            State::Resumed(receipt) if identity(receipt) == request => Some(receipt),
-            State::Serving | State::Suspended(_) | State::Resumed(_) => None,
+            State::Resumed(receipt) => step::replayed(identity(receipt) == request, receipt),
+            State::Serving | State::Suspended(_) => None,
         }
     }
 
@@ -96,9 +91,9 @@ impl<W: Writer, S, R> Standing<W, S, R> {
         &mut self, request: Lift<'_, W, C>, head: &C, key: fn(&S) -> [u8; 32], issue: impl FnOnce(&S, W) -> R,
     ) -> Result<R, Refused> where R: Clone {
         self.require_writer(request.writer)?;
-        if request.head != head { return Err(Refused::HeadMoved); }
-        let fence = self.held().ok_or(Refused::Running)?;
-        if key(fence) != request.suspension { return Err(Refused::Suspended); }
+        step::require_head(request.head == head)?;
+        let fence = step::require_held(self.held())?;
+        step::require_key(key(fence) == request.suspension)?;
         let writer = self.successor()?;
         let receipt = issue(fence, writer);
         *self = Self { writer, state: State::Resumed(receipt.clone()) };

@@ -6,6 +6,10 @@ use std::time::Duration;
 use logkeeper_contract::ClockBounds;
 use rtdb_value::error::{Anomaly, Result};
 
+#[path = "roll_lead_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod roll_lead_step;
+
 /// Required cell limits in a single unit: writer silence `q` in microseconds, retained byte quota, maximum record
 /// size, and configured X-7 clock uncertainty bounds floor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,7 +77,13 @@ pub use crate::segment_step::roll_bytes;
 pub const ROLL_LEAD: Duration = Duration::from_secs(2);
 
 /// [`ROLL_LEAD`] for a segment of `lifetime`, at most a quarter of it.
-pub fn roll_lead(lifetime: Duration) -> Duration { ROLL_LEAD.min(lifetime / 4) }
+pub fn roll_lead(lifetime: Duration) -> Duration {
+    let (seconds, nanos) = roll_lead_step::lead(whole(ROLL_LEAD), whole(lifetime));
+    Duration::new(seconds, nanos)
+}
+
+/// The whole seconds of a span and the nanoseconds beside them.
+fn whole(span: Duration) -> (u64, u32) { (span.as_secs(), span.subsec_nanos()) }
 
 #[cfg(test)]
 mod tests {
@@ -85,6 +95,16 @@ mod tests {
         assert_eq!(roll_bytes(7), 1);
         for tiny in 0..4 { assert_eq!(roll_bytes(tiny), 1); }
         assert_eq!(roll_bytes(u64::MAX), u64::MAX / 4);
+    }
+
+    #[test]
+    fn a_writer_rolls_two_seconds_early_and_never_before_the_last_quarter() {
+        let nanos = Duration::from_nanos;
+        for lifetime in [nanos(0), nanos(3), nanos(4), nanos(7_999_999_999), nanos(8_000_000_000), nanos(8_000_000_001),
+            Duration::from_millis(1_500), Duration::from_secs(5), Duration::MAX]
+        {
+            assert_eq!(roll_lead(lifetime), ROLL_LEAD.min(lifetime / 4), "{lifetime:?}");
+        }
     }
 
     #[test]

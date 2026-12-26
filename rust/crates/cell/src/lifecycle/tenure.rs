@@ -265,7 +265,8 @@ pub fn begins_after(predecessor: u64, named: Option<Named>) -> bool {
     succeeds(predecessor, epoch_of(named))
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+// The areas state what a head names. The crate's own Verus build has no contract for it, and does not read this block.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Serving {
     /// Joins the epoch of the writer that occupies a seat with the evidence that one head names it.
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
@@ -273,7 +274,6 @@ impl Serving {
             out is Some == (occupied is Some && named is Some && occupied->Some_0 == named->Some_0.at()),
             out matches Some(serving) ==> occupied == Some(serving.at()),
     ))]
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
     pub fn read(occupied: Option<u64>, named: Option<Named>) -> Option<Self> {
         if !serves(occupied, epoch_of(named)) {
             return None;
@@ -283,7 +283,10 @@ impl Serving {
             None => None,
         }
     }
+}
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Serving {
     /// Whether the writer found serving is the one held at `epoch`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == (self.at() == epoch),

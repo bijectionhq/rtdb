@@ -1,5 +1,9 @@
 //! A checkpoint bound to a fence decision or the retirement of an unborn database.
 
+#[path = "fence_evidence_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fence_evidence_step;
+
 use logkeeper_contract::{Checkpoint, CheckpointEvidence, DbId, EvidenceVerifier, Lsn, RootBasis, UnbornFenceReceipt};
 
 use crate::certificate::Invalid;
@@ -246,9 +250,9 @@ impl VerifiedFence {
     }
 
     pub fn binds_root(&self, root: &[u8], basis: &[u8], last_masking: u64) -> bool {
-        self.0.last_masking == Lsn(last_masking)
+        fence_evidence_step::masked_through(self.0.last_masking.0, last_masking)
             && self.0.names(root)
-            && RootBasis::decode(basis).is_some_and(|basis| basis.checkpoint() == Some(&self.0))
+            && fence_evidence_step::basis_names(RootBasis::decode(basis).map(|basis| basis.checkpoint() == Some(&self.0)))
     }
 }
 

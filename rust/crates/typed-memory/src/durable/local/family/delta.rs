@@ -1,15 +1,17 @@
 //! A record copies exact spans of the prior authenticated image or writes
 //! literal bytes. A moved member therefore costs one copy, even when an
 //! earlier member grew. Lookup hints never participate in recovery.
+#[path = "delta_run_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod delta_run_step;
+
 use std::{collections::BTreeMap, io};
 
 use rtdb_value::{codec::{CanonicalCodec, Committed}, framing::Framing};
 
 use crate::durable::stored::{FamilyDeltaRun, FamilyDeltaSize};
+use delta_run_step::ANCHOR;
 use super::{family_step::{self, DeltaSpan}, invalid};
-
-const BLOCK: usize = 512;
-const ANCHOR: usize = 32;
 
 fn run(bytes: &mut Framing, at: u32, length: usize) {
     // All images are admitted below u32::MAX by the publication owner.
@@ -28,36 +30,44 @@ fn literal(bytes: &mut Framing, data: &[u8]) {
 pub(super) fn encode(old: &[u8], new: &[u8]) -> Vec<u8> {
     let mut bytes = Framing::new(&[]);
     FamilyDeltaSize { decoded: (new.len() as u32).to_le_bytes() }.commit(&mut bytes);
-    let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
-    let suffix = old[prefix..].iter().rev().zip(new[prefix..].iter().rev())
-        .take_while(|(a, b)| a == b).count();
-    if prefix != 0 { run(&mut bytes, 0, prefix); }
-    let end = new.len() - suffix;
+    let prefix = delta_run_step::common_prefix(old, new);
+    let suffix = delta_run_step::common_suffix(&old[prefix..], &new[prefix..]);
+    if delta_run_step::is_written(prefix) { run(&mut bytes, 0, prefix); }
+    let end = delta_run_step::end_before(new.len(), suffix);
+    let index = anchors(&old[..delta_run_step::end_before(old.len(), suffix)], prefix, delta_run_step::has_anchor(prefix, end));
+    moved(&mut bytes, old, &new[..end], prefix, &index);
+    if delta_run_step::is_written(suffix) { run(&mut bytes, delta_run_step::copy_at(old.len(), suffix), suffix); }
+    bytes.into_bytes()
+}
+
+/// The first place of each anchor of the predecessor, one per block from `from` on, or none if no match is wanted.
+fn anchors(old: &[u8], from: usize, wanted: bool) -> BTreeMap<&[u8], usize> {
     let mut index = BTreeMap::new();
-    if end - prefix >= ANCHOR {
-        for (block, key) in old[prefix..old.len() - suffix].windows(ANCHOR).step_by(BLOCK).enumerate() {
-            index.entry(key).or_insert(prefix + block * BLOCK);
-        }
+    let mut block = (wanted && delta_run_step::has_anchor(from, old.len())).then_some(from);
+    while let Some(at) = block {
+        index.entry(&old[at..at + ANCHOR]).or_insert(at);
+        block = delta_run_step::next_block(at, old.len());
     }
-    let mut pending = prefix;
-    let mut offset = prefix;
-    while end - offset >= ANCHOR {
+    index
+}
+
+/// Write the bytes of `new` from `pending` on: a copy for each match in the predecessor, and a literal for each gap.
+fn moved(bytes: &mut Framing, old: &[u8], new: &[u8], mut pending: usize, index: &BTreeMap<&[u8], usize>) {
+    let mut offset = pending;
+    while delta_run_step::has_anchor(offset, new.len()) {
         let Some(&source) = index.get(&new[offset..offset + ANCHOR]) else {
             offset += 1;
             continue;
         };
         // Include the unmatched bytes immediately preceding a moved block.
-        let back = old[..source].iter().rev().zip(new[pending..offset].iter().rev())
-            .take_while(|(a, b)| a == b).count();
-        let same = old[source..].iter().zip(&new[offset..end]).take_while(|(a, b)| a == b).count();
-        literal(&mut bytes, &new[pending..offset - back]);
-        run(&mut bytes, (source - back) as u32, same + back);
+        let back = delta_run_step::common_suffix(&old[..source], &new[pending..offset]);
+        let same = delta_run_step::common_prefix(&old[source..], &new[offset..]);
+        literal(bytes, &new[pending..offset - back]);
+        run(bytes, delta_run_step::copy_at(source, back), delta_run_step::copy_length(same, back));
         offset += same;
         pending = offset;
     }
-    literal(&mut bytes, &new[pending..end]);
-    if suffix != 0 { run(&mut bytes, (old.len() - suffix) as u32, suffix); }
-    bytes.into_bytes()
+    literal(bytes, &new[pending..]);
 }
 
 /// Validate every span before copying. The output cap is independent of
@@ -86,7 +96,7 @@ pub(super) fn apply(old: &[u8], bytes: &[u8], limit: usize) -> io::Result<Vec<u8
         };
         new.extend_from_slice(span);
     }
-    require!(new.len() == length, "incomplete family image");
+    require!(delta_run_step::is_whole(new.len(), length), "incomplete family image");
     Ok(new)
 }
 

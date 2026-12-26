@@ -65,6 +65,8 @@ mod head_read;
 pub use head_read::{Claim, FeedPoint, HeadReads, HeadSweeps, OwnerWord};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod position_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod page_step;
 pub mod errors;
 
 const POSITION_TAG_V1: &[u8] = b"rtdb/pool-feed-pos/v1\0";
@@ -742,7 +744,7 @@ impl PoolFeed {
         position: &FeedPosition,
         bound: Duration,
     ) -> std::result::Result<AdvanceWait, FeedPollError> {
-        if position.cursors.is_empty() {
+        if !page_step::waits_on_range(position.cursors.len()) {
             tokio::time::sleep(bound).await;
             return Ok(AdvanceWait::Elapsed);
         }
@@ -795,7 +797,7 @@ impl PoolFeed {
         let mut position = start.clone();
         let mut changes = Vec::new();
         let mut continuity = Continuity::Continuous;
-        let mut remaining = limit.max(1);
+        let mut remaining = page_step::page_budget(limit);
         let mut advanced = false;
         if start != through {
             // These are keeper control ranges. A changed vector can only close the span with
@@ -896,7 +898,7 @@ impl PoolFeed {
             _ => self.lookup(selection).await?,
         };
         let mut changes = Vec::new();
-        let mut remaining = limit.max(1);
+        let mut remaining = page_step::page_budget(limit);
         // A stationary live range is sampled once per page, even without a watermark.
         let mut sampled = FeedHorizons::new();
         let mut advanced = false;
@@ -908,7 +910,7 @@ impl PoolFeed {
                 return Err(FeedPollError::MalformedFrame { detail: "The range to read is gone from its position".into() });
             };
 
-            let read_limit = if rtdb_effects::buggify!("pool_feed::short_range_read") { 1 } else { remaining };
+            let read_limit = page_step::range_limit(rtdb_effects::buggify!("pool_feed::short_range_read"), remaining);
             let read_result = self.source.read(cursor, read_limit).await;
             if rtdb_effects::buggify!("pool_feed::delay_range_reply") {
                 rtdb_effects::yield_now().await;
@@ -1199,8 +1201,8 @@ where
 }
 
 async fn sleep_pause(config: SubscriptionConfig, refusals: u32) {
-    let shift = feed_step::backoff_shift(refusals);
-    let pause = config.initial_backoff.saturating_mul(1u32 << shift).min(config.max_backoff);
+    let factor = page_step::pause_factor(feed_step::backoff_shift(refusals));
+    let pause = config.initial_backoff.saturating_mul(factor).min(config.max_backoff);
     tokio::time::sleep(pause).await;
 }
 
@@ -1424,7 +1426,7 @@ impl PoolFeedVerifier {
         let segment = SegmentRef::new(genesis.as_ref().clone());
         loop {
             let page = match log.segments.seals_after(&segment, end.last, segment.genesis.last_allowed, 64).await {
-                Ok(page) if !page.is_empty() => page,
+                Ok(page) if page_step::gives_seals(page.len()) => page,
                 Ok(_) | Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::Lapsed) => return Ok(SealStep::Wait),
                 Err(error) => return Err(error),
             };
@@ -1501,7 +1503,7 @@ impl PoolFeedVerifier {
             let Some(page) = Self::read_time_window_page(&log, &segment, Lsn(from), count, through).await? else {
                 return Ok(WatchTime::Missing);
             };
-            through = Lsn(page.from.0 - 1);
+            through = Lsn(page_step::window_below(page.from.0));
             if let Some(time) = Self::scan_page_for_batch_time(&log, &segment, page)? {
                 return Ok(WatchTime::Batch(time));
             }

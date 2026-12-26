@@ -1,3 +1,7 @@
+#[path = "control_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod control_step;
+
 use std::{sync::Arc, time::Duration};
 
 use rtdb_cell_records::timing::ACT_TIMEOUT;
@@ -21,6 +25,7 @@ use crate::metric_export::{MetricsExporter, Process, Role};
 use crate::metrics::{MetricRegistration, Registry};
 use crate::providers::ControlProviders;
 use crate::spec::ControlSections;
+use control_step::{Presence, Readiness};
 
 /// What the process's metric registry and its export may hold. The process has no other memory budget.
 const TELEMETRY_BYTES: usize = 16 << 20;
@@ -32,7 +37,7 @@ fn telemetry(
     modules: &[crate::config::ModuleSettings], process: Process, effects: &rtdb_effects::Effects, network: &Arc<dyn rtdb_net::Network>,
     doors: &[(&str, &Arc<AcceptMetrics>)],
 ) -> Result<Option<(MetricsExporter, Vec<MetricRegistration>)>> {
-    if modules.is_empty() { return Ok(None); }
+    if !control_step::exports(modules.len()) { return Ok(None); }
     let memory = rtdb_budget::memory::MemoryBudget::new(TELEMETRY_BYTES);
     let registry = Registry::new(&process.instance, memory, Arc::clone(effects.monotonic()))?;
     let doors = doors.iter().map(|(listener, accepts)| registry.register_accept(listener, Arc::clone(accepts))).collect::<Result<_>>()?;
@@ -55,6 +60,15 @@ impl GrantRootReads for RootAdmin {
 impl GrantRootAdmin for RootAdmin {
     async fn edit(&self, version: u64, transition: rtdb_trust::capability::RootTransition) -> Result<()> {
         self.0.edit_grant_root(version, transition).await
+    }
+}
+
+fn presence(state: &PresenceState) -> Presence {
+    match state {
+        PresenceState::Starting => Presence::Starting,
+        PresenceState::Active { .. } => Presence::Active,
+        PresenceState::Lapsed { .. } => Presence::Lapsed,
+        PresenceState::Displaced => Presence::Displaced,
     }
 }
 
@@ -226,10 +240,10 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     driver.ready_with(Box::pin(async move {
         plane.genesis_databases(&genesis_databases).await?;
         loop {
-            match member_agent.state() {
-                PresenceState::Active { .. } => break,
-                PresenceState::Displaced => return Err(Anomaly::from_code(crate::errors::NOT_SERVING, "The Control member identity is already in use")),
-                PresenceState::Starting | PresenceState::Lapsed { .. } => monotonic.sleep(Duration::from_millis(100)).await,
+            match control_step::readiness(presence(&member_agent.state())) {
+                Readiness::Ready => break,
+                Readiness::Refused => return Err(Anomaly::from_code(crate::errors::NOT_SERVING, "The Control member identity is already in use")),
+                Readiness::Wait => monotonic.sleep(Duration::from_millis(100)).await,
             }
         }
         Ok(Addresses { peer: Some(bound), operator: operator_bound, node: Some(node_id), ..Addresses::default() })

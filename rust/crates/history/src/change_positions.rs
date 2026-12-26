@@ -7,6 +7,8 @@ use rtdb_domain::cell::KeyHashRange;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod prefix;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod positions_step;
 
 use prefix::Prefix;
 
@@ -24,7 +26,8 @@ impl<P: Copy + Ord> Default for HashRangeIndex<P> {
 impl<P: Copy + Ord> HashRangeIndex<P> {
     pub fn insert(&mut self, hash: u32, position: P) {
         for prefix in Prefix::of(hash) {
-            *self.postings.entry(prefix).or_default().entry(position).or_default() += 1;
+            let count = self.postings.entry(prefix).or_default().entry(position).or_default();
+            *count = positions_step::posted(*count);
         }
     }
 
@@ -32,8 +35,10 @@ impl<P: Copy + Ord> HashRangeIndex<P> {
         for prefix in Prefix::of(hash) {
             let Some(postings) = self.postings.get_mut(&prefix) else { continue; };
             if let Some(count) = postings.get_mut(&position) {
-                *count -= 1;
-                if *count == 0 { postings.remove(&position); }
+                match positions_step::remaining(*count) {
+                    Some(left) => *count = left,
+                    None => { postings.remove(&position); }
+                }
             }
             if postings.is_empty() { self.postings.remove(&prefix); }
         }
@@ -53,7 +58,7 @@ impl<P: Copy + Ord> HashRangeIndex<P> {
     ) -> impl Iterator<Item = P> + '_ {
         let mut streams = Vec::new();
         for (range, after) in windows {
-            if matches!(after, Bound::Included(at) | Bound::Excluded(at) if at > through) { continue; }
+            if is_passed(after, through) { continue; }
             streams.extend(Prefix::cover(range)
                 .filter_map(|prefix| self.postings.get(&prefix))
                 .map(|postings| postings.range((after, Bound::Included(through))).map(|(position, _)| *position)));
@@ -68,24 +73,33 @@ impl<P: Copy + Ord> HashRangeIndex<P> {
     ) -> Option<P> {
         let mut newest: Option<P> = None;
         for (range, after) in windows {
-            if matches!(after, Bound::Included(at) | Bound::Excluded(at) if at > through) { continue; }
+            if is_passed(after, through) { continue; }
             let bounds = (after, Bound::Included(through));
             for postings in Prefix::cover(range).filter_map(|prefix| self.postings.get(&prefix)) {
                 let later = postings.range(bounds).rev().map(|(position, _)| *position)
                     .take_while(|position| newest.is_none_or(|newest| *position > newest))
                     .find(|position| counts(*position));
-                newest = later.or(newest);
+                newest = positions_step::newer(later, newest);
             }
         }
         newest
     }
 }
 
+/// Whether a window begins past `through`, so that it holds no receipt to read.
+fn is_passed<P: Ord>(after: Bound<P>, through: P) -> bool {
+    let start = match after {
+        Bound::Included(at) | Bound::Excluded(at) => Some(at),
+        Bound::Unbounded => None,
+    };
+    positions_step::passed(start.map(|at| at > through))
+}
+
 impl Prefix {
     fn of(hash: u32) -> impl Iterator<Item = Self> {
-        (0..=u32::BITS).step_by(4).map(move |suffix_bits| Self {
-            start: ((u64::from(hash) >> suffix_bits) << suffix_bits) as u32,
-            suffix_bits,
+        (0..positions_step::levels()).map(move |level| {
+            let (start, suffix_bits) = positions_step::prefix_at(hash, level);
+            Self { start, suffix_bits }
         })
     }
 

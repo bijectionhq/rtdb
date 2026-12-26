@@ -6,6 +6,11 @@ use sha2::{Digest as _, Sha256};
 
 use super::{Digest, Key, FIXED, family_step};
 
+#[path = "tree_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod tree_step;
+use tree_step::{Overlap, Placed};
+
 pub(super) struct Node {
     first: Key,
     last: Key,
@@ -18,15 +23,6 @@ pub(super) struct Node {
 enum Body {
     Record(Arc<[u8]>),
     Fork { bit: u8, low: Arc<Node>, high: Arc<Node> },
-}
-
-fn difference(a: &Key, b: &Key) -> Option<u8> {
-    a.iter().zip(b).enumerate().find_map(|(i, (&a, &b))|
-        (a != b).then(|| (8 * i + (a ^ b).leading_zeros() as usize) as u8))
-}
-
-fn upper(key: &Key, bit: u8) -> bool {
-    key[usize::from(bit / 8)] & (128 >> (bit % 8)) != 0
 }
 
 impl Node {
@@ -50,28 +46,37 @@ impl Node {
 
     pub(super) fn put(old: Option<&Arc<Self>>, key: Key, value: Arc<[u8]>) -> Arc<Self> {
         let Some(node) = old else { return Self::record(key, value) };
-        let below = difference(&node.first, &key);
-        if let Body::Fork { bit, low, high } = &node.body
-            && below.is_none_or(|split| split >= *bit)
-        {
-            return if upper(&key, *bit) {
-                Self::fork(*bit, low.clone(), Self::put(Some(high), key, value))
-            } else {
-                Self::fork(*bit, Self::put(Some(low), key, value), high.clone())
-            };
+        let split = tree_step::difference(&node.first, &key);
+        match &node.body {
+            Body::Fork { bit, low, high } if tree_step::descends(split, *bit) => Self::put_under(*bit, low, high, key, value),
+            _ => Self::put_beside(node, split, key, value),
         }
+    }
+
+    /// The branch with the record put on the side of its key.
+    fn put_under(bit: u8, low: &Arc<Self>, high: &Arc<Self>, key: Key, value: Arc<[u8]>) -> Arc<Self> {
+        if tree_step::upper(&key, bit) {
+            Self::fork(bit, low.clone(), Self::put(Some(high), key, value))
+        } else {
+            Self::fork(bit, Self::put(Some(low), key, value), high.clone())
+        }
+    }
+
+    /// The record in place of `node`, or a new branch over both.
+    fn put_beside(node: &Arc<Self>, split: Option<u8>, key: Key, value: Arc<[u8]>) -> Arc<Self> {
+        let place = tree_step::placed(split, &key);
         let leaf = Self::record(key, value);
-        match below {
-            None => leaf,
-            Some(bit) if upper(&key, bit) => Self::fork(bit, node.clone(), leaf),
-            Some(bit) => Self::fork(bit, leaf, node.clone()),
+        match place {
+            Placed::Replaces => leaf,
+            Placed::Above(bit) => Self::fork(bit, node.clone(), leaf),
+            Placed::Below(bit) => Self::fork(bit, leaf, node.clone()),
         }
     }
 
     /// The caller has already established membership.
     pub(super) fn without(&self, key: &Key) -> Option<Arc<Self>> {
         let Body::Fork { bit, low, high } = &self.body else { return None };
-        Some(if upper(key, *bit) {
+        Some(if tree_step::upper(key, *bit) {
             match high.without(key) {
                 Some(child) => Self::fork(*bit, low.clone(), child),
                 None => low.clone(),
@@ -87,21 +92,27 @@ impl Node {
     pub(super) fn get(&self, key: &Key) -> Option<&Arc<[u8]>> {
         match &self.body {
             Body::Record(bytes) => (self.first == *key).then_some(bytes),
-            Body::Fork { bit, low, high } => if upper(key, *bit) { high.get(key) } else { low.get(key) },
+            Body::Fork { bit, low, high } => if tree_step::upper(key, *bit) { high.get(key) } else { low.get(key) },
         }
     }
 
     pub(super) fn count(&self, start: &Key, end: &Key) -> usize {
-        if self.first > *end || self.last < *start { return 0; }
-        if self.first >= *start && self.last <= *end { return self.count; }
+        match tree_step::overlap(self.first > *end, self.last < *start, self.first >= *start, self.last <= *end) {
+            Overlap::Apart => 0,
+            Overlap::Whole => self.count,
+            Overlap::Partial => self.count_within(start, end),
+        }
+    }
+
+    fn count_within(&self, start: &Key, end: &Key) -> usize {
         match &self.body {
             Body::Record(_) => 1,
-            Body::Fork { low, high, .. } => low.count(start, end) + high.count(start, end),
+            Body::Fork { low, high, .. } => tree_step::counted(low.count(start, end), high.count(start, end)),
         }
     }
 
     pub(super) fn visit(&self, start: &Key, end: &Key, emit: &mut impl FnMut(Key, &Arc<[u8]>)) {
-        if self.first > *end || self.last < *start { return; }
+        if tree_step::is_apart(self.first > *end, self.last < *start) { return; }
         match &self.body {
             Body::Record(bytes) => emit(self.first, bytes),
             Body::Fork { low, high, .. } => {
@@ -111,4 +122,3 @@ impl Node {
         }
     }
 }
-

@@ -5,6 +5,10 @@
 //! end may not hear of a hold. Whoever has the signed release that a drop stood on computes the digest of it, and learns
 //! whether this End was made on that release.
 
+#[path = "end_order_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod end_order_step;
+
 use sha2::{Digest, Sha256};
 
 use crate::format_tag;
@@ -35,13 +39,8 @@ impl EndOrder {
         digest.update(RELEASE);
         digest.update(release);
         for value in [restore, quarantine] {
-            match value {
-                Some(value) => {
-                    digest.update([1]);
-                    digest.update(value);
-                }
-                None => digest.update([0]),
-            }
+            digest.update([end_order_step::mark(value)]);
+            digest.update(end_order_step::payload(value));
         }
         Self(digest.finalize().into())
     }

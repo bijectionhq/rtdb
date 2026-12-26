@@ -9,6 +9,10 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "rounds_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod rounds_step;
+
 use rtdb_effects::actor::contract::ActorCore;
 #[cfg(verus_keep_ghost)]
 use rtdb_effects::actor::contract::Law;
@@ -129,10 +133,7 @@ impl ActorCore<RoundNews, Round> for Rounds {
         let (next, starts) = self.turn(message);
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost begins = starts is Some; }
-        let mut started = Vec::new();
-        if let Some(round) = starts {
-            started.push(round);
-        }
+        let started = rounds_step::started(starts);
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(started@.len() == (if begins { 1nat } else { 0nat }));

@@ -6,19 +6,16 @@
 use super::{MAX_BYTES, MAX_EVENTS};
 pub use super::delivery::{ceiling, intersect_source};
 
+#[path = "assembly_page_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod assembly_page_step;
+pub use assembly_page_step::Refused;
+
 /// Allow a decoded page beside its unfinished predecessor. The byte charge
 /// includes projected expansion (each reference to a shared row counts).
 /// The item ceiling also bounds empty reads, tiny pieces and quiet sources.
 pub const ASSEMBLY_BYTES: usize = 2 * MAX_BYTES;
 pub const ASSEMBLY_ITEMS: usize = 16 * MAX_EVENTS;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Refused {
-    Bytes,
-    Items,
-    Continuation,
-    Commit,
-}
 
 #[derive(Clone, Copy, Default, Debug, Eq, PartialEq)]
 pub struct Work {
@@ -28,10 +25,9 @@ pub struct Work {
 
 impl Work {
     pub fn charge(&mut self, bytes: usize, items: usize) -> Result<(), Refused> {
-        let bytes = self.bytes.saturating_add(bytes);
-        let items = self.items.saturating_add(items);
-        if bytes > ASSEMBLY_BYTES { return Err(Refused::Bytes); }
-        if items > ASSEMBLY_ITEMS { return Err(Refused::Items); }
+        let bytes = assembly_page_step::counted(self.bytes, bytes);
+        let items = assembly_page_step::counted(self.items, items);
+        assembly_page_step::within(bytes, items, ASSEMBLY_BYTES, ASSEMBLY_ITEMS)?;
         *self = Self { bytes, items };
         Ok(())
     }
@@ -45,20 +41,20 @@ impl Work {
         let mut cost = Self::default();
         for group in groups {
             for event in &group.events {
-                let bytes = super::page::change_bytes(&event.change).saturating_add(projected_event);
-                cost.charge(bytes, event.change.before.len().saturating_add(1))?;
+                let bytes = assembly_page_step::counted(super::page::change_bytes(&event.change), projected_event);
+                cost.charge(bytes, assembly_page_step::counted(event.change.before.len(), 1))?;
             }
         }
         for range in ranges {
-            let bytes = range.start.len().saturating_add(range.end.as_ref().map_or(0, |end| end.len()));
-            cost.charge(bytes.saturating_add(std::mem::size_of_val(range)), 1)?;
+            let end = range.end.as_ref().map(|end| end.len());
+            cost.charge(assembly_page_step::range_bytes(range.start.len(), end, std::mem::size_of_val(range)), 1)?;
         }
         self.page(cost)
     }
 
     /// The caller charges each event and each read, even if it is filtered.
     pub fn page(&mut self, expanded: Self) -> Result<(), Refused> {
-        self.charge(expanded.bytes, expanded.items + 1)
+        self.charge(expanded.bytes, assembly_page_step::counted(expanded.items, 1))
     }
 }
 
@@ -103,7 +99,7 @@ impl<C: Eq + Clone, E, K: DeliveryPosition, D: Copy> Assembler<C, E, K, D> {
     /// Read and register against the private event cursor. Only completed
     /// prefixes are exposed to the consumer for acknowledgment.
     pub fn position(&self, at: impl FnOnce(&C) -> u64) -> u64 {
-        self.tail.as_ref().map_or(self.covered, |tail| at(&tail.group.cut))
+        assembly_page_step::standing(self.covered, self.tail.as_ref().map(|tail| at(&tail.group.cut)))
     }
 
     /// Include this charge when reserving decode expansion, before
@@ -124,52 +120,64 @@ impl<C: Eq + Clone, E, K: DeliveryPosition, D: Copy> Assembler<C, E, K, D> {
     ) -> Result<Option<Prefix<C, E, D>>, Refused> {
         let opening = self.position(&position);
         let high = position(&page.through);
-        if page.after != opening || high < opening || (high == opening
-            && !self.after_event().is_some_and(|prior| end.as_ref().is_none_or(|next| prior.precedes(next)))) {
-            return Err(Refused::Continuation);
-        }
+        let precedes = self.after_event().zip(end.as_ref()).map(|(prior, next)| prior.precedes(next));
+        let moves = assembly_page_step::cursor_moves(self.tail.is_some(), precedes);
+        assembly_page_step::seam(page.after, opening, high, moves)?;
         let mut charged = Work::default();
         charged.page(cost)?;
         let mut work = self.retained();
         work.charge(charged.bytes, charged.items)?;
-        let mut previous = None;
-        let mut pieces = 0usize;
+        self.check_groups(&page, end.is_some(), cost, (opening, high), &position)?;
+        self.join_tail(&mut page, opening, &position, join);
+        // A later tail no longer owns earlier pages. Conservatively
+        // retain the entire current page's charge with its final group.
+        let work = assembly_page_step::tail_work(opening, high, charged, work);
+        self.release(page, end, work, &position)
+    }
+
+    /// Check the page between `opening` and `high` against its price and the held tail. Nothing moves yet.
+    fn check_groups(
+        &self, page: &Prefix<C, E, D>, unfinished: bool, cost: Work, (opening, high): (u64, u64),
+        position: &impl Fn(&C) -> u64,
+    ) -> Result<(), Refused> {
+        let mut last = None;
+        let mut events = 0usize;
         for group in &page.groups {
-            pieces = pieces.saturating_add(group.events.len());
+            events = assembly_page_step::counted(events, group.events.len());
             let at = position(&group.cut);
-            if group.events.is_empty() || at > high || at < opening || (at == opening && self.tail.is_none())
-                || previous.is_some_and(|last| at <= last)
-                || (at == high && group.cut != page.through)
-            {
-                return Err(Refused::Commit);
-            }
-            previous = Some(at);
+            let same_cut = group.cut == page.through;
+            assembly_page_step::next_group(group.events.is_empty(), at, opening, high, self.tail.is_some(), last, same_cut)?;
+            last = Some(at);
         }
-        if cost.items < pieces || cost.bytes < pieces.saturating_mul(std::mem::size_of::<E>()) {
-            return Err(Refused::Commit);
+        assembly_page_step::pays(cost.items, cost.bytes, events, events.saturating_mul(std::mem::size_of::<E>()))?;
+        assembly_page_step::closes(unfinished, last, high)?;
+        let Some(tail) = &self.tail else { return Ok(()); };
+        let first = page.groups.first().map(|first| (position(&first.cut), first.cut == tail.group.cut));
+        assembly_page_step::meets_tail(opening, high, tail.group.cut == page.through, first)
+    }
+
+    /// Put the held tail before the events of the page, in one group with those of its commit.
+    fn join_tail(
+        &mut self, page: &mut Prefix<C, E, D>, opening: u64, position: &impl Fn(&C) -> u64,
+        join: impl FnOnce(D, D) -> D,
+    ) {
+        let Some(mut tail) = self.tail.take() else { return; };
+        page.evidence = join(page.evidence, tail.evidence);
+        let continued = |group: &&mut Commit<C, E>| assembly_page_step::continues_tail(position(&group.cut), opening);
+        if let Some(first) = page.groups.first_mut().filter(continued) {
+            tail.group.events.append(&mut first.events);
+            *first = tail.group;
+        } else {
+            page.groups.insert(0, tail.group);
         }
-        if end.is_some() && previous != Some(high) { return Err(Refused::Continuation); }
-        if let Some(tail) = &self.tail {
-            if (high == opening && tail.group.cut != page.through)
-                || page.groups.first().is_some_and(|first| position(&first.cut) == opening && first.cut != tail.group.cut)
-            {
-                return Err(Refused::Commit);
-            }
-        }
-        if let Some(mut tail) = self.tail.take() {
-            page.evidence = join(page.evidence, tail.evidence);
-            if let Some(first) = page.groups.first_mut().filter(|group| position(&group.cut) == opening) {
-                tail.group.events.append(&mut first.events);
-                *first = tail.group;
-            } else {
-                page.groups.insert(0, tail.group);
-            }
-        }
+    }
+
+    /// Hold back the commit that the page leaves unfinished, and give the whole ones before it.
+    fn release(
+        &mut self, mut page: Prefix<C, E, D>, end: Option<K>, work: Work, position: &impl Fn(&C) -> u64,
+    ) -> Result<Option<Prefix<C, E, D>>, Refused> {
         if let Some(cursor) = end {
             let group = page.groups.pop().ok_or(Refused::Continuation)?;
-            // A later tail no longer owns earlier pages. Conservatively
-            // retain the entire current page's charge with its final group.
-            if high != opening { work = charged; }
             self.tail = Some(Tail { group, cursor, evidence: page.evidence, work });
             let Some(complete) = page.groups.last() else { return Ok(None); };
             page.through = complete.cut.clone();

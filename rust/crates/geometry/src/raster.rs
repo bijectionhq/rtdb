@@ -1,4 +1,10 @@
 //! Typed raster band and coordinate frame declarations.
+
+#[path = "raster_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod raster_step;
+use raster_step::BandFault;
+
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
@@ -26,32 +32,28 @@ pub struct RasterType {
 impl RasterType {
     pub fn validate(&self) -> Result<(), crate::GeometryRefusal> {
         self.frame.validate().map_err(crate::unsupported_space)?;
-        if self.bands.is_empty() {
+        if !raster_step::declares_bands(self.bands.len()) {
             return Err(crate::invalid("A raster requires bands"));
         }
         let mut names = BTreeSet::new();
-        for band in &self.bands {
-            let valid_name = !band.name.is_empty()
-                    && band.name.len() <= 64
-                    && band
-                        .name
-                        .bytes()
-                        .enumerate()
-                        .all(|(index, c)| c.is_ascii_alphabetic()
-                            || c == b'_'
-                            || index > 0 && c.is_ascii_digit())
-                    && names.insert(&band.name);
-            if !valid_name {
-                return Err(crate::invalid("Raster bands require distinct identifiers"));
-            }
-            if band.unit.as_ref().is_some_and(|unit| {
-                unit.is_empty() || unit.len() > 128 || unit.chars().any(char::is_control)
-            }) {
-                return Err(crate::invalid("Invalid raster measurement unit"));
-            }
-        }
-        Ok(())
+        self.bands.iter().try_for_each(|band| band.admit(names.insert(&band.name)))
     }
+}
+
+impl Band {
+    /// `distinct` says that no earlier band of the raster has the name.
+    fn admit(&self, distinct: bool) -> Result<(), crate::GeometryRefusal> {
+        let named = raster_step::is_identifier(self.name.as_bytes());
+        match raster_step::band_fault(named, distinct, self.unit.as_deref().is_none_or(is_unit)) {
+            None => Ok(()),
+            Some(BandFault::Name) => Err(crate::invalid("Raster bands require distinct identifiers")),
+            Some(BandFault::Unit) => Err(crate::invalid("Invalid raster measurement unit")),
+        }
+    }
+}
+
+fn is_unit(unit: &str) -> bool {
+    raster_step::is_unit_length(unit.len()) && !unit.chars().any(char::is_control)
 }
 
 #[cfg(test)]
@@ -78,5 +80,23 @@ mod tests {
         raster.bands[0].name.pop();
         raster.bands[0].unit.as_mut().unwrap().push('m');
         assert_eq!(raster.validate().unwrap_err().code, GeometryRefusalCode::InvalidGeometry);
+    }
+
+    #[test]
+    fn a_band_name_is_an_identifier_and_is_judged_before_its_unit() {
+        let refusal = |name: &str, unit: Option<&str>| {
+            let bands = vec![Band { name: name.into(), unit: unit.map(Into::into) }];
+            RasterType { frame: CoordinateFrame::Wgs84, bands }.validate().map_err(|refusal| refusal.message)
+        };
+        for name in ["R", "_", "_9", "b04", "Zz_0"] { assert_eq!(refusal(name, None), Ok(()), "{name}"); }
+        for name in ["", "4b", "a-b", "a b", "é", "a\0"] {
+            assert!(refusal(name, Some("")).unwrap_err().contains("distinct identifiers"), "{name}");
+        }
+        assert_eq!(refusal("R", Some("m²")), Ok(()));
+        for unit in ["", "m\n", "\u{85}"] {
+            assert!(refusal("R", Some(unit)).unwrap_err().contains("measurement unit"), "{unit:?}");
+        }
+        let none = RasterType { frame: CoordinateFrame::Wgs84, bands: vec![] }.validate().unwrap_err();
+        assert!(none.message.contains("requires bands"));
     }
 }

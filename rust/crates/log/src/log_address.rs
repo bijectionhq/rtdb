@@ -1,11 +1,15 @@
 //! Conversions from RTDB database identities to Logkeeper register addresses.
 
-use logkeeper_contract::{DbId, DbRef, PoolId, Scope};
+use logkeeper_contract::{CellId, DbId, DbRef, PoolId, Scope};
 use uuid::Uuid;
 
 /// Where `db` lives in `scope`'s cell and pool, as Logkeeper names it.
 pub fn db_ref(scope: &Scope, db: Uuid) -> DbRef {
-    DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: DbId(db.as_u128()) }
+    address(&scope.cell, &scope.pool, db)
+}
+
+fn address(cell: &CellId, pool: &PoolId, db: Uuid) -> DbRef {
+    DbRef { cell: cell.clone(), pool: pool.clone(), db: DbId(db.as_u128()) }
 }
 
 /// The RTDB database `db` addresses.
@@ -25,8 +29,6 @@ pub fn successor_ref(pool: PoolId, db: Uuid) -> (PoolId, DbId) {
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_contract::CellId;
-
     use super::*;
 
     #[test]

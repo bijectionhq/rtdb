@@ -2,7 +2,7 @@
 //! A cold run's erasure is the erase job's lineage successors; its settlement is the maintenance producer's
 //! (`rtdb_maintenance::jobs::ErasureCoverage`, `spec/erasure.allium` `SettleColdErasure`).
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 pub use rtdb_maintenance::jobs::SuccessorSource;
 
@@ -16,6 +16,10 @@ use rtdb_reclaim::{
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
+
+#[path = "reclaim_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reclaim_step;
 
 /// What one pass of disposing an ended database reported (SHARD-v2 R1): [`Self::Gone`] once every segment drop settled,
 /// cleanup finished and its permanent disposal receipt is published with its key leases past; otherwise [`Self::Pending`],
@@ -112,6 +116,16 @@ pub struct ColdGcDecisions {
     pub keep: Vec<(ObjectKey, KeepReason)>,
 }
 
+impl ColdGcDecisions {
+    fn record(&mut self, key: &ObjectKey, decision: RemovalDecision) {
+        let decision = match decision {
+            RemovalDecision::Delete(unneeded) => Ok(unneeded),
+            RemovalDecision::Keep(reason) => Err((key.clone(), reason)),
+        };
+        reclaim_step::record(&mut self.delete, &mut self.keep, decision);
+    }
+}
+
 /// Loads a complete [`ColdManifestInventory`] from `DbHead::cold_manifest_keys()` across all
 /// retained catalog roots (`root_heads`) and fork birth roots (`birth_heads`).
 ///
@@ -125,21 +139,26 @@ pub async fn load_cold_manifest_inventory(
     birth_heads: &[(CatalogRoot, &DbHead)],
 ) -> Result<ColdManifestInventory> {
     let mut inventory = ColdManifestInventory::default();
-    for (heads, birth) in [(root_heads, false), (birth_heads, true)] {
-        for &(root, head) in heads {
-            for summary in head.archived_manifests() {
-                let key = summary.manifest_key.clone();
-                let objects = summary.open(store, memory).await?.referenced_objects()?;
-                if birth {
-                    inventory.register_birth_manifest(root, key, objects);
-                } else {
-                    inventory.register_root_manifest(root, key, objects);
-                }
-            }
+    register_manifests(&mut inventory, store, memory, root_heads, ColdManifestInventory::register_root_manifest).await?;
+    register_manifests(&mut inventory, store, memory, birth_heads, ColdManifestInventory::register_birth_manifest).await?;
+    Ok(inventory)
+}
+
+/// Reads every manifest that `heads` name and hands each one to `register`. The first that cannot be read ends the pass.
+async fn register_manifests(
+    inventory: &mut ColdManifestInventory,
+    store: &UnitStore,
+    memory: &Arc<MemoryBudget>,
+    heads: &[(CatalogRoot, &DbHead)],
+    register: fn(&mut ColdManifestInventory, CatalogRoot, ObjectKey, BTreeSet<ObjectKey>),
+) -> Result<()> {
+    for &(root, head) in heads {
+        for summary in head.archived_manifests() {
+            let objects = summary.open(store, memory).await?.referenced_objects()?;
+            register(inventory, root, summary.manifest_key.clone(), objects);
         }
     }
-
-    Ok(inventory)
+    Ok(())
 }
 
 fn missing_cold_evidence_anomaly(missing: MissingColdEvidence) -> Anomaly {
@@ -209,7 +228,7 @@ pub fn evaluate_cold_gc_candidates(
 ) -> Result<ColdGcDecisions> {
     let mut decisions = ColdGcDecisions::default();
     for key in candidates {
-        match decide_cold_gc_removal(
+        let decision = decide_cold_gc_removal(
             database,
             key,
             coverage,
@@ -220,10 +239,8 @@ pub fn evaluate_cold_gc_candidates(
             claims,
             ended,
             readers,
-        )? {
-            RemovalDecision::Delete(unneeded) => decisions.delete.push(unneeded),
-            RemovalDecision::Keep(reason) => decisions.keep.push((key.clone(), reason)),
-        }
+        )?;
+        decisions.record(key, decision);
     }
     Ok(decisions)
 }
@@ -234,7 +251,6 @@ mod tests {
     use rtdb_fold_persisted::{history::BirthRoot, meta::HeadLimits};
     use rtdb_format::table_keys::TrieKey;
     use rtdb_reclaim::BirthReference;
-    use std::collections::BTreeSet;
 
     use rtdb_value::{
         calendar::CivilDate,

@@ -1,7 +1,7 @@
 //! One physical IID page under the same retained cut and read admission as Data Read.
 
 use rtdb_typed::{
-    query::{Answer, Query, ScanPredecessor, SectionCursor, SectionPosition, Shape, effective_limit},
+    query::{Answer, Projection, Query, ScanPredecessor, SectionCursor, SectionPosition, Shape, effective_limit},
     read::{AccessPath, QueryWork, ReadBinding},
 };
 use rtdb_domain::cell::CellRange;
@@ -14,14 +14,75 @@ pub struct ScanPage {
     pub predecessor: Option<ScanPredecessor>,
 }
 
+fn strict_shape(query: &Query) -> Result<(&CellRange, &Projection, u32)> {
+    match &query.shape {
+        Shape::StrictScan { cells, project, limit } => Ok((cells, project, *limit)),
+        _ => Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "The physical scan needs a strict scan query")),
+    }
+}
+
+/// The definition of the scanned table at the cut, if the query fits it.
+async fn scan_definition(
+    head: &CapturedHead, storage: &DatabaseFiles, query: &Query, cut: Cut, budget: &mut ReadBudget,
+) -> Result<Defined> {
+    let defined = registry_definitions(head, storage, cut, budget).await?
+        .remove(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
+    query.check(&defined.def).map_err(|detail| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, detail))?;
+    Ok(defined)
+}
+
+fn require_unrestricted(scope: &ReaderScope, governed: bool) -> Result<()> {
+    if scope.for_table(governed) != RowAccess::All {
+        return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A strict scan needs unrestricted visibility of the selected table"));
+    }
+    Ok(())
+}
+
+/// The versions that hold at the cut and match, in the order of their cells, and by valid time within one row.
+async fn matching_rows(
+    captured: &OrderedRanges<'_>, cut: Cut, valid_time: bool, query: &Query, project: &Projection,
+    histories: Vec<(Iid, Vec<ProjectedEvent<TypedPut>>)>, budget: &mut ReadBudget,
+) -> Result<Vec<AdapterRow>> {
+    let mut delivered = Vec::new();
+    for (_, events) in histories {
+        let mut rows = Vec::new();
+        visit_row_versions(captured, cut, Some(cut.system_time), valid_time, events, budget, |version, row| {
+            rows.push((version, row));
+            Ok(())
+        }).await?;
+        rows.sort_unstable_by_key(|(_, (row, _))| row.valid.from);
+        for (_, (row, origin)) in rows {
+            if query.predicate.matches(&row) {
+                delivered.push((project.apply(row), origin));
+            }
+        }
+    }
+    Ok(delivered)
+}
+
+fn scan_work(examined: usize, returned: usize, serve_ns: u64) -> QueryWork {
+    QueryWork {
+        choice: None,
+        plan: Some(rtdb_typed::planning::PlanReceipt::new(
+            rtdb_typed::planning::PlanDomain::Scan,
+            rtdb_typed::planning::PhysicalStrategy::WholeTableScan,
+            rtdb_typed::planning::SelectionBasis::OnlyLegalCandidate,
+        )),
+        join: None,
+        executor: read::Executor::StrictScan,
+        access: AccessPath::WholeTable, index: None, secondary_index: None, index_entries: 0,
+        rows_examined: examined as u64, rows_returned: returned as u64, ranked_candidates: 0,
+        sections_read: 0, serve_ns,
+        exact: true, exact_fallback: None, member_roots: 0,
+    }
+}
+
 pub(crate) async fn read_strict_scan_at(
     head: &CapturedHead, storage: &DatabaseFiles, query: &Query, cut: Cut,
     register: rtdb_value::census::CensusRegister, scope: &ReaderScope,
     report: &read::ReadReport,
 ) -> Result<AdapterRows> {
-    let Shape::StrictScan { cells, project, limit } = &query.shape else {
-        return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "The physical scan needs a strict scan query"));
-    };
+    let (cells, project, limit) = strict_shape(query)?;
     let head = &head.read_at(cut);
     let started = report.enabled().then(|| storage.engine_files().monotonic().now());
     let mut budget = storage.read_budget()?;
@@ -39,18 +100,14 @@ pub(crate) async fn read_strict_scan_at(
         Some(_) => return Err(rtdb_typed::query::page_ended()),
     };
     let remaining = CellRange::new(start, cells.end)?;
-    let defined = registry_definitions(head, storage, cut, &mut budget).await?
-        .remove(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
-    query.check(&defined.def).map_err(|detail| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, detail))?;
+    let defined = scan_definition(head, storage, query, cut, &mut budget).await?;
     let visibility = visibility_at_cut(head, &table, cut.basis);
-    if scope.for_table(visibility.is_some()) != RowAccess::All {
-        return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A strict scan needs unrestricted visibility of the selected table"));
-    }
-    let limit = effective_limit(*limit);
+    require_unrestricted(scope, visibility.is_some())?;
+    let limit = effective_limit(limit);
     let tables = BTreeSet::from([table.clone()]);
     let (end, resume);
     let examined;
-    let mut delivered = Vec::new();
+    let delivered;
     {
         let run = remaining;
         let captured = OrderedRanges::open(head, storage, at_owner(head, cut), &tables).await?;
@@ -60,38 +117,13 @@ pub(crate) async fn read_strict_scan_at(
         ).await?;
         (end, resume) = plan_page_step::scan_page(page.next, run.end);
         examined = page.histories.len();
-        for (_, events) in page.histories {
-            let mut rows = Vec::new();
-            visit_row_versions(&captured, cut, Some(cut.system_time), defined.def.valid_time(), events, &mut budget, |version, row| {
-                rows.push((version, row));
-                Ok(())
-            }).await?;
-            rows.sort_unstable_by_key(|(_, (row, _))| row.valid.from);
-            for (_, (row, origin)) in rows {
-                if query.predicate.matches(&row) {
-                    delivered.push((project.apply(row), origin));
-                }
-            }
-        }
+        delivered = matching_rows(&captured, cut, defined.def.valid_time(), query, project, page.histories, &mut budget).await?;
     }
 
     let window = CellRange::new(start, end)?;
-    let work = started.map(|started| QueryWork {
-        choice: None,
-        plan: Some(rtdb_typed::planning::PlanReceipt::new(
-            rtdb_typed::planning::PlanDomain::Scan,
-            rtdb_typed::planning::PhysicalStrategy::WholeTableScan,
-            rtdb_typed::planning::SelectionBasis::OnlyLegalCandidate,
-        )),
-        join: None,
-        executor: read::Executor::StrictScan,
-        access: AccessPath::WholeTable, index: None, secondary_index: None, index_entries: 0,
-        rows_examined: examined as u64, rows_returned: delivered.len() as u64, ranked_candidates: 0,
-        sections_read: 0, serve_ns: plan_page_step::told_nanos(
-            storage.engine_files().monotonic().now().into_std().saturating_duration_since(started.into_std()).as_nanos(),
-        ),
-        exact: true, exact_fallback: None, member_roots: 0,
-    }).into_iter().collect();
+    let work = started.map(|started| scan_work(examined, delivered.len(), plan_page_step::told_nanos(
+        storage.engine_files().monotonic().now().into_std().saturating_duration_since(started.into_std()).as_nanos(),
+    ))).into_iter().collect();
     let answer = match resume {
         Some(next) => Answer::SectionRows {
             rows: delivered,

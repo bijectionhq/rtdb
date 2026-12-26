@@ -1,0 +1,606 @@
+{
+  "summary": "Definition searches, admission rounds, range postings and local listener addresses.",
+  "caller_sources": [
+    "rust/crates/query/src/lib.rs",
+    "rust/crates/cell-records/src/records/store_admission.rs",
+    "rust/crates/history/src/change_positions.rs",
+    "rust/crates/host/src/spec.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::definition_search_step::opened": "rust/crates/query/src/definition_search_step.rs",
+    "proof::definition_search_step::unnamed": "rust/crates/query/src/definition_search_step.rs",
+    "proof::definition_search_step::sole": "rust/crates/query/src/definition_search_step.rs",
+    "proof::definition_search_step::ordered": "rust/crates/query/src/definition_search_step.rs",
+    "proof::definition_search_step::shaped": "rust/crates/query/src/definition_search_step.rs",
+    "proof::definition_search_step::ordinal": "rust/crates/query/src/definition_search_step.rs",
+    "proof::definition_search_step::definition": "rust/crates/query/src/definition_search_step.rs",
+    "proof::definition_search_step::lease": "rust/crates/query/src/definition_search_step.rs",
+    "proof::store_admission_step::opening": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+    "proof::store_admission_step::held_floor": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+    "proof::store_admission_step::advanced": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+    "proof::store_admission_step::round": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+    "proof::store_admission_step::written": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+    "proof::store_admission_step::unchanged": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+    "proof::store_admission_step::exhausted": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+    "proof::store_admission_step::settled": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+    "proof::positions_step::levels": "rust/crates/history/src/change_positions/positions_step.rs",
+    "proof::positions_step::suffix_bits": "rust/crates/history/src/change_positions/positions_step.rs",
+    "proof::positions_step::block_start": "rust/crates/history/src/change_positions/positions_step.rs",
+    "proof::positions_step::prefix_at": "rust/crates/history/src/change_positions/positions_step.rs",
+    "proof::positions_step::posted": "rust/crates/history/src/change_positions/positions_step.rs",
+    "proof::positions_step::remaining": "rust/crates/history/src/change_positions/positions_step.rs",
+    "proof::positions_step::passed": "rust/crates/history/src/change_positions/positions_step.rs",
+    "proof::positions_step::newer": "rust/crates/history/src/change_positions/positions_step.rs",
+    "proof::listener_step::is_named": "rust/crates/host/src/spec/listener_step.rs",
+    "proof::listener_step::names_one": "rust/crates/host/src/spec/listener_step.rs",
+    "proof::listener_step::faces_network": "rust/crates/host/src/spec/listener_step.rs",
+    "proof::listener_step::outsider": "rust/crates/host/src/spec/listener_step.rs",
+    "proof::listener_step::earlier": "rust/crates/host/src/spec/listener_step.rs",
+    "proof::listener_step::first_outsider": "rust/crates/host/src/spec/listener_step.rs",
+    "proof::listener_step::bound": "rust/crates/host/src/spec/listener_step.rs",
+    "proof::listener_step::judge": "rust/crates/host/src/spec/listener_step.rs",
+    "proof::laws::an_unread_catalog_is_not_an_absent_definition": "verification/verus/w28_c14_steps/laws.rs",
+    "proof::laws::the_only_partition_answers_like_the_first_of_many": "verification/verus/w28_c14_steps/laws.rs",
+    "proof::laws::no_partition_names_no_definition": "verification/verus/w28_c14_steps/laws.rs",
+    "proof::laws::a_new_generation_never_starts_past_itself": "verification/verus/w28_c14_steps/laws.rs",
+    "proof::laws::spent_attempts_never_read_as_an_absent_record": "verification/verus/w28_c14_steps/laws.rs",
+    "proof::laws::removing_a_posting_undoes_adding_it": "verification/verus/w28_c14_steps/laws.rs",
+    "proof::laws::each_level_widens_by_one_digit_up_to_every_place": "verification/verus/w28_c14_steps/laws.rs",
+    "proof::laws::an_empty_prefix_keeps_the_newest_receipt": "verification/verus/w28_c14_steps/laws.rs",
+    "proof::laws::a_bound_listener_names_only_loopback": "verification/verus/w28_c14_steps/laws.rs",
+    "proof::laws::a_refusal_names_the_pgwire_address_first": "verification/verus/w28_c14_steps/laws.rs"
+  },
+  "controls": {
+    "w28_c14_search_opened": {
+      "defect": "Hides why the catalog could not be read.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/definition_search_step.rs",
+          "find": "        Err(error) => Err(failed(error)),",
+          "replace": "        Err(_) => Err(crate::registry_step::missing()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/definition_search_step.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_search_unnamed": {
+      "defect": "Names a definition that no partition holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/definition_search_step.rs",
+          "find": "    None\n}\n\n/// The only",
+          "replace": "    Some(0)\n}\n\n/// The only"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/definition_search_step.rs",
+          "function": "unnamed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_search_sole": {
+      "defect": "Leaves out the answer of the only partition.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/definition_search_step.rs",
+          "find": "    lookup(0)\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/definition_search_step.rs",
+          "function": "sole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_search_ordered": {
+      "defect": "Finds nothing without asking a partition.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/definition_search_step.rs",
+          "find": "    first_ordinal(count, lookup)\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/definition_search_step.rs",
+          "function": "ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_search_shaped": {
+      "defect": "Drops the answers of several partitions.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/definition_search_step.rs",
+          "find": "        Search::Ordered(_) => ordered(count, lookup),",
+          "replace": "        Search::Ordered(_) => unnamed(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/definition_search_step.rs",
+          "function": "shaped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_search_ordinal": {
+      "defect": "Answers for no partition whatever the count.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/definition_search_step.rs",
+          "find": "    shaped(search(count), count, lookup)\n",
+          "replace": "    unnamed()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/definition_search_step.rs",
+          "function": "ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_search_definition": {
+      "defect": "Answers every search with an absent definition.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/definition_search_step.rs",
+          "find": "    complete(ordinal(count, lookup))\n",
+          "replace": "    complete(None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/definition_search_step.rs",
+          "function": "definition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_search_lease": {
+      "defect": "Amends nothing, also when the charge has one holder.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/definition_search_step.rs",
+          "find": "        Ok(charge) => Lease::Sole(charge),",
+          "replace": "        Ok(_) => Lease::Shared,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/definition_search_step.rs",
+          "function": "lease",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_admission_opening": {
+      "defect": "Settles a generation at its birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "find": "    Numbers { generation, floor: next.floor, closes_after_micros: next.closes_after_micros }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out =>\n    ensures out.generation == held",
+          "replace": "    Numbers { generation, floor: generation, closes_after_micros: next.closes_after_micros }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out =>\n    ensures out.generation == held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_admission_held_floor": {
+      "defect": "Forgets the wait that a round fixed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "find": "    HeldFloor { generation: held.generation, floor: held.floor, closes_after_micros: held.closes_after_micros }",
+          "replace": "    HeldFloor { generation: held.generation, floor: held.floor, closes_after_micros: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "function": "held_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_admission_advanced": {
+      "defect": "Moves the floor to the generation before its wait is over.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "find": "    Numbers { generation, floor: next.floor, closes_after_micros: next.closes_after_micros }\n}\n\n/// A round",
+          "replace": "    Numbers { generation, floor: generation, closes_after_micros: next.closes_after_micros }\n}\n\n/// A round"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "function": "advanced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_admission_round": {
+      "defect": "Writes the settled record as another generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "find": "Ruling::Write((record, advanced(judged, next))),",
+          "replace": "Ruling::Write((record, advanced(0, next))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "function": "round",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_admission_written": {
+      "defect": "Loses the record that the exchange wrote.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "find": "    Ending::Stands(Some(record))\n",
+          "replace": "    Ending::Stands(None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "function": "written",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_admission_unchanged": {
+      "defect": "Loses the record that stood.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "find": "    Ending::Stands(current)\n",
+          "replace": "    Ending::Stands(None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "function": "unchanged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_admission_exhausted": {
+      "defect": "Reads spent attempts as an absent record.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "find": "    Ending::Exhausted\n",
+          "replace": "    Ending::Stands(None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "function": "exhausted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_admission_settled": {
+      "defect": "Answers spent attempts with no record.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "find": "        Ending::Stands(current) => Ok(current),\n        Ending::Exhausted => Err(()),",
+          "replace": "        Ending::Stands(current) => Ok(current),\n        Ending::Exhausted => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_positions_levels": {
+      "defect": "Leaves out the prefix that holds every place.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/change_positions/positions_step.rs",
+          "find": "    9\n",
+          "replace": "    8\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/change_positions/positions_step.rs",
+          "function": "levels",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_positions_suffix_bits": {
+      "defect": "Gives the widest prefix the width of the one below.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/change_positions/positions_step.rs",
+          "find": "    if level < 8 { level * 4 } else { 32 }",
+          "replace": "    if level < 8 { level * 4 } else { 28 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/change_positions/positions_step.rs",
+          "function": "suffix_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_positions_block_start": {
+      "defect": "Starts a block at the hash itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/change_positions/positions_step.rs",
+          "find": "    (((hash as u64) >> bits) << bits) as u32\n}\n\n/// The start",
+          "replace": "    hash\n}\n\n/// The start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/change_positions/positions_step.rs",
+          "function": "block_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_positions_prefix_at": {
+      "defect": "Posts every level at the narrowest block.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/change_positions/positions_step.rs",
+          "find": "    (block_start(hash, bits), bits)\n",
+          "replace": "    (hash, bits)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/change_positions/positions_step.rs",
+          "function": "prefix_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_positions_posted": {
+      "defect": "Posts a position without counting it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/change_positions/positions_step.rs",
+          "find": "    if count < usize::MAX { count + 1 } else { count }\n}",
+          "replace": "    count\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/change_positions/positions_step.rs",
+          "function": "posted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_positions_remaining": {
+      "defect": "Keeps a position after its last posting.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/change_positions/positions_step.rs",
+          "find": "{ None } else { Some(count - 1) }\n",
+          "replace": "{ Some(0) } else { Some(count - 1) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/change_positions/positions_step.rs",
+          "function": "remaining",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_positions_passed": {
+      "defect": "Passes over a window that has no start.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/change_positions/positions_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/change_positions/positions_step.rs",
+          "function": "passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_positions_newer": {
+      "defect": "Forgets the newest receipt at an empty prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/change_positions/positions_step.rs",
+          "find": "        None => newest,\n",
+          "replace": "        None => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/change_positions/positions_step.rs",
+          "function": "newer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_listener_is_named": {
+      "defect": "Takes an absent address for a named one.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/spec/listener_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/spec/listener_step.rs",
+          "function": "is_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_listener_names_one": {
+      "defect": "Asks for both protocols.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/spec/listener_step.rs",
+          "find": "    is_named(pgwire) || is_named(grpc)",
+          "replace": "    is_named(pgwire) && is_named(grpc)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/spec/listener_step.rs",
+          "function": "names_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_listener_faces_network": {
+      "defect": "Refuses loopback and admits every other address.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/spec/listener_step.rs",
+          "find": "    !loopback\n",
+          "replace": "    loopback\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/spec/listener_step.rs",
+          "function": "faces_network",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_listener_outsider": {
+      "defect": "Refuses a loopback address.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/spec/listener_step.rs",
+          "find": "if faces_network(loopback) { Some(address) } else { None }",
+          "replace": "if faces_network(loopback) { None } else { Some(address) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/spec/listener_step.rs",
+          "function": "outsider",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_listener_earlier": {
+      "defect": "Drops the gRPC address.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/spec/listener_step.rs",
+          "find": "        None => grpc,\n    }\n}\n",
+          "replace": "        None => None,\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/spec/listener_step.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_listener_first_outsider": {
+      "defect": "Never looks at the gRPC address.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/spec/listener_step.rs",
+          "find": "    earlier(outsider(pgwire), outsider(grpc))",
+          "replace": "    earlier(outsider(pgwire), None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/spec/listener_step.rs",
+          "function": "first_outsider",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_listener_bound": {
+      "defect": "Binds an address that faces a network.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/spec/listener_step.rs",
+          "find": "        Some(address) => Judged::Foreign(address),\n        None => Judged::Loopback,",
+          "replace": "        Some(_) => Judged::Loopback,\n        None => Judged::Loopback,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/spec/listener_step.rs",
+          "function": "bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c14_listener_judge": {
+      "defect": "Admits a listener that names no protocol.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/spec/listener_step.rs",
+          "find": "} else { Judged::Unnamed }\n}\n",
+          "replace": "} else { Judged::Loopback }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/spec/listener_step.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

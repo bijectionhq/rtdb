@@ -1,9 +1,14 @@
 //! The host's adapter from Control's pool KEK requests to the key home that this node seals its segments with.
 
+#[path = "pool_kek_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pool_kek_step;
+
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use keyhome::Rotation;
+use pool_kek_step::{Refusal, refusal};
 use rtdb_cell::pool_kek::{PoolKekAnswer, PoolKekRequest, PoolKeks};
 use rtdb_store::register::Pool;
 use rtdb_value::error::{Anomaly, Result};
@@ -38,10 +43,18 @@ impl PoolKeks for KeyHomePoolKeks {
 fn refused(error: keyhome::Error) -> Anomaly {
     match error {
         keyhome::Error::Denied { operation, object } => rtdb_log::storage_denied(operation, object),
-        keyhome::Error::Busy(_) | keyhome::Error::Unavailable(_) | keyhome::Error::Unsettled(_) | keyhome::Error::Conflict =>
-            Anomaly::from_code(crate::errors::KEY_HOME, format!("The key home did not settle the pool's KEK: {error}")),
-        _ => Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, format!("The key home refused the pool's KEK: {error}")),
+        error => match refusal(is_unanswered(&error)) {
+            Refusal::AskAgain =>
+                Anomaly::from_code(crate::errors::KEY_HOME, format!("The key home did not settle the pool's KEK: {error}")),
+            Refusal::Definite =>
+                Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, format!("The key home refused the pool's KEK: {error}")),
+        },
     }
+}
+
+/// Whether the key home left the outcome of the request open.
+fn is_unanswered(error: &keyhome::Error) -> bool {
+    matches!(error, keyhome::Error::Busy(_) | keyhome::Error::Unavailable(_) | keyhome::Error::Unsettled(_) | keyhome::Error::Conflict)
 }
 
 #[cfg(test)]

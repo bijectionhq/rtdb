@@ -19,7 +19,11 @@ use tonic::Status;
 
 use crate::flight_step::{self, TicketKind};
 use rtdb_wire::grpc::anomaly as status;
-use rtdb_grpc::arrow as wire;
+use rtdb_grpc::{arrow as wire, status::invalid};
+
+#[path = "ticket_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ticket_step;
 
 const INVALID_TICKET_CODE: Code = Code::new(
     "rtdb.flight-sql/invalid-ticket",
@@ -194,6 +198,64 @@ impl TicketBasis {
     }
 }
 
+impl QueryRun {
+    fn bound(&self) -> Option<usize> {
+        ticket_step::total(&[
+            ticket_step::text(self.database.len())?,
+            ticket_step::text(self.sql.len())?,
+            names_bound(&self.search_path)?,
+            ticket_step::text(self.basis.timezone.len())?,
+            self.basis.cut.bound()?,
+            ticket_step::partition(self.basis.partition.is_some(), size_of::<PartitionSlice>())?,
+            self.columns.len(),
+            member_scope_bound(self.basis.member_scope.as_ref())?,
+        ])
+    }
+}
+
+impl Inspection {
+    fn bound(&self) -> Option<usize> {
+        ticket_step::total(&[
+            ticket_step::text(self.database.len())?,
+            ticket_step::text(self.sql.len())?,
+            names_bound(&self.search_path)?,
+            self.transaction.as_ref().map_or(0, Bytes::len),
+        ])
+    }
+}
+
+impl TransactionQuery {
+    fn bound(&self) -> Option<usize> {
+        ticket_step::total(&[
+            ticket_step::text(self.sql.len())?,
+            names_bound(&self.search_path)?,
+            self.transaction.len(),
+            self.columns.len(),
+            member_scope_bound(self.member_scope.as_ref())?,
+        ])
+    }
+}
+
+impl Cut {
+    fn bound(&self) -> Option<usize> {
+        match self {
+            Self::Snapshot(token) => ticket_step::text(token.len()),
+            Self::Exact(_) => Some(size_of::<LogCut>()),
+            Self::Visible(databases) =>
+                databases.keys().try_fold(0usize, |bytes, name| ticket_step::with_visible(bytes, name.len())),
+        }
+    }
+}
+
+fn names_bound(names: &[String]) -> Option<usize> {
+    names.iter().try_fold(8usize, |bytes, name| ticket_step::with_text(bytes, name.len()))
+}
+
+/// A size that `ticket_step` answers, refused where no length holds it.
+fn allocation(bytes: Option<usize>) -> Result<usize, Status> {
+    bytes.ok_or_else(|| invalid("Flight allocation size overflow"))
+}
+
 /// Sealing context for encoding and decoding Flight SQL tickets under `SessionStateKeyring`.
 pub(crate) struct Binding<'a> {
     pub keyring: &'a SessionStateKeyring,
@@ -286,59 +348,16 @@ impl Ticket {
 
     /// Bounds ticket fields excluding independently charged parameter IPC.
     pub fn fields_bound(&self) -> Result<usize, Status> {
-        let text = |length: usize| wire::add(wire::mul(length, 2)?, 16);
-        let strings = |values: &[String]| values.iter().try_fold(8usize, |bytes, value| wire::add(bytes, text(value.len())?));
-        let body = match self {
-            Self::Empty => 0,
-            Self::Inspect(inspection) => [
-                text(inspection.database.len())?,
-                text(inspection.sql.len())?,
-                strings(&inspection.search_path)?,
-                inspection.transaction.as_ref().map_or(0, Bytes::len),
-            ]
-            .into_iter()
-            .try_fold(0usize, wire::add)?,
-            Self::Transaction(query) => {
-                let member_scope = member_scope_bound(query.member_scope.as_ref())?;
-                [
-                    text(query.sql.len())?,
-                    strings(&query.search_path)?,
-                    query.transaction.len(),
-                    query.columns.len(),
-                    member_scope,
-                ]
-                .into_iter()
-                .try_fold(0usize, wire::add)?
-            }
-            Self::Run(run) | Self::PartitionRun(run) => {
-                let cut = match &run.basis.cut {
-                    Cut::Snapshot(token) => text(token.len())?,
-                    Cut::Exact(_) => size_of::<LogCut>(),
-                    Cut::Visible(databases) => databases
-                        .keys()
-                        .try_fold(0usize, |bytes, name| wire::add(bytes, wire::add(name.len(), 32)?))?,
-                };
-                let partition = if run.basis.partition.is_some() {
-                    size_of::<PartitionSlice>() + 32
-                } else {
-                    0
-                };
-                let member_scope = member_scope_bound(run.basis.member_scope.as_ref())?;
-                [
-                    text(run.database.len())?,
-                    text(run.sql.len())?,
-                    strings(&run.search_path)?,
-                    text(run.basis.timezone.len())?,
-                    cut,
-                    partition,
-                    run.columns.len(),
-                    member_scope,
-                ]
-                .into_iter()
-                .try_fold(0usize, wire::add)?
-            }
-        };
-        wire::add(body, 256)
+        allocation(self.body_bound().and_then(ticket_step::framed))
+    }
+
+    fn body_bound(&self) -> Option<usize> {
+        match self {
+            Self::Empty => Some(0),
+            Self::Inspect(inspection) => inspection.bound(),
+            Self::Transaction(query) => query.bound(),
+            Self::Run(run) | Self::PartitionRun(run) => run.bound(),
+        }
     }
 
     pub fn encode(&self, binding: &Binding<'_>, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
@@ -469,11 +488,9 @@ fn validate_member_scope_set(labels: &BTreeSet<Vec<u8>>) -> bool {
     flight_step::member_scope_set_valid(labels.len(), labels.iter().all(|label| is_valid_member_scope_bytes(label)))
 }
 
-fn member_scope_bound(labels: Option<&BTreeSet<Vec<u8>>>) -> Result<usize, Status> {
-    labels.map_or(Ok(0usize), |set| {
-        set.iter().try_fold(8usize, |bytes, label| {
-            wire::add(bytes, wire::add(wire::mul(label.len(), 2)?, 16)?)
-        })
+fn member_scope_bound(labels: Option<&BTreeSet<Vec<u8>>>) -> Option<usize> {
+    labels.map_or(Some(0), |set| {
+        set.iter().try_fold(8usize, |bytes, label| ticket_step::with_text(bytes, label.len()))
     })
 }
 
@@ -510,7 +527,7 @@ fn validate_transaction_query(query: &TransactionQuery) -> Result<(), Status> {
 fn parse_signed_micros(value: &str, code: Code, message: &'static str) -> rtdb_value::error::Result<Timestamp> {
     let invalid = || Anomaly::from_code(code, message);
     let digits = value.strip_prefix('-').unwrap_or(value);
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+    if !ticket_step::is_decimal(digits.len(), digits.bytes().all(|b| b.is_ascii_digit())) {
         return Err(invalid());
     }
     let micros = value.parse::<i64>().map_err(|_| invalid())?;
@@ -598,7 +615,7 @@ fn build_valid_range(
             "x-rtdb-valid-at cannot be combined with x-rtdb-valid-from or x-rtdb-valid-to",
         )));
     }
-    if valid_from.is_none() && valid_to.is_none() {
+    if !ticket_step::states_range(valid_from.is_some(), valid_to.is_some()) {
         return Ok(None);
     }
     let from = valid_from.unwrap_or(Timestamp::MIN);

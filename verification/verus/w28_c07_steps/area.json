@@ -1,0 +1,59 @@
+{
+  "summary": "Pure decisions for the bound of remembered rows and the shown generation of a table.",
+  "caller_sources": [
+    "rust/crates/unit-store/src/remembered_rows.rs",
+    "rust/crates/fold-persisted/src/snapshot/drops.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::remembered_rows_step::forgets_all": "rust/crates/unit-store/src/remembered_rows_step.rs",
+    "proof::generation_step::shown_generation": "rust/crates/fold-persisted/src/snapshot/drops/generation_step.rs",
+    "proof::laws::an_added_row_keeps_the_bound": "verification/verus/w28_c07_steps/laws.rs",
+    "proof::laws::a_known_row_takes_its_own_place": "verification/verus/w28_c07_steps/laws.rs",
+    "proof::laws::an_added_row_is_held": "verification/verus/w28_c07_steps/laws.rs",
+    "proof::laws::one_generation_is_of_one_drop": "verification/verus/w28_c07_steps/laws.rs",
+    "proof::laws::a_table_without_a_line_was_never_dropped": "verification/verus/w28_c07_steps/laws.rs"
+  },
+  "controls": {
+    "w28_c07_known_row_forgets_all": {
+      "defect": "Forgets every row for one that takes its own place.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/remembered_rows_step.rs",
+          "find": "    !known && bound <= held\n",
+          "replace": "    bound <= held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/remembered_rows_step.rs",
+          "function": "forgets_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c07_dropped_table_shown": {
+      "defect": "Shows a generation of a table that is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/drops/generation_step.rs",
+          "find": "        Some((true, _)) => None,\n",
+          "replace": "        Some((true, generation)) => Some(generation),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/drops/generation_step.rs",
+          "function": "shown_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

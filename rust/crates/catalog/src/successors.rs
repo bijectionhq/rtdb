@@ -10,6 +10,12 @@ use std::{collections::BTreeSet, fmt, sync::Arc};
 use crate::proto::publication;
 use rtdb_value::{coord::Version, error::Result};
 
+#[path = "successors_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod successors_step;
+
+use successors_step::View;
+
 /// The erases whose patches a file is read through, each by its issuer and its position in the issuer's ledger.
 pub type PatchedBy = BTreeSet<([u8; 16], Version)>;
 
@@ -36,7 +42,7 @@ pub trait Successors: Send + Sync + fmt::Debug {
     async fn follow(&self, file: &Arc<publication::File>) -> Result<FollowedFile>;
 
     /// Whether no successor can apply, so that a file view read without following is already the reader's.
-    fn none_apply(&self) -> bool { false }
+    fn none_apply(&self) -> bool { successors_step::none_apply(View::Followed) }
 }
 
 /// No successor applies: what a catalog follows before its writer names the reading database.
@@ -47,5 +53,5 @@ pub struct NoSuccessors;
 impl Successors for NoSuccessors {
     async fn follow(&self, file: &Arc<publication::File>) -> Result<FollowedFile> { Ok(FollowedFile::unpatched(file)) }
 
-    fn none_apply(&self) -> bool { true }
+    fn none_apply(&self) -> bool { successors_step::none_apply(View::Published) }
 }

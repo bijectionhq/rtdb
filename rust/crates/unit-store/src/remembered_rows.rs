@@ -5,6 +5,10 @@ use std::collections::BTreeMap;
 use bytes::Bytes;
 use rtdb_blob::{Tag, key::ObjectKey};
 
+#[path = "remembered_rows_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod remembered_rows_step;
+
 /// How many rows are remembered. At the bound all are forgotten, and each is only read again.
 const REMEMBERED: usize = 1 << 14;
 
@@ -16,7 +20,7 @@ pub(crate) struct RememberedRows(parking_lot::Mutex<BTreeMap<ObjectKey, (Tag, By
 impl RememberedRows {
     pub(crate) fn add(&self, key: ObjectKey, tag: Tag, bytes: Bytes) {
         let mut rows = self.0.lock();
-        if rows.len() >= REMEMBERED && !rows.contains_key(&key) { rows.clear(); }
+        if remembered_rows_step::forgets_all(rows.len(), rows.contains_key(&key), REMEMBERED) { rows.clear(); }
         rows.insert(key, (tag, bytes));
     }
 

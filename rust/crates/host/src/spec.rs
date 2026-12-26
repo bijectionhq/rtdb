@@ -18,6 +18,9 @@ use rtdb_store::register::Cell;
 
 use crate::config::NodeConfiguration;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod listener_step;
+
 /// One process, as `assemble` builds it.
 pub struct ProcessSpec {
     pub role: Role,
@@ -59,14 +62,15 @@ pub struct LocalListener {
 impl LocalListener {
     /// - Errors: `rtdb.host/invalid-node-config` for an address that is not loopback, or when neither protocol is named.
     pub fn new(pgwire: Option<SocketAddr>, grpc: Option<SocketAddr>) -> rtdb_value::error::Result<Self> {
-        if pgwire.is_none() && grpc.is_none() {
-            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_NODE_CONFIG, "A local listener names pgwire, grpc or both"));
+        use listener_step::Judged;
+        let stated = |address: SocketAddr| (address, address.ip().to_canonical().is_loopback());
+        match listener_step::judge(pgwire.map(stated), grpc.map(stated)) {
+            Judged::Unnamed => Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_NODE_CONFIG,
+                "A local listener names pgwire, grpc or both")),
+            Judged::Foreign(address) => Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_NODE_CONFIG,
+                format!("A local listener binds only loopback addresses, not {address}"))),
+            Judged::Loopback => Ok(Self { pgwire, grpc, grpc_topology: IngressTopology::Shared }),
         }
-        if let Some(address) = pgwire.into_iter().chain(grpc).find(|address| !address.ip().to_canonical().is_loopback()) {
-            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_NODE_CONFIG,
-                format!("A local listener binds only loopback addresses, not {address}")));
-        }
-        Ok(Self { pgwire, grpc, grpc_topology: IngressTopology::Shared })
     }
 
     /// Keep each local HTTP/2 session on its accepting reactor.

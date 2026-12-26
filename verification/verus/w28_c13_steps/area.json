@@ -1,0 +1,370 @@
+{
+  "summary": "Pure decisions for feed pages, unnamed labels, floor evidence, dense union legs, audited byte ranges and worker defaults.",
+  "caller_sources": [
+    "rust/crates/pool-feed/src/lib.rs",
+    "rust/crates/tx/src/transact/ended_labels.rs",
+    "rust/crates/cell-records/src/floor_evidence.rs",
+    "rust/crates/columnar/src/documents/union.rs",
+    "rust/crates/history/src/audit.rs",
+    "rust/crates/host/src/worker.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::page_step::page_budget": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::page_step::range_limit": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::page_step::waits_on_range": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::page_step::gives_seals": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::page_step::window_below": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::page_step::pause_factor": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::unnamed_label_step::ends_unnamed_labels": "rust/crates/tx/src/transact/unnamed_label_step.rs",
+    "proof::unnamed_label_step::is_unknown": "rust/crates/tx/src/transact/unnamed_label_step.rs",
+    "proof::unnamed_label_step::put_facts": "rust/crates/tx/src/transact/unnamed_label_step.rs",
+    "proof::unnamed_label_step::is_standing": "rust/crates/tx/src/transact/unnamed_label_step.rs",
+    "proof::floor_step::is_empty_image": "rust/crates/cell-records/src/floor_step.rs",
+    "proof::floor_step::is_first_segment": "rust/crates/cell-records/src/floor_step.rs",
+    "proof::floor_step::first_segment": "rust/crates/cell-records/src/floor_step.rs",
+    "proof::union_step::needs_nullable": "rust/crates/columnar/src/documents/union_step.rs",
+    "proof::union_step::replaces_children": "rust/crates/columnar/src/documents/union_step.rs",
+    "proof::placed::placed_step::has_room": "rust/crates/history/src/audit/placed_step.rs",
+    "proof::worker_step::cache_bytes": "rust/crates/host/src/worker_step.rs",
+    "proof::worker_step::has_reader": "rust/crates/host/src/worker_step.rs",
+    "proof::placed::contains_at": "rust/crates/history/src/audit/placed.rs",
+    "proof::laws::a_page_begins_with_a_read_inside_its_budget": "verification/verus/w28_c13_steps/laws.rs",
+    "proof::laws::adjoining_parts_have_the_room_of_the_whole": "verification/verus/w28_c13_steps/laws.rs",
+    "proof::laws::only_a_declaration_is_unknown_without_a_history": "verification/verus/w28_c13_steps/laws.rs",
+    "proof::laws::an_empty_image_is_no_first_segment": "verification/verus/w28_c13_steps/laws.rs",
+    "proof::laws::replacement_ignores_the_order_of_legs": "verification/verus/w28_c13_steps/laws.rs",
+    "proof::laws::a_stated_cache_size_is_kept": "verification/verus/w28_c13_steps/laws.rs"
+  },
+  "controls": {
+    "w28_c13_page_page_budget": {
+      "defect": "Lets a page examine nothing, so its reader never goes on.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "    if limit == 0 { 1 } else { limit }\n",
+          "replace": "    limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "function": "page_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_page_range_limit": {
+      "defect": "Asks a range for no advance.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "    if short { 1 } else { remaining }\n",
+          "replace": "    if short { 0 } else { remaining }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "function": "range_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_page_waits_on_range": {
+      "defect": "Waits on a position without a range.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "    live > 0\n",
+          "replace": "    live == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "function": "waits_on_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_page_gives_seals": {
+      "defect": "Drops a page of one seal and takes an empty one.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "    seals > 0\n",
+          "replace": "    seals != 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "function": "gives_seals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_page_window_below": {
+      "defect": "Reads the start of the last window again.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "    from - 1\n",
+          "replace": "    from\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "function": "window_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_page_pause_factor": {
+      "defect": "Never makes a pause longer.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "    1u32 << shift\n",
+          "replace": "    1u32\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "function": "pause_factor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_unnamed_label_ends_unnamed_labels": {
+      "defect": "Tells every scope of rows that never had a label.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/unnamed_label_step.rs",
+          "find": "    ends_unnamed && has_history\n",
+          "replace": "    ends_unnamed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/unnamed_label_step.rs",
+          "function": "ends_unnamed_labels",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_unnamed_label_is_unknown": {
+      "defect": "Hides a table that is declared again from the scopes that read its labels.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/unnamed_label_step.rs",
+          "find": "    resolves || redeclares\n",
+          "replace": "    resolves\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/unnamed_label_step.rs",
+          "function": "is_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_unnamed_label_put_facts": {
+      "defect": "Takes a put of an earlier table for one of today's.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/unnamed_label_step.rs",
+          "find": "        Some(earlier) => (true, earlier),\n",
+          "replace": "        Some(_) => (true, false),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/unnamed_label_step.rs",
+          "function": "put_facts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_unnamed_label_is_standing": {
+      "defect": "Names labels below an erase of the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/unnamed_label_step.rs",
+          "find": "    !is_erase\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/unnamed_label_step.rs",
+          "function": "is_standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_floor_is_empty_image": {
+      "defect": "Takes a log with records for one that never held any.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/floor_step.rs",
+          "find": "    through == 0 && empty_basis\n",
+          "replace": "    empty_basis\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/floor_step.rs",
+          "function": "is_empty_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_floor_is_first_segment": {
+      "defect": "Takes a later segment for the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/floor_step.rs",
+          "find": "    same_database && base == 1\n",
+          "replace": "    same_database\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/floor_step.rs",
+          "function": "is_first_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_floor_first_segment": {
+      "defect": "Looks the first segment up for a hot head and gives up on a cold one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/floor_step.rs",
+          "find": "        Some(false) | None => if is_cold {",
+          "replace": "        Some(false) | None => if !is_cold {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/floor_step.rs",
+          "function": "first_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_union_needs_nullable": {
+      "defect": "Refuses the only null of a leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/union_step.rs",
+          "find": "    !states_nulls && nulls > 0\n",
+          "replace": "    !states_nulls && nulls > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/union_step.rs",
+          "function": "needs_nullable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_union_replaces_children": {
+      "defect": "Forgets a rewritten leg when the next one is unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/union_step.rs",
+          "find": "    before || !same\n",
+          "replace": "    !same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/union_step.rs",
+          "function": "replaces_children",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_placed_has_room": {
+      "defect": "Lets a part reach past the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/audit/placed_step.rs",
+          "find": "    start <= held && part <= held - start\n",
+          "replace": "    start <= held && part <= held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/audit/placed_step.rs",
+          "function": "has_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_worker_cache_bytes": {
+      "defect": "Ignores the configured size.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/worker_step.rs",
+          "find": "        Some(bytes) => bytes,\n",
+          "replace": "        Some(_) => 1_073_741_824,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/worker_step.rs",
+          "function": "cache_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_worker_has_reader": {
+      "defect": "Builds no registry for a single module.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/worker_step.rs",
+          "find": "    modules > 0\n",
+          "replace": "    modules > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/worker_step.rs",
+          "function": "has_reader",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_placed_contains_at": {
+      "defect": "Finds a part at a place that holds other bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/audit/placed.rs",
+          "find": "            return false;\n        }\n        at += 1;",
+          "replace": "            return true;\n        }\n        at += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/audit/placed.rs",
+          "function": "contains_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

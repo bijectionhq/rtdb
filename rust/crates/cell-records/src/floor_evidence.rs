@@ -8,6 +8,11 @@ use rtdb_writer::runtime::{FloorFrameRead, VerifiedFloorFrames};
 
 use crate::seal_history::SealHistory;
 
+#[path = "floor_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod floor_step;
+use floor_step::FirstSegment;
+
 pub enum FloorEvidence {
     Exact { floor: RestorableFloor, boundary: SignedHomeBoundary },
     Genesis(Option<SegmentId>),
@@ -39,12 +44,25 @@ pub async fn restorable_floor(
     if matches!(value, Head::Cold(logkeeper_contract::ColdImage { basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, .. })) {
         return Err(floor_unavailable());
     }
-    if matches!(value, Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: Lsn(0), .. }, basis: RootBasis::Empty, .. })) {
+    created_floor(log, head, history).await
+}
+
+/// The evidence that a log without a floor of its own or an inherited one was created empty.
+async fn created_floor(log: &DatabaseLog, head: &HeadObservation, history: Option<&SealHistory>) -> Result<FloorEvidence> {
+    let value = &head.head.value;
+    if let Head::Cold(logkeeper_contract::ColdImage { cut, basis, .. }) = value
+        && floor_step::is_empty_image(cut.through.0, matches!(basis, RootBasis::Empty))
+    {
         return Ok(FloorEvidence::Genesis(None));
     }
     if let Some(birth) = head.birth(&log.db).map_err(log_error)?.filter(SealedBirth::is_created) {
         return Ok(FloorEvidence::Genesis(Some(birth.witness.genesis.id())));
     }
+    followed_floor(log, value, history).await
+}
+
+/// Follows a hot head's segments to the one that the log started with, and reads the kept evidence where they do not reach it.
+async fn followed_floor(log: &DatabaseLog, value: &Head, history: Option<&SealHistory>) -> Result<FloorEvidence> {
     if let Head::Hot { genesis, .. } = value {
         let mut segment = Some(logkeeper_contract::SegmentRef::new(genesis.clone()));
         while let Some(current) = segment {
@@ -62,19 +80,31 @@ pub async fn restorable_floor(
                 .map(|(older, _)| older);
         }
     }
+    kept_floor(log, value, history).await
+}
+
+/// Reads the first segment from the kept frames, the head's checkpoint or the keepers, in this order.
+async fn kept_floor(log: &DatabaseLog, value: &Head, history: Option<&SealHistory>) -> Result<FloorEvidence> {
     if let Some(history) = history
         && let Some(frame) = history.kept_frame(log, Lsn(1)).await?
         && matches!(frame.witness.genesis.predecessor, Predecessor::Empty)
     {
         return Ok(FloorEvidence::Genesis(Some(frame.witness.genesis.id())));
     }
-    if let Some(checkpoint) = value.checkpoint()
-        && checkpoint.genesis().db.same_database(&log.db) && checkpoint.genesis().base == Lsn(1)
-    {
-        return Ok(FloorEvidence::Genesis(Some(checkpoint.genesis().id())));
+    let checkpoint = value.checkpoint();
+    let checkpoint_first = checkpoint.as_ref().map(|held| {
+        floor_step::is_first_segment(held.genesis().db.same_database(&log.db), held.genesis().base.0)
+    });
+    match floor_step::first_segment(checkpoint_first, matches!(value, Head::Cold(..))) {
+        FirstSegment::Checkpoint => Ok(FloorEvidence::Genesis(checkpoint.map(|held| held.genesis().id()))),
+        FirstSegment::LookedUp => looked_up_floor(log, value).await,
+        FirstSegment::Unavailable => Err(floor_unavailable()),
     }
-    if matches!(value, Head::Cold(..))
-        && let Some((segment, _)) = log.segment_holding_from(value, Lsn(1)).await.map_err(log_error)?.into_segment_or_loss()?
+}
+
+/// Reads the segment that holds the first position from the keepers.
+async fn looked_up_floor(log: &DatabaseLog, value: &Head) -> Result<FloorEvidence> {
+    if let Some((segment, _)) = log.segment_holding_from(value, Lsn(1)).await.map_err(log_error)?.into_segment_or_loss()?
         && matches!(segment.genesis.predecessor, Predecessor::Empty)
     {
         return Ok(FloorEvidence::Genesis(Some(segment.id)));

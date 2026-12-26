@@ -30,8 +30,9 @@ use crate::process::{PeerCache, join, worker_jobs};
 use crate::providers::WorkerProviders;
 use crate::spec::WorkerSections;
 
-/// A worker's disk cache size when the engine settings give only a path.
-const DEFAULT_WORKER_CACHE_BYTES: u64 = 1 << 30;
+#[path = "worker_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod worker_step;
 
 /// A worker's process telemetry: its registry with its disk cache's series and its rewrites' findings, published by the configured metric modules.
 struct Telemetry {
@@ -47,7 +48,7 @@ fn telemetry(
     configuration: &NodeConfiguration, process: Process, memory: &Arc<MemoryBudget>, disk: Option<&Arc<DiskCache>>,
     effects: &rtdb_effects::Effects, network: &Arc<dyn Network>, accepts: &Arc<AcceptMetrics>,
 ) -> Result<Option<Telemetry>> {
-    if configuration.modules.is_empty() {
+    if !worker_step::has_reader(configuration.modules.len()) {
         return Ok(None);
     }
     let registry = Registry::new(&process.instance, Arc::clone(memory), Arc::clone(effects.monotonic()))?;
@@ -88,7 +89,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
     let disk = match &configuration.disk_cache {
         Some(settings) => Some(DiskCache::open(
             &settings.path,
-            settings.maximum_bytes.unwrap_or(DEFAULT_WORKER_CACHE_BYTES),
+            worker_step::cache_bytes(settings.maximum_bytes),
             Arc::clone(&memory),
             Arc::clone(effects.monotonic()),
         )?),

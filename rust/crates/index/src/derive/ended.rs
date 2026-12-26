@@ -5,6 +5,10 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "ended_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ended_step;
+
 #[cfg(verus_keep_ghost)]
 use rtdb_value::valid_coverage::separate;
 #[cfg(verus_keep_ghost)]
@@ -43,7 +47,9 @@ impl Ended {
     /// The surviving slices in ascending order.
     #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
     #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-    pub fn surviving(self) -> impl Iterator<Item = (i64, i64)> + Clone { self.left.into_iter().chain(self.right) }
+    pub fn surviving(self) -> impl Iterator<Item = (i64, i64)> + Clone {
+        ended_step::survivors(self.left, self.right).into_iter().flatten()
+    }
 
     /// The edit ends all of a version that held `slices` slices.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

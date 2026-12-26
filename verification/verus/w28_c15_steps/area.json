@@ -1,0 +1,93 @@
+{
+  "summary": "Widths of the place blocks of changed keys, and what a cleanup of abandoned directories says.",
+  "caller_sources": [
+    "rust/crates/history/src/change_positions.rs",
+    "rust/crates/host/src/process_runtime.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::prefix::Prefix::widest": "rust/crates/history/src/change_positions/prefix.rs",
+    "proof::prefix_step::widens": "rust/crates/history/src/change_positions/prefix_step.rs",
+    "proof::prefix_step::widened": "rust/crates/history/src/change_positions/prefix_step.rs",
+    "proof::process_runtime_step::cleanup": "rust/crates/host/src/process_runtime_step.rs",
+    "proof::laws::a_wider_block_stays_in_the_range": "verification/verus/w28_c15_steps/laws.rs",
+    "proof::laws::the_widest_block_stops": "verification/verus/w28_c15_steps/laws.rs",
+    "proof::laws::only_an_empty_cleanup_is_silent": "verification/verus/w28_c15_steps/laws.rs"
+  },
+  "controls": {
+    "w28_c15_prefix_widest": {
+      "defect": "Goes on inside the block that it just gave.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/change_positions/prefix.rs",
+          "find": "start + places))",
+          "replace": "start + 1))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/change_positions/prefix.rs",
+          "function": "widest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c15_prefix_widens": {
+      "defect": "Lets a wider block run past the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/change_positions/prefix_step.rs",
+          "find": "start % (places * 16) == 0 && places * 16 <= end - start\n}\n\n",
+          "replace": "start % (places * 16) == 0\n}\n\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/change_positions/prefix_step.rs",
+          "function": "widens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c15_prefix_widened": {
+      "defect": "Counts half the places of the next width.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/change_positions/prefix_step.rs",
+          "find": "(places * 16, suffix_bits + 4)",
+          "replace": "(places * 8, suffix_bits + 4)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/change_positions/prefix_step.rs",
+          "function": "widened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c15_process_cleanup": {
+      "defect": "Hides the directories that were removed.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/process_runtime_step.rs",
+          "find": "Ok(count) => Cleanup::Removed(count)",
+          "replace": "Ok(_) => Cleanup::Quiet"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/process_runtime_step.rs",
+          "function": "cleanup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

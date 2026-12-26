@@ -1,4 +1,6 @@
 //! The units that end in a digest of 32 bytes behind a tag.
+//!
+//! `verification/verus/w28_c01_steps` mounts this file.
 
 #![allow(unexpected_cfgs)]
 

@@ -5,6 +5,10 @@ use serde::{Deserialize, Serialize};
 use crate::{activation_step, router_rules};
 pub use crate::activation_step::Preparation;
 
+#[path = "lifecycle_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lifecycle_step;
+
 /// Whether a preparation is before its exclusive deadline in history time.
 pub fn stage_live_at(decision_time: i64, expires_at_micros: i64) -> bool {
     router_rules::before_deadline(decision_time, expires_at_micros)
@@ -21,7 +25,7 @@ impl StageLease {
     pub const MAX_OWNER_BYTES: usize = 64;
 
     pub fn valid_at(&self, now_micros: i64) -> bool {
-        self.owner.len() <= Self::MAX_OWNER_BYTES && stage_live_at(now_micros, self.expires_at_micros)
+        lifecycle_step::lease_holds(self.owner.len(), Self::MAX_OWNER_BYTES, stage_live_at(now_micros, self.expires_at_micros))
     }
 }
 

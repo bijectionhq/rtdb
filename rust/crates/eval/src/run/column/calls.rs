@@ -1,5 +1,9 @@
 use super::*;
 
+#[path = "calls_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod calls_step;
+
 impl ProgramRun<'_> {
     pub(super) fn eval_policy_call(
         &mut self,
@@ -11,146 +15,186 @@ impl ProgramRun<'_> {
         ctx: &EvalContext<'_>,
     ) -> Result<BatchValue> {
         let policy = dispatch.evaluation_policy();
-        let len = mask.len();
-        let _scratch = bitmap_scratch(len, ctx)?;
-        match (policy.access, args) {
-            (OperandAccess::Array(access), _) => {
-                if let Some(values) =
-                    self.eval_array_call(access, args, EvalInput::Batch(batch), mask, ctx)
-                {
-                    return build_values(ty, &values?, ctx).map(BatchValue::Array);
-                }
-            }
-            (OperandAccess::RegexPatternFirst, _) => {
-                return self.eval_vector_regex(args, batch, mask, ctx);
-            }
-            (OperandAccess::ParameterEntityId, [ProgramNode::Lowered(LoweredNode::Parameter { index, .. })])
-                if self.parameters.parameter_arrow_cell(*index).is_some() =>
-            {
-                let values =
-                    self.eval_call(dispatch, args, ty, EvalInput::Batch(batch), mask, ctx)?;
-                return build_values(ty, &values, ctx).map(BatchValue::Array);
-            }
-            (OperandAccess::NumericType, [arg]) if !requires_numeric_payload(arg) =>
-            {
-                return Ok(BatchValue::Scalar(Value::Null));
-            }
-            (OperandAccess::NullEquality, [left, right])
-                if (is_null_literal(left) && statically_present(right)) || (is_null_literal(right) && statically_present(left)) =>
-            {
-                return Ok(BatchValue::Scalar(Value::Bool(true)));
-            }
-            (OperandAccess::NullOrdering { first }, [left, right])
-                if is_null_literal(left) || is_null_literal(right) =>
-            {
-                let (other, null_first) = if is_null_literal(left) {
-                    (right, true)
-                } else {
-                    (left, false)
-                };
-                let nonnull = if null_first == first { -1 } else { 1 };
-                if statically_present(other) {
-                    return Ok(BatchValue::Scalar(Value::I32(nonnull)));
-                }
-                let other = self.eval_vector(other, batch, mask, ctx)?;
-                let present = other.present(len);
-                let result = arrow_array::Int32Array::from_iter_values(
-                    present.iter().map(|valid| if valid { nonnull } else { 0 }),
-                );
-                return Vector::from_arrow(Arc::new(result), ctx).map(BatchValue::Array);
-            }
-            (OperandAccess::NullIf, [left, right]) => {
-                let left = self.eval_vector(left, batch, mask, ctx)?;
-                let demand = left.present(len);
-                let compared =
-                    self.compare_candidate(selection::Candidate::Equal, &left, right, batch, mask, &demand, ctx)?;
-                let keep =
-                    selection::lift_bits(&demand, &!&selection::tested_bits(&compared, Definite::IsTrue))?;
-                let picked = left.pick(&selection::places(&keep), ctx)?;
-                return merge_vectors(len, ty, vec![SelectedPiece::new(&keep, picked, ctx)?], ctx);
-            }
-            _ => {}
+        let _scratch = bitmap_scratch(mask.len(), ctx)?;
+        if let Some(early) = self.policy_access(dispatch, args, ty, batch, mask, ctx)? {
+            return Ok(early);
         }
-        let skipped = match policy.literal_null {
-            LiteralNull::Kernel | LiteralNull::SelectAll => None,
-            LiteralNull::SkipAll => args.iter().any(is_null_literal).then_some(0),
-            LiteralNull::SelectBeforeFirst => args.iter().position(is_null_literal),
-            LiteralNull::SelectBeforePrefix(prefix) => {
-                args.iter().take(prefix).position(is_null_literal)
-            }
-        };
-        let skipped = skipped.or_else(|| {
-            (policy.access == OperandAccess::AlwaysNull
-                || policy.literal_null == LiteralNull::SelectAll
-                    && args.iter().any(is_null_literal))
-            .then_some(args.len())
-        });
-        if let Some(end) = skipped {
-            for arg in args.iter().take(end).filter(|arg| selects_payload(arg)) {
-                self.eval_vector(arg, batch, mask, ctx)?;
-            }
+        if let Some(end) = evaluated_for_null(policy, args) {
+            self.policy_payloads(args, end, batch, mask, ctx)?;
             return Ok(BatchValue::Scalar(Value::Null));
         }
-        let inputs = match (policy.order, args) {
+        let inputs = self.policy_inputs(policy.order, args, batch, mask, ctx)?;
+        self.invoke_kernel(dispatch, &inputs, ty, mask.len(), ctx)
+    }
+
+    /// The answer of an operation that looks at its operands before their ordinary evaluation, if this call has one.
+    fn policy_access(
+        &mut self, dispatch: &ComputeDispatch, args: &[ProgramNode], ty: &LogicalType, batch: &ColumnBatch, mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Option<BatchValue>> {
+        match (dispatch.evaluation_policy().access, args) {
+            (OperandAccess::Array(access), _) => self
+                .eval_array_call(access, args, EvalInput::Batch(batch), mask, ctx)
+                .map(|values| build_values(ty, &values?, ctx).map(BatchValue::Array))
+                .transpose(),
+            (OperandAccess::RegexPatternFirst, _) => self.eval_vector_regex(args, batch, mask, ctx).map(Some),
+            (OperandAccess::ParameterEntityId, _) => self.policy_entity_id(dispatch, args, ty, batch, mask, ctx),
+            (OperandAccess::NullIf, [left, right]) => self.policy_null_if(left, right, ty, batch, mask, ctx).map(Some),
+            (access, _) => self.policy_null_access(access, args, batch, mask, ctx),
+        }
+    }
+
+    fn policy_entity_id(
+        &mut self, dispatch: &ComputeDispatch, args: &[ProgramNode], ty: &LogicalType, batch: &ColumnBatch, mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Option<BatchValue>> {
+        let [ProgramNode::Lowered(LoweredNode::Parameter { index, .. })] = args else { return Ok(None); };
+        if self.parameters.parameter_arrow_cell(*index).is_none() {
+            return Ok(None);
+        }
+        let values = self.eval_call(dispatch, args, ty, EvalInput::Batch(batch), mask, ctx)?;
+        build_values(ty, &values, ctx).map(BatchValue::Array).map(Some)
+    }
+
+    fn policy_null_access(
+        &mut self, access: OperandAccess, args: &[ProgramNode], batch: &ColumnBatch, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Option<BatchValue>> {
+        match (access, args) {
+            (OperandAccess::NumericType, [arg]) if !requires_numeric_payload(arg) => Ok(Some(BatchValue::Scalar(Value::Null))),
+            (OperandAccess::NullEquality, [left, right]) if differs_from_null(left, right) || differs_from_null(right, left) => {
+                Ok(Some(BatchValue::Scalar(Value::Bool(true))))
+            }
+            (OperandAccess::NullOrdering { first }, [left, right]) => {
+                self.policy_null_ordering(first, left, right, batch, mask, ctx)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    fn policy_null_ordering(
+        &mut self, first: bool, left: &ProgramNode, right: &ProgramNode, batch: &ColumnBatch, mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Option<BatchValue>> {
+        let Some(null_is_left) = calls_step::null_on_left(is_null_literal(left), is_null_literal(right)) else {
+            return Ok(None);
+        };
+        let other = if null_is_left { right } else { left };
+        let sign = run_step::null_ordering_nonnull_sign(null_is_left, first);
+        if statically_present(other) {
+            return Ok(Some(BatchValue::Scalar(Value::I32(sign))));
+        }
+        let present = self.eval_vector(other, batch, mask, ctx)?.present(mask.len());
+        let signs = arrow_array::Int32Array::from_iter_values(
+            present.iter().map(|valid| calls_step::ordering_at(valid, sign)),
+        );
+        Vector::from_arrow(Arc::new(signs), ctx).map(BatchValue::Array).map(Some)
+    }
+
+    fn policy_null_if(
+        &mut self, left: &ProgramNode, right: &ProgramNode, ty: &LogicalType, batch: &ColumnBatch, mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<BatchValue> {
+        let left = self.eval_vector(left, batch, mask, ctx)?;
+        let demand = left.present(mask.len());
+        let compared = self.compare_candidate(selection::Candidate::Equal, &left, right, batch, mask, &demand, ctx)?;
+        let keep = selection::lift_bits(&demand, &!&selection::tested_bits(&compared, Definite::IsTrue))?;
+        let picked = left.pick(&selection::places(&keep), ctx)?;
+        merge_vectors(mask.len(), ty, vec![SelectedPiece::new(&keep, picked, ctx)?], ctx)
+    }
+
+    /// Evaluates the first `end` arguments that select a payload, for the errors that they raise.
+    fn policy_payloads(
+        &mut self, args: &[ProgramNode], end: usize, batch: &ColumnBatch, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<()> {
+        for arg in args.iter().take(end).filter(|arg| selects_payload(arg)) {
+            self.eval_vector(arg, batch, mask, ctx)?;
+        }
+        Ok(())
+    }
+
+    fn policy_inputs(
+        &mut self, order: ArgumentOrder, args: &[ProgramNode], batch: &ColumnBatch, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Vec<BatchValue>> {
+        match (order, args) {
             (ArgumentOrder::FiniteFirst, [input, scale]) => {
                 let input = self.eval_vector(input, batch, mask, ctx)?;
-                let mut finite = BooleanBufferBuilder::new(len);
-                for i in 0..len {
-                    if i & 0x3ff == 0 {
-                        ctx.check_cancelled()?;
-                    }
-                    finite.append(
-                        rtdb_value::numeric::number(&input.read(i)?).is_some_and(f64::is_finite),
-                    );
-                }
-                let scale = self.eval_demanded(scale, batch, mask, &finite.finish(), ctx)?;
-                vec![input, scale]
+                let finite = finite_rows(&input, mask.len(), ctx)?;
+                let scale = self.eval_demanded(scale, batch, mask, &finite, ctx)?;
+                Ok(vec![input, scale])
             }
             (ArgumentOrder::PresentSecond, [base, input]) => {
                 let input = self.eval_vector(input, batch, mask, ctx)?;
-                let base = self.eval_demanded(base, batch, mask, &input.present(len), ctx)?;
-                vec![base, input]
+                let base = self.eval_demanded(base, batch, mask, &input.present(mask.len()), ctx)?;
+                Ok(vec![base, input])
             }
             (ArgumentOrder::IntervalOriginSource, [stride, source, origin @ ..]) => {
-                let stride = self.eval_vector(stride, batch, mask, ctx)?;
-                let origin = origin
-                    .first()
-                    .map(|origin| self.eval_vector(origin, batch, mask, ctx))
-                    .transpose()?;
-                let present = stride.present(len);
-                let demand = origin
-                    .as_ref()
-                    .map_or_else(|| present.clone(), |origin| &present & &origin.present(len));
-                let source = self.eval_demanded(source, batch, mask, &demand, ctx)?;
-                let mut inputs = vec![stride, source];
-                inputs.extend(origin);
-                inputs
+                self.policy_interval(stride, source, origin.first(), batch, mask, ctx)
             }
-            (ArgumentOrder::DeferNonNullCast, [left, right]) => {
-                let deferred = |node: &ProgramNode| matches!(node, ProgramNode::Lowered(LoweredNode::Cast { input, .. }) if !input.data_type().nullable());
-                let left_first = !deferred(left) || deferred(right);
-                let (first, second) = if left_first {
-                    (left, right)
-                } else {
-                    (right, left)
-                };
-                let initial = self.eval_vector(first, batch, mask, ctx)?;
-                let subsequent = if deferred(second) {
-                    self.eval_demanded(second, batch, mask, &initial.present(len), ctx)?
-                } else {
-                    self.eval_vector(second, batch, mask, ctx)?
-                };
-                if left_first {
-                    vec![initial, subsequent]
-                } else {
-                    vec![subsequent, initial]
-                }
-            }
-            _ => args
-                .iter()
-                .map(|arg| self.eval_vector(arg, batch, mask, ctx))
-                .collect::<Result<Vec<_>>>()?,
-        };
-        self.invoke_kernel(dispatch, &inputs, ty, len, ctx)
+            (ArgumentOrder::DeferNonNullCast, [left, right]) => self.policy_deferred_cast(left, right, batch, mask, ctx),
+            _ => args.iter().map(|arg| self.eval_vector(arg, batch, mask, ctx)).collect(),
+        }
     }
+
+    fn policy_interval(
+        &mut self, stride: &ProgramNode, source: &ProgramNode, origin: Option<&ProgramNode>, batch: &ColumnBatch,
+        mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Vec<BatchValue>> {
+        let stride = self.eval_vector(stride, batch, mask, ctx)?;
+        let origin = origin.map(|origin| self.eval_vector(origin, batch, mask, ctx)).transpose()?;
+        let mut demand = stride.present(mask.len());
+        if let Some(origin) = &origin {
+            demand = &demand & &origin.present(mask.len());
+        }
+        let source = self.eval_demanded(source, batch, mask, &demand, ctx)?;
+        let mut inputs = vec![stride, source];
+        inputs.extend(origin);
+        Ok(inputs)
+    }
+
+    fn policy_deferred_cast(
+        &mut self, left: &ProgramNode, right: &ProgramNode, batch: &ColumnBatch, mask: &RowMask, ctx: &EvalContext<'_>,
+    ) -> Result<Vec<BatchValue>> {
+        let left_first = run_step::defer_nonnull_cast_left_first(is_nonnull_cast(left), is_nonnull_cast(right));
+        let (first, second) = calls_step::evaluation_order(left_first, left, right);
+        let initial = self.eval_vector(first, batch, mask, ctx)?;
+        let subsequent = if is_nonnull_cast(second) {
+            self.eval_demanded(second, batch, mask, &initial.present(mask.len()), ctx)?
+        } else {
+            self.eval_vector(second, batch, mask, ctx)?
+        };
+        let (left, right) = calls_step::evaluation_order(left_first, initial, subsequent);
+        Ok(vec![left, right])
+    }
+}
+
+fn evaluated_for_null(policy: EvaluationPolicy, args: &[ProgramNode]) -> Option<usize> {
+    calls_step::evaluated_for_null(
+        skipped_literal_null_index(policy.literal_null, args),
+        policy.access == OperandAccess::AlwaysNull,
+        policy.literal_null == LiteralNull::SelectAll,
+        args.iter().any(is_null_literal),
+        args.len(),
+    )
+}
+
+/// Whether `nil` is written as NULL beside an operand that never is.
+fn differs_from_null(nil: &ProgramNode, other: &ProgramNode) -> bool {
+    run_step::null_equality_static_true(
+        is_null_literal(nil),
+        *other.data_type() == LogicalType::Nothing,
+        other.data_type().nullable(),
+        selects_payload(other),
+    )
+}
+
+/// The rows of `input` that hold a finite number.
+fn finite_rows(input: &BatchValue, len: usize, ctx: &EvalContext<'_>) -> Result<arrow_buffer::BooleanBuffer> {
+    let mut finite = BooleanBufferBuilder::new(len);
+    for row in 0..len {
+        if run_step::cancellation_check_due(row) {
+            ctx.check_cancelled()?;
+        }
+        finite.append(rtdb_value::numeric::number(&input.read(row)?).is_some_and(f64::is_finite));
+    }
+    Ok(finite.finish())
 }

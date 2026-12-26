@@ -1,7 +1,12 @@
+#[path = "staging_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod staging_step;
+
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
+use self::staging_step::Use;
 use super::{ArtefactStager, StagingDirectory, StagingFile};
 
 pub struct LocalArtefactStager;
@@ -31,22 +36,32 @@ impl StagingFile for LocalStagingFile {
     fn length(&self) -> io::Result<u64> { Ok(self.0.metadata()?.len()) }
 }
 
+fn opened(path: &Path, wanted: Use) -> io::Result<Box<dyn StagingFile>> {
+    let file = OpenOptions::new()
+        .read(staging_step::reads(wanted))
+        .write(staging_step::writes(wanted))
+        .create_new(staging_step::must_be_absent(wanted))
+        .create(staging_step::may_be_absent(wanted))
+        .truncate(staging_step::empties(wanted))
+        .open(path)?;
+    Ok(Box::new(LocalStagingFile(file)))
+}
+
 impl ArtefactStager for LocalArtefactStager {
     fn directory(&self) -> io::Result<Box<dyn StagingDirectory>> {
         Ok(Box::new(LocalStagingDirectory(rtdb_scratch::LocalDirectory::create()?)))
     }
 
     fn create(&self, path: &Path) -> io::Result<Box<dyn StagingFile>> {
-        let file = OpenOptions::new().read(true).write(true).create_new(true).open(path)?;
-        Ok(Box::new(LocalStagingFile(file)))
+        opened(path, Use::New)
     }
 
     fn replace(&self, path: &Path) -> io::Result<Box<dyn StagingFile>> {
-        Ok(Box::new(LocalStagingFile(File::create(path)?)))
+        opened(path, Use::Replaced)
     }
 
     fn open(&self, path: &Path) -> io::Result<Box<dyn StagingFile>> {
-        Ok(Box::new(LocalStagingFile(File::open(path)?)))
+        opened(path, Use::Finished)
     }
 }
 
@@ -68,5 +83,18 @@ mod tests {
         assert_eq!(bytes, b"postings");
         drop(dir);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_new_file_refuses_one_that_is_there_and_a_replaced_one_empties_it() {
+        let stager = LocalArtefactStager;
+        let dir = stager.directory().unwrap();
+        let path = dir.path().join("result");
+        assert!(stager.open(&path).is_err());
+        stager.create(&path).unwrap().write_all(b"postings").unwrap();
+        assert!(stager.create(&path).is_err());
+        assert!(stager.open(&path).unwrap().write_all(b"x").is_err());
+        assert_eq!(stager.open(&path).unwrap().length().unwrap(), 8);
+        assert_eq!(stager.replace(&path).unwrap().length().unwrap(), 0);
     }
 }

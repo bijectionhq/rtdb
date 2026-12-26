@@ -5,8 +5,13 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[path = "prefix_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod prefix_step;
+
 /// The block of `2^suffix_bits` places from `start` on.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Ord, PartialEq, PartialOrd))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Prefix {
     pub(super) start: u32,
@@ -62,9 +67,10 @@ impl Prefix {
                 fits(start as int, end as int, suffix_bits),
             decreases 32 - suffix_bits,
         ))]
-        while suffix_bits < 32 && start % (places * 16) == 0 && places * 16 <= end - start {
-            places *= 16;
-            suffix_bits += 4;
+        while prefix_step::widens(start, end, places, suffix_bits) {
+            let (wider, bits) = prefix_step::widened(places, suffix_bits);
+            places = wider;
+            suffix_bits = bits;
             #[cfg(verus_keep_ghost)]
             proof! { if suffix_bits < 32 { four_more_bits(suffix_bits); } }
         }

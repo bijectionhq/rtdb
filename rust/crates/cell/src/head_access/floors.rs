@@ -18,8 +18,14 @@
 //! child holds of the database. So every floor is lowered to the lowest birth cut among the linked fork children. The
 //! lineage manifests are the only authority for the children; an unlinked (disposed) child is not a target.
 
+#[path = "floors_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod floors_step;
+
 use std::collections::BTreeSet;
 
+use rtdb_cell_records::seal_history::ChainEnd;
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_lineage::{lineage, lineage::Birth, lineage::Parent};
 use rtdb_value::coord::Version;
 use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
@@ -168,6 +174,39 @@ fn too_many() -> Anomaly {
     Anomaly::from_code(RESTORE_TARGETS, "More incarnations or promotable databases than one answer covers")
 }
 
+fn page_end(end: &ChainEnd) -> floors_step::PageEnd {
+    match end {
+        ChainEnd::More(next) => floors_step::PageEnd::More(next.0),
+        ChainEnd::Birth => floors_step::PageEnd::Birth,
+        ChainEnd::Floor(_) => floors_step::PageEnd::Floor,
+    }
+}
+
+/// Every promotable descendant of `database`, and the lowest birth cut among its linked fork children.
+async fn restore_targets(
+    store: &UnitStore, database: Uuid,
+) -> std::result::Result<(BTreeSet<Uuid>, Option<FloorCut>), HistoryError> {
+    let mut targets = BTreeSet::new();
+    let mut lowest_birth = None::<FloorCut>;
+    let mut pending = vec![database];
+    while let Some(parent) = pending.pop() {
+        for child in lineage::children(store, parent).await? {
+            let target = head_access_step::target(database.as_u128(), parent.as_u128(), child.as_u128());
+            if matches!(target, Target::Root) || !targets.insert(child) { continue; }
+            if !head_access_step::fits_survey(Survey::Targets(targets.len()), MAX_RESTORE_TARGETS) {
+                return Err(too_many().into());
+            }
+            if matches!(target, Target::Direct)
+                && let Some(Parent { birth: Birth::Fork { at, as_of } | Birth::BitemporalFork { at, as_of, .. }, .. }) = lineage::lineage(store, child).await?.born_of
+            {
+                lowest_birth = Some(head_access_step::lowest_birth(lowest_birth, FloorCut { position: at, time: as_of }));
+            }
+            pending.push(child);
+        }
+    }
+    Ok((targets, lowest_birth))
+}
+
 impl HeadAccess {
     /// The restorable floor of every writer incarnation of `database` in `pool` ([`IncarnationFloors`]), its restore
     /// chain read through `history`, confirmed against an unchanged head. A moved or ended database is refused as the
@@ -197,31 +236,11 @@ impl HeadAccess {
             if !head_access_step::fits_survey(Survey::Retired(restores.len()), MAX_INCARNATIONS) {
                 return Err(too_many().into());
             }
-            match page.end {
-                rtdb_cell_records::seal_history::ChainEnd::More(next) => from = Some(next.0),
-                rtdb_cell_records::seal_history::ChainEnd::Birth | rtdb_cell_records::seal_history::ChainEnd::Floor(_) => break,
-            }
+            let Some(next) = floors_step::following(page_end(&page.end)) else { break };
+            from = Some(next);
         }
 
-        let store = history.store();
-        let mut targets = BTreeSet::new();
-        let mut lowest_birth = None::<FloorCut>;
-        let mut pending = vec![database];
-        while let Some(parent) = pending.pop() {
-            for child in lineage::children(store, parent).await? {
-                let target = head_access_step::target(database.as_u128(), parent.as_u128(), child.as_u128());
-                if matches!(target, Target::Root) || !targets.insert(child) { continue; }
-                if !head_access_step::fits_survey(Survey::Targets(targets.len()), MAX_RESTORE_TARGETS) {
-                    return Err(too_many().into());
-                }
-                if matches!(target, Target::Direct)
-                    && let Some(Parent { birth: Birth::Fork { at, as_of } | Birth::BitemporalFork { at, as_of, .. }, .. }) = lineage::lineage(store, child).await?.born_of
-                {
-                    lowest_birth = Some(head_access_step::lowest_birth(lowest_birth, FloorCut { position: at, time: as_of }));
-                }
-                pending.push(child);
-            }
-        }
+        let (targets, lowest_birth) = restore_targets(history.store(), database).await?;
 
         let current = log.observe_head().await.map_err(keeper_refusal)?.head.version;
         if !head_access_step::head_stood_still(observed.head.version.0, current.0) {

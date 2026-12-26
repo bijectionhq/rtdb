@@ -9,6 +9,8 @@ use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use crate::history::{DefinitionLine, shown_definition};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod generation_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod shown;
 pub use shown::ShownRows;
 
@@ -28,7 +30,9 @@ impl ShownRows {
     }
 
     /// The version of the drop that the shown table follows, zero without one. `None` while the table is dropped.
-    pub fn generation(&self) -> Option<u64> { self.0.map_or(Some(0), |(line, _)| (!line.dropped).then_some(line.generation)) }
+    pub fn generation(&self) -> Option<u64> {
+        generation_step::shown_generation(self.0.map(|(line, _)| (line.dropped, line.generation)))
+    }
 }
 
 #[cfg(test)]

@@ -5,15 +5,12 @@
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
+#[path = "role_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod role_step;
+
 #[cfg(verus_keep_ghost)]
-verus! {
-
-/// An ASCII letter or digit, `-` or `_`.
-pub open spec fn role_byte(byte: u8) -> bool {
-    0x30 <= byte <= 0x39 || 0x41 <= byte <= 0x5a || 0x61 <= byte <= 0x7a || byte == 0x2d || byte == 0x5f
-}
-
-}
+pub use role_step::role_byte;
 
 /// Whether `role` can name a row deadline: between one and 64 letters, digits, `-` and `_` of ASCII.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (
@@ -31,7 +28,7 @@ pub fn valid_role(role: &str) -> bool {
         decreases bytes@.len() - at,
     ))]
     while at < bytes.len() {
-        if !matches!(bytes[at], b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' | b'-' | b'_') { return false; }
+        if !role_step::is_role_byte(bytes[at]) { return false; }
         at += 1;
     }
     true

@@ -25,6 +25,8 @@ mod cursor;
 mod cursor_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod definition_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod definition_search_step;
 mod operators;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod limit_bounds;
@@ -66,8 +68,11 @@ fn invalid(code: rtdb_value::error::Code, message: impl rtdb_value::error::Wordi
 
 /// The one lease of a charge that its page has not shared yet.
 fn owned_charge(charge: &mut Arc<MemoryReservation>) -> rtdb_value::error::Result<&mut MemoryReservation> {
-    definition_step::exclusive(Arc::get_mut(charge))
-        .map_err(|()| invalid(rtdb_columnar::errors::PAGE_ALLOCATION_SIZE, "A charge that must still change is shared"))
+    use definition_search_step::{Lease, lease};
+    match lease(Arc::get_mut(charge)) {
+        Lease::Sole(charge) => Ok(charge),
+        Lease::Shared => Err(invalid(rtdb_columnar::errors::PAGE_ALLOCATION_SIZE, "A charge that must still change is shared")),
+    }
 }
 
 /// The ordinal the definition version `key` was given when its row was applied, in the registry the read's cut holds.
@@ -76,21 +81,16 @@ pub fn definition_ordinal(
     key: &rtdb_catalog::DefinitionKey,
 ) -> rtdb_value::error::Result<Option<u32>> {
     use rtdb_plan::Catalog;
-    use registry_step::{Search, answer, complete, failed};
-    let database = match context.catalog.database(context.catalog.default_database()) {
+    use definition_search_step::{definition, opened};
+    let database = match opened(context.catalog.database(context.catalog.default_database())) {
         Ok(database) => database,
-        Err(error) => return answer(failed(error)),
+        Err(reply) => return registry_step::answer(reply),
     };
     let partitions = database.partitions();
-    let lookup = |index| {
+    definition(partitions.len(), |index| {
         definition_step::partition(partitions, index)
             .and_then(|part| part.snapshot().table_catalog().definition_ordinal(key))
-    };
-    match registry_step::search(partitions.len()) {
-        Search::Empty => complete(None),
-        Search::Only => complete(lookup(0)),
-        Search::Ordered(count) => complete(definition_step::first_ordinal(count, lookup)),
-    }
+    })
 }
 
 mod index_source;

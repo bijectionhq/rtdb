@@ -3,6 +3,10 @@
 //! A refresh walks each configured zone's hint trie only through children its parents name.
 //! A zone whose root or named child is missing, denied or undecodable fails the whole refresh; it never reads as empty.
 
+#[path = "directory_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod directory_step;
+
 use std::{io, num::NonZeroUsize, sync::Arc};
 
 use logkeeper::{AdmissionReader, HintDiscovery, Log, MemberLookup, Objects, RegisterError, TrieCache, keeper_set_ranked, node_hints};
@@ -29,7 +33,7 @@ impl KeeperDirectory {
         objects: Arc<dyn Objects>, cell: CellId, mut zones: Vec<Zone>, buckets: NonZeroUsize,
         wall: Arc<dyn WallClock>, seed: impl IntoIterator<Item = (KeeperId, String)>,
     ) -> io::Result<Self> {
-        if zones.is_empty() {
+        if !directory_step::can_discover(zones.len()) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "hint discovery requires at least one configured zone"));
         }
         zones.sort();
@@ -46,7 +50,7 @@ impl KeeperDirectory {
 
     pub async fn refresh(&self, log: &Log) -> Result<usize, RegisterError> {
         let mut current = self.tries.lock().await;
-        let now = u64::try_from(self.wall.now().as_millis()).unwrap_or(0);
+        let now = directory_step::wall_millis(self.wall.now().as_millis());
         let mut tries = current.clone();
         let hints = node_hints(self.objects.as_ref(), self.cell.as_str(), &self.zones, log.node(),
             self.buckets.get(), &mut tries, now).await?;

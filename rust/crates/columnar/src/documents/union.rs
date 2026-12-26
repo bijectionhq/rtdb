@@ -14,35 +14,69 @@ use crate::union_legs::{
 
 use super::{compatible_document_field, normalized_document_array, normalized_field};
 
-#[allow(clippy::indexing_slicing, reason = "Arrow admits only type ids from 0 to 127, and each source and target is a position found in its own list.")]
+#[path = "union_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod union_step;
+use union_step::{needs_nullable, replaces_children};
+
 pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<Option<ArrayRef>> {
     let union = input.as_union();
     let DataType::Union(fields, UnionMode::Dense) = union.data_type() else { return Ok(None); };
+    match read_legs(union, fields, memory)? {
+        ReadLegs::Unreadable => Ok(None),
+        ReadLegs::Nested => {
+            let field = Field::new("", union.data_type().clone(), false);
+            Ok(compatible_document_field(&field, false).then(|| Arc::clone(input)))
+        }
+        ReadLegs::Legs { sources, plan, changed } => settle(input, union, sources, plan, changed, memory),
+    }
+}
+
+/// The normalized legs of a union, in the order of its fields.
+enum ReadLegs {
+    Legs { sources: Vec<Child>, plan: LegPlan, changed: bool },
+    /// A leg is itself a union or has no value, so the union stays as it is or is refused.
+    Nested,
+    /// A leg has no normal form.
+    Unreadable,
+}
+
+fn read_legs(union: &UnionArray, fields: &UnionFields, memory: &Arc<MemoryBudget>) -> Result<ReadLegs> {
     let mut names = BTreeMap::new();
     let mut plan = LegPlan::KeepPositions;
     let mut changed = false;
     let mut sources: Vec<Child> = Vec::with_capacity(fields.len());
     for (tag, field) in fields.iter() {
         let original = union.child(tag);
-        let Some(array) = normalized_document_array(original, memory)? else { return Ok(None); };
-        changed |= !Arc::ptr_eq(&array, original);
-        let field = normalized_field(field, &array);
-        let field = if !matches!(field.data_type(), DataType::Null | DataType::Union(..)) && array.null_count() != 0 {
-            field.with_nullable(true)
-        } else {
-            field
-        };
+        let Some(array) = normalized_document_array(original, memory)? else { return Ok(ReadLegs::Unreadable); };
+        changed = replaces_children(changed, Arc::ptr_eq(&array, original));
+        let field = leg_field(field, &array);
         let logical = from_field(&field)?;
-        let plain = match &logical { LogicalType::Maybe(value) => value.as_ref(), plain => plain };
-        if matches!(plain, LogicalType::Union(_) | LogicalType::Nothing) {
-            let field = Field::new("", union.data_type().clone(), false);
-            return Ok(compatible_document_field(&field, false).then(|| Arc::clone(input)));
-        }
+        let plain = plain_type(&logical);
+        if matches!(plain, LogicalType::Union(_) | LogicalType::Nothing) { return Ok(ReadLegs::Nested); }
         let name = leg_name(plain)?;
         let same = names.insert(name.clone(), plain.clone()).map(|previous| previous == *plain);
         plan = record_leg(plan, same, plain == &LogicalType::Null, logical.nullable());
         sources.push((tag, field, array, logical, name));
     }
+    Ok(ReadLegs::Legs { sources, plan, changed })
+}
+
+/// The field of a normalized leg, which admits nulls where the leg holds some.
+fn leg_field(field: &Field, array: &ArrayRef) -> Field {
+    let field = normalized_field(field, array);
+    let states_nulls = matches!(field.data_type(), DataType::Null | DataType::Union(..));
+    if needs_nullable(states_nulls, array.null_count()) { field.with_nullable(true) } else { field }
+}
+
+fn plain_type(logical: &LogicalType) -> &LogicalType {
+    match logical { LogicalType::Maybe(value) => value.as_ref(), plain => plain }
+}
+
+/// Lends the union, gives it its new children, or repacks its cells, as the joined type of its legs admits.
+fn settle(
+    input: &ArrayRef, union: &UnionArray, sources: Vec<Child>, plan: LegPlan, changed: bool, memory: &Arc<MemoryBudget>,
+) -> Result<Option<ArrayRef>> {
     let logical = LogicalType::join_all(sources.iter().map(|(_, _, _, ty, _)| ty));
     match union_action(plan, matches!(logical, LogicalType::Union(_)), changed) {
         UnionAction::CheckOriginal => {
@@ -58,8 +92,12 @@ pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<
         }
         UnionAction::Repack => {}
     }
+    repack(union, &sources, &logical, memory)
+}
 
-    let target = to_field("", &logical)?;
+/// Copies the cells of a union into the canonical layout of `logical`.
+fn repack(union: &UnionArray, sources: &[Child], logical: &LogicalType, memory: &Arc<MemoryBudget>) -> Result<Option<ArrayRef>> {
+    let target = to_field("", logical)?;
     if target.data_type() == &DataType::Null {
         return Ok(Some(arrow_array::new_null_array(&DataType::Null, union.len())));
     }
@@ -69,6 +107,21 @@ pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<
     };
     let bytes = crate::rows_only::base_charge(target.size(), union.len()).ok_or_else(overflow)?;
     let _scratch = memory.reserve(bytes)?;
+    let (mut picks, tags, offsets) = pick_cells(union, sources, &target, &targets)?;
+    let children = targets.into_iter().zip(picks.iter_mut()).map(|(field, picks)| {
+        copy_children(field, picks, sources, memory)
+    }).collect::<Result<Vec<_>>>()?;
+    let DataType::Union(fields, UnionMode::Dense) = target.data_type() else {
+        return Ok(children.into_iter().next());
+    };
+    funded_union(fields, children, &tags, &offsets, memory).map(Some)
+}
+
+/// The source cells of each target, then the target of each row and its place there.
+type Picked = (Vec<Vec<(usize, usize)>>, Vec<i8>, Vec<i32>);
+
+#[allow(clippy::indexing_slicing, reason = "Arrow admits only type ids from 0 to 127, and each source and target is a position found in its own list.")]
+fn pick_cells(union: &UnionArray, sources: &[Child], target: &Field, targets: &[&Field]) -> Result<Picked> {
     let null_target = target_slot(targets.len(), target.is_nullable(), |at| targets[at].data_type() == &DataType::Null);
     let mut mappings = [None; 128];
     for (source, (tag, _, _, _, name)) in sources.iter().enumerate() {
@@ -87,23 +140,22 @@ pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<
         ).ok_or_else(|| invalid("Dense union has no canonical null slot"))?;
         if !picks.push(target as i8, pick) { return Err(overflow()); }
     }
-    let (mut picks, tags, offsets) = picks.finish();
-    let children = targets.into_iter().zip(picks.iter_mut()).map(|(field, picks)| {
-        copy_children(field, picks, &sources, memory)
-    }).collect::<Result<Vec<_>>>()?;
-    let DataType::Union(fields, UnionMode::Dense) = target.data_type() else {
-        return Ok(children.into_iter().next());
-    };
+    Ok(picks.finish())
+}
 
+/// Assembles a dense union whose tags and offsets the budget has paid for.
+fn funded_union(
+    fields: &UnionFields, children: Vec<ArrayRef>, tags: &[i8], offsets: &[i32], memory: &Arc<MemoryBudget>,
+) -> Result<ArrayRef> {
     let credit = Credit::new(memory);
     let mut tags_builder = FundedBufferBuilder::<i8>::with_capacity(&credit, tags.len())?;
-    tags_builder.append_slice(&tags)?;
+    tags_builder.append_slice(tags)?;
     let (tags, _tags_owner) = tags_builder.finish_scalar();
     let mut offsets_builder = FundedBufferBuilder::<i32>::with_capacity(&credit, offsets.len())?;
-    offsets_builder.append_slice(&offsets)?;
+    offsets_builder.append_slice(offsets)?;
     let (offsets, _offsets_owner) = offsets_builder.finish_scalar();
     let array = UnionArray::try_new(fields.clone(), tags, Some(offsets), children).map_err(invalid)?;
-    Ok(Some(Arc::new(array)))
+    Ok(Arc::new(array))
 }
 
 type Child = (i8, Field, ArrayRef, LogicalType, String);

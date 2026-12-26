@@ -3,6 +3,8 @@ mod wire;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod batch_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod kind_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ledger_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod otlp_step;
@@ -32,6 +34,7 @@ use crate::metrics::{
     trace::{OtlpInstrumentationScope, OtlpKeyValue, OtlpResource, nanos, string_attribute},
 };
 use crate::otlp::Payload;
+use kind_step::Kind;
 use ledger_step::Ledger;
 use wire::*;
 
@@ -219,11 +222,25 @@ fn decode(body: &[u8]) -> Result<u64> {
         .ok_or_else(|| invalid("Negative OTLP rejection count"))
 }
 
-fn unit_name(unit: Option<CatalogMetricUnit>) -> &'static str {
-    batch_step::unit_label(unit.map(|unit| match unit {
+fn kind_of(row: &CatalogMetric) -> Kind {
+    match row {
+        CatalogMetric::Gauge { .. } => Kind::Gauge,
+        CatalogMetric::Counter { .. } => Kind::Counter,
+        CatalogMetric::Timer { .. } => Kind::Timer,
+        CatalogMetric::DistributionSummary { .. } => Kind::Summary,
+    }
+}
+
+fn unit_name(row: &CatalogMetric) -> &'static str {
+    let stated = match row {
+        CatalogMetric::Gauge { unit, .. } | CatalogMetric::DistributionSummary { unit, .. } => *unit,
+        CatalogMetric::Counter { .. } | CatalogMetric::Timer { .. } => None,
+    };
+    let in_bytes = stated.map(|unit| match unit {
         CatalogMetricUnit::Bytes => true,
         CatalogMetricUnit::Seconds => false,
-    }))
+    });
+    batch_step::unit_label(kind_step::declared(kind_of(row), in_bytes))
 }
 
 /// Per row allow a map entry, a metric, point vector growth, both bucket arrays and framing. Charge variable text and
@@ -239,32 +256,20 @@ fn encoded_bound(rows: &[CatalogMetric], resource: &OtlpResource) -> Option<usiz
     otlp_step::reserved_bytes(bound)
 }
 
-/// The unit of a row's metric, and the metric without points.
-fn empty_metric(row: &CatalogMetric) -> (&'static str, OtlpMetricData) {
-    match row {
-        CatalogMetric::Gauge { unit, .. } => (
-            unit_name(*unit),
-            OtlpMetricData::Gauge(OtlpGauge::default()),
-        ),
-        CatalogMetric::Counter { .. } => (
-            "",
-            OtlpMetricData::Sum(OtlpSum {
-                temporality: CUMULATIVE,
-                monotonic: true,
-                points: vec![],
-            }),
-        ),
-        CatalogMetric::Timer { .. } => (
-            "s",
-            OtlpMetricData::Histogram(OtlpHistogram {
-                temporality: CUMULATIVE,
-                points: vec![],
-            }),
-        ),
-        CatalogMetric::DistributionSummary { unit, .. } => (
-            unit_name(*unit),
-            OtlpMetricData::Summary(OtlpSummary::default()),
-        ),
+/// The metric of a row's kind, without points.
+fn empty_metric(kind: Kind) -> OtlpMetricData {
+    match kind {
+        Kind::Gauge => OtlpMetricData::Gauge(OtlpGauge::default()),
+        Kind::Counter => OtlpMetricData::Sum(OtlpSum {
+            temporality: CUMULATIVE,
+            monotonic: kind_step::monotonic(kind),
+            points: vec![],
+        }),
+        Kind::Timer => OtlpMetricData::Histogram(OtlpHistogram {
+            temporality: CUMULATIVE,
+            points: vec![],
+        }),
+        Kind::Summary => OtlpMetricData::Summary(OtlpSummary::default()),
     }
 }
 
@@ -325,12 +330,13 @@ fn append_point(metric: &mut OtlpMetric, row: &CatalogMetric, start: u64, time: 
         .iter()
         .map(|(k, v)| string_attribute(k, v))
         .collect();
+    let number_start = publication_step::number_start(kind_step::accumulates(kind_of(row)), start);
     match (metric.data.as_mut(), row) {
         (Some(OtlpMetricData::Gauge(gauge)), CatalogMetric::Gauge { value, .. }) => {
-            gauge.points.push(OtlpNumberPoint { attributes, start: publication_step::number_start(false, start), time, value: *value });
+            gauge.points.push(OtlpNumberPoint { attributes, start: number_start, time, value: *value });
         }
         (Some(OtlpMetricData::Sum(sum)), CatalogMetric::Counter { count, .. }) => {
-            sum.points.push(OtlpNumberPoint { attributes, start: publication_step::number_start(true, start), time, value: *count });
+            sum.points.push(OtlpNumberPoint { attributes, start: number_start, time, value: *count });
         }
         (
             Some(OtlpMetricData::Histogram(histogram)),
@@ -361,11 +367,11 @@ fn encode(
     let reservation = memory.reserve(encoded_bound(rows, resource).ok_or_else(overflow)?)?;
     let mut metrics = BTreeMap::new();
     for row in rows {
-        let (unit, data) = empty_metric(row);
+        let unit = unit_name(row);
         let metric = metrics.entry(row.name()).or_insert_with(|| OtlpMetric {
             name: row.name().into(),
             unit: unit.into(),
-            data: Some(data),
+            data: Some(empty_metric(kind_of(row))),
         });
         if !publication_step::same_unit(metric.unit.as_bytes(), unit.as_bytes()) {
             return Err(invalid("Conflicting OTLP metric units"));

@@ -10,10 +10,15 @@ use bijection_effects::Monotonic;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_records::records::QuarantineEvidenceRecord;
 use rtdb_store::register::Db;
-use rtdb_value::{error::Result, pause::next_pause};
+use rtdb_value::{error::{Anomaly, Result}, pause::next_pause};
 use rtdb_writer::{EquivocationRecorder, EquivocationReport};
 
 use super::{dispatch_unavailable, pool_heads::PoolHeads};
+
+#[path = "equivocation_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod equivocation_step;
+use equivocation_step::{Judged, judged};
 
 /// How long a withdrawn writer waits for the registers and the head. One task visits every writer of a node in turn and
 /// may wait for this one. Past it the report stays owed and each visit retries.
@@ -42,15 +47,20 @@ impl PoolEquivocations {
 impl EquivocationRecorder for PoolEquivocations {
     async fn record(&self, database: Db, report: &EquivocationReport) -> Result<()> {
         let budget = DispatchBudget::within(&self.clock, RECORD_BUDGET);
-        let mut pause = None;
-        let mut last = None;
-        while let Some(recorded) = budget.run(self.heads.record_equivocation(database, report)).await {
-            let Err(error) = recorded else { return Ok(()) };
-            last = Some(error);
-            let next = next_pause(pause, FIRST_RETRY, LAST_RETRY);
-            if !budget.retry_after(next).await { break; }
-            pause = Some(next);
+        let mut before = None;
+        loop {
+            let answer = budget.run(self.heads.record_equivocation(database, report)).await;
+            let (error, paused) = match judged(answer, before) {
+                Judged::Recorded => return Ok(()),
+                Judged::Spent { last } => return Err(refusal(last)),
+                Judged::Failed { error, paused } => (error, paused),
+            };
+            let next = next_pause(paused, FIRST_RETRY, LAST_RETRY);
+            if !budget.retry_after(next).await { return Err(error); }
+            before = Some((error, next));
         }
-        Err(last.unwrap_or_else(dispatch_unavailable))
     }
 }
+
+/// What a spent budget answers: the error of its last try, or that no try was answered.
+fn refusal(last: Option<Anomaly>) -> Anomaly { last.unwrap_or_else(dispatch_unavailable) }

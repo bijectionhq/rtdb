@@ -1,0 +1,656 @@
+{
+  "summary": "Pure decisions for change page evidence, carried remedies, Flight SQL actions, partition shares and writer roll leads.",
+  "caller_sources": [
+    "rust/crates/typed/src/changes/page.rs",
+    "rust/crates/value/src/error/remedy.rs",
+    "rust/crates/flight-sql/src/actions.rs",
+    "rust/crates/log/src/limits.rs",
+    "rust/crates/fold-persisted/src/read/partition_share.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::page_evidence_step::erase_names_row": "rust/crates/typed/src/changes/page_evidence_step.rs",
+    "proof::page_evidence_step::unlabelled": "rust/crates/typed/src/changes/page_evidence_step.rs",
+    "proof::page_evidence_step::series_agrees": "rust/crates/typed/src/changes/page_evidence_step.rs",
+    "proof::page_evidence_step::image_agrees": "rust/crates/typed/src/changes/page_evidence_step.rs",
+    "proof::page_evidence_step::shows_none": "rust/crates/typed/src/changes/page_evidence_step.rs",
+    "proof::page_evidence_step::shows_some": "rust/crates/typed/src/changes/page_evidence_step.rs",
+    "proof::page_evidence_step::claim_agrees": "rust/crates/typed/src/changes/page_evidence_step.rs",
+    "proof::page_evidence_step::has_transition": "rust/crates/typed/src/changes/page_evidence_step.rs",
+    "proof::page_evidence_step::counts_images": "rust/crates/typed/src/changes/page_evidence_step.rs",
+    "proof::page_evidence_step::transition_agrees": "rust/crates/typed/src/changes/page_evidence_step.rs",
+    "proof::remedy_step::formed": "rust/crates/value/src/error/remedy_step.rs",
+    "proof::remedy_step::keyed": "rust/crates/value/src/error/remedy_step.rs",
+    "proof::remedy_step::context_entry": "rust/crates/value/src/error/remedy_step.rs",
+    "proof::remedy_step::held_remedy": "rust/crates/value/src/error/remedy_step.rs",
+    "proof::action_step::sum": "rust/crates/flight-sql/src/action_step.rs",
+    "proof::action_step::triple": "rust/crates/flight-sql/src/action_step.rs",
+    "proof::action_step::kibibytes": "rust/crates/flight-sql/src/action_step.rs",
+    "proof::action_step::prepared_charge": "rust/crates/flight-sql/src/action_step.rs",
+    "proof::action_step::parameters_charge": "rust/crates/flight-sql/src/action_step.rs",
+    "proof::action_step::envelope_charge": "rust/crates/flight-sql/src/action_step.rs",
+    "proof::action_step::reply_charge": "rust/crates/flight-sql/src/action_step.rs",
+    "proof::action_step::needs_writer": "rust/crates/flight-sql/src/action_step.rs",
+    "proof::action_step::option_facts": "rust/crates/flight-sql/src/action_step.rs",
+    "proof::action_step::may_close": "rust/crates/flight-sql/src/action_step.rs",
+    "proof::action_step::is_update": "rust/crates/flight-sql/src/action_step.rs",
+    "proof::roll_lead_step::quarter_seconds": "rust/crates/log/src/roll_lead_step.rs",
+    "proof::roll_lead_step::left_seconds": "rust/crates/log/src/roll_lead_step.rs",
+    "proof::roll_lead_step::left_nanos": "rust/crates/log/src/roll_lead_step.rs",
+    "proof::roll_lead_step::quarter_nanos": "rust/crates/log/src/roll_lead_step.rs",
+    "proof::roll_lead_step::quarter": "rust/crates/log/src/roll_lead_step.rs",
+    "proof::roll_lead_step::is_shorter": "rust/crates/log/src/roll_lead_step.rs",
+    "proof::roll_lead_step::shorter": "rust/crates/log/src/roll_lead_step.rs",
+    "proof::roll_lead_step::lead": "rust/crates/log/src/roll_lead_step.rs",
+    "proof::share::PartitionShare::of_table": "rust/crates/fold-persisted/src/read/partition_share/share.rs",
+    "proof::laws::a_fresh_put_counts_no_image": "verification/verus/w28_c05_steps/laws.rs",
+    "proof::laws::a_shown_put_counts_one_image": "verification/verus/w28_c05_steps/laws.rs",
+    "proof::laws::a_delete_states_nothing": "verification/verus/w28_c05_steps/laws.rs",
+    "proof::laws::a_written_remedy_is_read_again": "verification/verus/w28_c05_steps/laws.rs",
+    "proof::laws::an_envelope_costs_no_less_than_a_reply": "verification/verus/w28_c05_steps/laws.rs",
+    "proof::laws::a_length_has_one_normal_span": "verification/verus/w28_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w28_c05_evidence_erase_names_row": {
+      "defect": "Refuses an erase that names its row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "find": "!erased || id > 0",
+          "replace": "!erased"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "function": "erase_names_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_evidence_unlabelled": {
+      "defect": "Discloses the units of a sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "find": "Some(count) => count == 0,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "function": "unlabelled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_evidence_series_agrees": {
+      "defect": "Takes the edit of another series.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "find": "    place && table && series && unlabelled(units)\n",
+          "replace": "    place && table && unlabelled(units)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "function": "series_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_evidence_image_agrees": {
+      "defect": "Discloses the units of an image.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "find": "    place && id && units == 0\n",
+          "replace": "    place && id\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "function": "image_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_evidence_shows_none": {
+      "defect": "Takes a delete for a fresh put.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "find": "    put && before == 0\n",
+          "replace": "    before == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "function": "shows_none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_evidence_shows_some": {
+      "defect": "Lets a put without images claim to show them.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "find": "    put && before != 0\n",
+          "replace": "    put\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "function": "shows_some",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_evidence_claim_agrees": {
+      "defect": "Takes a shown claim without an image.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "find": "Claim::Shown => shows_some(put, before),",
+          "replace": "Claim::Shown => put,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "function": "claim_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_evidence_has_transition": {
+      "defect": "Gives a delete without an image a transition.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "find": "    put || (delete && before == 1)\n",
+          "replace": "    put || delete\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "function": "has_transition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_evidence_counts_images": {
+      "defect": "Lets a transition count several images.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "find": "    before <= 1 && matched as usize == before\n",
+          "replace": "    matched as usize == before\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "function": "counts_images",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_evidence_transition_agrees": {
+      "defect": "Proves a transition from a partly shown commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "find": "!partial && has_transition(",
+          "replace": "has_transition("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "function": "transition_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_remedy_formed": {
+      "defect": "Drops a remedy that has a form.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/remedy_step.rs",
+          "find": "        Ok(value) => Some(value),\n",
+          "replace": "        Ok(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/remedy_step.rs",
+          "function": "formed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_remedy_keyed": {
+      "defect": "Drops the entry of a value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/remedy_step.rs",
+          "find": "        Some(held) => Some((key, held)),\n",
+          "replace": "        Some(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/remedy_step.rs",
+          "function": "keyed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_remedy_context_entry": {
+      "defect": "Never writes a remedy.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/remedy_step.rs",
+          "find": "    keyed(key, formed(encoded))\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/remedy_step.rs",
+          "function": "context_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_remedy_held_remedy": {
+      "defect": "Reads no remedy that a refusal carries.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/remedy_step.rs",
+          "find": "        Some(result) => formed(result),\n",
+          "replace": "        Some(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/remedy_step.rs",
+          "function": "held_remedy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_action_sum": {
+      "defect": "Leaves one part out of a charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "find": "Some(left + right)",
+          "replace": "Some(left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "function": "sum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_action_triple": {
+      "defect": "Charges one copy of three.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "find": "Some(bytes * 3)",
+          "replace": "Some(bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "function": "triple",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_action_kibibytes": {
+      "defect": "Charges one byte for each field.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "find": "Some(count * 1024)",
+          "replace": "Some(count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "function": "kibibytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_action_prepared_charge": {
+      "defect": "Leaves the text of a statement out of its charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "find": "Some(fixed) => sum(query, fixed),",
+          "replace": "Some(fixed) => Some(fixed),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "function": "prepared_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_action_parameters_charge": {
+      "defect": "Leaves out the fixed part of a schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "find": "Some(fields) => sum(fields, 4096),",
+          "replace": "Some(fields) => Some(fields),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "function": "parameters_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_action_envelope_charge": {
+      "defect": "Leaves the result out of the charge of its envelope.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "find": "=> sum(copies, named),",
+          "replace": "=> Some(named),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "function": "envelope_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_action_reply_charge": {
+      "defect": "Leaves out the fixed part of a reply.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "find": "    sum(encoded, 256)\n",
+          "replace": "    Some(encoded)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "function": "reply_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_action_needs_writer": {
+      "defect": "Refuses every statement of a stateless placement.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "find": "    stateless && in_transaction\n",
+          "replace": "    stateless\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "function": "needs_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_action_option_facts": {
+      "defect": "Takes an empty text for the held value.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "find": "=> (true, held, empty),",
+          "replace": "=> (true, empty, held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "function": "option_facts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_action_may_close": {
+      "defect": "Closes the statement of another caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "find": "Some(own) => own,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "function": "may_close",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_action_is_update": {
+      "defect": "Tells a query as an update.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "find": "    !answers_rows\n",
+          "replace": "    answers_rows\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/action_step.rs",
+          "function": "is_update",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_lead_quarter_seconds": {
+      "defect": "Takes the whole seconds for a quarter.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/roll_lead_step.rs",
+          "find": "    seconds / 4\n",
+          "replace": "    seconds\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/roll_lead_step.rs",
+          "function": "quarter_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_lead_left_seconds": {
+      "defect": "Loses the seconds that make no quarter.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/roll_lead_step.rs",
+          "find": "    seconds % 4\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/roll_lead_step.rs",
+          "function": "left_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_lead_left_nanos": {
+      "defect": "Loses the seconds that are left.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/roll_lead_step.rs",
+          "find": "    left * 1_000_000_000 + nanos as u64\n",
+          "replace": "    nanos as u64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/roll_lead_step.rs",
+          "function": "left_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_lead_quarter_nanos": {
+      "defect": "Takes an eighth for a quarter.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/roll_lead_step.rs",
+          "find": "(left_nanos(left, nanos) / 4) as u32",
+          "replace": "(left_nanos(left, nanos) / 8) as u32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/roll_lead_step.rs",
+          "function": "quarter_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_lead_quarter": {
+      "defect": "Leaves the remaining seconds out of a quarter.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/roll_lead_step.rs",
+          "find": "quarter_nanos(left_seconds(span.0), span.1))\n",
+          "replace": "quarter_nanos(0, span.1))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/roll_lead_step.rs",
+          "function": "quarter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_lead_is_shorter": {
+      "defect": "Compares the nanoseconds of different seconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/roll_lead_step.rs",
+          "find": "(one.0 == other.0 && one.1 < other.1)",
+          "replace": "one.1 < other.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/roll_lead_step.rs",
+          "function": "is_shorter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_lead_shorter": {
+      "defect": "Takes the longer span.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/roll_lead_step.rs",
+          "find": "if is_shorter(other, one) { other } else { one }",
+          "replace": "if is_shorter(one, other) { other } else { one }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/roll_lead_step.rs",
+          "function": "shorter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_lead_lead": {
+      "defect": "Rolls a short segment before its last quarter.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/roll_lead_step.rs",
+          "find": "    shorter(margin, quarter(lifetime))\n",
+          "replace": "    margin\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/roll_lead_step.rs",
+          "function": "lead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_share_home": {
+      "defect": "Serves the stale copy that a shard holds of a home table.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/partition_share/share.rs",
+          "find": "if *home { Some(None) } else { None }",
+          "replace": "Some(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/partition_share/share.rs",
+          "function": "of_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c05_share_placed": {
+      "defect": "Serves every placed row from a shard without a range.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/partition_share/share.rs",
+          "find": "None => None,",
+          "replace": "None => Some(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/read/partition_share/share.rs",
+          "function": "of_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

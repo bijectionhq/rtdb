@@ -1,0 +1,223 @@
+{
+  "summary": "Pure decisions for the pairing of set members, the next standing, fence-backed roots and refusals of the key home.",
+  "caller_sources": [
+    "rust/crates/value/src/order/matching.rs",
+    "rust/crates/cell-records/src/standing/mod.rs",
+    "rust/crates/history/src/fence_evidence.rs",
+    "rust/crates/host/src/pool_kek.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::matching_step::places": "rust/crates/value/src/order/matching_step.rs",
+    "proof::next_step::passes_resume": "rust/crates/cell-records/src/standing/next_step.rs",
+    "proof::next_step::retiring_act": "rust/crates/cell-records/src/standing/next_step.rs",
+    "proof::next_step::order_time": "rust/crates/cell-records/src/standing/next_step.rs",
+    "proof::next_step::same_database": "rust/crates/cell-records/src/standing/next_step.rs",
+    "proof::next_step::selection": "rust/crates/cell-records/src/standing/next_step.rs",
+    "proof::next_step::verified_through": "rust/crates/cell-records/src/standing/next_step.rs",
+    "proof::next_step::one_suspension": "rust/crates/cell-records/src/standing/next_step.rs",
+    "proof::fence_evidence_step::masked_through": "rust/crates/history/src/fence_evidence_step.rs",
+    "proof::fence_evidence_step::basis_names": "rust/crates/history/src/fence_evidence_step.rs",
+    "proof::pool_kek_step::refusal": "rust/crates/host/src/pool_kek_step.rs",
+    "proof::laws::every_member_has_a_place": "verification/verus/w28_c16_steps/laws.rs",
+    "proof::laws::no_place_stands_twice": "verification/verus/w28_c16_steps/laws.rs",
+    "proof::laws::a_selected_resume_is_not_passed_over": "verification/verus/w28_c16_steps/laws.rs",
+    "proof::laws::a_verified_bound_never_goes_back": "verification/verus/w28_c16_steps/laws.rs",
+    "proof::laws::verified_bounds_ignore_their_order": "verification/verus/w28_c16_steps/laws.rs"
+  },
+  "controls": {
+    "w28_c16_matching_places": {
+      "defect": "No place is left for any member.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/matching_step.rs",
+          "find": "    rest\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/matching_step.rs",
+          "function": "places",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c16_next_passes_resume": {
+      "defect": "The end of the database passes over a selected Resume.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "find": "Act::WithdrawResume | Act::Move)",
+          "replace": "Act::WithdrawResume | Act::Move | Act::End)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "function": "passes_resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c16_next_retiring_act": {
+      "defect": "A move over its own fence is refused as if under a quarantine.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "find": "if names { Act::TakeBack }",
+          "replace": "if !names { Act::TakeBack }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "function": "retiring_act",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c16_next_order_time": {
+      "defect": "The key of a fence rebuild is read as a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "find": "    if by_control { None } else { issued }",
+          "replace": "    if by_control { issued } else { issued }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "function": "order_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c16_next_same_database": {
+      "defect": "A suspension of another database takes over a withdrawn Resume.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "find": "    held == named\n",
+          "replace": "    held <= named\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "function": "same_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c16_next_selection": {
+      "defect": "A selection with another seal is called unordered.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "find": "        Selection::OtherSeal\n    } else",
+          "replace": "        Selection::Unordered\n    } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "function": "selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c16_next_verified_through": {
+      "defect": "A later answer takes the verified bound back.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "find": "Some(at) => if at < through { through } else { at },\n        None => through,\n    }\n}",
+          "replace": "Some(_) => through,\n        None => through,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "function": "verified_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c16_next_one_suspension": {
+      "defect": "Two suspensions with different seals are taken for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "find": "    same_order && same_fence && same_seal\n}",
+          "replace": "    same_order && same_fence\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "function": "one_suspension",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c16_fence_evidence_masked_through": {
+      "defect": "A fence stands behind a root of a later mask.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/fence_evidence_step.rs",
+          "find": "    held == stated\n",
+          "replace": "    held <= stated\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/fence_evidence_step.rs",
+          "function": "masked_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c16_fence_evidence_basis_names": {
+      "defect": "A basis that cannot be read names the fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/fence_evidence_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/fence_evidence_step.rs",
+          "function": "basis_names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c16_pool_kek_refusal": {
+      "defect": "A definite refusal is asked again.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/pool_kek_step.rs",
+          "find": "if unanswered { Refusal::AskAgain } else { Refusal::Definite }",
+          "replace": "Refusal::AskAgain"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/pool_kek_step.rs",
+          "function": "refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,16 +1,22 @@
 //! Whether a reserved fork can still be attached, for a reader of the fork.
 
-use rtdb_cell_records::records::{ControlRecords, NamedRecord, attach_told};
+use rtdb_cell_records::records::{ControlRecords, ForkDisposition, NamedRecord, attach_told};
 use rtdb_cell_records::records::fork_step::{
     AttachHead, AttachTold, ForkAudience, OwnAudience, fork_audience, reservation_pool,
 };
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_domain::tenant::TenantMember;
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use super::{Db, HeadAccess, Pool, ended::{OwnHead, ReadThrough}};
 use logkeeper_contract::Head;
+
+#[path = "fork_attachable_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod step;
+
+use step::Heard;
 
 /// The answer to the question whether a fork can still be attached.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,11 +82,7 @@ impl HeadAccess {
         let db = Db(database);
         let records = self.registers.control_records();
         let Some(birth) = records.named(&self.cell, db).await?.map(|birth| birth.value) else {
-            if self.told_end(database, member, covers, Some(named_key)).await?.is_none() { return Ok(ForkAttachable::Unknown); }
-            let kept = records.ended(&self.cell, db).await?.and_then(|ended| ended.access);
-            return Ok(kept.map_or(ForkAttachable::Unknown, |access| ForkAttachable::Told {
-                pool: access.pool, birth_key: named_key.to_vec(), told: AttachTold::Ended,
-            }));
+            return self.disposed_fork(&records, database, member, covers, named_key).await;
         };
         // Read before the head: a fork that is attached or given up after this was still open when it was read.
         let disposition = match &birth.fork_reservation_pool {
@@ -89,24 +91,68 @@ impl HeadAccess {
         };
         let Some(own) = records.ended_audience(&self.cell, db).await? else { return Ok(ForkAttachable::Unknown) };
         if !self.fork_admits(&records, &own, &birth, member).await? { return Ok(ForkAttachable::Unknown); }
-        let Some(through) = self.read_through(&records, db, &birth).await? else { return Ok(ForkAttachable::Unknown) };
-        let birth_key = rtdb_log::feed_key::at_birth(&birth.feed_key, database);
-        if matches!(&through, ReadThrough::Route(pool) if !covers(pool, &birth_key)?) { return Ok(ForkAttachable::Unknown); }
-        let own_head = match self.own_head(db, through.pool()).await {
-            Ok(own_head) => own_head,
-            // Only a caller whose grant covers the fork hears that its head could not be read.
-            Err(error) => return if covers(through.pool(), &birth_key)? { Err(error) } else { Ok(ForkAttachable::Unknown) },
+        self.born_fork(&records, db, &birth, disposition.as_ref(), covers).await
+    }
+
+    /// What is heard of a fork that has its birth record, by a caller whom the audience admits.
+    /// `disposition` was read before the head.
+    async fn born_fork(
+        &self, records: &ControlRecords, db: Db, birth: &NamedRecord, disposition: Option<&ForkDisposition>,
+        covers: impl Fn(&Pool, &[u8]) -> Result<bool>,
+    ) -> Result<ForkAttachable> {
+        let Some(through) = self.read_through(records, db, birth).await? else { return Ok(ForkAttachable::Unknown) };
+        let birth_key = rtdb_log::feed_key::at_birth(&birth.feed_key, db.0);
+        if !step::may_look(route_covered(&through, &covers, &birth_key)?) { return Ok(ForkAttachable::Unknown); }
+        let (pool, head) = match self.own_head(db, through.pool()).await {
+            Ok(own_head) => under_head(own_head, &through),
+            Err(error) => return unread(covers(through.pool(), &birth_key)?, error),
         };
-        let (pool, head) = match own_head {
-            OwnHead::Absent => (through.pool().clone(), AttachHead::Missing),
-            OwnHead::Unborn => (through.pool().clone(), AttachHead::Ended),
-            OwnHead::Settled(settled) => {
-                let head = if matches!(settled.head.value, Head::End { .. }) { AttachHead::Ended } else { AttachHead::Lives };
-                (settled.pool, head)
-            }
-        };
-        if !covers(&pool, &birth_key)? { return Ok(ForkAttachable::Unknown); }
-        if birth.fork_reservation_pool.is_none() { return Ok(ForkAttachable::NotReserved { pool, birth_key }); }
-        Ok(ForkAttachable::Told { pool, birth_key, told: attach_told(disposition.as_ref(), head) })
+        Ok(match step::hears(covers(&pool, &birth_key)?, birth.fork_reservation_pool.is_some()) {
+            Heard::Nothing => ForkAttachable::Unknown,
+            Heard::NotReserved => ForkAttachable::NotReserved { pool, birth_key },
+            Heard::AttachState => ForkAttachable::Told { pool, birth_key, told: attach_told(disposition, head) },
+        })
+    }
+
+    /// What is heard of a fork whose birth record disposal deleted.
+    async fn disposed_fork(
+        &self, records: &ControlRecords, database: Uuid, member: Option<TenantMember<'_>>,
+        covers: impl Fn(&Pool, &[u8]) -> Result<bool>, named_key: &[u8],
+    ) -> Result<ForkAttachable> {
+        if self.told_end(database, member, covers, Some(named_key)).await?.is_none() { return Ok(ForkAttachable::Unknown); }
+        let kept = records.ended(&self.cell, Db(database)).await?.and_then(|ended| ended.access);
+        Ok(kept.map_or(ForkAttachable::Unknown, |access| ForkAttachable::Told {
+            pool: access.pool, birth_key: named_key.to_vec(), told: AttachTold::Ended,
+        }))
+    }
+}
+
+/// Whether the grant covers the pool that the route names. `None` where no route names one.
+fn route_covered(
+    through: &ReadThrough, covers: &impl Fn(&Pool, &[u8]) -> Result<bool>, birth_key: &[u8],
+) -> Result<Option<bool>> {
+    match through {
+        ReadThrough::Route(pool) => covers(pool, birth_key).map(Some),
+        ReadThrough::Domain(_) => Ok(None),
+    }
+}
+
+/// The pool to answer for, and what stands under the head.
+fn under_head(own_head: OwnHead, through: &ReadThrough) -> (Pool, AttachHead) {
+    match own_head {
+        OwnHead::Absent => (through.pool().clone(), AttachHead::Missing),
+        OwnHead::Unborn => (through.pool().clone(), AttachHead::Ended),
+        OwnHead::Settled(settled) => (settled.pool, settled_head(&settled.head.value)),
+    }
+}
+
+fn settled_head(head: &Head) -> AttachHead {
+    if matches!(head, Head::End { .. }) { AttachHead::Ended } else { AttachHead::Lives }
+}
+
+fn unread(covered: bool, error: Anomaly) -> Result<ForkAttachable> {
+    match step::heard_failure(covered, error) {
+        Some(error) => Err(error),
+        None => Ok(ForkAttachable::Unknown),
     }
 }

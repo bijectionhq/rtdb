@@ -3,6 +3,10 @@
 
 use crate::error::{Code, ConflictKind, FaultKind, IncorrectKind, Kind, LimitKind, UnavailableKind, UnsupportedKind};
 
+#[path = "errors_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod errors_step;
+
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const ACCOUNT_ID: Code = Code { name: "rtdb.identity/account-id", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 pub const BASIS_ENCODING: Code = Code::new("rtdb/invalid-basis", Kind::Incorrect(IncorrectKind::Invalid));
@@ -109,21 +113,18 @@ pub const VECTOR_ZERO_NORM: Code = Code::new("rtdb.vector/zero-norm", Kind::Inco
 impl crate::coercion::Refusal {
     /// The one code of a refusal, whichever door gives it.
     pub fn code(self) -> Code {
-        match self {
-            Self::Overflow => OVERFLOW_ERROR,
-            Self::AboveSigned => UNSIGNED_RANGE,
-            Self::OutsideCalendar => INVALID_DATE,
-        }
+        errors_step::by_refusal(self, OVERFLOW_ERROR, UNSIGNED_RANGE, INVALID_DATE)
     }
 }
 
 impl From<crate::coercion::Refusal> for crate::error::Anomaly {
     fn from(refusal: crate::coercion::Refusal) -> Self {
-        Self::from_code(refusal.code(), match refusal {
-            crate::coercion::Refusal::Overflow => "data exception - overflow error",
-            crate::coercion::Refusal::AboveSigned => "The value is above the largest signed integer of its width",
-            crate::coercion::Refusal::OutsideCalendar => "Date is outside the ISO proleptic Gregorian calendar",
-        })
+        Self::from_code(refusal.code(), errors_step::by_refusal(
+            refusal,
+            "data exception - overflow error",
+            "The value is above the largest signed integer of its width",
+            "Date is outside the ISO proleptic Gregorian calendar",
+        ))
     }
 }
 

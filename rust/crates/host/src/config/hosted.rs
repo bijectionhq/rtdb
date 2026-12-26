@@ -1,8 +1,14 @@
-use super::yaml::Yaml;
-use serde_json::Value;
+#[path = "hosted_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod hosted_step;
+
+use serde_json::{Map, Value};
+use serde_yaml::{Mapping, value::TaggedValue};
 
 use super::invalid;
-use rtdb_value::error::Result;
+use super::yaml::Yaml;
+use hosted_step::{Check, Rule, Shape};
+use rtdb_value::error::{Anomaly, Result};
 
 /// The structural contract of a node's and a worker's engine settings, shared with the image release's label.
 /// A cloud node gets its CloudWatch destination from the deployment document.
@@ -18,35 +24,57 @@ pub(super) fn check(document: &Yaml) -> Result<()> {
 /// Refuses a setting that is not in the table. The refusal names the setting by its path and never repeats a value, because
 /// a value may be a secret.
 fn check_value(value: &Yaml, fields: &Value, path: &str) -> Result<()> {
-    let malformed = || invalid(match path {
+    match hosted_step::check(shape(value), rule(fields)) {
+        Check::Accept => Ok(()),
+        Check::Refuse => Err(malformed(path)),
+        Check::Tag(value, tags) => check_tagged(value, tags, path),
+        Check::Fields(values, keys) => values.iter().try_for_each(|(name, value)| check_field(name, value, keys, path)),
+        Check::Items(values, item) => values.iter().try_for_each(|value| check_value(value, item, path)),
+    }
+}
+
+fn check_tagged(value: &TaggedValue, tags: &Value, path: &str) -> Result<()> {
+    let tag = value.tag.to_string();
+    let selected = tags.get(tag.as_str()).ok_or_else(|| malformed(path))?;
+    check_value(&value.value, selected, path)
+}
+
+fn check_field(name: &Yaml, value: &Yaml, keys: &Map<String, Value>, path: &str) -> Result<()> {
+    let name = name.as_str().ok_or_else(|| malformed(path))?;
+    let path = if path.is_empty() { name.to_owned() } else { format!("{path}.{name}") };
+    let field = hosted_step::entry(keys.get(name), keys.get("*"))
+        .ok_or_else(|| invalid(format!("Unknown engine setting '{path}'")))?;
+    check_value(value, field, &path)
+}
+
+fn malformed(path: &str) -> Anomaly {
+    invalid(match path {
         "" => "The engine settings must be a mapping of named fields".to_owned(),
         _ => format!("The engine setting '{path}' has an unexpected tag or shape"),
-    });
-    if let Some(tags) = fields.get("$tags") {
-        let Yaml::Tagged(value) = value else { return Err(malformed()); };
-        let tag = value.tag.to_string();
-        let selected = tags.get(tag.as_str()).ok_or_else(malformed)?;
-        return check_value(&value.value, selected, path);
-    }
+    })
+}
 
-    match (value, fields) {
-        (Yaml::Null, _) => Ok(()),
-        (Yaml::Bool(_) | Yaml::Number(_) | Yaml::String(_), Value::Bool(true)) => Ok(()),
-        (Yaml::Mapping(values), Value::Object(keys)) => {
-            for (name, value) in values {
-                let name = name.as_str().ok_or_else(malformed)?;
-                let path = if path.is_empty() { name.to_owned() } else { format!("{path}.{name}") };
-                let field = keys.get(name).or_else(|| keys.get("*"))
-                    .ok_or_else(|| invalid(format!("Unknown engine setting '{path}'")))?;
-                check_value(value, field, &path)?;
-            }
-            Ok(())
-        }
-        (Yaml::Sequence(values), Value::Array(items)) => {
-            let [item] = items.as_slice() else { return Err(malformed()); };
-            values.iter().try_for_each(|value| check_value(value, item, path))
-        }
-        _ => Err(malformed()),
+fn shape(value: &Yaml) -> Shape<&Mapping, &[Yaml], &TaggedValue> {
+    match value {
+        Yaml::Null => Shape::Null,
+        Yaml::Bool(_) | Yaml::Number(_) | Yaml::String(_) => Shape::Scalar,
+        Yaml::Mapping(values) => Shape::Mapping(values),
+        Yaml::Sequence(values) => Shape::Sequence(values),
+        Yaml::Tagged(value) => Shape::Tagged(value),
+    }
+}
+
+/// An entry of the table that is no rule takes nothing: a list must hold exactly one entry.
+fn rule(fields: &Value) -> Rule<&Map<String, Value>, &Value, &Value> {
+    if let Some(tags) = fields.get("$tags") { return Rule::Tags(tags); }
+    match fields {
+        Value::Bool(true) => Rule::Scalar,
+        Value::Object(keys) => Rule::Fields(keys),
+        Value::Array(items) => match items.as_slice() {
+            [item] => Rule::Items(item),
+            _ => Rule::Nothing,
+        },
+        Value::Null | Value::Bool(false) | Value::Number(_) | Value::String(_) => Rule::Nothing,
     }
 }
 
@@ -65,6 +93,7 @@ mod tests {
             "typedReadTimeout: PT1M",
             "authn: !UserList {users: {principal: {incarnation: 00000000-0000-0000-0000-000000000001, password: !BCrypt fixture}}}",
             "modules: []",
+            "{defaultTz: ~, compactor: ~, modules: ~}",
             "censusClientRoots: [metering]",
             "domainStorage: {collectionInterval: PT10S, plaintextCache: {memoryBytes: 1024}}",
             "domainStorage: {coldTier: {enabled: true, warmWindowDays: 7, indexedRowGroupRows: 8192, archiveRowGroupRows: 32768, maxPatchRatioBps: 2000}}",
@@ -83,6 +112,8 @@ mod tests {
             "log: !Local {path: /log}",
             "storage: !Local {path: /objects}",
             "log: !Env LOG",
+            "authn: ~",
+            "modules: {}",
             "domainStorage: {collectionInterval: !Env INTERVAL}",
             "pgwire: {maxConnections: !Env RTDB_CONNECTIONS}",
             "domainStorage: {keyService: {kmsKeyId: arn}}",

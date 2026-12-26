@@ -3,9 +3,13 @@
 
 use rtdb_value::error::{Anomaly, Result};
 
+#[path = "host_effects_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod host_effects_step;
+
 /// Reads the process environment at the root boundary, skipping non-UTF-8 entries.
 pub fn process_environment() -> impl Iterator<Item = (String, String)> {
-    std::env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+    std::env::vars_os().filter_map(|(name, value)| host_effects_step::entry(name.into_string(), value.into_string()))
 }
 
 /// Installs the process-wide `tracing` subscriber at the root boundary.

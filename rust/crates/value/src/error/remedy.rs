@@ -2,18 +2,22 @@ use serde::Deserialize;
 
 use super::{Anomaly, cure::Remedy};
 
+#[path = "remedy_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod remedy_step;
+
 const REMEDY: &str = "remedy";
 
 impl Anomaly {
     pub fn with_remedy(self, remedy: Remedy) -> Self {
-        match serde_json::to_value(remedy) {
-            Ok(remedy) => self.with_context(REMEDY, remedy),
-            Err(_) => self,
+        match remedy_step::context_entry(REMEDY, serde_json::to_value(remedy)) {
+            Some((key, remedy)) => self.with_context(key, remedy),
+            None => self,
         }
     }
 
     pub fn remedy(&self) -> Option<Remedy> {
-        Remedy::deserialize(self.context.get(REMEDY)?).ok()
+        remedy_step::held_remedy(self.context.get(REMEDY).map(Remedy::deserialize))
     }
 }
 

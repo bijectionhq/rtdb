@@ -14,7 +14,11 @@ pub use rtdb_writer::due::{
 
 use rtdb_store::register::Millis;
 use crate::due_queue::DueKind;
-use crate::pacing::pacing_millis;
+
+#[path = "due_commit_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod due_commit_step;
+use due_commit_step::Owed;
 
 /// One timer a database owes: `kind` at `at` (pacing milliseconds).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -23,33 +27,24 @@ pub struct Due {
     pub at: Millis,
 }
 
+/// What `purpose` asks of the pool at the commit. The report arms the other purposes by themselves.
+fn owed(purpose: &DuePurpose) -> Owed {
+    match *purpose {
+        DuePurpose::Erase { due_at_micros } => Owed::Erase(due_at_micros),
+        DuePurpose::Collect { due_at_micros } => Owed::Collect(due_at_micros),
+        DuePurpose::PinExpiry { at_micros } => Owed::PinExpiry(at_micros),
+        DuePurpose::Dispose { at_micros } => Owed::Dispose(at_micros),
+        DuePurpose::RowExpiry { at_micros } => Owed::RowExpiry(at_micros),
+        DuePurpose::ReceiptReclamation { at_micros } => Owed::ReceiptReclamation(at_micros),
+        DuePurpose::HeldCopies => Owed::HeldCopies,
+        _ => Owed::Elsewhere,
+    }
+}
+
 /// The commit-time pool due items derived from a whole [`DueSet`], earliest first.
 pub fn due_commit(set: &DueSet) -> Vec<Due> {
-    let mut items = Vec::new();
-    for purpose in &set.entries {
-        match purpose {
-            DuePurpose::Erase { due_at_micros } => {
-                items.push(Due { kind: DueKind::Erasure, at: due_at_micros.map_or(0, pacing_millis) });
-            }
-            DuePurpose::Collect { due_at_micros } => {
-                items.push(Due { kind: DueKind::Collect, at: due_at_micros.map_or(0, pacing_millis) });
-            }
-            DuePurpose::PinExpiry { at_micros } => {
-                items.push(Due { kind: DueKind::Collect, at: pacing_millis(*at_micros) });
-            }
-            DuePurpose::Dispose { at_micros } => {
-                items.push(Due { kind: DueKind::Dispose, at: pacing_millis(*at_micros) });
-            }
-            DuePurpose::RowExpiry { at_micros } => {
-                items.push(Due { kind: DueKind::RowExpiry, at: pacing_millis(*at_micros) });
-            }
-            DuePurpose::ReceiptReclamation { at_micros } => {
-                items.push(Due { kind: DueKind::Maintenance, at: pacing_millis(*at_micros) });
-            }
-            DuePurpose::HeldCopies => items.push(Due { kind: DueKind::HeldCopies, at: 0 }),
-            _ => {}
-        }
-    }
+    let timers = set.entries.iter().filter_map(|purpose| due_commit_step::armed(owed(purpose)));
+    let mut items: Vec<Due> = timers.map(|(kind, at)| Due { kind, at }).collect();
     items.sort_by_key(|due| (due.at, due.kind));
     items.dedup();
     items

@@ -1,0 +1,261 @@
+{
+  "summary": "Pure decisions of the successor view, client refusals at the node, disclosure of a fork's attach state, names of row deadlines and signer custody failures.",
+  "caller_sources": [
+    "rust/crates/catalog/src/successors.rs",
+    "rust/crates/cell/src/edge/front.rs",
+    "rust/crates/cell/src/head_access/fork_attachable.rs",
+    "rust/crates/history/src/row_deadline/role.rs",
+    "rust/crates/host/src/due_signing.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::successors_step::none_apply": "rust/crates/catalog/src/successors_step.rs",
+    "proof::front_step::names_pool": "rust/crates/cell/src/edge/front_step.rs",
+    "proof::front_step::required": "rust/crates/cell/src/edge/front_step.rs",
+    "proof::front_step::admitted": "rust/crates/cell/src/edge/front_step.rs",
+    "proof::fork_attachable_step::may_look": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
+    "proof::fork_attachable_step::heard_failure": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
+    "proof::fork_attachable_step::hears": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
+    "proof::role::role_step::is_digit": "rust/crates/history/src/row_deadline/role_step.rs",
+    "proof::role::role_step::is_letter": "rust/crates/history/src/row_deadline/role_step.rs",
+    "proof::role::role_step::is_mark": "rust/crates/history/src/row_deadline/role_step.rs",
+    "proof::role::role_step::is_role_byte": "rust/crates/history/src/row_deadline/role_step.rs",
+    "proof::due_signing_step::told": "rust/crates/host/src/due_signing_step.rs",
+    "proof::role::valid_role": "rust/crates/history/src/row_deadline/role.rs",
+    "proof::laws::another_pool_learns_no_protocol": "verification/verus/w28_c19_steps/laws.rs",
+    "proof::laws::an_admitted_protocol_is_served": "verification/verus/w28_c19_steps/laws.rs",
+    "proof::laws::an_uncovered_caller_hears_nothing": "verification/verus/w28_c19_steps/laws.rs",
+    "proof::laws::a_look_through_the_route_is_answered": "verification/verus/w28_c19_steps/laws.rs",
+    "proof::laws::a_role_byte_separates_nothing": "verification/verus/w28_c19_steps/laws.rs",
+    "proof::laws::a_told_denial_was_a_denial": "verification/verus/w28_c19_steps/laws.rs"
+  },
+  "controls": {
+    "w28_c19_successors_none_apply": {
+      "defect": "Skips the look for successors of a followed file.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/successors_step.rs",
+          "find": "        View::Followed => false,\n",
+          "replace": "        View::Followed => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/successors_step.rs",
+          "function": "none_apply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c19_front_names_pool": {
+      "defect": "Admits a client that names no pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/edge/front_step.rs",
+          "find": "        Some(own) => own,\n        None => false,\n",
+          "replace": "        Some(own) => own,\n        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/edge/front_step.rs",
+          "function": "names_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c19_front_required": {
+      "defect": "Gives every missing value one reason.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/edge/front_step.rs",
+          "find": "        None => Err(missing),\n",
+          "replace": "        None => Err(Refusal::OtherPool),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/edge/front_step.rs",
+          "function": "required",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c19_front_admitted": {
+      "defect": "Serves a client of another pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/edge/front_step.rs",
+          "find": "    if names_pool(own_pool) { required(served, Refusal::NoOffer) } else { Err(Refusal::OtherPool) }\n",
+          "replace": "    required(served, Refusal::NoOffer)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/edge/front_step.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c19_fork_attachable_may_look": {
+      "defect": "Never looks for a fork without a route.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
+          "function": "may_look",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c19_fork_attachable_heard_failure": {
+      "defect": "Hides a failed read from a covered caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
+          "find": "pub(super) fn heard_failure<E>(covered: bool, failure: E) -> Option<E> {\n    if covered { Some(failure) } else { None }\n",
+          "replace": "pub(super) fn heard_failure<E>(covered: bool, failure: E) -> Option<E> {\n    if covered { None } else { Some(failure) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
+          "function": "heard_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c19_fork_attachable_hears": {
+      "defect": "Tells a caller without a grant that the database was not reserved.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
+          "find": "        (false, _) => Heard::Nothing,\n",
+          "replace": "        (false, _) => Heard::NotReserved,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/fork_attachable_step.rs",
+          "function": "hears",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c19_role_is_digit": {
+      "defect": "Refuses the digit nine.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/role_step.rs",
+          "find": "b'0'..=b'9'",
+          "replace": "b'0'..=b'8'"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/role_step.rs",
+          "function": "is_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c19_role_is_letter": {
+      "defect": "Admits the bracket after Z.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/role_step.rs",
+          "find": "b'A'..=b'Z'",
+          "replace": "b'A'..=b'['"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/role_step.rs",
+          "function": "is_letter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c19_role_is_mark": {
+      "defect": "Admits a full stop.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/role_step.rs",
+          "find": "b'-' | b'_'",
+          "replace": "b'-' | b'.' | b'_'"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/role_step.rs",
+          "function": "is_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c19_role_is_role_byte": {
+      "defect": "Refuses digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/role_step.rs",
+          "find": "    is_letter(byte) || is_digit(byte) || is_mark(byte)\n",
+          "replace": "    is_letter(byte) || is_mark(byte)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/role_step.rs",
+          "function": "is_role_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c19_due_signing_told": {
+      "defect": "Tells a denial as an outage.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/due_signing_step.rs",
+          "find": "        Some(denial) => Told::Denied(denial),\n        None => Told::Unavailable,\n",
+          "replace": "        Some(_) => Told::Unavailable,\n        None => Told::Unavailable,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/due_signing_step.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c19_role_valid_role": {
+      "defect": "Admits a name of 65 bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/role.rs",
+          "find": "bytes.len() > 64",
+          "replace": "bytes.len() > 65"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/role.rs",
+          "function": "valid_role",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

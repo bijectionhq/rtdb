@@ -4,6 +4,10 @@ use rtdb_value::object::PhysicalObjectName;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
+#[path = "allocation_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod allocation_step;
+
 /// Issues allocation names from a single producer database id.
 pub struct ObjectAllocator {
     database_id: Uuid,
@@ -33,7 +37,7 @@ impl ObjectAllocator {
     }
 
     fn reserve(&self, count: u64) -> Result<u64> {
-        self.next.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |start| start.checked_add(count))
+        self.next.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |next| allocation_step::advanced(next, count))
             .map_err(|_| Anomaly::from_code(
                 crate::errors::ALLOCATION_EXHAUSTED,
                 "The object allocator exhausted its sequence numbers",
@@ -45,15 +49,15 @@ impl ObjectAllocator {
     }
 
     pub fn allocate(&self) -> Result<PhysicalObjectName> {
-        Ok(self.name(self.reserve(1)?))
+        Ok(self.name(self.reserve(allocation_step::object_span())?))
     }
 
     pub fn reserve_file(&self) -> Result<FileNames> {
-        let start = self.reserve(3)?;
+        let start = self.reserve(allocation_step::file_span())?;
         Ok(FileNames {
-            data: self.name(start),
-            metadata: self.name(start + 1),
-            unit_set: self.name(start + 2),
+            data: self.name(allocation_step::data_at(start)),
+            metadata: self.name(allocation_step::metadata_at(start)),
+            unit_set: self.name(allocation_step::unit_set_at(start)),
         })
     }
 

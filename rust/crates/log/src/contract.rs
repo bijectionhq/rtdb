@@ -2,46 +2,75 @@
 //! [`KeeperBoundary`] implementations and decorators (Pass O §3.2, N10(b), N23).
 
 use bytes::Bytes;
-use logkeeper::{Condition, Objects, RegisterError};
+use logkeeper::{Condition, Objects, RegisterError, Tag};
 use logkeeper_proto::TaggedObject;
+
+#[path = "contract_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod contract_step;
+use contract_step::Found;
+
+/// One register, the versions that the suite wrote to it, and the one that it has to hold.
+struct Exercised<'a> {
+    store: &'a dyn Objects,
+    key: &'a str,
+    written: Vec<(Bytes, Tag)>,
+    held: Option<usize>,
+}
+
+#[allow(clippy::indexing_slicing, reason = "Every version that the suite names is one that it wrote before.")]
+impl Exercised<'_> {
+    /// Put `body` over the version `named`, or create the object if none is named.
+    async fn put(&mut self, body: &'static [u8], named: Option<usize>) {
+        let condition = named.map_or(Condition::Absent, |version| Condition::Matches(self.written[version].1.clone()));
+        let body = Bytes::from_static(body);
+        let answer = self.store.put_if(self.key, body.clone(), condition).await;
+        let next = self.written.len();
+        if contract_step::lands(self.held, named) {
+            self.written.push((body, answer.unwrap()));
+        } else {
+            assert_eq!(answer, Err(RegisterError::Lost));
+        }
+        self.held = contract_step::held_after(self.held, named, next);
+    }
+
+    async fn read(&self) {
+        let expected = self.held.map(|version| self.written[version].clone());
+        assert_eq!(self.store.get(self.key).await.unwrap(), expected);
+    }
+
+    /// Read as a caller that has seen the version `seen`.
+    async fn read_since(&self, seen: Option<usize>) {
+        let expected = match contract_step::read_since(self.held, seen) {
+            Found::Missing => TaggedObject::Missing,
+            Found::Unchanged => TaggedObject::Unchanged,
+            Found::Changed(version) => {
+                let (body, tag) = self.written[version].clone();
+                TaggedObject::Changed(body, tag)
+            }
+        };
+        let seen = seen.map(|version| &self.written[version].1);
+        assert_eq!(self.store.get_if_changed(self.key, seen).await.unwrap(), expected);
+    }
+}
 
 /// Exercises absent read, create-only put, CAS conflict, CAS update, and conditional readback over any
 /// [`Objects`].
 pub async fn exercise_registers(store: &dyn Objects, key: &str) {
-    assert_eq!(store.get(key).await.unwrap(), None);
-    assert_eq!(store.get_if_changed(key, None).await.unwrap(), TaggedObject::Missing);
+    let mut register = Exercised { store, key, written: Vec::new(), held: None };
+    register.read().await;
+    register.read_since(None).await;
 
-    let t1 = store
-        .put_if(key, Bytes::from_static(b"v1"), Condition::Absent)
-        .await
-        .unwrap();
-    assert_eq!(
-        store
-            .put_if(key, Bytes::from_static(b"dup"), Condition::Absent)
-            .await,
-        Err(RegisterError::Lost)
-    );
+    register.put(b"v1", None).await;
+    register.put(b"dup", None).await;
+    register.read().await;
+    register.read_since(Some(0)).await;
 
-    let (body, observed) = store.get(key).await.unwrap().unwrap();
-    assert_eq!(body, Bytes::from_static(b"v1"));
-    assert_eq!(observed, t1);
-    assert_eq!(store.get_if_changed(key, Some(&t1)).await.unwrap(), TaggedObject::Unchanged);
-
-    let t2 = store
-        .put_if(key, Bytes::from_static(b"v2"), Condition::Matches(t1.clone()))
-        .await
-        .unwrap();
-    assert_eq!(
-        store
-            .put_if(key, Bytes::from_static(b"stale"), Condition::Matches(t1.clone()))
-            .await,
-        Err(RegisterError::Lost)
-    );
-    let (body2, observed2) = store.get(key).await.unwrap().unwrap();
-    assert_eq!(body2, Bytes::from_static(b"v2"));
-    assert_eq!(observed2, t2);
-    assert_eq!(store.get_if_changed(key, Some(&t2)).await.unwrap(), TaggedObject::Unchanged);
-    assert_eq!(store.get_if_changed(key, Some(&t1)).await.unwrap(), TaggedObject::Changed(body2, t2));
+    register.put(b"v2", Some(0)).await;
+    register.put(b"stale", Some(0)).await;
+    register.read().await;
+    register.read_since(Some(1)).await;
+    register.read_since(Some(0)).await;
 }
 
 #[cfg(test)]

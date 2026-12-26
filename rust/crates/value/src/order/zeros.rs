@@ -3,14 +3,18 @@
 //! MIN, MAX, LEAST and GREATEST put -0.0 below 0.0 where two values tie otherwise (`extremum::by_zeros`). A value shows its
 //! zeros as [`Zeros`], a tree of the shape of its key, and [`by_zeros`] compares two of them scalar by scalar. Two values
 //! that tie have one shape, so no scalar of one is left without a partner (`keys_that_tie_have_one_shape`).
+//!
+//! `verification/verus/w28_c01_steps` mounts this file without the laws over keys, which only the build in place proves.
 
 #![allow(unexpected_cfgs)]
 
 use crate::{extremum, truth::Order};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
 use super::{key::OrderKey, matching::members_that_tie, node::{Rest, has_members, key_tree, place_rule}};
 #[cfg(verus_keep_ghost)]
-use crate::{extremum::zeros_order, tree::order};
+use crate::extremum::zeros_order;
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+use crate::tree::order;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -70,6 +74,11 @@ pub(super) proof fn one_shape_has_one_length(a: Zeros, b: Zeros, at: int)
         }
     }
 }
+
+} // verus!
+
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+verus! {
 
 /// Whether `zeros` has the shape of `key`: a scalar for a key without members, and else a tree for each member. An entry
 /// of a map has two, and a field shows its value alone.

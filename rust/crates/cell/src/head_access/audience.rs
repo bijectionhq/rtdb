@@ -1,9 +1,15 @@
 //! What proves that the audience of a database admits a caller, for the reads that ask it once and trust the answer later.
 
+#[path = "audience_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod audience_step;
+
 use uuid::Uuid;
 
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_domain::tenant::TenantMember;
+
+use audience_step::Reader;
 
 /// A database whose audience admitted the caller. Only the audience checks of [`super::HeadAccess`] make one, so a read that
 /// takes it cannot be asked for a database that nobody checked.
@@ -50,9 +56,14 @@ pub enum FootprintAudience<'a> {
 
 impl FootprintAudience<'_> {
     pub fn admits(self, access: &AttachmentAccess) -> bool {
+        audience_step::admits(self.reader(access))
+    }
+
+    fn reader(self, access: &AttachmentAccess) -> Reader {
         match self {
-            Self::Member(member) => access.admits(member),
-            Self::CensusClient | Self::Unreleased => true,
+            Self::Member(member) => Reader::Member(access.admits(member)),
+            Self::CensusClient => Reader::CensusClient,
+            Self::Unreleased => Reader::Unreleased,
         }
     }
 }

@@ -8,6 +8,10 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 use crate::limbs::{base, low, place};
 
+#[path = "product_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod product_step;
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -65,16 +69,15 @@ pub(super) fn product(a: u128, b: u128) -> [u64; 4] {
         half_product(a1, b1);
         by_halves(a0 as int, a1 as int, b0 as int, b1 as int, base());
     }
-    let first = a0 as u128 * b0 as u128;
-    let left = a0 as u128 * b1 as u128;
-    let right = a1 as u128 * b0 as u128;
-    let last = a1 as u128 * b1 as u128;
+    let first = product_step::partial(a0, b0);
+    let left = product_step::partial(a0, b1);
+    let right = product_step::partial(a1, b0);
     let (limb0, first_high) = halves(first);
     let (left_low, left_high) = halves(left);
     let (right_low, right_high) = halves(right);
-    let (limb1, carry) = halves(first_high as u128 + left_low as u128 + right_low as u128);
-    let (limb2, limb3) = halves(last + left_high as u128 + right_high as u128 + carry as u128);
-    let out = [limb0, limb1, limb2, limb3];
+    let (limb1, carry) = halves(product_step::middle(first_high, left_low, right_low));
+    let (limb2, limb3) = halves(product_step::above(a1, b1, left_high, right_high) + carry as u128);
+    let out = product_step::limbs(limb0, limb1, limb2, limb3);
     #[cfg(verus_keep_ghost)]
     proof! { four_limbs(out@); }
     out
