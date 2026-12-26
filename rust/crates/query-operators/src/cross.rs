@@ -303,9 +303,9 @@ mod tests {
     #[tokio::test]
     async fn later_left_page_failure_precedes_all_output_once_the_right_side_has_a_row() {
         let context = context();let (mut left,_,left_closed) = input(vec![vec![1]],&context);left.fail_at = Some(1);
-        let (right,polls,right_closed) = input(vec![vec![1]],&context);
+        let (right,polls,right_closed) = input(vec![vec![], vec![], vec![1], vec![2]],&context);
         let mut cursor = CrossBatchJoin::new(Box::new(left),Box::new(right),Arc::clone(&context));
-        assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"test/input");assert_eq!(polls.load(Ordering::SeqCst),1);
+        assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"test/input");assert_eq!(polls.load(Ordering::SeqCst),3);
         assert!(left_closed.load(Ordering::SeqCst));assert!(right_closed.load(Ordering::SeqCst));assert_eq!(context.memory.used_bytes(),0);
     }
 

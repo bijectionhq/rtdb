@@ -6,6 +6,8 @@ mod batch_shape;
 mod selection_step;
 #[path = "../../../rust/crates/query-operators/src/batches_step.rs"]
 mod batches_step;
+#[path = "../../../rust/crates/query-operators/src/cross_step.rs"]
+mod cross_step;
 #[path = "../../../rust/crates/query-operators/src/result/funding.rs"]
 mod funding;
 

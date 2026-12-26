@@ -1,6 +1,7 @@
 //! Composition laws for compaction, rebuilt files, definition lookup and product pages.
 
 use crate::time::EventOp;
+use crate::{cohort_step, cross_step, definition_step, merge_step, resolution_step};
 use vstd::prelude::*;
 
 verus! {

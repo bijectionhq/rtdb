@@ -2,9 +2,50 @@
 
 use crate::batch_shape::{estimate_distinct, spill_distinct, unnest_run, UnnestRun};
 use crate::batches_step::{child_span, set_progress, set_selection, stream_distinct, SetState};
+use crate::{batch_shape, batches_step, cross_step};
 use vstd::prelude::*;
 
 verus! {
+
+/// A fresh right page replays from zero. A missing page or a failed expansion cannot advance the cursor.
+fn replay_product(pages: &[u64], at: usize, current: bool, right: Option<u64>, result: Result<u64, u64>) {
+    let (advance, left) = batch_shape::cross_pair(pages, at, current);
+    let pair = cross_step::pair(left, right);
+    let ghost index = if !current || at == pages@.len() { 0int } else { at as int };
+    assert(advance <==> !current || at == pages@.len());
+    assert(pair is Some <==> index < pages@.len() && right is Some);
+    if let Some((page, other, next)) = pair {
+        assert(*page == pages@[index] && Some(other) == right);
+        let output = cross_step::delivered(result, next);
+        assert(output matches Ok(done) ==> done.1 == index + 1 && result == Ok(done.0));
+        assert(output matches Err(error) ==> result == Err(error));
+    }
+}
+
+/// Empty pages do not witness a failure. A nonempty page exposes it on either side.
+fn product_witness(rows: usize, error: u64) {
+    let seen = batches_step::nonempty(rows);
+    let left = cross_step::left_failure(Some(seen));
+    let right = cross_step::right_failure(seen, error);
+    assert(left is ReadMore <==> rows == 0);
+    assert(left is Propagate <==> right == Err(error));
+    assert(right is Ok <==> rows == 0);
+    let exhausted = cross_step::left_failure(None);
+    assert(exhausted is Empty);
+}
+
+/// Product cardinality guards both expansions and the right page supplies both strides.
+fn product_stride(left: usize, right: usize) {
+    if let Some(rows) = batch_shape::product_rows(left, right) {
+        let plan = cross_step::product_layout(batches_step::nonempty(rows), right);
+        assert(plan is None <==> left * right == 0);
+        assert(plan matches Some(pair) ==> pair == (
+            cross_step::Expansion::Each(right), cross_step::Expansion::Page(right),
+        ));
+    } else {
+        assert(left * right > i32::MAX || left * right > usize::MAX);
+    }
+}
 
 /// Empty ranges can still pad a parent at the child limit. A populated range cannot.
 fn packed_child(owner: u64, start: usize, end: usize, outer: bool, count: usize) {

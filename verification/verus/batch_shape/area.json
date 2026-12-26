@@ -20,6 +20,17 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::replay_product": "verification/verus/batch_shape/laws.rs",
+    "proof::laws::product_witness": "verification/verus/batch_shape/laws.rs",
+    "proof::laws::product_stride": "verification/verus/batch_shape/laws.rs",
+    "proof::cross_step::left_failure": "rust/crates/query-operators/src/cross_step.rs",
+    "proof::cross_step::right_failure": "rust/crates/query-operators/src/cross_step.rs",
+    "proof::cross_step::pair": "rust/crates/query-operators/src/cross_step.rs",
+    "proof::cross_step::delivered": "rust/crates/query-operators/src/cross_step.rs",
+    "proof::cross_step::left_expansion": "rust/crates/query-operators/src/cross_step.rs",
+    "proof::cross_step::right_expansion": "rust/crates/query-operators/src/cross_step.rs",
+    "proof::cross_step::expansions": "rust/crates/query-operators/src/cross_step.rs",
+    "proof::cross_step::product_layout": "rust/crates/query-operators/src/cross_step.rs",
     "proof::laws::packed_child": "verification/verus/batch_shape/laws.rs",
     "proof::laws::streaming_refusal": "verification/verus/batch_shape/laws.rs",
     "proof::laws::selected_run": "verification/verus/batch_shape/laws.rs",
@@ -71,6 +82,21 @@
     "proof::batch_shape::key_scratch": "rust/crates/query-operators/src/batch_shape.rs"
   },
   "controls": {
+    "product_restarts_after_success": {
+      "defect": "Delivery resets the replay cursor after every left page.",
+      "mutate": [{"file":"verification/verus/batch_shape/laws.rs","find":"cross_step::delivered(result, next)","replace":"cross_step::delivered(result, 0)"}],
+      "expect": [{"file":"verification/verus/batch_shape/laws.rs","function":"replay_product","category":"assertion failed"}]
+    },
+    "empty_page_ends_witness_search": {
+      "defect": "An empty page is mistaken for exhaustion while looking for an opposite row.",
+      "mutate": [{"file":"verification/verus/batch_shape/laws.rs","find":"cross_step::left_failure(Some(seen))","replace":"cross_step::left_failure(if seen { Some(true) } else { None })"}],
+      "expect": [{"file":"verification/verus/batch_shape/laws.rs","function":"product_witness","category":"assertion failed"}]
+    },
+    "product_repeats_by_left_length": {
+      "defect": "The number of left rows sets the expansion stride.",
+      "mutate": [{"file":"verification/verus/batch_shape/laws.rs","find":"cross_step::product_layout(batches_step::nonempty(rows), right)","replace":"cross_step::product_layout(batches_step::nonempty(rows), left)"}],
+      "expect": [{"file":"verification/verus/batch_shape/laws.rs","function":"product_stride","category":"assertion failed"}]
+    },
     "packed_child_swaps_endpoints": {
       "defect": "The child range ends before it starts and a populated list is lost.",
       "mutate": [{"file":"verification/verus/batch_shape/laws.rs","find":"child_span(owner, start, end)","replace":"child_span(owner, end, start)"}],
