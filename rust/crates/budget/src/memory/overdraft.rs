@@ -24,5 +24,6 @@ pub(super) fn repaid(beyond: usize, bytes: usize) -> usize {
     ensures
         !out ==> beyond == 0,
         beyond == 0 && !waited ==> !out,
+        waited ==> out,
 ))]
 pub(super) fn keeps_turn(beyond: usize, waited: bool) -> bool { beyond != 0 || waited }

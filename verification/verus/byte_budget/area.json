@@ -409,6 +409,23 @@
         }
       ]
     },
+    "a_replay_loses_its_turn_between_reads": {
+      "defect": "A replay that waited for its turn gives it up when the excess temporarily reaches zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "find": "{ beyond != 0 || waited }",
+          "replace": "{ beyond != 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "function": "keeps_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_turn_never_ends": {
       "defect": "An overdraft keeps its turn after it gave its excess back, so no other one ever gets it.",
       "mutate": [

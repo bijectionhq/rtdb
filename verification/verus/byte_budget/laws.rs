@@ -23,6 +23,7 @@ fn one_overdraft_at_a_time_goes_beyond(mine: usize, others: usize, bytes: usize,
         out.0 <= mine,
         !out.1 ==> out.0 + others == 0,
         bytes >= mine && !waited ==> !out.1,
+        waited ==> out.1,
 {
     let left = mine - repaid(mine, bytes);
     (left, keeps_turn(left, waited))
