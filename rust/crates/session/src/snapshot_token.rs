@@ -111,7 +111,7 @@ pub(crate) fn authenticated_snapshot(
     let payload: SnapshotToken = Sealed::from_bytes(bytes)
         .open(keyring, &binding)
         .map_err(|_| invalid_token("SQL snapshot token failed authentication"))?;
-    if payload.database_id != expected_database_id {
+    if !named::same_database(payload.database_id, expected_database_id) {
         return Err(invalid_token("SQL snapshot token belongs to another database"));
     }
     Ok(payload)
@@ -155,6 +155,21 @@ mod tests {
 
     fn keyring() -> SessionStateKeyring {
         SessionStateKeyring::new(SessionStateKey::new(1, [0x42; 32]))
+    }
+
+    #[test]
+    fn matching_position_requires_the_same_database_and_the_same_history() {
+        let token = SnapshotToken { database_id: [0; 16], cut_position: u64::MAX, cap: None, history: [0; 32] };
+        let mut other_db = token.database_id;
+        other_db[15] = 1;
+        let mut other_history = token.history;
+        other_history[31] = 1;
+        assert!(named::same_database(token.database_id, token.database_id));
+        assert!(!named::same_database(token.database_id, other_db));
+        assert!(token.names(Some((token.cut(), token.history))));
+        assert!(!token.names(Some((Basis::new(other_db, token.cut_position), token.history))));
+        assert!(!token.names(Some((token.cut(), other_history))));
+        assert!(!token.names(None));
     }
 
     #[tokio::test]

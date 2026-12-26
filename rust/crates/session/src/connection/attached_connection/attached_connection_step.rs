@@ -50,9 +50,24 @@ pub fn may_write_admitted(node_writable: bool, db_writable: bool, auth_ok: bool)
     node_writable && db_writable && auth_ok
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: token_of_statement = RTDB.Query.ExplicitSession.rejectsSnapshot
+pub open spec fn restored_token_rejected_spec(restored: bool, matches_read: bool) -> bool {
+    restored && !matches_read
+}
+
+// lean-link: token_of_statement = RTDB.Query.ExplicitSession.issuesSnapshot
+pub open spec fn caller_issues_snapshot_token_spec(session: bool, unrestricted: bool, captured: bool, keys: bool) -> bool {
+    session && unrestricted && captured && keys
+}
+}
+
 /// Whether a restored snapshot token fails to match the admitted database cut and history.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (has_restored && !token_names_admitted),
+    ensures
+        out == restored_token_rejected_spec(has_restored, token_names_admitted),
+        out <==> (has_restored && !token_names_admitted),
 ))]
 pub fn restored_token_rejected(has_restored: bool, token_names_admitted: bool) -> bool {
     has_restored && !token_names_admitted
@@ -60,7 +75,9 @@ pub fn restored_token_rejected(has_restored: bool, token_names_admitted: bool) -
 
 /// Whether a captured session read issues a snapshot token for later resumption.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (is_session_caller && unrestricted && has_read_and_history && has_keyring),
+    ensures
+        out == caller_issues_snapshot_token_spec(is_session_caller, unrestricted, has_read_and_history, has_keyring),
+        out <==> (is_session_caller && unrestricted && has_read_and_history && has_keyring),
 ))]
 pub fn caller_issues_snapshot_token(
     is_session_caller: bool,

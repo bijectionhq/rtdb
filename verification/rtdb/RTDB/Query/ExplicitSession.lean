@@ -489,6 +489,41 @@ def zoneTarget : Stands → ZoneTarget
   | .staged _ => .fixed
   | _ => .transaction
 
+def snapshotDatabase (observed expected : Vector UInt8 16) : Prop := observed = expected
+
+def snapshotMatches (admitted : Option (Vector UInt8 16 × Nat × Vector UInt8 32))
+    (database : Vector UInt8 16) (position : Nat) (history : Vector UInt8 32) : Prop :=
+  match admitted with
+  | none => False
+  | some (held, atPosition, holder) =>
+      snapshotDatabase held database ∧ atPosition = position ∧ holder = history
+
+def rejectsSnapshot (restored matchesRead : Bool) : Prop :=
+  restored = true ∧ matchesRead = false
+
+def issuesSnapshot (session unrestricted captured keys : Bool) : Prop :=
+  captured = true ∧ keys = true ∧ session = true ∧ unrestricted = true
+
+theorem a_restored_snapshot_requires_the_same_committed_read
+    (admitted : Option (Vector UInt8 16 × Nat × Vector UInt8 32))
+    (database : Vector UInt8 16) (position : Nat) (history : Vector UInt8 32)
+    (matchesRead : Bool) (checked : matchesRead = true ↔ snapshotMatches admitted database position history) :
+    ¬ rejectsSnapshot true matchesRead ↔ admitted = some (database, position, history) := by
+  have required : ¬ rejectsSnapshot true matchesRead ↔ matchesRead = true := by
+    cases matchesRead <;> simp [rejectsSnapshot]
+  rw [required, checked]
+  rcases admitted with _ | ⟨held, atPosition, holder⟩ <;>
+    simp [snapshotMatches, snapshotDatabase]
+
+theorem only_an_unrestricted_session_with_a_capture_and_keys_issues_a_token
+    (session unrestricted captured keys : Bool) :
+    issuesSnapshot session unrestricted captured keys ↔
+      (session && unrestricted && captured && keys) = true := by
+  cases session <;> cases unrestricted <;> cases captured <;> cases keys <;> simp [issuesSnapshot]
+
+#print axioms a_restored_snapshot_requires_the_same_committed_read
+#print axioms only_an_unrestricted_session_with_a_capture_and_keys_issues_a_token
+
 inductive AwaitVisibility where
   | absent
   | hidden

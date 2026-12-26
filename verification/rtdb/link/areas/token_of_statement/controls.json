@@ -1,5 +1,33 @@
 [
   {
+    "name": "a_snapshot_ignores_the_bound_database",
+    "file": "rust/crates/session/src/snapshot_token/named.rs",
+    "find": "    observed == expected",
+    "replace": "    true",
+    "theorem": "link_same_database_spec"
+  },
+  {
+    "name": "any_admitted_read_matches_a_token",
+    "file": "rust/crates/session/src/snapshot_token/named.rs",
+    "find": "admitted == Some((database, position, history))",
+    "replace": "admitted is Some",
+    "theorem": "link_is_named_spec"
+  },
+  {
+    "name": "an_unmatched_restored_cut_is_not_rejected",
+    "file": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
+    "find": "restored && !matches_read",
+    "replace": "restored && matches_read",
+    "theorem": "link_restored_token_rejected_spec"
+  },
+  {
+    "name": "scoped_sessions_can_issue_snapshot_tokens",
+    "file": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
+    "find": "session && unrestricted && captured && keys",
+    "replace": "session && captured && keys",
+    "theorem": "link_caller_issues_snapshot_token_spec"
+  },
+  {
     "name": "a_present_database_is_automatically_readable",
     "file": "rust/crates/session/src/portable/floor_step.rs",
     "find": "else if same || authorized { Named::Readable }",

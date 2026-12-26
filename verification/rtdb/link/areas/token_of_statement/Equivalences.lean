@@ -5,6 +5,32 @@ namespace RTDB.Link.token_of_statement
 
 open RTDB.Query
 
+theorem link_same_database_spec (observed expected : Vector UInt8 16) :
+    same_database_spec observed expected ↔ ExplicitSession.snapshotDatabase observed expected := by
+  simp [same_database_spec, ExplicitSession.snapshotDatabase]
+
+theorem link_is_named_spec (admitted : Option (Vector UInt8 16 × Nat × Vector UInt8 32))
+    (database : Vector UInt8 16) (position : Nat) (history : Vector UInt8 32) :
+    is_named_spec admitted database position history ↔
+      ExplicitSession.snapshotMatches admitted database position history := by
+  rcases admitted with _ | ⟨held, atPosition, holder⟩ <;>
+    simp [is_named_spec, ExplicitSession.snapshotMatches, ExplicitSession.snapshotDatabase]
+
+theorem link_restored_token_rejected_spec (restored matchesRead : Bool) :
+    restored_token_rejected_spec restored matchesRead ↔ ExplicitSession.rejectsSnapshot restored matchesRead := by
+  cases restored <;> cases matchesRead <;> simp [restored_token_rejected_spec, ExplicitSession.rejectsSnapshot]
+
+theorem link_caller_issues_snapshot_token_spec (session unrestricted captured keys : Bool) :
+    caller_issues_snapshot_token_spec session unrestricted captured keys ↔
+      ExplicitSession.issuesSnapshot session unrestricted captured keys := by
+  cases session <;> cases unrestricted <;> cases captured <;> cases keys <;>
+    simp [caller_issues_snapshot_token_spec, ExplicitSession.issuesSnapshot]
+
+#print axioms link_same_database_spec
+#print axioms link_is_named_spec
+#print axioms link_restored_token_rejected_spec
+#print axioms link_caller_issues_snapshot_token_spec
+
 private def visibilityOf : ExplicitSession.AwaitVisibility → Named
   | .absent => .Absent
   | .hidden => .Hidden

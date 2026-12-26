@@ -2,6 +2,7 @@
   "summary": "The small values that a session decides by: whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of its transaction with what each phase shows of itself. The payloads that no function inspects are opaque carriers. That each phase is entered at the right statement is the matter of `transaction_basis` and of the shell. Whether an applied history covers the time that a reader asks for, and whether an admitted read is the one that a snapshot token names. When the time of a statement has run out, and whether a held read records the claims of a transaction. Whether a commit wrote, by the result that the writer gave. That a clone of a scope is that scope is assumed.",
   "caller_sources": [
     "rust/crates/lang/src/context.rs",
+    "rust/crates/session/src/snapshot_token.rs",
     "rust/crates/session/src/statement_time.rs",
     "rust/crates/session/src/txn.rs",
     "rust/crates/session/src/settings.rs",
@@ -41,6 +42,7 @@
     "proof::phase::TxnState::is_read_write": "rust/crates/session/src/session/state/phase.rs",
     "proof::instant::Instant::at_or_before": "rust/crates/value/src/instant_text/instant.rs",
     "proof::applied::head_covers": "rust/crates/session/src/session/state/applied.rs",
+    "proof::named::same_database": "rust/crates/session/src/snapshot_token/named.rs",
     "proof::named::is_named": "rust/crates/session/src/snapshot_token/named.rs",
     "proof::limit::Limit::of": "rust/crates/session/src/statement_time/limit.rs",
     "proof::limit::Limit::end": "rust/crates/session/src/statement_time/limit.rs",
@@ -386,6 +388,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_token_payload_skips_the_database_check": {
+      "defect": "The payload identifies another database than the authenticated binding.",
+      "mutate": [{"file": "rust/crates/session/src/snapshot_token/named.rs", "find": "    same\n}", "replace": "    true\n}"}],
+      "expect": [{"file": "rust/crates/session/src/snapshot_token/named.rs", "function": "same_database", "category": "postcondition not satisfied"}]
     },
     "a_token_names_a_read_of_another_history": {
       "defect": "A snapshot token is redeemed against a history that its issuer never saw.",

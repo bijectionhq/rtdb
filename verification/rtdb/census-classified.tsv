@@ -27409,7 +27409,10 @@ rust/crates/session/src/shared_plans.rs	size_error	shell	builds an anomaly from 
 rust/crates/session/src/shared_plans.rs	slot	shell	gives back the filled slot at a place
 rust/crates/session/src/shared_plans.rs	stats	shell	copies the counters
 rust/crates/session/src/shared_plans.rs	vacate	shell	takes the entry out of the slot at a place
+rust/crates/session/src/snapshot_token.rs	authenticated_snapshot	shell	Decodes the token, opens it with the requested database and principal and delegates the payload check to same_database. The session-state law binds both checks.
+rust/crates/session/src/snapshot_token.rs	history_identity	shell	Hashes the domain, database and history incarnation from one held read in the order checked by session-state.
 rust/crates/session/src/snapshot_token.rs	invalid_token	shell	wraps the supplied message in INVALID_SNAPSHOT_TOKEN
+rust/crates/session/src/snapshot_token.rs	issue	shell	Serializes a committed capture with its cap and supplied history, seals it and emits the prefixed encoding. The session-state law binds the inputs.
 rust/crates/session/src/sql_preparation.rs	body	shell	gives back what it holds
 rust/crates/session/src/sql_preparation.rs	charge	shell	folds charge_step over each search path capacity and retains the reservation with the supplied image and binding under sql-preparation-handoff
 rust/crates/session/src/sql_preparation.rs	remember_body	shell	OnceLock::set retains the first binding and drops a later one without replacing it

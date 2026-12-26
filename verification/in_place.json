@@ -83986,6 +83986,7 @@
         "rtdb_session::shared_plans::shared_plans_step::with_slot": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
         "rtdb_session::shared_plans::shared_plans_step::without_slot": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
         "rtdb_session::snapshot_token::named::is_named": "rust/crates/session/src/snapshot_token/named.rs",
+        "rtdb_session::snapshot_token::named::same_database": "rust/crates/session/src/snapshot_token/named.rs",
         "rtdb_session::sql_preparation::charge_step::definition": "rust/crates/session/src/sql_preparation/charge_step.rs",
         "rtdb_session::sql_preparation::charge_step::with_schema": "rust/crates/session/src/sql_preparation/charge_step.rs",
         "rtdb_session::statement::join_step::joins": "rust/crates/session/src/statement/join_step.rs",
@@ -84924,6 +84925,18 @@
           "file": "rust/crates/session/src/session/state/session_state_step.rs",
           "find": "pub fn submit_needs_default_tz(default_tz_empty: bool) -> bool {\n    default_tz_empty\n}",
           "replace": "pub fn submit_needs_default_tz(default_tz_empty: bool) -> bool {\n    !default_tz_empty\n}"
+        },
+        "snapshot_database_comparison_is_reversed": {
+          "function": "rtdb_session::snapshot_token::named::same_database",
+          "file": "rust/crates/session/src/snapshot_token/named.rs",
+          "find": "    same\n}",
+          "replace": "    !same\n}"
+        },
+        "snapshot_accepts_a_different_database_at_the_same_position": {
+          "function": "rtdb_session::snapshot_token::named::is_named",
+          "file": "rust/crates/session/src/snapshot_token/named.rs",
+          "find": "same && held.is_at(cut.database_id(), cut.position())",
+          "replace": "same && held.is_at(held.database_id(), cut.position())"
         },
         "await_token_rejects_the_first_transaction": {
           "function": "rtdb_session::portable::floor_step::floor_named",

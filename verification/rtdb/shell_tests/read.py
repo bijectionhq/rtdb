@@ -183,6 +183,29 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("session-state", law, original, (mutant,))
 
+    def test_snapshot_identity_is_checked_again_at_the_admitted_cut(self):
+        issue = "a committed snapshot seals its own cut and cap for the named principal"
+        opened = "a snapshot opens only under the expected database and principal and checks the payload"
+        identity = "snapshot history and binding retain their separate identities"
+        select = "redemption retains the session floor and tightens the cap at the named cut"
+        captured = "token checks and issuance share the cut and history of the same read"
+        restore = "the session authenticates the held database before selecting its exact cut"
+        for law, original, mutant in (
+            (issue, "cut_position: cut.basis.position()", "cut_position: 0"),
+            (issue, "cap: db.cap()", "cap: None"),
+            (opened, "snapshot_binding(expected_database_id, principal)", 'snapshot_binding(expected_database_id, "")'),
+            (opened, "!named::same_database(payload.database_id, expected_database_id)", "false"),
+            (identity, ".chain_update(read.history_incarnation().to_be_bytes())", ""),
+            (identity, ".for_principal(principal)", ""),
+            (select, "            floor: session_floor,", "            floor: None,"),
+            (select, "tighter_limit(self.cap, statement_cap)", "tighter_limit(None, statement_cap)"),
+            (captured, "restored_token_rejected(restored.is_some(), token_matches)", "restored_token_rejected(false, token_matches)"),
+            (captured, "system_reader.is_some(), unrestricted, true, true", "system_reader.is_some(), true, true, true"),
+            (restore, "authenticated_snapshot(token, held.database_id(), principal_binding, keyring)", "authenticated_snapshot(token, [0; 16], principal_binding, keyring)"),
+            (restore, "token.to_selector(basis.await_floor, basis.snapshot_time)", "token.to_selector(None, basis.snapshot_time)"),
+        ):
+            self.check_rejected_replacements("session-state", law, original, (mutant,))
+
     def test_idle_session_creation_and_commit_report(self):
         diagnose = "commit reports the retained abort diagnosis before synthesizing a missing reason"
         opening = "a new session wraps its own placement and parent cancellation"
