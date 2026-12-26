@@ -6,11 +6,17 @@
     "proof::admission::accepts_edit": "rust/crates/typed/src/query/staged/admission.rs",
     "proof::admission::empty": "rust/crates/typed/src/query/staged/admission.rs",
     "proof::admission::edits_fit": "rust/crates/typed/src/query/staged/admission.rs",
+    "proof::admission::charge_bytes": "rust/crates/typed/src/query/staged/admission.rs",
     "proof::admission::valid_address": "rust/crates/typed/src/query/staged/admission.rs",
     "proof::admission::storage_fits": "rust/crates/typed/src/query/staged/admission.rs",
     "proof::admission::sample_fits": "rust/crates/typed/src/query/staged/admission.rs"
   },
   "controls": {
+    "lost_byte_refusal": {
+      "defect": "A later field starts a fresh budget after an earlier field exhausted it.",
+      "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "let Some(used) = prior else { return None }", "replace": "let Some(used) = prior else { return Some(0) }"}],
+      "expect": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "function": "charge_bytes", "category": "postcondition not satisfied"}]
+    },
     "a_later_addition_overwrites_an_earlier_one": {
       "defect": "The constructor admits two additions at one key.",
       "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "!was_addition && adding", "replace": "adding"}],

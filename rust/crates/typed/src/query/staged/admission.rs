@@ -18,6 +18,18 @@ pub open spec fn edits_fit_spec(added: nat, removed: nat, limit: nat) -> bool {
     added + removed <= limit
 }
 
+pub open spec fn byte_count(value: Option<usize>) -> Option<nat> {
+    match value { Some(n) => Some(n as nat), None => None }
+}
+
+// lean-link: staged_admission = RTDB.Query.StagedAdmission.nextBytes
+pub open spec fn charge_bytes_spec(prior: Option<nat>, more: nat, cap: nat) -> Option<nat> {
+    match prior {
+        None => None,
+        Some(used) => if used + more <= cap { Some(used + more) } else { None },
+    }
+}
+
 // lean-link: staged_admission = RTDB.Query.StagedAdmission.storage
 pub open spec fn storage_fits_spec(instant: bool, rows: usize, series: usize, limit: usize) -> bool {
     (!instant || rows == 0) && (instant || series == 0) && series <= limit
@@ -54,6 +66,16 @@ pub(super) fn empty(rows: usize, series: usize) -> bool {
 ))]
 pub(super) fn edits_fit(added: usize, removed: usize, limit: usize) -> bool {
     added <= limit && removed <= limit - added
+}
+
+/// Keep exhaustion through the rest of the edit, including zero-length fields.
+/// The caller checks the edit's shape before reporting the byte refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures byte_count(out) == charge_bytes_spec(byte_count(prior), more as nat, cap as nat),
+))]
+pub(super) fn charge_bytes(prior: Option<usize>, more: usize, cap: usize) -> Option<usize> {
+    let Some(used) = prior else { return None };
+    if used <= cap && more <= cap - used { Some(used + more) } else { None }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -100,6 +122,16 @@ mod tests {
         assert!(!edits_fit(512, 513, 1024));
         assert!(!edits_fit(usize::MAX, 1, usize::MAX));
         assert!(!edits_fit(1025, 0, 1024));
+    }
+
+    #[test]
+    fn charging_fields_keeps_exhaustion_and_accepts_an_exact_fit() {
+        let charge = |prior, more| charge_bytes(prior, more, 12);
+        assert_eq!([2, 4, 6, 0].into_iter().fold(Some(0), charge), Some(12));
+        assert_eq!([2, 4, 7, 0].into_iter().fold(Some(0), charge), None);
+        assert_eq!(charge_bytes(Some(usize::MAX), 1, usize::MAX), None);
+        assert_eq!(charge_bytes(Some(usize::MAX), 0, usize::MAX), Some(usize::MAX));
+        assert_eq!(charge_bytes(Some(13), 0, 12), None);
     }
 
     #[test]

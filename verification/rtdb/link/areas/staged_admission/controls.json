@@ -14,6 +14,13 @@
     "theorem": "link_edits_fit_spec"
   },
   {
+    "name": "charge_discounts_prior_fields",
+    "file": "rust/crates/typed/src/query/staged/admission.rs",
+    "find": "used + more <= cap { Some(used + more)",
+    "replace": "more <= cap { Some(used + more)",
+    "theorem": "link_charge_bytes_spec"
+  },
+  {
     "name": "instant_table_takes_rows",
     "file": "rust/crates/typed/src/query/staged/admission.rs",
     "find": "(!instant || rows == 0) && (instant || series == 0)",

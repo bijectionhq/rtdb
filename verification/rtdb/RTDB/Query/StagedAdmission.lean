@@ -7,6 +7,20 @@ namespace RTDB.Query.StagedAdmission
 
 def editBudget (added removed limit : Nat) : Prop := added + removed ≤ limit
 
+/-- Once a prefix has exceeded the limit, no later field can restore its budget. -/
+def nextBytes (prior : Option Nat) (more cap : Nat) : Option Nat :=
+  prior.bind fun used => if used + more ≤ cap then some (used + more) else none
+
+theorem charge_in_parts (prior : Option Nat) (left right cap : Nat) :
+    nextBytes (nextBytes prior left cap) right cap = nextBytes prior (left + right) cap := by
+  cases prior with
+  | none => rfl
+  | some used =>
+    by_cases fits : used + left ≤ cap
+    · simp [nextBytes, fits, Nat.add_assoc]
+    · have over : ¬used + (left + right) ≤ cap := by omega
+      simp [nextBytes, fits, over]
+
 /-- A prior edit is absent, a retraction (false), or an addition (true). -/
 def mayFollow (prior : Option Bool) (adding : Bool) : Prop :=
   match prior with

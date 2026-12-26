@@ -92809,6 +92809,7 @@
         "rtdb_typed::query::spatial_join::spatial_join_step::page_fits": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed::query::spatial_join::spatial_join_step::rows_skipped": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed::query::staged::admission::accepts_edit": "rust/crates/typed/src/query/staged/admission.rs",
+        "rtdb_typed::query::staged::admission::charge_bytes": "rust/crates/typed/src/query/staged/admission.rs",
         "rtdb_typed::query::staged::admission::edits_fit": "rust/crates/typed/src/query/staged/admission.rs",
         "rtdb_typed::query::staged::admission::empty": "rust/crates/typed/src/query/staged/admission.rs",
         "rtdb_typed::query::staged::admission::sample_fits": "rust/crates/typed/src/query/staged/admission.rs",
@@ -94422,6 +94423,12 @@
           "file": "rust/crates/typed/src/series_axis.rs",
           "find": "    every > 0 && from < to\n}",
           "replace": "    every > 0 && from <= to\n}"
+        },
+        "exact_staged_byte_limit_refused": {
+          "function": "rtdb_typed::query::staged::admission::charge_bytes",
+          "file": "rust/crates/typed/src/query/staged/admission.rs",
+          "find": "used <= cap && more <= cap - used",
+          "replace": "used <= cap && more < cap - used"
         },
         "empty_overlay_ignores_samples": {
           "function": "rtdb_typed::query::staged::admission::empty",

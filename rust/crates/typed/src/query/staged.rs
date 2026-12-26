@@ -32,9 +32,10 @@ impl Staged {
             return Err("A staged overlay has at most 1024 edits".into());
         }
         let mut edits: BTreeMap<Vec<u8>, Option<Arc<Row>>> = BTreeMap::new();
-        let mut bytes = 0usize;
+        let mut bytes = Some(0);
         for (place, id) in retractions {
-            bytes = bytes.saturating_add(place.len()).saturating_add(id.len());
+            bytes = admission::charge_bytes(bytes, place.len(), MAX_STAGED_BYTES);
+            bytes = admission::charge_bytes(bytes, id.len(), MAX_STAGED_BYTES);
             if !admission::valid_address(place.len(), id.len(), MAX_KEY_BYTES)
                 || !admission::accepts_edit(edits.insert(row_key(&place, &id), None).map(|prior| prior.is_some()), false)
             {
@@ -42,14 +43,14 @@ impl Staged {
             }
         }
         for row in additions {
-            bytes = bytes.saturating_add(row.charged_bytes());
+            bytes = admission::charge_bytes(bytes, row.charged_bytes(), MAX_STAGED_BYTES);
             if !admission::valid_address(row.place.len(), row.id.len(), MAX_KEY_BYTES)
                 || !admission::accepts_edit(edits.insert(row.key(), Some(Arc::new(row))).map(|prior| prior.is_some()), true)
             {
                 return Err("A staged addition must name a distinct, valid row key".into());
             }
         }
-        if bytes > MAX_STAGED_BYTES {
+        if bytes.is_none() {
             return Err("A staged overlay exceeds 1 MiB".into());
         }
         Ok(Self { rows: edits, instant_series: Vec::new() })
@@ -59,13 +60,16 @@ impl Staged {
         if !admission::storage_fits(def.instant_series(), self.rows.len(), self.instant_series.len(), MAX_STAGED_EDITS) {
             return Err("Staged edits must match the table storage and edit limit".into());
         }
-        let mut bytes = 0usize;
+        let charge = |prior, more| admission::charge_bytes(prior, more, MAX_STAGED_BYTES);
+        let mut bytes = Some(0);
         for edit in &self.instant_series {
             if !edit.valid() || edit.table != predicate.table || !predicate.admits_place(&edit.place) {
                 return Err("Invalid staged series address or operation".into());
             }
-            bytes = bytes.saturating_add(edit.place.len() + edit.series_id.len() + edit.label.len()
-                + edit.key_payload.len() + edit.table.schema.len() + edit.table.name.len() + 16);
+            bytes = [
+                edit.place.len(), edit.series_id.len(), edit.label.len(), edit.key_payload.len(),
+                edit.table.schema.len(), edit.table.name.len(), 16,
+            ].into_iter().fold(bytes, charge);
             if let crate::instant::Op::Put(sample) = &edit.op {
                 if !admission::sample_fits(
                     def.expires, sample.accepted_micros.is_some(),
@@ -73,10 +77,10 @@ impl Staged {
                 ) {
                     return Err("Staged expiry requires a lifetime".into());
                 }
-                bytes = bytes.saturating_add(sample.label.len() + sample.value.len()
-                    + sample.units.iter().map(Vec::len).sum::<usize>());
+                bytes = [sample.label.len(), sample.value.len()].into_iter()
+                    .chain(sample.units.iter().map(Vec::len)).fold(bytes, charge);
             }
-            if bytes > MAX_STAGED_BYTES { return Err("A staged overlay exceeds 1 MiB".into()); }
+            if bytes.is_none() { return Err("A staged overlay exceeds 1 MiB".into()); }
         }
         for (key, replacement) in &self.rows {
             let (place, id) = split_key(key).ok_or("Malformed staged key")?;
@@ -139,6 +143,12 @@ fn series_staging_checks_table_and_place_before_selection() {
         table, place: vec![1], series_id: vec![2], key_payload: vec![], label: vec![1], op: Op::Point(0),
     });
     assert!(staged.check(&predicate, &def).is_ok());
+    let fixed = 16 + 3 + predicate.table.schema.len() + predicate.table.name.len();
+    staged.instant_series[0].key_payload.resize(MAX_STAGED_BYTES - fixed, 0);
+    assert!(staged.check(&predicate, &def).is_ok());
+    staged.instant_series[0].key_payload.push(0);
+    assert_eq!(staged.check(&predicate, &def).unwrap_err(), "A staged overlay exceeds 1 MiB");
+    staged.instant_series[0].key_payload.clear();
     staged.instant_series[0].place = vec![3];
     assert!(staged.check(&predicate, &def).is_err());
     staged.instant_series[0].place = vec![1];
