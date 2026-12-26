@@ -43176,6 +43176,12 @@
           "find": "parsed.checked_add(n)",
           "replace": "parsed.checked_add(0)"
         },
+        "diagnostic_message_loses_its_reservation": {
+          "function": "rtdb_format::diagnostic::charges::header",
+          "file": "rust/crates/format/src/diagnostic/charges.rs",
+          "find": "let message = match capacity { None => 0, Some(bytes) => bytes };",
+          "replace": "let message = match capacity { None => 0usize, Some(_) => 0usize };"
+        },
         "diagnostic_header_omits_fields": {
           "function": "rtdb_format::diagnostic::charges::header",
           "file": "rust/crates/format/src/diagnostic/charges.rs",

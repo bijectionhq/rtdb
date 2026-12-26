@@ -24,13 +24,15 @@
     "proof::join_step::emits_met": "rust/crates/typed/src/temporal_join/join_step.rs",
     "proof::join_step::right_offset": "rust/crates/typed/src/temporal_join/join_step.rs",
     "proof::join_step::next_offset": "rust/crates/typed/src/temporal_join/join_step.rs",
-    "proof::parts_step::plain_bytes": "rust/crates/format/src/diagnostic/parts_step.rs",
-    "proof::parts_step::text_bytes": "rust/crates/format/src/diagnostic/parts_step.rs",
-    "proof::parts_step::slot_bytes": "rust/crates/format/src/diagnostic/parts_step.rs",
-    "proof::parts_step::own_bytes": "rust/crates/format/src/diagnostic/parts_step.rs",
-    "proof::parts_step::message_bytes": "rust/crates/format/src/diagnostic/parts_step.rs",
-    "proof::parts_step::with_part": "rust/crates/format/src/diagnostic/parts_step.rs",
-    "proof::parts_step::base_bytes": "rust/crates/format/src/diagnostic/parts_step.rs",
+    "proof::charges::header": "rust/crates/format/src/diagnostic/charges.rs",
+    "proof::charges::node": "rust/crates/format/src/diagnostic/charges.rs",
+    "proof::charges::with_child": "rust/crates/format/src/diagnostic/charges.rs",
+    "proof::charges::with_key": "rust/crates/format/src/diagnostic/charges.rs",
+    "proof::charges::reading": "rust/crates/format/src/diagnostic/charges.rs",
+    "proof::charges::writing": "rust/crates/format/src/diagnostic/charges.rs",
+    "proof::charges::retained": "rust/crates/format/src/diagnostic/charges.rs",
+    "proof::laws::reserved_message_capacity_reaches_the_owner": "verification/verus/w25_c06_steps/laws.rs",
+    "proof::laws::array_slots_are_counted_before_their_children": "verification/verus/w25_c06_steps/laws.rs",
     "proof::admission_step::is_unrecorded": "rust/crates/session/src/scoped_writer/admission_step.rs",
     "proof::admission_step::admitted": "rust/crates/session/src/scoped_writer/admission_step.rs",
     "proof::drain_step::is_own": "rust/crates/cell-records/src/fences/rebuild/drain_step.rs",
@@ -51,6 +53,31 @@
     "proof::laws::a_recorded_permit_only_admits": "verification/verus/w25_c06_steps/laws.rs"
   },
   "controls": {
+    "a_reserved_entry_drops_its_key": {
+      "defect": "The context map omits an allocated key.",
+      "mutate": [{"file": "verification/verus/w25_c06_steps/laws.rs", "find": "charges::with_key(held, key)", "replace": "charges::with_key(held, 0)"}],
+      "expect": [{"file": "verification/verus/w25_c06_steps/laws.rs", "function": "a_reserved_part_is_never_free", "category": "assertion failed"}]
+    },
+    "an_absent_message_uses_a_slot": {
+      "defect": "Missing message storage consumes an extra byte.",
+      "mutate": [{"file": "verification/verus/w25_c06_steps/laws.rs", "find": "charges::header(None, diagnostics)", "replace": "charges::header(Some(1), diagnostics)"}],
+      "expect": [{"file": "verification/verus/w25_c06_steps/laws.rs", "function": "an_empty_message_is_charged_like_none", "category": "assertion failed"}]
+    },
+    "message_capacity_does_not_reach_the_owner": {
+      "defect": "An allocated message is forgotten in the retained charge.",
+      "mutate": [{"file": "verification/verus/w25_c06_steps/laws.rs", "find": "charges::header(Some(capacity), diagnostics)", "replace": "charges::header(Some(0), diagnostics)"}],
+      "expect": [{"file": "verification/verus/w25_c06_steps/laws.rs", "function": "reserved_message_capacity_reaches_the_owner", "category": "assertion failed"}]
+    },
+    "empty_array_slots_are_ignored": {
+      "defect": "Reserved element slots do not reach the array total.",
+      "mutate": [{"file": "verification/verus/w25_c06_steps/laws.rs", "find": "charges::node(charges::Storage::Array { capacity, slot })", "replace": "charges::node(charges::Storage::Array { capacity: 0, slot })"}],
+      "expect": [{"file": "verification/verus/w25_c06_steps/laws.rs", "function": "array_slots_are_counted_before_their_children", "category": "assertion failed"}]
+    },
+    "header_forgets_the_message": {
+      "defect": "A reserved but empty message becomes free.",
+      "mutate": [{"file": "rust/crates/format/src/diagnostic/charges.rs", "find": "let message = match capacity { None => 0, Some(bytes) => bytes };", "replace": "let message = match capacity { None => 0usize, Some(_) => 0usize };"}],
+      "expect": [{"file": "rust/crates/format/src/diagnostic/charges.rs", "function": "header", "category": "postcondition not satisfied"}]
+    },
     "w25_c06_join_is_over": {
       "defect": "Ends a version only behind its end.",
       "mutate": [

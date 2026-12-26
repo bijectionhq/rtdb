@@ -43,8 +43,11 @@ pub(super) fn writing(parsed: usize) -> Option<usize> {
 }
 
 /// The fields that belong to the anomaly before counting its context.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures exact(out, message + diagnostics + 256)))]
-pub(super) fn header(message: usize, diagnostics: usize) -> Option<usize> {
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    exact(out, match capacity { None => diagnostics + 256, Some(bytes) => bytes + diagnostics + 256 }),
+))]
+pub(super) fn header(capacity: Option<usize>, diagnostics: usize) -> Option<usize> {
+    let message = match capacity { None => 0, Some(bytes) => bytes };
     match message.checked_add(diagnostics) {
         Some(fields) => fields.checked_add(256),
         None => None,
@@ -110,9 +113,12 @@ fn owner_and_scratch_charges_include_the_last_byte() {
 #[test]
 fn the_header_and_each_child_need_their_whole_allocation() {
     let m = usize::MAX;
-    assert_eq!(header(m - 300, 44), Some(m));
-    assert_eq!(header(m - 300, 45), None);
-    assert_eq!(header(m, 1), None);
+    assert_eq!(header(None, m - 256), Some(m));
+    assert_eq!(header(Some(0), m - 256), Some(m));
+    assert_eq!(header(Some(1), m - 256), None);
+    assert_eq!(header(Some(m - 300), 44), Some(m));
+    assert_eq!(header(Some(m - 300), 45), None);
+    assert_eq!(header(Some(m), 1), None);
     assert_eq!(node(Storage::String(m - 128)), Some(m));
     assert_eq!(node(Storage::String(m - 127)), None);
     assert_eq!(node(Storage::Array { capacity: m / 2, slot: 2 }), Some(m - 1));

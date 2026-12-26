@@ -68,7 +68,7 @@ fn anomaly_bytes(error: &Anomaly) -> Result<usize> {
             Value::Null | Value::Bool(_) | Value::Number(_) => node(Storage::Scalar).ok_or_else(allocation_overflow),
         }
     }
-    let base = charges::header(error.message.as_ref().map_or(0, String::capacity), error.diagnostics.retained_bytes())
+    let base = charges::header(error.message.as_ref().map(String::capacity), error.diagnostics.retained_bytes())
         .ok_or_else(allocation_overflow)?;
     error.context.iter().try_fold(base, |bytes, (key, value)| {
         let keyed = charges::with_key(bytes, key.capacity()).ok_or_else(allocation_overflow)?;

@@ -13,6 +13,8 @@ mod admission_step;
 mod drain_step;
 #[path = "../../../rust/crates/typed/src/temporal_join/join_step.rs"]
 mod join_step;
+#[path = "../../../rust/crates/format/src/diagnostic/charges.rs"]
+mod charges;
 #[path = "../../../rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs"]
 mod review_step;
 
