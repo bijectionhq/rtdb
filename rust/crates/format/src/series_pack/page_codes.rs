@@ -43,6 +43,29 @@ pub open spec fn coded(rows: Seq<i64>, delta: i64, codes: Seq<u64>) -> bool {
         gap(rows, k + 2) == wrapped(gap(rows, k + 1) + varint::decoded_signed(#[trigger] codes[k]))
 }
 
+proof fn one_row_follows(before: i64, a: i64, b: i64)
+    requires wrapped(a - before) == wrapped(b - before),
+    ensures a == b,
+{}
+
+/// Two pages with the same first row, step and codes have the same rows.
+pub(crate) proof fn a_page_has_one_reading(a: Seq<i64>, b: Seq<i64>, delta: i64, codes: Seq<u64>, at: int)
+    requires a.len() == b.len(), 0 <= at < a.len(), a[0] == b[0], coded(a, delta, codes), coded(b, delta, codes),
+    ensures a[at] == b[at], at >= 1 ==> gap(a, at) == gap(b, at),
+    decreases at,
+{
+    if at >= 1 {
+        a_page_has_one_reading(a, b, delta, codes, at - 1);
+        if at >= 2 {
+            let k = at - 2;
+            assert(gap(a, k + 2) == wrapped(gap(a, k + 1) + varint::decoded_signed(codes[k])));
+            assert(gap(b, k + 2) == wrapped(gap(b, k + 1) + varint::decoded_signed(codes[k])));
+            assert(gap(a, k + 2) == gap(b, k + 2));
+        }
+        one_row_follows(a[at - 1], a[at], b[at]);
+    }
+}
+
 /// The rows of `listed` ascend, and each is one of the first `count`.
 pub open spec fn listable(listed: Seq<(usize, u64)>, count: int) -> bool {
     &&& forall|i: int, j: int| 0 <= i < j < listed.len() ==> (#[trigger] listed[i]).0 < (#[trigger] listed[j]).0

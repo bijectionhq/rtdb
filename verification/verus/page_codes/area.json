@@ -16,7 +16,7 @@
     "proof::page_codes::rows_of": "rust/crates/format/src/series_pack/page_codes.rs",
     "proof::page_codes::above": "rust/crates/format/src/series_pack/page_codes.rs",
     "proof::page_codes::raised": "rust/crates/format/src/series_pack/page_codes.rs",
-    "proof::laws::a_page_has_one_reading": "verification/verus/page_codes/laws.rs",
+    "proof::page_codes::a_page_has_one_reading": "rust/crates/format/src/series_pack/page_codes.rs",
     "proof::laws::a_page_reads_back": "verification/verus/page_codes/laws.rs",
     "proof::laws::a_frame_reads_back": "verification/verus/page_codes/laws.rs",
     "proof::page_codes::exceptions_of": "rust/crates/format/src/series_pack/page_codes.rs",

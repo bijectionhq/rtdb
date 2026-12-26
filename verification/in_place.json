@@ -40270,6 +40270,7 @@
         "rtdb_format::series_pack::float_frame::same_entries": "rust/crates/format/src/series_pack/float_frame.rs",
         "rtdb_format::series_pack::float_frame::write_decimal": "rust/crates/format/src/series_pack/float_frame.rs",
         "rtdb_format::series_pack::float_frame::write_page": "rust/crates/format/src/series_pack/float_frame.rs",
+        "rtdb_format::series_pack::page_codes::a_page_has_one_reading": "rust/crates/format/src/series_pack/page_codes.rs",
         "rtdb_format::series_pack::page_codes::above": "rust/crates/format/src/series_pack/page_codes.rs",
         "rtdb_format::series_pack::page_codes::apart_of": "rust/crates/format/src/series_pack/page_codes.rs",
         "rtdb_format::series_pack::page_codes::code_rows": "rust/crates/format/src/series_pack/page_codes.rs",

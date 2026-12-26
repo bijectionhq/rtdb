@@ -1,6 +1,6 @@
 // What a stored series page relies on.
 
-use crate::{word_bits::narrow, page_codes::{above, apart_of, code_rows, coded, exceptions_of, gap, lists, names, raised, rows_of, width_of, wrapped}};
+use crate::{word_bits::narrow, page_codes::{a_page_has_one_reading, above, apart_of, code_rows, exceptions_of, lists, names, raised, rows_of, width_of}};
 use crate::{code_frame::{all_narrow, one_form_of_codes, one_reading_of_codes, pack, packs, unpack}, field};
 use crate::float_frame::{
     one_form, one_reading, page_parts, proper, proper_page, read_decimal, read_page, stored_page, stores, tag_of,
@@ -13,29 +13,6 @@ use crate::stream::{
 use vstd::prelude::*;
 
 verus! {
-
-proof fn one_row_follows(before: i64, a: i64, b: i64)
-    requires wrapped(a - before) == wrapped(b - before),
-    ensures a == b,
-{}
-
-/// Two pages with the same first row, step and codes have the same rows.
-proof fn a_page_has_one_reading(a: Seq<i64>, b: Seq<i64>, delta: i64, codes: Seq<u64>, at: int)
-    requires a.len() == b.len(), 0 <= at < a.len(), a[0] == b[0], coded(a, delta, codes), coded(b, delta, codes),
-    ensures a[at] == b[at], at >= 1 ==> gap(a, at) == gap(b, at),
-    decreases at,
-{
-    if at >= 1 {
-        a_page_has_one_reading(a, b, delta, codes, at - 1);
-        if at >= 2 {
-            let k = at - 2;
-            assert(gap(a, k + 2) == wrapped(gap(a, k + 1) + crate::varint::decoded_signed(codes[k])));
-            assert(gap(b, k + 2) == wrapped(gap(b, k + 1) + crate::varint::decoded_signed(codes[k])));
-            assert(gap(a, k + 2) == gap(b, k + 2));
-        }
-        one_row_follows(a[at - 1], a[at], b[at]);
-    }
-}
 
 fn a_page_reads_back(rows: &[i64])
     requires 1 <= rows@.len() <= 128,
