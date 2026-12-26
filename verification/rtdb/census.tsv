@@ -163,7 +163,7 @@ rust/crates/adapter-server/src/cell/heads/route/page_step.rs	rust/crates/adapter
 rust/crates/adapter-server/src/cell/heads/route/pool_envelope.rs	rust/crates/adapter-server	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	rust/crates/adapter-server	kernel+test	48	0	0	1	0	6	2	31	7	1	0	0	-
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/head_reads.rs	rust/crates/adapter-server	kernel	3	0	0	0	0	0	0	3	0	0	0	0	-
-rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	rust/crates/adapter-server	kernel+test	19	0	0	0	0	4	6	5	4	0	0	0	-
+rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	rust/crates/adapter-server	kernel+test	20	0	0	0	0	1	6	8	5	0	0	0	-
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs	rust/crates/adapter-server	kernel	11	8	3	0	0	0	0	0	0	0	11	0	w22_c11_steps
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs	rust/crates/adapter-server	kernel+test	22	13	3	0	0	0	0	0	3	3	16	0	w13_c10_steps
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs	rust/crates/adapter-server	kernel+test	47	0	0	2	0	0	2	37	6	0	0	0	-

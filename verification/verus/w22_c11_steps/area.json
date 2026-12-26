@@ -81,6 +81,7 @@
     "proof::laws::erasing_the_last_version_ends_every_slot": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::an_explicit_erase_reads_before_cancelling_the_last_version": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::a_surviving_version_preserves_the_clock_decision": "verification/verus/w22_c11_steps/laws.rs",
+    "proof::laws::resumed_sweep": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::a_wider_spread_cannot_advance_a_sweep": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::a_retained_sample_prevents_resampling": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::a_file_lookup_populates_only_its_own_cache_entry": "verification/verus/w22_c11_steps/laws.rs",

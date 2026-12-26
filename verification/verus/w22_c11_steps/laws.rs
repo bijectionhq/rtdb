@@ -79,6 +79,15 @@ proof fn a_surviving_version_preserves_the_clock_decision(erased: usize, elapsed
 {
 }
 
+/// No cursor supplied by the request can start with an unchecked read.
+/// A checked absence can only be reported to a subscriber that asked for that id.
+fn resumed_sweep(ended: Option<bool>, absent: bool, requested: bool) {
+    let follows = pool_feed_step::can_advance(ended);
+    let checks = pool_feed_step::needs_proof(Some(false));
+    let missing = pool_feed_step::report_missing(absent, requested);
+    assert((follows && checks && missing) <==> (ended != Some(true) && absent && requested));
+}
+
 proof fn a_wider_spread_cannot_advance_a_sweep(now: i64, narrow: i64, wide: i64)
     requires narrow <= wide,
     ensures pool_feed_step::before(pool_feed_step::bounded(now - wide))

@@ -2919,6 +2919,26 @@ class ControlPlaneShellTests(ShellCase):
             "if retry_head(applied) {", ("if true {",),
         )
 
+    def test_pool_feed_sweep_rechecks_unproved_cursors_and_routes_refusals(self):
+        self.check_rejected_replacements(
+            "pool-feed", "a sweep separates unheld requests from resumed cursors lacking proof",
+            ".map(|held| held.admitted)", (".map(|_| true)",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed", "a resumed head checks coverage before a missing report can name the requested database",
+            "let head = if unproved.contains(&database) {", ("let head = if false {",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed", "a resumed head checks coverage before a missing report can name the requested database",
+            "matches!(change, Ok(None)), self.by_id.contains(&database)",
+            ("change.is_err(), self.by_id.contains(&database)", "matches!(change, Ok(None)), true"),
+        )
+        self.check_rejected_replacements(
+            "pool-feed", "subscription endings route every keeper fault and only cancellation suppresses the refusal",
+            "FeedEnd::Corrupted | FeedEnd::MalformedFrame { .. } => FeedFault::Corrupted,",
+            ("FeedEnd::Corrupted | FeedEnd::MalformedFrame { .. } => return None,",),
+        )
+
     def test_pool_feed_close_reports_unavailable(self):
         self.check_rejected_replacements(
             "pool-feed",

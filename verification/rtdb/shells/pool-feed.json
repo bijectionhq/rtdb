@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs"
+      ],
+      "require": {
+        "a sweep separates unheld requests from resumed cursors lacking proof": "let followed: BTreeSet<_> = state\\.cursors\\.values\\(\\)\\s*\\.filter_map\\(followed_database\\)\\s*\\.collect\\(\\);\\s*let pages = state\\.pages;\\s*state\\.sweeps\\.begin\\(sweep_start\\(watch, &self\\.verifier\\), pages, followed\\.len\\(\\)\\);\\s*let unheld = self\\.by_id\\.iter\\(\\)\\.copied\\(\\)\\s*\\.filter\\(\\|database\\| !state\\.cursors\\.contains_key\\(database\\.as_bytes\\(\\)\\.as_slice\\(\\)\\)\\)\\.collect\\(\\);\\s*let unproved = followed\\.iter\\(\\)\\.copied\\(\\)\\s*\\.filter\\(\\|database\\| pool_feed_step::needs_proof\\(\\s*state\\.cursors\\.get\\(database\\.as_bytes\\(\\)\\.as_slice\\(\\)\\)\\.map\\(\\|held\\| held\\.admitted\\),\\s*\\)\\)\\.collect\\(\\);\\s*Round \\{ followed, unproved, unheld \\}",
+        "a resumed head checks coverage before a missing report can name the requested database": "(?s)let head = if unproved\\.contains\\(&database\\) \\{\\s*sweep\\.read_covered\\(watch, database\\)\\.await\\s*\\} else \\{\\s*sweep\\.node\\.access\\.read_feed_head\\(&watch\\.pool, database\\)\\.await\\s*\\};\\s*\\(database, head\\).*?while let Some\\(\\(database, change\\)\\) = heads\\.next\\(\\)\\.await \\{\\s*if pool_feed_step::report_missing\\(matches!\\(change, Ok\\(None\\)\\), self\\.by_id\\.contains\\(&database\\)\\) \\{\\s*not_covered\\.insert\\(database\\);\\s*\\}",
+        "subscription endings route every keeper fault and only cancellation suppresses the refusal": "let fault = match end \\{\\s*FeedEnd::NotInScope \\| FeedEnd::StorageDenied \\{ \\.\\. \\} => FeedFault::NotInScope,\\s*FeedEnd::MalformedRequest => FeedFault::Malformed,\\s*FeedEnd::Unavailable \\{ \\.\\. \\} => FeedFault::Keeper,\\s*FeedEnd::Corrupted \\| FeedEnd::MalformedFrame \\{ \\.\\. \\} => FeedFault::Corrupted,\\s*FeedEnd::Cancelled => return None,\\s*\\};\\s*Some\\(super::feed_reason\\(fault\\)\\.unwrap_or\\(Reason::Unavailable\\(Empty \\{\\}\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/cell/heads/route/pool_watch/head_reads.rs"
       ],
       "require": {

@@ -1176,8 +1176,11 @@ rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	wire_horizons	shel
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/head_reads.rs	apply_head	shell	reads the held hot segment when predecessor selects it and reapplies the new head only on retry_head
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/head_reads.rs	held_point	shell	projects optional protobuf cursor fields into held_version and head_progress and packs the resulting feed point
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/head_reads.rs	settle_head	shell	combines the HeadReads overdue and progress verdicts with observe_head and forwards non-transient application refusals
+rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	begin	shell	takes one locked snapshot of pages and cursors, selecting live databases with followed_database and unproved cursors with needs_proof
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	deliver_head	shell	reserves memory and delivers changes at the held position
+rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	feed_end_refusal	shell	maps each keeper ending to its directory feed fault and forwards feed_reason with Unavailable for an exhausted keeper
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	followed_database	shell	decodes ids of cursors that can still advance
+rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	read_covered	shell	reads the pool head only after covered_birth returns a key inside the requested feed intervals
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	refuse_head	shell	sends the terminal refusal and ends the sweep
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	sweep_start	shell	samples the watch clock and verifier spread
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	until_refused	shell	Forwards the received item and cancellation guard to pool_feed_step::receive.

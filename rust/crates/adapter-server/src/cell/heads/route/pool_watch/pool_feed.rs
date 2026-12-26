@@ -483,6 +483,15 @@ fn feed_end_refusal(end: FeedEnd) -> Option<Reason> {
 
 #[cfg(test)]
 #[test]
+fn keeper_outages_and_invalid_frames_are_distinct_from_cancellation() {
+    assert_eq!(feed_end_refusal(FeedEnd::Cancelled), None);
+    assert_eq!(feed_end_refusal(FeedEnd::Unavailable { position: None }), Some(Reason::Unavailable(Empty {})));
+    assert_eq!(feed_end_refusal(FeedEnd::Corrupted), Some(Reason::IncompleteHistory(Empty {})));
+    assert_eq!(feed_end_refusal(FeedEnd::MalformedFrame { detail: String::new() }), Some(Reason::IncompleteHistory(Empty {})));
+}
+
+#[cfg(test)]
+#[test]
 fn a_malformed_keeper_request_ends_the_pool_watch_with_an_internal_refusal() {
     assert_eq!(feed_end_refusal(FeedEnd::MalformedRequest), Some(Reason::Internal(Empty {})));
 }
