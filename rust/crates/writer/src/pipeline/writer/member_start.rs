@@ -15,7 +15,7 @@ use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_row_deadlines::RowDeadlineIndex;
 use rtdb_typed::{
     changes::lanes::MemberProgress,
-    submit::reaction::{AdmittedInterest, MemberStart, MemberWake, ReactionAddress},
+    submit::reaction::{AdmittedInterest, EnrollmentFiring, MemberStart, MemberWake, ReactionAddress},
 };
 use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, hash::Digest};
 use uuid::Uuid;
@@ -77,7 +77,9 @@ impl WriterCore {
         let row = wake.address.row();
         let (place, id) = ReactionAddress::parts(&row.row_key).ok_or_else(unbound)?;
         if ReactionAddress::is_of_enrollment(&row.row_key) {
-            let lost = index.gated_loss(roots, id, principal, wake.event).await?;
+            let firing = EnrollmentFiring::new(row.table.clone(), id, wake.event).ok_or_else(unbound)?;
+            if firing.address() != &wake.address { return Err(unbound()); }
+            let lost = index.enrollment_loss(roots, &firing, principal).await?;
             return Err(lost.named_in(Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(),
                 "The wake tells its enrollment of a loss, and no change is to be read for it")));
         }

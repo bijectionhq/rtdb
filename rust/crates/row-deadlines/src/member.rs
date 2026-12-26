@@ -7,7 +7,7 @@ use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::value_envelope::{decode_value, encode_value};
 use rtdb_typed::{
     changes::{KeySelector, LostHistory, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneProgress, LanePublication, MemberProgress}},
-    submit::reaction::{AdmittedInterest, ReactionAddress},
+    submit::reaction::{AdmittedInterest, EnrollmentFiring, ReactionAddress},
 };
 use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, hash::Digest, id::Iid};
 use uuid::Uuid;
@@ -69,16 +69,23 @@ impl RowDeadlineIndex<'_> {
         Ok((address, entry, progress))
     }
 
+    /// The same authenticated loss read used by the embedded engine. A lookup
+    /// includes the table, whereas an ordered edit names its enrollment by id.
+    pub async fn enrollment_loss(&self, roots: RowDeadlineRoots, firing: &EnrollmentFiring, principal: Digest) -> Result<LostHistory> {
+        let entry = self.reaction_enrollment(roots, firing.interest()).await?;
+        firing.admit(entry.as_ref(), principal)?;
+        let slots = self.slots(roots, firing.address().row()).await?;
+        firing.pending_loss(Some(&slots))
+    }
+
     /// The loss that the pending `event` of a whole enrollment tells its host, for its enroller, keyed or not.
     pub async fn gated_loss(&self, roots: RowDeadlineRoots, interest: Uuid, principal: Digest, event: Uuid) -> Result<LostHistory> {
         let entry = self.reaction_enrollment(roots, interest).await?.ok_or_else(|| stale("The reaction enrollment is absent"))?;
         entry.require_principal(principal)?;
-        let address = ReactionAddress::of_enrollment(entry.interest.table.table_ref(), interest)
+        let firing = EnrollmentFiring::new(entry.interest.table.table_ref(), interest, event)
             .ok_or_else(|| invalid("The cursor names an invalid custody address"))?;
-        let slots = self.slots(roots, address.row()).await?;
-        LostHistory::owed_by_enrollment(&slots)
-            .filter(|_| slots.get(REACTION_PURPOSE).is_some_and(|slot| slot.is_pending_event(event)))
-            .ok_or_else(|| stale("The pending reaction wake could not be consumed: StaleEvent"))
+        let slots = self.slots(roots, firing.address().row()).await?;
+        firing.pending_loss(Some(&slots)).map_err(|_| stale("The pending reaction wake could not be consumed: StaleEvent"))
     }
 
     /// The stored member progress of a non-keyed reaction place, absent before its first consume or fresh slot.

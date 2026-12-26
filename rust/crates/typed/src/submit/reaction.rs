@@ -417,6 +417,47 @@ pub struct ReactionLaneLookup<C> {
     pub lane: Lane<C>,
 }
 
+/// A whole enrollment's exact firing, whether its individual members are keyed or not.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EnrollmentFiring {
+    address: ReactionAddress,
+    interest: Uuid,
+    event: Uuid,
+}
+
+impl EnrollmentFiring {
+    pub fn new(table: TableRef, interest: Uuid, event: Uuid) -> Option<Self> {
+        if event.is_nil() { return None; }
+        Some(Self { address: ReactionAddress::of_enrollment(table, interest)?, interest, event })
+    }
+
+    pub fn address(&self) -> &ReactionAddress { &self.address }
+
+    pub fn interest(&self) -> Uuid { self.interest }
+
+    pub fn event(&self) -> Uuid { self.event }
+
+    /// The caller reads the enrollment and the deadline slot from one committed root.
+    pub fn admit(&self, entry: Option<&AdmittedInterest>, principal: Digest) -> Result<()> {
+        let entry = entry.ok_or_else(firing_not_pending)?;
+        entry.require_principal(principal)?;
+        if entry.interest.id != self.interest || entry.interest.table.table_ref() != self.address.row().table {
+            return Err(firing_not_pending());
+        }
+        Ok(())
+    }
+
+    /// A loss can grow without replacing its pending event. An armed, consumed
+    /// or superseded event grants no view of another firing's debt.
+    pub fn pending_loss(&self, slots: Option<&Slots>) -> Result<LostHistory> {
+        let slots = slots.ok_or_else(firing_not_pending)?;
+        if !slots.get(REACTION_PURPOSE).is_some_and(|slot| slot.is_pending_event(self.event)) {
+            return Err(firing_not_pending());
+        }
+        LostHistory::owed_by_enrollment(slots).ok_or_else(firing_not_pending)
+    }
+}
+
 /// A pending wake of an unkeyed reaction, with the cursor that its host keeps.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MemberWake {
@@ -543,7 +584,7 @@ impl ReactionFiring {
 
 fn firing_not_pending() -> Anomaly {
     Anomaly::from_code(Kind::Conflict(ConflictKind::ReactionFiringNotPending).code(),
-        "The exact keyed reaction firing is no longer pending")
+        "The exact reaction firing is no longer pending")
 }
 
 /// What a withdrawal does with the work its enrollment still owes: a wake that is armed or fired and not yet consumed.
@@ -790,14 +831,21 @@ mod gated_tests {
             };
             let mut slots = Slots::default();
             let first = told(&mut slots, 9).expect("the loss arms one wake").event_id;
+            let firing = EnrollmentFiring::new(table.table_ref(), id, first).unwrap();
+            assert!(firing.pending_loss(Some(&slots)).is_err(), "still armed");
             slots.fire(REACTION_PURPOSE, first, 1).unwrap();
+            assert_eq!(firing.pending_loss(Some(&slots)).unwrap().through, Version(9));
             assert_eq!(told(&mut slots, 20), None, "a later loss joins the one that is owed");
+            assert_eq!(firing.pending_loss(Some(&slots)).unwrap().through, Version(20));
+            let stale = EnrollmentFiring::new(table.table_ref(), id, Uuid::from_u128(77)).unwrap();
+            assert!(stale.pending_loss(Some(&slots)).is_err());
             for through in [9, 21] {
                 let refused = settle(&mut slots, first, through).unwrap_err();
                 assert_eq!(LostHistory::of_anomaly(&refused), Some(LostHistory { through: Version(20), reason: LossReason::Erased }));
             }
             assert_eq!(settle(&mut slots, first, 20).unwrap(), None);
             assert!(slots.is_empty(), "the enrollment owes nothing more");
+            assert!(firing.pending_loss(Some(&slots)).is_err());
             assert!(settle(&mut slots, first, 20).is_err(), "a loss is settled once");
         }
     }

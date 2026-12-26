@@ -13058,7 +13058,7 @@ fn a_restore_below_an_erase_wakes_the_reaction_of_a_place_that_lost_a_sample() {
 fn a_restore_below_an_erase_tells_the_enrollment_of_a_place_that_lost_every_sample() {
     use rtdb_history::row_deadline::{FiredRow, RowRange};
     use rtdb_typed::instant::{Edit, Op, Sample};
-    use rtdb_typed::{changes::{LossReason, LostHistory}, submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation}};
+    use rtdb_typed::{changes::{LossReason, LostHistory}, submit::reaction::{EnrollmentFiring, ReactionAddress, ReactionInterest, ReactionMutation}};
 
     let id = uuid::Uuid::from_u128(73);
     let mut db = series_hold_database();
@@ -13093,10 +13093,19 @@ fn a_restore_below_an_erase_tells_the_enrollment_of_a_place_that_lost_every_samp
     assert_eq!(wakes.len(), 1, "one wake for the enrollment, whatever it lost");
     assert!(ReactionAddress::is_of_enrollment(&wakes[0].row.row_key));
     let event = wakes[0].slot.armed.event_id;
+    let firing = EnrollmentFiring::new(source.clone(), id, event).unwrap();
+    let loss = |db: &MemoryDatabase| db.enrollment_loss(&firing, [4; 32], &ReaderScope::Unrestricted);
+    assert_eq!(loss(&db).unwrap(), owed);
+    assert!(db.cut().basis.position() > owed.0, "firing moved the head beyond the loss");
+    assert!(db.enrollment_loss(&firing, [5; 32], &ReaderScope::Unrestricted).is_err());
+    assert!(db.enrollment_loss(&firing, [4; 32], &ReaderScope::PublicOnly).is_err());
+    let wrong = EnrollmentFiring::new(rtdb_value::id::TableRef::new("app", "other"), id, event).unwrap();
+    assert!(db.enrollment_loss(&wrong, [4; 32], &ReaderScope::Unrestricted).is_err());
     assert!(!matches!(submit(&mut db, 6, event, Version(owed.0 - 1)), Ok(Evidence::Applied { .. })), "another version settles nothing");
     assert_eq!(fired(&db).len(), 1);
     assert!(matches!(submit(&mut db, 7, event, owed), Ok(Evidence::Applied { .. })));
     assert!(fired(&db).is_empty());
+    assert!(loss(&db).is_err(), "consumed event");
 }
 
 #[test]

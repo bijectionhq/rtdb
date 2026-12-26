@@ -20,7 +20,7 @@ use uuid::Uuid;
 use rtdb_typed::{
     changes::{ChangeAction, ChangeCursor, KeySelector, KeyedSelection, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneOrigin, LaneProgress, LanePublication, LaneWork, Layout, observed_through}},
     model::TableName,
-    submit::{Mutation, Write, reaction::{AdmittedInterest, EnrollmentEdit, LayoutRead, LayoutToken, LayoutWitness, ReactionAddress, ReactionDebt, ReactionDebtAddress, ReactionDebtChange, ReactionDebtCounts, ReactionDebtSelection, ReactionDecision, ReactionFiring, ReactionLaneLookup, ReactionMutation, ReactionRegistry}},
+    submit::{Mutation, Write, reaction::{AdmittedInterest, EnrollmentEdit, EnrollmentFiring, LayoutRead, LayoutToken, LayoutWitness, ReactionAddress, ReactionDebt, ReactionDebtAddress, ReactionDebtChange, ReactionDebtCounts, ReactionDebtSelection, ReactionDecision, ReactionFiring, ReactionLaneLookup, ReactionMutation, ReactionRegistry}},
 };
 
 use super::{ErasedAddresses, KeyedHistory, MemoryDatabase, Result, State, StoredChange, Taken, deadlines_step, sort_feed};
@@ -173,6 +173,17 @@ impl MemoryDatabase {
         if lane.range() != selection.range() { return Err(stale_lane()); }
         self.retained(lane.retained_after().version().0)?;
         Ok(lane)
+    }
+
+    /// The exact merged loss owed by this pending enrollment firing in one live snapshot.
+    pub fn enrollment_loss(
+        &self, firing: &EnrollmentFiring, principal: Digest, scope: &rtdb_value::labels::ReaderScope,
+    ) -> Result<Version> {
+        self.require_live()?;
+        rtdb_typed::submit::reaction::require_read_scope(Some(scope))?;
+        let entry = self.state.reactions.enrollment(firing.interest());
+        firing.admit(entry, principal)?;
+        Ok(firing.pending_loss(self.state.deadlines.get(firing.address().row()))?.through)
     }
 
     /// Reads the current lane of a pending firing from this database's current snapshot.

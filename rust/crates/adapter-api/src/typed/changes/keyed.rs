@@ -4,7 +4,7 @@ use rtdb_typed::{
     changes::{KeySelector, LossReason, LostHistory, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneCount, LaneGuard}},
     interest::{ChangeProjection, Selection},
     model::{MAX_KEY_BYTES, declared_identifier},
-    submit::reaction::{MemberStart, MemberWake, ReactionAddress, ReactionFiring, ReactionLaneLookup, ReactionLaneMutation, reaction_id},
+    submit::reaction::{EnrollmentFiring, MemberStart, MemberWake, ReactionAddress, ReactionFiring, ReactionLaneLookup, ReactionLaneMutation, reaction_id},
 };
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_value::{coord::Version};
@@ -34,6 +34,31 @@ pub fn reaction_firing(wire: &proto::LookupReactionLaneRequest) -> Result<Reacti
     }
     let event = reaction_id(&wire.event_id).ok_or_else(invalid_firing)?;
     ReactionFiring::new(table.table_ref(), &address.row_key, event).ok_or_else(invalid_firing)
+}
+
+/// A whole enrollment uses the member lookup with an empty host cursor.
+/// Its only positive answer is the authenticated loss named by the writer.
+pub fn enrollment_loss_request(database_id: bytes::Bytes, firing: &EnrollmentFiring) -> proto::LookupReactionLaneRequest {
+    let row = firing.address().row();
+    proto::LookupReactionLaneRequest {
+        database_id,
+        address: Some(proto::RowDeadlineAddress {
+            table: Some(proto::Table { schema: row.table.schema.clone(), name: row.table.table.clone() }),
+            row_key: row.row_key.clone().into(),
+            purpose: rtdb_history::row_deadline::REACTION_PURPOSE.into(),
+        }),
+        event_id: bytes::Bytes::copy_from_slice(firing.event().as_bytes()),
+        host: Some(proto::ChangeCursor { position: Some(0), event: None }),
+        ..Default::default()
+    }
+}
+
+/// Admit only the enrollment-wide loss, never a member's expired cursor.
+pub fn enrollment_loss_through(lost: LostHistory) -> Result<Version, Status> {
+    if lost.reason != LossReason::Erased || lost.through.0 == 0 {
+        return Err(invalid("An enrollment firing names a nonzero erased version"));
+    }
+    Ok(lost.through)
 }
 
 /// The pending wake of an unkeyed reaction, or of a whole enrollment, where the lookup names the cursor of its host.
@@ -238,6 +263,21 @@ pub fn member_start_to_wire(start: MemberStart) -> proto::LookupReactionLaneRepl
 mod tests {
     use super::*;
     use prost::Message;
+
+    #[test]
+    fn the_enrollment_lookup_binds_its_table_interest_and_event() {
+        let table = rtdb_typed::model::TableName::new("app", "jobs").unwrap();
+        let firing = EnrollmentFiring::new(table.table_ref(), Uuid::from_u128(1), Uuid::from_u128(2)).unwrap();
+        let request = enrollment_loss_request(bytes::Bytes::from_static(&[7; 16]), &firing);
+        let wake = member_wake(&request).unwrap().unwrap();
+        assert_eq!(&wake.address, firing.address());
+        assert_eq!(wake.event, firing.event());
+        assert!(reaction_firing(&request).is_err());
+        let lost = |at, reason| enrollment_loss_through(LostHistory { through: Version(at), reason });
+        assert_eq!(lost(9, LossReason::Erased).unwrap(), Version(9));
+        assert!(lost(0, LossReason::Erased).is_err());
+        assert!(lost(9, LossReason::BelowFloor).is_err());
+    }
 
     #[test]
     fn only_a_lookup_with_the_cursor_of_the_host_asks_where_an_unkeyed_reaction_starts() {
