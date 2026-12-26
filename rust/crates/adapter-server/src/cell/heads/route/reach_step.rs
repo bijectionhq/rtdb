@@ -159,12 +159,45 @@ pub(super) fn same_owner(expected: Option<u32>, ordinal: u32, same_database: boo
     }
 }
 
+/// A feed can advertise wakes only where the node can also recover a missed page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> watches_pool && reads_seals))]
+pub(super) fn counter_installed(watches_pool: bool, reads_seals: bool) -> bool {
+    reads_seals && watches_pool
+}
+
+/// Both a feed and a recovery page disclose owners across all labels.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> unrestricted && capability))]
+pub(super) fn counter_reader(capability: bool, unrestricted: bool) -> bool {
+    capability && unrestricted
+}
+
 /// The counter view discloses every label in the named pool.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> capability && unrestricted && same_pool,
 ))]
 pub(super) fn counter_reach(capability: bool, unrestricted: bool, same_pool: bool) -> bool {
-    same_pool && capability && unrestricted
+    same_pool && counter_reader(capability, unrestricted)
+}
+
+/// An absent writer (moved or gone) never stands for epoch zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> current == Some(named)))]
+pub(super) fn counter_writer(current: Option<u64>, named: u64) -> bool {
+    match current {
+        Some(epoch) => epoch == named,
+        None => false,
+    }
+}
+
+/// A partial projection keeps its wakes, but leaves the database on the recovery queue.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    read matches Ok((wakes, next)) ==> out.0 == wakes && out.1 == (next is Some),
+    read is Err ==> out.0@.len() == 0 && out.1,
+))]
+pub(super) fn counter_projection<W, E>(read: Result<(Vec<W>, Option<u32>), E>) -> (Vec<W>, bool) {
+    match read {
+        Ok((wakes, next)) => (wakes, next.is_some()),
+        Err(_) => (Vec::new(), true),
+    }
 }
 
 /// A resume is scoped by both the database incarnation and the serving writer.
@@ -205,6 +238,31 @@ pub(super) fn visits_home(after: Option<u32>, limit: usize) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counter_recovery_and_the_feed_require_the_same_reader_and_writer() {
+        assert!(counter_installed(true, true));
+        for (watch, reader) in [(false, true), (true, false), (false, false)] {
+            assert!(!counter_installed(watch, reader));
+        }
+        for capability in [false, true] {
+            for unrestricted in [false, true] {
+                assert_eq!(counter_reader(capability, unrestricted), capability && unrestricted);
+                assert_eq!(counter_reach(capability, unrestricted, true), counter_reader(capability, unrestricted));
+                assert!(!counter_reach(capability, unrestricted, false));
+            }
+        }
+        assert!(!counter_writer(None, 0));
+        assert!(counter_writer(Some(0), 0));
+        assert!(!counter_writer(Some(1), 0));
+    }
+
+    #[test]
+    fn a_partial_or_failed_projection_requires_recovery() {
+        assert_eq!(counter_projection::<_, ()>(Ok((vec![7], Some(0)))), (vec![7], true));
+        assert_eq!(counter_projection::<_, ()>(Ok((vec![7], None))), (vec![7], false));
+        assert_eq!(counter_projection::<u8, _>(Err(())), (vec![], true));
+    }
 
     #[test]
     fn a_counter_resume_keeps_zero_and_refuses_a_moved_writer_or_database() {

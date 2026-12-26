@@ -6,13 +6,16 @@ use rtdb_typed::owner_counter::Tenure;
 use rtdb_value::labels::ReaderScope;
 
 use super::*;
-use super::reach_step::{counter_reach, counter_resume, visits_home, wake_budget};
+use super::reach_step::{
+    counter_installed, counter_projection, counter_reach, counter_reader, counter_resume, counter_writer,
+    visits_home, wake_budget,
+};
 
 const VISITS: usize = 32;
 
 impl NodeHeads {
     pub fn supports_owner_counters(&self) -> bool {
-        self.pool_watch.as_ref().is_some() && self.sealed_changes_reader.as_ref().is_some()
+        counter_installed(self.pool_watch.is_some(), self.sealed_changes_reader.is_some())
     }
 
     async fn counter_archive(&self, pool: &str, database: AdmittedDatabase) -> Reply<OwnerArchive> {
@@ -52,7 +55,7 @@ impl BoundHeads {
             .as_ref()
             .ok_or(Reason::Unavailable(Empty {}))?
             .writer_epoch;
-        if request.writer_epoch != epoch {
+        if !counter_writer(Some(epoch), request.writer_epoch) {
             return Err(Reason::WriterEpochStale(proto::refusal::WriterEpochStale {
                 current_scope: Some(serving),
             }));
@@ -119,13 +122,11 @@ pub(super) async fn watch_wakes<'a>(
     scopes: impl Iterator<Item = &'a proto::ServingScope>,
 ) -> proto::OwnerCounterWakes {
     let mut page = proto::OwnerCounterWakes::default();
-    if principal
-        .capability()
-        .is_none_or(|capability| capability.reader_scope() != ReaderScope::Unrestricted)
-    {
+    let capability = principal.capability();
+    if !counter_reader(capability.is_some(), capability.is_some_and(|cap| cap.reader_scope() == ReaderScope::Unrestricted)) {
         return page.counted();
     }
-    for (index, scope) in scopes.filter(|scope| scope.pool == pool).enumerate() {
+    for (index, scope) in scopes.filter(|scope| in_pool(&scope.pool, pool)).enumerate() {
         let Some(binding) = &scope.r#ref else {
             continue;
         };
@@ -149,20 +150,20 @@ pub(super) async fn watch_wakes<'a>(
                 .serving_epoch(pool, admitted)
                 .await
                 .map_err(|error| refusal(&error))?;
-            if !matches!(epoch, ServingEpoch::Current(epoch) if epoch == binding.writer_epoch) {
+            let current = match epoch {
+                ServingEpoch::Current(epoch) => Some(epoch),
+                ServingEpoch::Gone(_) | ServingEpoch::Moved { .. } => None,
+            };
+            if !counter_writer(current, binding.writer_epoch) {
                 return Ok((Vec::new(), None));
             }
             let archive = heads.counter_archive(pool, admitted).await?;
             wake_page(&archive, scope.clone(), None, limit).await
         };
-        match read.await {
-            Ok((wakes, next)) => {
-                page.wakes.extend(wakes);
-                if next.is_some() {
-                    page.clipped_databases.push(binding.database_id.clone());
-                }
-            }
-            Err(_) => page.clipped_databases.push(binding.database_id.clone()),
+        let (wakes, clipped) = counter_projection(read.await);
+        page.wakes.extend(wakes);
+        if clipped {
+            page.clipped_databases.push(binding.database_id.clone());
         }
     }
     page.counted()

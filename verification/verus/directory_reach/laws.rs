@@ -4,6 +4,22 @@ use crate::reach_step::{cell_reach, pool_reach, same_owner, CellHeld, CellRead, 
 
 verus! {
 
+/// A recovery page cannot pass for a caller who could not receive the live projection.
+pub(crate) fn same_counter_reader(capability: bool, unrestricted: bool, same_pool: bool) {
+    let live = crate::reach_step::counter_reader(capability, unrestricted);
+    let page = crate::reach_step::counter_reach(capability, unrestricted, same_pool);
+    assert(page == (live && same_pool));
+}
+
+/// A resumed recovery can never use a cursor from a writer different from the one selected by the feed.
+pub(crate) fn same_counter_writer(
+    current: Option<u64>, named: u64, cursor: u64, incarnation: [u8; 24], after: u32,
+) {
+    let live = crate::reach_step::counter_writer(current, named);
+    let resumed = crate::reach_step::counter_resume(Some(incarnation), incarnation, cursor, named, after);
+    assert(live && resumed is Some ==> current == Some(cursor));
+}
+
 /// A stale resume never reopens the home owner as if it were the initial page.
 pub(crate) fn counter_position(
     stated: Option<[u8; 24]>, current: [u8; 24], writer: u64, serving: u64, after: u32, visits: usize,

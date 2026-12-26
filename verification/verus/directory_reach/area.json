@@ -18,6 +18,12 @@
     "silent"
   ],
   "required_functions": {
+    "proof::reach_step::counter_installed": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+    "proof::reach_step::counter_projection": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+    "proof::reach_step::counter_reader": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+    "proof::reach_step::counter_writer": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+    "proof::laws::same_counter_reader": "verification/verus/directory_reach/laws.rs",
+    "proof::laws::same_counter_writer": "verification/verus/directory_reach/laws.rs",
     "proof::reach_step::counter_reach": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
     "proof::reach_step::counter_resume": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
     "proof::reach_step::wake_budget": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
@@ -37,12 +43,77 @@
     "proof::laws::a_feed_stays_with_its_owner": "verification/verus/directory_reach/laws.rs"
   },
   "controls": {
+    "counter_missing_reader": {
+      "defect": "A feed offers recovery without a sealed archive reader.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "find": "reads_seals && watches_pool",
+        "replace": "watches_pool"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "function": "counter_installed",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "counter_restricted_reader": {
+      "defect": "An owner wake reaches a reader restricted to part of the database.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "find": "    capability && unrestricted\n",
+        "replace": "    capability\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "function": "counter_reader",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "counter_moved_writer": {
+      "defect": "A moved database passes for epoch zero.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "find": "Some(epoch) => epoch == named,\n        None => false,",
+        "replace": "Some(epoch) => epoch == named,\n        None => named == 0,"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "function": "counter_writer",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "counter_failed_projection": {
+      "defect": "A failed archive read silently leaves the recovery queue.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "find": "Err(_) => (Vec::new(), true),",
+        "replace": "Err(_) => (Vec::new(), false),"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "function": "counter_projection",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "counter_dropped_remainder": {
+      "defect": "A partially projected database is treated as complete.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "find": "Ok((wakes, next)) => (wakes, next.is_some()),",
+        "replace": "Ok((wakes, _)) => (wakes, false),"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "function": "counter_projection",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "counter_foreign_pool": {
       "defect": "A capability reads the counter archive of a different pool.",
       "mutate": [{
         "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
-        "find": "same_pool && capability && unrestricted",
-        "replace": "capability && unrestricted"
+        "find": "same_pool && counter_reader(capability, unrestricted)",
+        "replace": "counter_reader(capability, unrestricted)"
       }],
       "expect": [{
         "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
