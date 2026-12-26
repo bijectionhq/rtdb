@@ -20,7 +20,7 @@ use rtdb_value::coord::Version;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod believed_step;
-use believed_step::{LiveRun, OpenMode, PageRoute, Prefix};
+use believed_step::{LiveRun, OpenMode, PageRoute, Prefix, Visit};
 
 // A version that a restore undid is never offered: the file that holds it is read under the cap of the restore, which hides
 // the version before it is judged, a file written later has the cap applied, and the live versions start again at the cut.
@@ -164,7 +164,7 @@ impl Reader<'_> {
             }
         }
         if let Some(entry) = self.snapshot.table_entry(table) {
-            let point = if let [one] = iids { Some(*one) } else { None };
+            let point = believed_step::sole_point(iids).copied();
             let mut files = self.files(table, point)?;
             // A file without a known last position is always opened. Behind the others, its pages can be left by their times.
             files.sort_by_key(|file| std::cmp::Reverse((file.written_through(), file.key.through())));
@@ -294,14 +294,23 @@ impl Reader<'_> {
             let (event, unread, _lease) = read(row)?;
             let Some(event) = event else { continue };
             let event = if history.is_raw() { Some(event) } else { masked_stored_event(erased, table, event) };
-            let Some(event) = event else {
-                if history.passes_erased(header) { continue; }
-                history.erase(header);
-                break;
-            };
-            if matches!(event.operation, StoredOperation::Put(_)) { history.leave_unread(header, unread); }
-            charge(&event)?;
-            events.push(event);
+            let passes = event.is_none() && history.passes_erased(header);
+            let tagged = event.map(|event| {
+                let put = matches!(event.operation, StoredOperation::Put(_));
+                (event, put)
+            });
+            match believed_step::after_mask(tagged, passes, unread) {
+                Visit::Pass => continue,
+                Visit::Stop => {
+                    history.erase(header);
+                    break;
+                }
+                Visit::Offer(event, marks) => {
+                    if let Some(columns) = marks { history.leave_unread(header, columns); }
+                    charge(&event)?;
+                    events.push(event);
+                }
+            }
         }
         if older { history.leave_older(); }
         history.take(events);

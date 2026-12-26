@@ -48,6 +48,41 @@ pub(super) fn is_open(in_part: bool, takes_file: bool) -> bool {
     in_part && takes_file
 }
 
+/// A single point can narrow the file set only for a singleton request.
+#[allow(clippy::indexing_slicing, reason = "The sole id is indexed only at length one.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> ids@.len() == 1,
+        out matches Some(id) ==> *id == ids@[0],
+))]
+pub(super) fn sole_point<I>(ids: &[I]) -> Option<&I> {
+    if ids.len() == 1 { Some(&ids[0]) } else { None }
+}
+
+/// What a mask leaves of one version, after file clipping.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Visit<E, C> {
+    Pass,
+    Stop,
+    Offer(E, Option<C>),
+}
+
+/// An erase stops the history unless the window needs earlier versions.
+/// A surviving put alone can have unread cells.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Pass <==> event is None && passes,
+        out is Stop <==> event is None && !passes,
+        event matches Some((row, put)) ==> out == Visit::Offer(row, if put { Some(unread) } else { None }),
+))]
+pub(super) fn after_mask<E, C>(event: Option<(E, bool)>, passes: bool, unread: C) -> Visit<E, C> {
+    match event {
+        None => if passes { Visit::Pass } else { Visit::Stop },
+        Some((row, put)) => Visit::Offer(row, if put { Some(unread) } else { None }),
+    }
+}
+
 /// A row without a known settling position must see the whole archive.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == position(settled),
@@ -185,6 +220,19 @@ pub(super) fn page_rank(newest: Option<i64>) -> i64 {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_singleton_narrows_files_and_only_a_surviving_put_keeps_damage() {
+        assert_eq!(sole_point::<u32>(&[]), None);
+        assert_eq!(sole_point(&[3]), Some(&3));
+        assert_eq!(sole_point(&[3, 5]), None);
+        assert_eq!(after_mask::<u8, _>(None, false, 9), Visit::Stop);
+        assert_eq!(after_mask::<u8, _>(None, true, 9), Visit::Pass);
+        for passes in [false, true] {
+            assert_eq!(after_mask(Some((7, false)), passes, 9), Visit::Offer(7, None));
+            assert_eq!(after_mask(Some((7, true)), passes, 9), Visit::Offer(7, Some(9)));
+        }
+    }
 
     #[test]
     fn only_ordered_prefixes_stop_at_the_next_check() {

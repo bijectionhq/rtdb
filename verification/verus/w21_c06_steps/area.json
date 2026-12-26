@@ -16,6 +16,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::believed_step::sole_point": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::after_mask": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::laws::masks_preserve_only_put_evidence": "verification/verus/w21_c06_steps/laws.rs",
     "proof::believed_step::scratch_bytes": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
     "proof::believed_step::grown_by": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
     "proof::believed_step::location_growth": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
@@ -86,6 +89,21 @@
     "proof::laws::one_submit_in_each_append_gives_the_rate": "verification/verus/w21_c06_steps/laws.rs"
   },
   "controls": {
+    "one_row_restricts_a_batch": {
+      "defect": "The first point restricts the files seen by all requested rows.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "find": "if ids.len() == 1", "replace": "if ids.len() > 0"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "function": "sole_point", "category": "postcondition not satisfied"}]
+    },
+    "a_redacted_put_keeps_its_marks": {
+      "defect": "Damage in a masked document remains on the replacement version.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "find": "Some((row, put)) => Visit::Offer(row, if put { Some(unread) } else { None }),", "replace": "Some((row, _)) => Visit::Offer(row, Some(unread)),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "function": "after_mask", "category": "postcondition not satisfied"}]
+    },
+    "a_feed_forgets_a_required_erase": {
+      "defect": "A feed always stops below an erased version even while the history remains open.",
+      "mutate": [{"file": "verification/verus/w21_c06_steps/laws.rs", "find": "(None, passes, column)", "replace": "(None, false, column)"}],
+      "expect": [{"file": "verification/verus/w21_c06_steps/laws.rs", "function": "masks_preserve_only_put_evidence", "category": "assertion failed"}]
+    },
     "believed_empty_never_grows": {
       "defect": "No location is reserved for the first header.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs", "find": "if held == 0 { 1 } else { held }", "replace": "held"}],

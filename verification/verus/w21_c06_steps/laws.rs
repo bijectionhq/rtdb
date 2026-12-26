@@ -5,6 +5,17 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Passing an erase cannot revive a document or its marks.
+fn masks_preserve_only_put_evidence(row: u64, column: u32, passes: bool) {
+    let absent = believed_step::after_mask::<u64, u32>(None, passes, column);
+    let redacted = believed_step::after_mask(Some((row, false)), passes, column);
+    let put = believed_step::after_mask(Some((row, true)), passes, column);
+    assert(absent is Pass <==> passes);
+    assert(absent is Stop <==> !passes);
+    assert(redacted == believed_step::Visit::Offer(row, None));
+    assert(put == believed_step::Visit::Offer(row, Some(column)));
+}
+
 fn a_size_is_capped_only_where_it_has_no_address(held: usize, stride: usize) {
     let count = believed_step::grown_by(held);
     let bytes = believed_step::scratch_bytes(count, stride);

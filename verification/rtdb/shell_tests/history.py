@@ -3281,6 +3281,31 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_forbidden_replacements("sealed-changes", law, original, (replacement,))
 
+    def test_believed_history_keeps_admitted_versions_in_their_own_rows(self):
+        offer = "a stopping erase ends the scan and offered rows keep their own marks and charge"
+        for law, original, replacement in (
+            ("live versions use matching row offsets before the file pass",
+             "numbered(locations, offset, miss)", "numbered(locations, 0, miss)"),
+            ("only a singleton narrows files and inherited runs use the archive floor",
+             "archive_floor(inherits, rows.settled_from())", "archive_floor(false, rows.settled_from())"),
+            ("the archived pass visits all cold files matching any requested row",
+             "iids.iter().any(|&iid| entry.matches_iid(iid))", "iids.iter().all(|&iid| entry.matches_iid(iid))"),
+            ("routing uses the open points and the retained page count",
+             "routed.pages.len(), open.len()", "open.len(), routed.pages.len()"),
+            ("both direct and prefetched pages enter the same row histories",
+             "self.take_page(table, file, (events, false, None), rows, charge)", "Ok(())"),
+            ("split histories take newest pages first under both time and point bounds",
+             "rows.takes_page(bounds, newest)", "rows.takes_page(bounds, None)"),
+            ("a file contributes only admitted clipped rows grouped by id and full precedence",
+             "file.clip_event(event)", "Some(event)"),
+            ("every wanted row reaches the lineage mask after file clipping",
+             "if history.is_raw()", "if true"),
+            (offer, "history.erase(header);", ""),
+            (offer, "history.leave_unread(header, columns);", ""),
+            (offer, "if older { history.leave_older(); }", ""),
+        ):
+            self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
+
     def test_the_typed_feeds_read_archived_runs_of_every_date(self):
         for law, original, replacement in (
             ("a feed finds the changed rows in the archived runs of every date",
