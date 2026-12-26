@@ -1537,7 +1537,7 @@ impl MemoryDatabase {
     /// A historical selection needs a control frame above the parent root
     /// before the child can order writes. A direct head copy already starts there.
     pub fn fork(&self, id: [u8; 16], at: u64, token_key: [u8; 32], share: ForkShare<'_>) -> Result<Self> {
-        self.require_detached_birth()?;
+        self.require_detached_lifecycle()?;
         if at < self.head { return self.fork_with_birth(id, at, token_key, share); }
         let basis = self.open_retained(BasisSelector::Exact(Version(at)))?;
         let at = basis.cut().position();
@@ -1655,7 +1655,7 @@ impl MemoryDatabase {
     pub fn restore_with_copy(
         &mut self, cap: u64, time: Timestamp, keep: Option<family::KeptCopy>,
     ) -> Result<(TimedCut, Option<Self>)> {
-        if keep.is_some() { self.require_detached_birth()?; }
+        self.require_detached_lifecycle()?;
         self.restore_member(cap, time, keep)
     }
 
@@ -1779,7 +1779,15 @@ impl MemoryDatabase {
         Ok(self.erasures.lock().expect("memory erase ledger").seal(DatabaseId(self.id), record))
     }
 
-    pub fn drop_database(&mut self) {
+    /// Only a detached standalone engine can release its history here.
+    /// A directory must retire the identity and the ledger lease together.
+    pub fn drop_database(&mut self) -> Result<()> {
+        self.require_detached_lifecycle()?;
+        self.clear_member();
+        Ok(())
+    }
+
+    fn clear_member(&mut self) {
         let family = Arc::clone(&self.erasures);
         let _family = family.lock().expect("memory erase ledger");
         self.state = Arc::default();

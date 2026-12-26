@@ -566,6 +566,51 @@ theorem registered_seal_requires_live_writer
       opened = .registered ∧ loan = .registered member epoch false := by
   cases opened <;> cases loan <;> simp [permitsSeal]
 
+/-- The order and the actual loan must agree. Witness equality is the
+embedding's comparison of the whole custody decision with the held receipt.
+The epoch bound matters only when a marker will be issued. -/
+def managedRestore (member epoch limit : Nat) (loan : SealLoan)
+    (held : Option Nat) (permission : Nat) (rewind : Bool) (after : SealLoan) : Prop :=
+  loan = .registered member epoch true ∧ held = some permission ∧
+  match rewind with
+  | false => after = loan
+  | true => epoch < limit ∧ after = .registered member (epoch + 1) false
+
+theorem managed_rewind_excludes_old_writer
+    {member epoch limit permission : Nat} {loan after : SealLoan} {held : Option Nat}
+    (ordered : managedRestore member epoch limit loan held permission true after) :
+    held = some permission ∧ epoch < limit ∧
+    ¬ permitsSeal .registered .registered member epoch loan ∧
+    ¬ permitsSeal .registered .registered member epoch after ∧
+    permitsSeal .registered .registered member (epoch + 1) after := by
+  obtain ⟨rfl, fence, room, rfl⟩ := ordered
+  exact ⟨fence, room, by simp [permitsSeal], by simp [permitsSeal], by simp [permitsSeal]⟩
+
+theorem managed_copy_preserves_stop
+    (member epoch permission : Nat) (after : SealLoan) :
+    managedRestore member epoch epoch (.registered member epoch true)
+      (some permission) permission false after ↔
+      takesTurn false true ∧ after = .registered member epoch true := by
+  simp [managedRestore, takesTurn]
+
+/-- A read of the target itself has to reach the held position. A read of
+its owner's different database has no comparable position. Parent retirement
+and a custody exemption have independent evidence and are outside this case. -/
+def registeredReadDrop (member epoch : Nat) (loan : SealLoan)
+    (held stated : Option Nat) (read : Option Nat) : Prop :=
+  loan = .registered member epoch true ∧
+  ∃ fence, held = some fence ∧ stated = some fence ∧ ∀ atRead, read = some atRead → fence ≤ atRead
+
+theorem managed_read_drop_rejects_stale_evidence
+    {member epoch fence named through : Nat} {loan : SealLoan}
+    (stale : named ≠ fence ∨ through < fence) :
+    ¬ registeredReadDrop member epoch loan (some fence) (some named) (some through) := by
+  rintro ⟨_, atFence, actual, told, reached⟩
+  have observed := reached through rfl
+  have same := Option.some.inj actual
+  have matchesFence := Option.some.inj told
+  omega
+
 theorem resume_invalidates_prior_split
     (opened : WriterMode) (member epoch : Nat) (held : Bool) :
     ¬ permitsSeal .registered opened member epoch (.registered member (epoch + 1) held) := by

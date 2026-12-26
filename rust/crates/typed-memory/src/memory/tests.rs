@@ -52,12 +52,15 @@ fn retained_window_follows_the_surviving_prefix_and_never_uses_a_marker_as_a_clo
     assert!(!retention_step::window_elapsed(0, i64::MAX, u64::MAX));
 }
 
-#[test]
-fn succession_returns_only_the_fence_of_an_eligible_writer() {
-    use super::family::{ManagedFamilies, KeptCopy, transition::{MemberWriter, SealError, SealWriter, TerminalRetention}};
+mod managed_writers {
+    use super::{ForkShare, MemoryDatabase, Timestamp, Version, apply, definition};
+    use super::family::{self, ManagedFamilies, KeptCopy, transition::{
+        DropOrder, LifecycleWriter, MemberWriter, SealError, SealWriter, TerminalRetention,
+    }};
+    use rtdb_history::disposal::{Authority, Custody, Statement};
     use rtdb_typed::suspension::{Standing, Writer};
 
-    #[derive(Clone, Copy, PartialEq, Eq)]
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
     struct Epoch([u8; 16], u64);
     impl Writer for Epoch {
         fn epoch(self) -> u64 { self.1 }
@@ -67,52 +70,148 @@ fn succession_returns_only_the_fence_of_an_eligible_writer() {
         fn database(self) -> [u8; 16] { self.0 }
     }
 
-    let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut parent, 1, vec![definition()]);
-    let mut families = ManagedFamilies::default();
-    families.register_root(&parent, None).unwrap();
-    let head = parent.family_cut();
-    let child = families.fork(&parent, head.position,
-        KeptCopy { id: [2; 16], token_key: [8; 32] }, ForkShare::Continue).unwrap();
-    let unrelated = MemoryDatabase::create([3; 16], [7; 32]);
-    families.register_root(&unrelated, None).unwrap();
-    let serving = |id| Standing::<Epoch, u64, ()>::serving(Epoch(id, 1));
-    let live = serving(parent.id);
-    let next = serving(child.id);
-    let mut stopped = next.clone();
-    stopped.suspend(stopped.writer(), 42).unwrap();
-    let mut blocked = live.clone();
-    blocked.suspend(blocked.writer(), 43).unwrap();
-    let mut foreign = serving(unrelated.id);
-    foreign.suspend(foreign.writer(), 44).unwrap();
-    assert!(SealWriter::from_standing(&parent, &stopped, stopped.writer()).is_err());
-    assert!(SealWriter::from_standing(&child, &live, live.writer()).is_err());
-    assert!(!parent.is_terminal() && !child.is_terminal());
-    assert!(SealWriter::from_standing(&parent, &live, Epoch(parent.id, 2)).is_err());
-    let hold = TerminalRetention::NONE;
-    let fenced = SealWriter::from_standing(&parent, &blocked, blocked.writer()).unwrap();
-    assert!(matches!(families.seal_split(fenced, head, None, &[], hold), Err(SealError::Suspended(&43))));
-    assert!(!parent.is_terminal());
-    let stale = family::transition::FamilyCut { time: None, ..head };
-    let writer = || SealWriter::from_standing(&parent, &live, live.writer()).unwrap();
-    let candidate = || SealWriter::from_standing(&child, &stopped, stopped.writer()).unwrap();
+    #[test]
+    fn only_a_rewind_consumes_the_exact_held_writer() {
+        let id = [1; 16];
+        let mut db = MemoryDatabase::create(id, [9; 32]);
+        let genesis = db.family_cut();
+        apply(&mut db, 1, vec![definition()]);
+        let head = db.family_cut();
+        let mut families = ManagedFamilies::default();
+        families.register_root(&db, None).unwrap();
+        let epoch = families.epoch();
+        let current = Epoch(id, 4);
+        let mut register = Standing::<_, u64, ()>::serving(current);
+        assert!(db.restore(0, Timestamp(2)).is_err());
+        assert!(db.drop_database().is_err());
+        let mut detached = db.fork_snapshot();
+        assert!(detached.restore(0, Timestamp(2)).is_err());
+        assert!(detached.drop_database().is_err());
+        assert!(LifecycleWriter::from_standing(&mut db, &mut register, Epoch(id, 3)).is_err());
+        let mut other = Standing::<_, u64, ()>::serving(Epoch([2; 16], 4));
+        assert!(LifecycleWriter::from_standing(&mut db, &mut other, Epoch([2; 16], 4)).is_err());
+        let writer = LifecycleWriter::from_standing(&mut db, &mut register, current).unwrap();
+        assert!(families.restore_registered(writer, |_| true, genesis, None).is_err());
+        register.suspend(current, 42).unwrap();
+        let writer = LifecycleWriter::from_standing(&mut db, &mut register, current).unwrap();
+        assert!(families.restore_registered(writer, |held| *held == 41, genesis, None).is_err());
+        assert_eq!(db.family_cut(), head);
+        assert_eq!(families.epoch(), epoch);
 
-    assert!(matches!(families.seal_successor(SealWriter::from_standing(&parent, &blocked, blocked.writer()).unwrap(), stale, candidate(), hold),
-        Err(SealError::Suspended(&43))));
-    assert!(matches!(families.seal_successor(writer(), stale, candidate(), hold),
-        Err(SealError::HeadMoved(actual)) if actual == head));
-    assert!(matches!(families.seal_successor(writer(), head, SealWriter::from_standing(&unrelated, &foreign, foreign.writer()).unwrap(), hold),
-        Err(SealError::WrongParent(None))));
-    assert!(matches!(families.seal_successor(writer(), head, candidate(), hold),
-        Err(SealError::WrongParent(Some(actual))) if actual == head));
-    families.attach_fork(&child).unwrap();
-    assert!(matches!(families.seal_successor(writer(), head, candidate(), hold),
-        Err(SealError::Suspended(&42))));
-    assert!(!parent.is_terminal() && !child.is_terminal());
-    assert_eq!(families.seal_successor(writer(), head, SealWriter::from_standing(&child, &next, next.writer()).unwrap(), hold).unwrap(),
-        parent.cut());
-    assert!(matches!(families.seal_successor(SealWriter::from_standing(&parent, &blocked, blocked.writer()).unwrap(), stale, candidate(), hold),
-        Err(SealError::Database(_))));
+        let writer = LifecycleWriter::from_standing(&mut db, &mut register, current).unwrap();
+        let copy = KeptCopy { id: [3; 16], token_key: [7; 32] };
+        let copied = families.restore_registered(writer, |held| *held == 42, head, Some(copy)).unwrap();
+        assert!(copied.copy.is_some() && copied.marker.is_none());
+        assert_eq!(families.epoch(), epoch + 1);
+        assert_eq!(register.held(), Some(&42));
+        let writer = LifecycleWriter::from_standing(&mut db, &mut register, current).unwrap();
+        let rewound = families.restore_registered(writer, |held| *held == 42, genesis, None).unwrap();
+        assert!(rewound.marker.is_some());
+        assert_eq!(families.epoch(), epoch + 2);
+        assert_eq!(register.writer(), Epoch(id, 5));
+        assert!(register.held().is_none());
+        assert!(LifecycleWriter::from_standing(&mut db, &mut register, current).is_err());
+    }
+
+    #[test]
+    fn exhausted_epoch_preserves_the_fence_until_an_authorized_drop() {
+        let id = [1; 16];
+        let mut db = MemoryDatabase::create(id, [9; 32]);
+        let genesis = db.family_cut();
+        apply(&mut db, 1, vec![definition()]);
+        let head = db.family_cut();
+        let mut families = ManagedFamilies::default();
+        families.register_root(&db, None).unwrap();
+        let epoch = families.epoch();
+        let last = Epoch(id, u64::MAX);
+        let mut register = Standing::<_, Version, ()>::serving(last);
+        register.suspend(last, Version(1)).unwrap();
+        let writer = LifecycleWriter::from_standing(&mut db, &mut register, last).unwrap();
+        assert!(families.restore_registered(writer, |_| true, genesis, Some(KeptCopy {
+            id: [3; 16], token_key: [7; 32],
+        })).is_err());
+        let writer = LifecycleWriter::from_standing(&mut db, &mut register, last).unwrap();
+        assert!(families.restore_registered(writer, |_| true, head, None).unwrap().marker.is_none());
+        assert_eq!(db.family_cut(), head);
+        assert_eq!(register.held(), Some(&Version(1)));
+        assert!(families.fresh([3; 16]));
+
+        let target = uuid::Uuid::from_bytes(id);
+        let order = |decision| DropOrder {
+            custody: Custody::Managed, fence: Some(Version(1)),
+            statement: Statement { dropped: target, listed: target, restore: None, decision },
+        };
+        let read = |at, through| Authority::NoneStands {
+            database: target, position: through, fence_version: Some(Version(at)),
+        };
+        for decision in [Authority::TargetOnly, read(0, 1), read(1, 0), Authority::ParentEnd { database: target, position: 1 }] {
+            let writer = LifecycleWriter::from_standing(&mut db, &mut register, last).unwrap();
+            assert!(families.drop_registered(writer, order(decision), |at| *at).is_err());
+            assert_eq!(families.epoch(), epoch);
+            assert!(families.published(id));
+        }
+        let writer = LifecycleWriter::from_standing(&mut db, &mut register, last).unwrap();
+        families.drop_registered(writer, order(read(1, 1)), |at| *at).unwrap();
+        assert_eq!(families.epoch(), epoch + 1);
+        assert!(families.retired_by_drop(id));
+        assert!(db.require_live().is_err());
+    }
+
+    #[test]
+    fn succession_returns_only_the_fence_of_an_eligible_writer() {
+        let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut parent, 1, vec![definition()]);
+        let mut families = ManagedFamilies::default();
+        families.register_root(&parent, None).unwrap();
+        let head = parent.family_cut();
+        let serving = |id| Standing::<Epoch, u64, ()>::serving(Epoch(id, 1));
+        let live = serving(parent.id);
+        let mut blocked = live.clone();
+        blocked.suspend(blocked.writer(), 43).unwrap();
+        let order = || family::transition::ForkOrder {
+            child: KeptCopy { id: [2; 16], token_key: [8; 32] }, feed_key: None,
+            preparation: family::Preparation { key: None, began_millis: 0 },
+        };
+        let stopped_parent = SealWriter::from_standing(&parent, &blocked, blocked.writer()).unwrap();
+        assert!(families.fork_registered(stopped_parent, head.position, order(), ForkShare::Continue, Timestamp(1)).is_err());
+        let active = SealWriter::from_standing(&parent, &live, live.writer()).unwrap();
+        let child = families.fork_registered(active, head.position, order(), ForkShare::Continue, Timestamp(1)).unwrap();
+        let unrelated = MemoryDatabase::create([3; 16], [7; 32]);
+        families.register_root(&unrelated, None).unwrap();
+        let next = serving(child.id);
+        let mut stopped = next.clone();
+        stopped.suspend(stopped.writer(), 42).unwrap();
+        let mut foreign = serving(unrelated.id);
+        foreign.suspend(foreign.writer(), 44).unwrap();
+        assert!(SealWriter::from_standing(&parent, &stopped, stopped.writer()).is_err());
+        assert!(SealWriter::from_standing(&child, &live, live.writer()).is_err());
+        assert!(!parent.is_terminal() && !child.is_terminal());
+        assert!(SealWriter::from_standing(&parent, &live, Epoch(parent.id, 2)).is_err());
+        let hold = TerminalRetention::NONE;
+        let fenced = SealWriter::from_standing(&parent, &blocked, blocked.writer()).unwrap();
+        assert!(matches!(families.seal_split(fenced, head, None, &[], hold), Err(SealError::Suspended(&43))));
+        assert!(!parent.is_terminal());
+        let stale = family::transition::FamilyCut { time: None, ..head };
+        let writer = || SealWriter::from_standing(&parent, &live, live.writer()).unwrap();
+        let candidate = || SealWriter::from_standing(&child, &stopped, stopped.writer()).unwrap();
+
+        assert!(matches!(families.seal_successor(SealWriter::from_standing(&parent, &blocked, blocked.writer()).unwrap(), stale, candidate(), hold),
+            Err(SealError::Suspended(&43))));
+        assert!(matches!(families.seal_successor(writer(), stale, candidate(), hold),
+            Err(SealError::HeadMoved(actual)) if actual == head));
+        assert!(matches!(families.seal_successor(writer(), head, SealWriter::from_standing(&unrelated, &foreign, foreign.writer()).unwrap(), hold),
+            Err(SealError::WrongParent(None))));
+        assert!(matches!(families.seal_successor(writer(), head, candidate(), hold),
+            Err(SealError::WrongParent(Some(actual))) if actual == head));
+        families.attach_fork(&child).unwrap();
+        assert!(matches!(families.seal_successor(writer(), head, candidate(), hold),
+            Err(SealError::Suspended(&42))));
+        assert!(!parent.is_terminal() && !child.is_terminal());
+        assert_eq!(families.seal_successor(writer(), head, SealWriter::from_standing(&child, &next, next.writer()).unwrap(), hold).unwrap(),
+            parent.cut());
+        assert!(matches!(families.seal_successor(SealWriter::from_standing(&parent, &blocked, blocked.writer()).unwrap(), stale, candidate(), hold),
+            Err(SealError::Database(_))));
+    }
 }
 
 #[test]
@@ -697,7 +796,7 @@ fn lineage_attach_journals_child_units_and_adoption_replaces_only_its_attachment
 
     child.restore(birth, Timestamp(3)).unwrap();
     assert!(matches!(submit(&mut parent, 5, vec![adopt(2, second)], &native), Err(Refusal::BindingClosed { .. })));
-    child.drop_database();
+    child.drop_database().unwrap();
     assert_eq!(submit(&mut parent, 5, vec![attach(2, second)], &native), Err(Refusal::InvalidMutation { mutation: 0 }));
     let one = page(&parent, None, None);
     assert_eq!(page(&parent, Some(one.ceiling), one.next).hits[0].unit, second);
@@ -9956,7 +10055,7 @@ fn memory_fork_can_erase_after_its_last_open_ancestor_ends() {
     };
     let visibility = DecisionVisibility::unrestricted();
     assert_eq!(promoted.submit(&request, [4; 32], &visibility, Timestamp(3)), Err(Refusal::InvalidMutation { mutation: 0 }));
-    root.drop_database();
+    root.drop_database().unwrap();
 
     let Evidence::Applied { erasures, .. } = promoted.submit(&request, [4; 32], &visibility, Timestamp(3)).unwrap()
         else { panic!("promoted fork's erase applies") };
@@ -15203,6 +15302,8 @@ fn individual_images_preserve_the_writer_mode_without_copying_a_lease() {
         MemoryDatabase::from_snapshot_bytes(key, &materialized).unwrap(),
     ] {
         assert!(copy.seal().is_err());
+        assert!(copy.restore(0, Timestamp(1)).is_err());
+        assert!(copy.drop_database().is_err());
         assert!(Families::default().register_root(&copy, None).is_err());
         let mut owner = ManagedFamilies::default();
         owner.register_root(&copy, None).unwrap();
@@ -15413,10 +15514,8 @@ fn family_bytes_keep_row_identity_after_both_ancestors_retire() {
     let mut middle = directory.fork(&root, root.head, KeptCopy { id: parent, token_key: [2; 32] }, ForkShare::Branch(None)).unwrap();
     directory.attach_fork(&middle).unwrap();
     let leaf = directory.fork(&middle, middle.head, KeptCopy { id: child, token_key: [3; 32] }, ForkShare::Branch(None)).unwrap();
-    assert!(directory.retire(parent));
-    middle.drop_database();
-    assert!(directory.retire(root_id));
-    root.drop_database();
+    directory.drop_member(&mut middle).unwrap();
+    directory.drop_member(&mut root).unwrap();
     let bytes = directory.export_full_snapshot_bytes([&leaf]).unwrap();
     let keys = BTreeMap::from([(child, [3; 32])]);
     let (reopened, live) = Families::from_full_snapshot_bytes(&keys, &bytes).unwrap();
@@ -16014,9 +16113,8 @@ fn a_fork_at_a_restore_cap_keeps_its_coordinates_through_journal_and_checkpoint(
     store.transaction(|| Timestamp(100), |state| {
         // A later restore on the parent cannot enter the child's birth prefix.
         let root = state.members.get_mut(&parent).unwrap();
-        root.restore(2, Timestamp(14)).map_err(io::Error::other)?;
-        state.families.begin().map_err(io::Error::other)?.observe(parent, root.head, root.retention.floor)
-            .map_err(io::Error::other)
+        let selected = family::transition::FamilyCut { database: parent, position: 2, time: root.retained(2).map_err(io::Error::other)?.time };
+        state.families.restore(root, selected, None).map(|_| ()).map_err(io::Error::other)
     })?;
     for checkpoint in [false, true] {
         if checkpoint { store.checkpoint()?; }

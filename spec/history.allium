@@ -1658,7 +1658,16 @@ rule AHoldSurvivesARangeSplitOnlyOnTheParent {
     -- A registered loan compares the ordered writer to the standing database and epoch under the host's exclusive register borrow.
     -- The embedding supplies the authoritative register, including the current writer when succession names only a database.
     -- A suspended split parent returns its own fence before evaluating the closing cut or the children.
-    -- A registered member cannot freeze itself through the raw standalone operation.
+    -- A registered member cannot freeze, rewind or retire itself through raw standalone operations.
+    -- A linked member also takes restores and drops through its directory, even with no writer register.
+    -- A fresh registered fork requires the active parent. Attachment and discard settle the reservation already made.
+    -- Restore compares the whole custody witness with the ordered writer's standing suspension.
+    -- Selecting the head preserves that suspension even when keeping a copy spends a family turn.
+    -- Only a rewind installs the next serving epoch. Check representability before either a marker or child is born.
+    -- Drop compares the exact writer and the supplied custody decision to the live register and recorded parent.
+    -- A hold read or release must name the standing fence. A read of the target must also reach it.
+    -- Parent end and the standalone target exemption keep their own rules. A supplied fence always binds.
+    -- Invalidating an uncertain journal handle issues no retirement and no disposal evidence.
     -- Admission requires the successor still at its first frame.
     -- A row branch requires no live deadline or reaction. A continuation rebinds ordinary duties at birth.
     -- Neither proves keyed cursor reconstruction. Such an enrollment blocks single succession.

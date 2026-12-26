@@ -266,7 +266,9 @@ impl MemoryDatabase {
     /// when it cannot tell that its journal holds a decision this engine has installed, and opens another engine from the
     /// journal. An owner that decides on a [`fork_snapshot`](Self::fork_snapshot), journals the record and only then installs
     /// it never has such a decision.
-    pub fn fence(&mut self) { self.drop_database(); }
+    /// This invalidates only this handle. It cannot retire a directory member
+    /// or produce disposal evidence for the database.
+    pub fn fence(&mut self) { self.clear_member(); }
 
     /// Whether the pins armed on the request leave its key free (`PinFenceSettlement`).
     pub(super) fn check_pin_fence(

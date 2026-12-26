@@ -926,7 +926,18 @@ A directory binds each member to its live opening. A matching id, ledger content
 Use `Families::fork_members` to obtain a new directory together with its detached members. A metadata clone has no authority over engines.
 The directory owns the exact timed parent cut of each fork and copy kept by Restore.
 A kept copy inherits the prior head, even when Restore rewinds the writer.
-The host uses `Families::parent_cut` for custody and `Families::listed_under` for family walks.
+Use `Families::restore` and `Families::drop_member` for standalone directories.
+Raw restores and drops require a standalone engine without a live directory lease.
+For `ManagedFamilies`, lend the authoritative engine and writer register together through `LifecycleWriter::from_standing`.
+The host authenticates the order, supplies creation custody and compares its own whole suspension receipt.
+RTDB checks the database, ordered epoch and held register under that loan.
+`restore_registered` publishes a fresh serving epoch with a rewind. A copy at the head preserves the suspension, even at the last epoch.
+`drop_registered` checks the disposal statement against the recorded parent and the fence taken from the register.
+A hold read on the target must reach that fence. The standalone custody exemption and parent retirement do not imply a hold read.
+`fork_registered` takes the same active loan as a seal. Settling an existing reservation keeps its separate authority.
+The embedding owns the register and must publish its new contents alongside the directory and host receipts.
+The API cannot authenticate a register fabricated by the embedding. Invalidating a failed journal handle creates no retirement record.
+The host uses `Families::listed_under` for family walks.
 The directory records the optional feed key at Create or Fork and computes the filter commitment from the actual selection and child key.
 Attach preserves these facts.
 Split checks the source and filter commitment against each live child.

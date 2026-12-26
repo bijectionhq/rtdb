@@ -175,7 +175,9 @@ impl FamilyWriters for Registered {
 
 /// Standalone directories have no suspension registers.
 pub type Families = FamilySet<Standalone>;
-/// Managed directories require a live register at every terminal routing decision.
+/// Managed directories require a live register for new forks, restores,
+/// published drops and terminal routing. Recovery and settlement of an
+/// existing reservation keep their own evidence.
 /// Even *two* standalone writers cannot authorize a managed succession.
 ///
 /// ```compile_fail
@@ -939,12 +941,12 @@ impl MemoryDatabase {
         retirement(last, clock, hold)
     }
 
-    // A raw birth would add a lease and ledger edge without registering
-    // either the child or its expiry with the directory that owns the parent.
-    pub(super) fn require_detached_birth(&self) -> Result<(), Anomaly> {
+    // A raw birth, rewind or drop would change the ledger or head without
+    // publishing the same change to the directory that owns this member.
+    pub(super) fn require_detached_lifecycle(&self) -> Result<(), Anomaly> {
         self.publication.require_standalone()?;
         if self.publication.membership().upgrade().is_some() {
-            return Err(invalid("Reserve a linked child through its family directory"));
+            return Err(invalid("Order lifecycle changes through the family directory"));
         }
         Ok(())
     }
@@ -952,7 +954,7 @@ impl MemoryDatabase {
     /// A named child starts with one native control frame. Its birth never installs
     /// a user global, a retry receipt, or an external time witness.
     pub fn fork_with_birth(&self, id: Id, at: u64, token_key: [u8; 32], share: ForkShare<'_>) -> Result<Self, Anomaly> {
-        self.require_detached_birth()?;
+        self.require_detached_lifecycle()?;
         let mut family = self.erasures.lock().expect("memory erase ledger");
         self.fork_with_birth_locked(id, at, token_key, share, &mut family, None)
     }
@@ -1641,7 +1643,8 @@ mod tests {
         let before = db.export_full_snapshot_bytes().unwrap();
         let outcome = directory.restore(&mut db, original, None).unwrap();
         assert!(outcome.marker.is_none() && outcome.copy.is_none());
-        assert_eq!(db.restore(0, Timestamp::MIN).unwrap(), db.cut());
+        assert!(db.restore(0, Timestamp::MIN).is_err());
+        assert!(db.drop_database().is_err());
         assert_eq!(db.export_full_snapshot_bytes().unwrap(), before);
         assert!(directory.restore(&mut db, original, Some(KeptCopy { id: [2; 16], token_key: [2; 32] })).is_err());
         assert_eq!(db.export_full_snapshot_bytes().unwrap(), before);
@@ -1790,8 +1793,8 @@ mod tests {
         let closing = copy.family_cut();
         assert!(directory.seal_successor(copy.standalone_writer(), closing, copies[&child].standalone_writer(), transition::TerminalRetention::NONE).is_err());
         assert_eq!(detached.seal_successor(copy.standalone_writer(), closing, copies[&child].standalone_writer(), transition::TerminalRetention::NONE).unwrap(), db.cut());
-        assert!(copies.get_mut(&root).unwrap().restore(0, Timestamp(1)).is_err());
-        assert!(db.restore(0, Timestamp(1)).is_ok());
+        assert!(detached.restore(copies.get_mut(&root).unwrap(), closing, None).is_err());
+        assert!(directory.restore(&mut db, closing, None).is_ok());
     }
 
     #[test]

@@ -5,9 +5,11 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_history::{
     basis::RestoreLink,
+    disposal::{Custody, LocalRefusal, Statement},
     fence_evidence::{ForkClaim, ForkDisposition, ForkSource},
     lineage::{fork_filter_digest, fork_filter_salt},
 };
+use rtdb_typed::suspension::Standing;
 use rtdb_value::{coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, error::Anomaly, timestamp::Timestamp};
 
 use super::{Birth, FamilySet, FamilyWriters, Registered, Standalone, ForkAdmission, ForkKind, ForkShare, Id, KeptCopy, LocalClock, MemberRoute, MemoryDatabase, Origin, Turn, invalid};
@@ -626,8 +628,7 @@ impl<A: FamilyWriters> FamilySet<A> {
         self.begin()?.register(root, Origin::Root { feed_key })
     }
 
-    /// Retire the intake identity and release the ledger's history lease together.
-    pub fn drop_member(&mut self, db: &mut MemoryDatabase) -> Result<(), Anomaly> {
+    fn drop_published(&mut self, db: &mut MemoryDatabase) -> Result<(), Anomaly> {
         self.require_published(db.id)?;
         self.retire_member(db, None)
     }
@@ -636,7 +637,7 @@ impl<A: FamilyWriters> FamilySet<A> {
     fn retire_member(&mut self, db: &mut MemoryDatabase, closure: Option<ForkClosure>) -> Result<(), Anomaly> {
         self.check_member(db)?;
         if !self.retire_as(db.id, closure) { return Err(invalid("Unknown database to retire")); }
-        db.drop_database();
+        db.clear_member();
         Ok(())
     }
 
@@ -660,22 +661,6 @@ impl<A: FamilyWriters> FamilySet<A> {
             Control::Trim => self.trim(id, db.retention.floor)?,
         }
         Ok(reply)
-    }
-
-    /// Reserve a hidden member. Its engine supports preparation and linked
-    /// settlement. Only Attach grants a serving route.
-    pub fn fork(
-        &mut self, parent: &MemoryDatabase, at: u64, child: KeptCopy, share: ForkShare<'_>,
-    ) -> Result<MemoryDatabase, Anomaly> {
-        let order = ForkOrder { child, feed_key: None, preparation: super::Preparation::logical(parent) };
-        self.reserve_fork(parent, at, order, share, None)
-    }
-
-    /// The terminal clock is independent of the preparation's retry clock.
-    pub fn fork_at_time(
-        &mut self, parent: &MemoryDatabase, at: u64, order: ForkOrder, share: ForkShare<'_>, now: Timestamp,
-    ) -> Result<MemoryDatabase, Anomaly> {
-        self.reserve_fork(parent, at, order, share, Some(now))
     }
 
     fn reserve_fork(
@@ -703,9 +688,10 @@ impl<A: FamilyWriters> FamilySet<A> {
 
     /// A head-only selection consumes no position, clock interval or intake epoch.
     /// A retained copy uses the same turn as a rewind, and is born at the old head.
-    pub fn restore(
+    fn restore_turn<W>(
         &mut self, db: &mut MemoryDatabase, selected: FamilyCut, keep: Option<KeptCopy>,
-    ) -> Result<FamilyRestore, Anomaly> {
+        successor: impl FnOnce() -> Result<W, Anomaly>,
+    ) -> Result<(FamilyRestore, Option<W>), Anomaly> {
         self.require_published(db.id)?;
         self.check_member(db)?;
         let source = db.family_cut();
@@ -722,6 +708,7 @@ impl<A: FamilyWriters> FamilySet<A> {
         if let Some(copy) = &keep { self.check_child(copy.id)?; }
         let changed = transition_step::takes_turn(time.is_some(), keep.is_some());
         if changed { self.check_turn()?; }
+        let next = time.map(|_| successor()).transpose()?;
         let (cut, copy) = db.restore_member(selected.position, transition_step::named_or(time, Timestamp::MIN), keep)?;
         if changed {
             // Membership, capacity and prior head were checked under the same exclusive borrow.
@@ -729,7 +716,36 @@ impl<A: FamilyWriters> FamilySet<A> {
             turn.observe(db.id, db.head, db.retention.floor)?;
             if let Some(child) = &copy { turn.register(child, Origin::Kept(source))?; }
         }
-        Ok(FamilyRestore { source, marker: transition_step::restore_marker(time.is_some(), cut), copy })
+        Ok((FamilyRestore { source, marker: transition_step::restore_marker(time.is_some(), cut), copy }, next))
+    }
+}
+
+impl FamilySet<Standalone> {
+    /// Reserve a hidden member. Its engine supports preparation and linked
+    /// settlement. Only Attach grants a serving route.
+    pub fn fork(
+        &mut self, parent: &MemoryDatabase, at: u64, child: KeptCopy, share: ForkShare<'_>,
+    ) -> Result<MemoryDatabase, Anomaly> {
+        let order = ForkOrder { child, feed_key: None, preparation: super::Preparation::logical(parent) };
+        self.reserve_fork(parent, at, order, share, None)
+    }
+
+    /// The terminal clock is independent of the preparation's retry clock.
+    pub fn fork_at_time(
+        &mut self, parent: &MemoryDatabase, at: u64, order: ForkOrder, share: ForkShare<'_>, now: Timestamp,
+    ) -> Result<MemoryDatabase, Anomaly> {
+        self.reserve_fork(parent, at, order, share, Some(now))
+    }
+
+    /// Retire the intake identity and release the ledger's history lease together.
+    pub fn drop_member(&mut self, db: &mut MemoryDatabase) -> Result<(), Anomaly> {
+        self.drop_published(db)
+    }
+
+    pub fn restore(
+        &mut self, db: &mut MemoryDatabase, selected: FamilyCut, keep: Option<KeptCopy>,
+    ) -> Result<FamilyRestore, Anomaly> {
+        self.restore_turn(db, selected, keep, || Ok(())).map(|(restore, _)| restore)
     }
 }
 
@@ -836,6 +852,98 @@ pub trait MemberWriter: rtdb_typed::suspension::Writer {
     fn database(self) -> [u8; 16];
 }
 
+fn require_register<W: MemberWriter, S, R>(
+    database: &MemoryDatabase, standing: &Standing<W, S, R>, expected: W,
+) -> Result<(), Anomaly> {
+    if standing.writer().database() != database.id {
+        return Err(invalid("The suspension register belongs to another database"));
+    }
+    standing.require_writer(expected).map_err(|_| invalid("The ordered family writer has been replaced"))
+}
+
+/// Borrow the authoritative register and engine for one destructive order.
+/// The embedding authenticates the order and lends its actual register under
+/// the same exclusive turn it uses to publish the family and host receipts.
+pub struct LifecycleWriter<'a, W, S, R> {
+    database: &'a mut MemoryDatabase,
+    standing: &'a mut Standing<W, S, R>,
+}
+
+impl<'a, W: MemberWriter, S, R> LifecycleWriter<'a, W, S, R> {
+    pub fn from_standing(
+        database: &'a mut MemoryDatabase, standing: &'a mut Standing<W, S, R>, expected: W,
+    ) -> Result<Self, Anomaly> {
+        require_register(database, standing, expected)?;
+        Ok(Self { database, standing })
+    }
+}
+
+/// The installation supplies the target's creation custody and authenticated
+/// disposal statement. An order may also bind an explicit suspension position
+/// even for a parent end or target exemption.
+pub struct DropOrder {
+    pub custody: Custody,
+    pub statement: Statement<uuid::Uuid>,
+    pub fence: Option<Version>,
+}
+
+impl FamilySet<Registered> {
+    /// Suspension bars fresh preparations even at a retained parent cut.
+    /// Attach and discard settle a reservation that already exists.
+    pub fn fork_registered<S>(
+        &mut self, parent: SealWriter<'_, Registered, &S>, at: u64,
+        order: ForkOrder, share: ForkShare<'_>, now: Timestamp,
+    ) -> Result<MemoryDatabase, Anomaly> {
+        if parent.suspended.is_some() { return Err(invalid("The fork parent is suspended")); }
+        self.reserve_fork(parent.database, at, order, share, Some(now))
+    }
+
+    /// Only a rewind replaces the writer. Compare the host's whole custody
+    /// witness to the held receipt. An erase may have advanced the head since
+    /// suspension, so the suspension cut need not be the current head.
+    pub fn restore_registered<W: MemberWriter, S, R>(
+        &mut self, writer: LifecycleWriter<'_, W, S, R>, covers: impl FnOnce(&S) -> bool,
+        selected: FamilyCut, keep: Option<KeptCopy>,
+    ) -> Result<FamilyRestore, Anomaly> {
+        let LifecycleWriter { database, standing } = writer;
+        let held = standing.held().ok_or_else(|| invalid("Restore requires a suspended writer"))?;
+        if !covers(held) { return Err(invalid("Restore no longer holds the suspension custody examined")); }
+        let current = standing.writer();
+        let (restored, successor) = self.restore_turn(database, selected, keep, || {
+            let next = standing.successor().map_err(|_| invalid("The writer epoch is exhausted"))?;
+            if next.database() != current.database() || current.epoch().checked_add(1) != Some(next.epoch()) {
+                return Err(invalid("Invalid restore successor"));
+            }
+            Ok(next)
+        })?;
+        if let Some(next) = successor { *standing = Standing::serving(next); }
+        Ok(restored)
+    }
+
+    /// Check the disposal evidence against this directory and the live
+    /// register, including the custody-specific exceptions to a fenced read.
+    pub fn drop_registered<W: MemberWriter, S, R>(
+        &mut self, writer: LifecycleWriter<'_, W, S, R>, order: DropOrder, position: fn(&S) -> Version,
+    ) -> Result<(), Anomaly> {
+        let LifecycleWriter { database, standing } = writer;
+        let DropOrder { custody, statement, fence } = order;
+        statement.require_dropped(uuid::Uuid::from_bytes(database.id))?;
+        if statement.listed != statement.dropped { return Err(invalid("Local families have no loss successors")); }
+        let held = standing.held().map(position);
+        if fence.is_some() && fence != held {
+            return Err(invalid("The hold decision was not taken over the suspension that stands"));
+        }
+        let parent = self.parent_cut(database.id).map(|cut| uuid::Uuid::from_bytes(cut.database));
+        statement.check_local_head(custody, parent, held).map_err(|reason| invalid(match reason {
+            LocalRefusal::Custody => "Managed data requires a custody decision before drop",
+            LocalRefusal::Restore => "Local families have no hidden restore",
+            LocalRefusal::Fence => "The hold decision did not read through the suspension fence",
+            LocalRefusal::Parent => "The hold decision names a database that is not the branch's parent",
+        }))?;
+        self.drop_published(database)
+    }
+}
+
 /// An exclusive family owner lends the live member and writer together.
 /// The authority parameter must match the directory, even when both
 /// supplied writers agree with one another.
@@ -856,12 +964,9 @@ impl<'a, S> SealWriter<'a, Registered, &'a S> {
     /// Reject a swapped register before borrowing either its active status
     /// or its fence. Hold both borrows through the seal decision.
     pub fn from_standing<W: MemberWriter, R>(
-        database: &'a MemoryDatabase, standing: &'a rtdb_typed::suspension::Standing<W, S, R>, expected: W,
+        database: &'a MemoryDatabase, standing: &'a Standing<W, S, R>, expected: W,
     ) -> Result<Self, Anomaly> {
-        if standing.writer().database() != database.id {
-            return Err(invalid("The suspension register belongs to another database"));
-        }
-        standing.require_writer(expected).map_err(|_| invalid("The ordered family writer has been replaced"))?;
+        require_register(database, standing, expected)?;
         Ok(Self { database, suspended: standing.held(), authority: std::marker::PhantomData })
     }
 }
