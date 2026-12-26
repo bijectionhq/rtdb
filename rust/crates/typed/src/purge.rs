@@ -319,6 +319,16 @@ fn durable_line(line: &SurfaceLine, objects: &SurfaceLine) -> bool {
 }
 
 impl PurgeEvidence {
+    /// The terminal Log line must describe this exact cut and the complete issuer-first census.
+    pub fn has_destroyed_log_line(&self, erased: Cut) -> bool {
+        self.surfaces.iter().any(|line| {
+            line.surface == StoreSurface::Log
+                && line.settled.is_some_and(|at| *line == destroyed_log_line(
+                    erased, self.audit, self.key_posture, &self.databases, at,
+                ))
+        })
+    }
+
     /// Shape is independent of completion. A dated pending line is malformed, while an
     /// absent witness for completed work still leaves the record open.
     pub fn well_formed(&self) -> bool {

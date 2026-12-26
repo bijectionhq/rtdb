@@ -3,7 +3,7 @@
 use crate::erase_ledger::Entry;
 use rtdb_log::terminal_register::{cas, component, place, read};
 use rtdb_store::register::{Attempts, Exchanged, Expected, RegisterStore, unsettled};
-use rtdb_typed::purge::{PurgeEvidence, StoreSurface, destroyed_log_line};
+use rtdb_typed::purge::{PurgeEvidence, StoreSurface};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut},
     error::{Anomaly, Code, FaultKind, Kind, Result},
@@ -49,15 +49,6 @@ pub struct ArchivedPurge {
 }
 
 impl ArchivedPurge {
-    fn has_destroyed_log_line(&self) -> bool {
-        self.evidence.surfaces.iter().any(|line| {
-            line.surface == StoreSurface::Log
-                && line.settled.is_some_and(|at| *line == destroyed_log_line(
-                    self.erased, self.evidence.audit, self.evidence.key_posture, &self.evidence.databases, at,
-                ))
-        })
-    }
-
     fn has_valid_settlement(&self, database: DatabaseId, position: u64) -> bool {
         self.evidence.durable_settlement.as_ref().is_some_and(|settlement| settlement.settles(database, position))
     }
@@ -74,7 +65,7 @@ impl ArchivedPurge {
             replica_matches: !replica_mismatch,
             issuer_first: self.evidence.databases.first() == Some(&database),
             rest_sorted: self.evidence.databases.iter().skip(1).is_sorted(),
-            log_line_settled: self.has_destroyed_log_line(),
+            log_line_settled: self.evidence.has_destroyed_log_line(self.erased),
             has_family_mask: self.evidence.family_mask_digest.is_some(),
             not_retired: self.evidence.retired.is_none(),
             settlement_covers: self.has_valid_settlement(database, position),
@@ -320,7 +311,7 @@ impl<'a> PurgeArchive<'a> {
 pub(crate) mod tests {
     use super::*;
     use rtdb_log::terminal_register::Registers;
-    use rtdb_typed::purge::{DurableSettlement, MemberDischarge, SurfaceLine, SurfaceState};
+    use rtdb_typed::purge::{DurableSettlement, MemberDischarge, SurfaceLine, SurfaceState, destroyed_log_line};
     use rtdb_value::coord::Cut;
 
     pub(crate) fn entry(issuer: Uuid) -> Entry {
