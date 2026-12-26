@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_put_takes_from_expired_versions",
+    "file": "rust/crates/typed/src/judge/replaced.rs",
+    "find": "Edit::OverLive(over) => held.live && meets(",
+    "replace": "Edit::OverLive(over) => meets(",
+    "theorem": "link_takes_from"
+  },
+  {
+    "name": "a_delete_ignores_its_upper_edge",
+    "file": "rust/crates/typed/src/judge/replaced.rs",
+    "find": "Edit::OverEvery(over) => meets(held.valid.from, held.valid.to, over.from, over.to)",
+    "replace": "Edit::OverEvery(over) => meets(held.valid.from, held.valid.to, over.from, None)",
+    "theorem": "link_takes_from"
+  },
+  {
     "name": "a_present_ends_at_its_instant",
     "file": "rust/crates/typed/src/filter/valid.rs",
     "find": "ValidSelect::Present(instant) => meets(valid.from, valid.to, instant, None),",

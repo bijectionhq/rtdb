@@ -7608,6 +7608,7 @@ rust/crates/typed/src/judge/judge_step.rs	receipt_visibility	verus	keep	r-w1-cor
 rust/crates/typed/src/judge/own_write.rs	write_licence	verus	keep	r-w1-core	Replay of a typed batch (no Lean rule): which row changes its frame may hold [spec/transaction.allium; rtdb-tx]	design	active
 rust/crates/typed/src/judge/removals.rs	named_keys	verus	keep	r-w1-core	The first write to end a deadline is the only one to tell it	design	active
 rust/crates/typed/src/judge/removals.rs	w25_c01_steps	verus	keep	r-w1-core	W25-C01: Pure decisions for step meters, expiry entries, terminal revocations, clock records, batch removals and walks of fired databases. (w25_c01_steps)	design	active
+rust/crates/typed/src/judge/replaced.rs	valid_selection	verus	keep	r-w1-core	Every overlapping version needs a writable label for a delete and only live overlapping versions for a put or retract	design	active
 rust/crates/typed/src/judge/row_history.rs	change_images	verus	keep	r-w4-query	CHANGE-IMAGES-5: of the versions read of a row, every slice that the basis and the head do not share is handed over with its own version's payload: RTDB.Transaction.StoredHistory	design	active
 rust/crates/typed/src/judge/stage_rights.rs	valid_selection	verus	keep	r-w1-core	Staging asks about every version when the edit has no valid interval	inferred	active
 rust/crates/typed/src/judge/sweep_page.rs	ranked_window	verus	keep	r-w1-core	The three-key order law keeps every run nonempty and the starts distinct on an ordered sweep page	design	active

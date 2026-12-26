@@ -16,6 +16,7 @@ use crate::model::ValidTime;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: valid_selection
 pub(super) struct Standing {
     pub valid: ValidTime,
     /// Its expiry has not come.
@@ -27,6 +28,7 @@ pub(super) struct Standing {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: valid_selection
 pub(super) enum Edit {
     /// A put or a retract over this time. An expired version is absent to both.
     OverLive(ValidTime),
@@ -38,6 +40,7 @@ pub(super) enum Edit {
 verus! {
 
 /// The edit takes from this version.
+// lean-link: valid_selection = RTDB.Read.Visibility.Primary.Valid.admits
 pub(super) open spec fn takes_from(edit: Edit, held: Standing) -> bool {
     match edit {
         Edit::OverLive(over) => held.live && meets(held.valid.from, held.valid.to, over.from, over.to),
@@ -85,7 +88,6 @@ pub(super) fn may_edit(edit: Edit, held: &[Standing]) -> bool {
 mod tests {
     use super::*;
 
-    /// Unrun.
     #[test]
     fn an_edit_needs_the_right_to_each_version_that_it_takes_from_and_to_no_other() {
         let at = |from, to| ValidTime { from, to: Some(to) };
@@ -94,5 +96,10 @@ mod tests {
         assert!(may_edit(Edit::OverLive(at(0, 5)), &[own, other]) && !may_edit(Edit::OverLive(at(0, 6)), &[own, other]));
         let expired = Standing { live: false, ..other };
         assert!(may_edit(Edit::OverLive(at(0, 6)), &[own, expired]) && !may_edit(Edit::OverEvery(at(0, 6)), &[own, expired]));
+        assert!(may_edit(Edit::OverEvery(at(9, 10)), &[other]));
+        assert!(!may_edit(Edit::OverEvery(at(5, 6)), &[expired, own]));
+        assert!(may_edit(Edit::OverLive(ValidTime::ALWAYS), &[]));
+        assert_eq!(label(true, b"here", Some(b"stated")), Some(b"here".as_slice()));
+        assert_eq!(label(false, b"here", None), None);
     }
 }

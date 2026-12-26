@@ -12,6 +12,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::replaced::takes": "rust/crates/typed/src/judge/replaced.rs",
+    "proof::replaced::may_edit": "rust/crates/typed/src/judge/replaced.rs",
+    "proof::replaced::label": "rust/crates/typed/src/judge/replaced.rs",
     "proof::edit_time::written": "rust/crates/typed/src/submit/edit_time.rs",
     "proof::edit_time::deleted": "rust/crates/typed/src/submit/edit_time.rs",
     "proof::edit_time::or_always": "rust/crates/typed/src/submit/edit_time.rs",
@@ -42,6 +45,45 @@
     "proof::valid_time::ValidTime::stored": "rust/crates/typed/src/model/valid_time.rs"
   },
   "controls": {
+    "a_delete_spares_expired_labels": {
+      "defect": "A delete skips the permission check for an expired version it will end.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/replaced.rs",
+          "find": "Edit::OverEvery(over) => held.valid.overlaps(&over),",
+          "replace": "Edit::OverEvery(over) => held.live && held.valid.overlaps(&over),"
+        }
+      ],
+      "expect": [
+        { "file": "rust/crates/typed/src/judge/replaced.rs", "function": "takes", "category": "postcondition not satisfied" }
+      ]
+    },
+    "the_last_protected_version_is_missed": {
+      "defect": "The last version at the key never vetoes the edit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/replaced.rs",
+          "find": "while next < held.len() {",
+          "replace": "while next < held.len() && next + 1 < held.len() {"
+        }
+      ],
+      "expect": [
+        { "file": "rust/crates/typed/src/judge/replaced.rs", "function": "may_edit", "category": "postcondition not satisfied" }
+      ]
+    },
+    "a_stated_label_is_overridden_by_place": {
+      "defect": "A table labelled by a column always uses its place instead.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/replaced.rs",
+          "find": "    if by_place { Some(place) } else { stated }\n}",
+          "replace": "    if by_place { Some(place) } else { Some(place) }\n}"
+        }
+      ],
+      "expect": [
+        { "file": "rust/crates/typed/src/judge/replaced.rs", "function": "label", "category": "postcondition not satisfied" }
+      ]
+    },
     "a_put_accepts_an_end_on_a_timeless_table": {
       "defect": "A put ignores its explicit end on a table without valid time.",
       "mutate": [
