@@ -274,6 +274,8 @@ enum ErrorKind {
   // or ended. No repeat on the same node helps. A node with the policy that wrote them opens the database, and if the pool has
   // none, an operator has to act. A write that was sent may have applied: keep its key, and resolve it on such a node.
   ERROR_KIND_UNAVAILABLE_REPLICATION_DIFFERS = 203;
+  // The storage work for one row window exceeds its bound, even for an admissible predicate.
+  ERROR_KIND_INCORRECT_ROW_PAGE_UNBOUNDED = 204;
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is

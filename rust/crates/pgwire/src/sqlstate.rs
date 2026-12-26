@@ -41,7 +41,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | IncorrectKind::StaleWorkBoundLowered
             | IncorrectKind::ClientAdmissionTagInvalid
             | IncorrectKind::PublicationWrongDatabase => SqlState("08P01"),
-            IncorrectKind::ClientAdmissionTagTooLarge => SqlState("54000"),
+            IncorrectKind::ClientAdmissionTagTooLarge | IncorrectKind::RowPageUnbounded => SqlState("54000"),
             IncorrectKind::TransactionCharacteristicsFixed => SqlState("25001"),
             IncorrectKind::NumericValueOutOfRange => SqlState("22003"),
             IncorrectKind::UnindexedTx => SqlState("0B000"),
@@ -283,6 +283,7 @@ mod tests {
         assert_eq!(sqlstate(&Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion))), SqlState("53400"));
         assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration))), SqlState("53400"));
         assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program))), SqlState("54000"));
+        assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::RowPageUnbounded)), SqlState("54000"));
         assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::NumericValueOutOfRange)), SqlState("22003"));
         assert_eq!(sqlstate(&Kind::Route(RouteRefusal::Gone)), SqlState("3D000"));
         assert_eq!(sqlstate(&Kind::Route(RouteRefusal::Moved { pool: "b".into(), generation: 2 })), SqlState("08004"));

@@ -140,6 +140,11 @@ It uses `OrderedIndex.indexed_mem` to identify authorized payloads and `indexed_
 The physical premise is that each authorized live Int64 lane decodes to the value at that cut.
 The SQL predicate does not register a typed transaction guard.
 
+A read that exhausts the storage work for one row window returns `IncorrectKind::RowPageUnbounded`.
+Both the binary error and the Data refusal retain this distinction from `InvalidPredicate` and from an oversized encoded page.
+The analytical reader reduces its page only for an admitted byte or message bound.
+Error wording, diagnostic codes and unsupported features cannot select the row-window outcome.
+
 `PredicateSelection::settled` derives cardinality from the logical Arrow bits, including the slice offset and short final word.
 The scalar evaluator maps unknown to a clear bit and compressed selection checks the emitted length at construction.
 An external evaluator still has to return a mask of the requested length.

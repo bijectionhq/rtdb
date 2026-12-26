@@ -1058,6 +1058,8 @@ message Refusal {
     // on such a node.
     Empty replication_differs = 178;
     ZeroVector zero_vector = 179;
+    // A row window exceeded the storage work bound. This is independent of the encoded reply size.
+    Empty row_page_unbounded = 180;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

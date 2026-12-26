@@ -4,7 +4,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::{error::{IncorrectKind, Kind, NotFoundKind}, lex};
+use rtdb_value::{error::{IncorrectKind, Kind, LimitKind, NotFoundKind}, lex};
 use rtdb_value::custody_observation::{Sent, observed};
 use std::cmp::Ordering;
 
@@ -23,6 +23,7 @@ pub enum ReadError {
     ErasedSinceBasis,
     Unauthorized(&'static str),
     InvalidPredicate { code: String, detail: String },
+    RowPageUnbounded,
     Unsupported(String),
     LimitExceeded { kind: i32, limit: Option<u64> },
     Transient(&'static str),
@@ -43,6 +44,7 @@ pub(super) enum Cause {
     Unauthorized,
     Forbidden,
     InvalidPredicate(String, String),
+    RowPageUnbounded,
     Unsupported(String),
     OrdinaryLimit(i32, Option<u64>),
     DeliveryLimit,
@@ -70,6 +72,7 @@ pub(super) enum Cause {
             || cause is CutRetired || cause is CutUnsealable || cause is Undone),
         out is ErasedSinceBasis <==> (cause is ReadOvertaken || cause is ErasedBusy),
         out is LimitExceeded <==> cause is OrdinaryLimit,
+        out is RowPageUnbounded <==> cause is RowPageUnbounded,
         out matches ReadError::LimitExceeded { kind, limit } ==> cause == Cause::OrdinaryLimit(kind, limit),
         out is Other <==> cause is Other,
         cause is Unauthorized ==> out == ReadError::Unauthorized("unauthorized"),
@@ -97,6 +100,7 @@ pub(super) fn diagnose(cause: Cause) -> ReadError {
         Cause::Unauthorized => ReadError::Unauthorized("unauthorized"),
         Cause::Forbidden => ReadError::Unauthorized("forbidden"),
         Cause::InvalidPredicate(code, detail) => ReadError::InvalidPredicate { code, detail },
+        Cause::RowPageUnbounded => ReadError::RowPageUnbounded,
         Cause::Unsupported(feature) => ReadError::Unsupported(feature),
         Cause::OrdinaryLimit(kind, limit) => ReadError::LimitExceeded { kind, limit },
         Cause::DeliveryLimit => ReadError::Protocol("feed item bound on a PrimaryRows read"),
@@ -205,6 +209,8 @@ pub(super) fn erased_since_basis(code: Option<&[u8]>, erased: &[u8]) -> bool {
 
 #[derive(Clone, Copy)]
 pub(super) enum Status {
+    RowPageUnbounded,
+    MessageSize,
     Unavailable,
     Erased,
     Other,
@@ -217,20 +223,34 @@ pub open spec fn missing_selection(kind: Kind) -> bool {
         || (kind matches Kind::NotFound(reason) && (reason is NotFound || reason is Database
             || reason is Table || reason is CutRetired || reason is CutUnsealable || reason is IncompleteHistory))
 }
+
+pub open spec fn unbounded(kind: Kind) -> bool {
+    kind matches Kind::Incorrect(reason) && reason is RowPageUnbounded
 }
 
-/// Only a missing selection takes precedence over an exact erasure diagnostic.
+pub open spec fn oversized(kind: Kind) -> bool {
+    kind matches Kind::Incorrect(IncorrectKind::LimitExceeded(limit)) && limit is MessageSize
+}
+}
+
+/// A typed selection or work refusal takes precedence over an erasure diagnostic.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Unavailable <==> missing_selection(*kind),
-        out is Erased <==> !missing_selection(*kind) && (code matches Some(name) && name@ == erased@),
-        out is Other <==> !missing_selection(*kind) && !(code matches Some(name) && name@ == erased@),
+        out is RowPageUnbounded <==> unbounded(*kind),
+        out is MessageSize <==> oversized(*kind),
+        out is Erased <==> !missing_selection(*kind) && !unbounded(*kind) && !oversized(*kind)
+            && (code matches Some(name) && name@ == erased@),
+        out is Other <==> !missing_selection(*kind) && !unbounded(*kind) && !oversized(*kind)
+            && !(code matches Some(name) && name@ == erased@),
 ))]
 pub(super) fn status(kind: &Kind, code: Option<&[u8]>, erased: &[u8]) -> Status {
     match kind {
         Kind::Incorrect(IncorrectKind::UnknownBasis)
         | Kind::NotFound(NotFoundKind::NotFound | NotFoundKind::Database | NotFoundKind::Table
             | NotFoundKind::CutRetired | NotFoundKind::CutUnsealable | NotFoundKind::IncompleteHistory) => Status::Unavailable,
+        Kind::Incorrect(IncorrectKind::RowPageUnbounded) => Status::RowPageUnbounded,
+        Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MessageSize)) => Status::MessageSize,
         _ => if erased_since_basis(code, erased) { Status::Erased } else { Status::Other },
     }
 }

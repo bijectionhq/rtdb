@@ -396,6 +396,7 @@ pub fn kind_number(kind: &Kind) -> i32 {
             IncorrectKind::LimitExceeded(_) => 12,
             IncorrectKind::UnitIdTooShort => 144,
             IncorrectKind::InvalidPredicate => 51,
+            IncorrectKind::RowPageUnbounded => 204,
             IncorrectKind::InvalidReadWitness => 126,
             IncorrectKind::ErasedAggregateField => 127,
             IncorrectKind::PinConflict => 52,
@@ -749,6 +750,7 @@ pub fn row_of(number: i32) -> Row {
         201 => Row::Plain(Kind::Conflict(ConflictKind::BirthPoolUncovered)),
         202 => Row::Plain(Kind::Busy(BusyKind::NoBirthPool)),
         203 => Row::Plain(Kind::Unavailable(UnavailableKind::ReplicationDiffers)),
+        204 => Row::Plain(Kind::Incorrect(IncorrectKind::RowPageUnbounded)),
         _ => Row::Unknown,
     }
 }

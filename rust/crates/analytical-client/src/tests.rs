@@ -334,6 +334,10 @@ fn primary_rows_separates_lost_selections_from_retryable_routes() {
     assert_eq!(read(Reason::Forbidden(Default::default())), ReadError::Unauthorized("forbidden"));
     assert_eq!(read(Reason::Unauthorized(Default::default())), ReadError::Unauthorized("unauthorized"));
     assert_eq!(read(Reason::Internal(Default::default())), ReadError::Other);
+    let exhausted = read(Reason::RowPageUnbounded(Default::default()));
+    assert_eq!(exhausted, ReadError::RowPageUnbounded);
+    assert!(!exhausted.page_size_exceeded());
+    assert_eq!(ReadStatus::decode(&ReadStatus::encode_row_page_unbounded()), Ok(ReadStatus::RowPageUnbounded));
 }
 
 #[test]
@@ -475,6 +479,8 @@ fn flight_status_distinguishes_a_missing_selection_from_a_missing_object() {
         let detail = Anomaly::from_code(kind.code(), "missing");
         ReadStatus::decode(&rtdb_wire::error_codec::encode_error_bytes(&detail))
     };
+    let message = IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::MessageSize);
+    assert_eq!(status(Kind::Incorrect(message)), Ok(ReadStatus::MessageSize));
     assert_eq!(status(Kind::Incorrect(IncorrectKind::UnknownBasis)), Ok(ReadStatus::SelectionUnavailable));
     assert_eq!(status(Kind::NotFound(NotFoundKind::CutRetired)), Ok(ReadStatus::SelectionUnavailable));
     assert!(matches!(status(Kind::NotFound(NotFoundKind::MissingObject)), Ok(ReadStatus::Other { .. })));

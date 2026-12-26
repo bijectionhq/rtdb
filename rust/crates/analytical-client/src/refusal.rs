@@ -43,6 +43,7 @@ impl From<wire::Refusal> for ReadError {
             Reason::Unauthorized(_) => Cause::Unauthorized,
             Reason::Forbidden(_) => Cause::Forbidden,
             Reason::InvalidPredicate(error) => Cause::InvalidPredicate(error.code, error.detail),
+            Reason::RowPageUnbounded(_) => Cause::RowPageUnbounded,
             Reason::Unsupported(error) => Cause::Unsupported(error.feature),
             Reason::LimitExceeded(error) => match error.admitted_bound() {
                 Ok(crate::limit::Bound::Ordinary { kind, limit }) => Cause::OrdinaryLimit(kind as i32, limit),
@@ -72,12 +73,20 @@ impl From<wire::Refusal> for ReadError {
 /// Read-specific meaning of RTDB's binary status detail, on either Flight SQL or Data.Read.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ReadStatus {
+    RowPageUnbounded,
+    MessageSize,
     SelectionUnavailable,
     ErasedSinceBasis { message: Option<String> },
     Other { message: Option<String>, busy_code: Option<String> },
 }
 
 impl ReadStatus {
+    /// Forward a storage work refusal across a Flight SQL proxy.
+    pub fn encode_row_page_unbounded() -> Vec<u8> {
+        let detail = Anomaly::from_code(rtdb_value::errors::ROW_PAGE_UNBOUNDED, "Row storage work exhausted");
+        rtdb_wire::error_codec::encode_error_bytes(&detail)
+    }
+
     /// Carry a read refusal through a Flight SQL proxy without changing its diagnostic name.
     pub fn encode_busy(name: &str, message: &str) -> Vec<u8> {
         let detail = Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(), message)
@@ -91,6 +100,8 @@ impl ReadStatus {
         let busy_code = error.busy_code();
         match refusal_step::status(&error.kind, busy_code.map(str::as_bytes), ANOMALY_ERASED_SINCE_BASIS.as_bytes()) {
             refusal_step::Status::Unavailable => Ok(Self::SelectionUnavailable),
+            refusal_step::Status::RowPageUnbounded => Ok(Self::RowPageUnbounded),
+            refusal_step::Status::MessageSize => Ok(Self::MessageSize),
             refusal_step::Status::Erased => Ok(Self::ErasedSinceBasis { message: error.message }),
             refusal_step::Status::Other => {
                 let busy_code = busy_code.map(str::to_owned);

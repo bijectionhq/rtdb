@@ -38,7 +38,7 @@ fn page_event(reason: &Reason) -> Event {
         | Forbidden(_) | DatabaseIdTaken(_) | LedgerClass(_) | ConstraintAboveWriter(_)
         | GrantRootRotationNotAuthorized(_) | ProtectedRowUnreadable(_) | FounderAuthorityIntegrity(_)
         | NotAFounder(_) | ClientAdmissionTagInvalid(_) | ClientAdmissionTagTooLarge(_) | OutOfWindow(_)
-        | InvalidPredicate(_) | KeyColumnChanged(_) | MemberIpv4(_) | UnitIdTooShort(_) | ErasedAggregateField(_)
+        | InvalidPredicate(_) | RowPageUnbounded(_) | KeyColumnChanged(_) | MemberIpv4(_) | UnitIdTooShort(_) | ErasedAggregateField(_)
         | VectorWork(_) | LimitExceeded(_) | InvalidRequest(_) | Unsupported(_) | ReservationDisabled(_)
         | StagingExhausted(_) | ErasureBehind(_) | Overloaded(_) | SpanBusy(_) | ReservationStockExhausted(_)
         | ScopedEvidenceMoved(_) | UnitErasedSinceDecision(_) | FounderUndeclared(_) | UnknownTable(_)

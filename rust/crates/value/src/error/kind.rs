@@ -115,6 +115,8 @@ pub enum IncorrectKind {
     LimitExceeded(LimitKind),
     /// A typed read's or guard's predicate does not check against its table's definition.
     InvalidPredicate,
+    /// The work to resolve a row window exceeds one read's storage allowance.
+    RowPageUnbounded,
     /// A derived read witness is malformed, foreign to the read scope or expired.
     InvalidReadWitness,
     /// A kept summary reads application fields an erasable unit covers.
@@ -876,6 +878,7 @@ impl Kind {
                 | IncorrectKind::UnknownBasis
                 | IncorrectKind::LimitExceeded(_)
                 | IncorrectKind::InvalidPredicate
+                | IncorrectKind::RowPageUnbounded
                 | IncorrectKind::InvalidReadWitness
                 | IncorrectKind::ErasedAggregateField
                 | IncorrectKind::PinConflict

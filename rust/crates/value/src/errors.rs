@@ -57,7 +57,7 @@ pub const ORDER_KEY: Code = Code::new("rtdb/order-key", Kind::Incorrect(Incorrec
 pub const OVERFLOW_ERROR: Code = Code::new("rtdb.lang/overflow-error", Kind::Incorrect(IncorrectKind::NumericValueOutOfRange));
 pub const PLACEMENT_INVALID: Code = Code::new(crate::id::PLACEMENT_INVALID, Kind::Incorrect(IncorrectKind::Invalid));
 pub const DOMAIN_INVALID: Code = Code::new(crate::domain::DOMAIN_INVALID, Kind::Incorrect(IncorrectKind::Invalid));
-pub const ROW_PAGE_UNBOUNDED: Code = Code::new("rtdb.read/row-page-unbounded", Kind::Incorrect(IncorrectKind::InvalidPredicate));
+pub const ROW_PAGE_UNBOUNDED: Code = Code::new(crate::error::ROW_PAGE_UNBOUNDED, Kind::Incorrect(IncorrectKind::RowPageUnbounded));
 pub const QUERY_EXECUTION_FAILED: Code = Code::new(
     "rtdb.query-operators/unknown",
     Kind::Fault(FaultKind::Internal),

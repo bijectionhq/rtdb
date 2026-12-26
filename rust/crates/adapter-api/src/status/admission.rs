@@ -71,10 +71,6 @@ impl Evidence {
         self.error.as_ref().is_some_and(|e| e.kind == error_wire::ErrorKind::NotFoundCutRetired as i32)
     }
 
-    pub fn predicate(&self) -> Option<&error_wire::Error> {
-        self.error.as_ref().filter(|e| e.kind == error_wire::ErrorKind::IncorrectInvalidPredicate as i32)
-    }
-
     /// The caller supplies one independently observed fact. A feed grant covers
     /// only an open detail, never a conflicting metadata effect or a lost source.
     pub fn projection(&self, exchange: Exchange) -> Option<Detail> {

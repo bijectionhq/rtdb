@@ -207,7 +207,7 @@ fn class(reason: &Reason) -> Class {
         | Reason::ConstraintAboveWriter(_) | Reason::GrantRootRotationNotAuthorized(_)
         | Reason::ProtectedRowUnreadable(_) => Class::Forbidden,
         Reason::FounderAuthorityIntegrity(_) | Reason::NotAFounder(_) | Reason::ClientAdmissionTagInvalid(_)
-        | Reason::ClientAdmissionTagTooLarge(_) | Reason::OutOfWindow(_) | Reason::InvalidPredicate(_)
+        | Reason::ClientAdmissionTagTooLarge(_) | Reason::OutOfWindow(_) | Reason::InvalidPredicate(_) | Reason::RowPageUnbounded(_)
         | Reason::KeyColumnChanged(_) | Reason::MemberIpv4(_) | Reason::UnitIdTooShort(_)
         | Reason::InvalidReadWitness(_) | Reason::ErasedAggregateField(_) | Reason::VectorWork(_)
         | Reason::LimitExceeded(_) | Reason::InvalidRequest(_) => Class::BadRequest,

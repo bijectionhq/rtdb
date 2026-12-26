@@ -59,6 +59,10 @@ pub const GONE: &str = "rtdb/gone";
 #[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const MOVED: &str = "rtdb/moved";
 
+/// A valid read exceeded its row storage allowance.
+#[cfg_attr(verus_keep_ghost, verus_spec)]
+pub const ROW_PAGE_UNBOUNDED: &str = "rtdb.read/row-page-unbounded";
+
 /// The database's head cut does not match the caller's expected head.
 pub const HEAD_MOVED: &str = "rtdb/head-moved";
 
@@ -159,6 +163,7 @@ impl Kind {
             Self::Incorrect(IncorrectKind::UnknownBasis) => "rtdb.error/incorrect-unknown-basis",
             Self::Incorrect(IncorrectKind::UnitIdTooShort) => "rtdb.error/incorrect-unit-id-too-short",
             Self::Incorrect(IncorrectKind::InvalidPredicate) => "rtdb.error/incorrect-invalid-predicate",
+            Self::Incorrect(IncorrectKind::RowPageUnbounded) => ROW_PAGE_UNBOUNDED,
             Self::Incorrect(IncorrectKind::InvalidReadWitness) => "rtdb.error/incorrect-invalid-read-witness",
             Self::Incorrect(IncorrectKind::ErasedAggregateField) => "rtdb.error/incorrect-erased-aggregate-field",
             Self::Incorrect(IncorrectKind::PinConflict) => "rtdb.error/incorrect-pin-conflict",
@@ -980,6 +985,7 @@ mod tests {
     fn decision_leaves_keep_their_family_category_and_take_no_automatic_retry() {
         let leaves = [
             Kind::Incorrect(IncorrectKind::InvalidPredicate),
+            Kind::Incorrect(IncorrectKind::RowPageUnbounded),
             Kind::Incorrect(IncorrectKind::PinConflict),
             Kind::Incorrect(IncorrectKind::OutOfWindow),
             Kind::Incorrect(IncorrectKind::StaleWorkBoundLowered),

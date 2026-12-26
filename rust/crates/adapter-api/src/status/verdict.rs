@@ -33,7 +33,7 @@ pub fn judged_by_writer(reply: &Refusal) -> bool {
             | Reason::GenerationBelowFloor(_) | Reason::LayoutGenerationStale(_) | Reason::UnitErasedSinceDecision(_)
             | Reason::EraseRetired(_) | Reason::PinConflict(_)
             // The request against the schema.
-            | Reason::UnknownTable(_) | Reason::NotErasable(_) | Reason::InvalidPredicate(_) | Reason::InvalidMutation(_)
+            | Reason::UnknownTable(_) | Reason::NotErasable(_) | Reason::InvalidPredicate(_) | Reason::RowPageUnbounded(_) | Reason::InvalidMutation(_)
             | Reason::InvalidReadWitness(_) | Reason::IncompatibleDefinition(_)
             | Reason::ZeroVector(_) | Reason::HoldUnfound(_) | Reason::NothingLost(_)
             | Reason::Unindexed(_) | Reason::IndexBuilding(_) | Reason::StageHeld(_) | Reason::KeyColumnChanged(_)

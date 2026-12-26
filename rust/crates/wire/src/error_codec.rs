@@ -532,6 +532,7 @@ mod tests {
         let leaves = [
             (Kind::Incorrect(IncorrectKind::UnitIdTooShort), ErrorKind::IncorrectUnitIdTooShort),
             (Kind::Incorrect(IncorrectKind::InvalidPredicate), ErrorKind::IncorrectInvalidPredicate),
+            (Kind::Incorrect(IncorrectKind::RowPageUnbounded), ErrorKind::IncorrectRowPageUnbounded),
             (Kind::Incorrect(IncorrectKind::InvalidReadWitness), ErrorKind::IncorrectInvalidReadWitness),
             (Kind::Incorrect(IncorrectKind::ErasedAggregateField), ErrorKind::IncorrectErasedAggregateField),
             (Kind::Incorrect(IncorrectKind::PinConflict), ErrorKind::IncorrectPinConflict),

@@ -70,6 +70,9 @@
 -- A keyed open uses the published encoding or resolves an untagged file on the first open.
 -- A resident metadata hit for the same data object reuses that encoding without probing storage.
 -- An InvalidPredicate refusal carries the originating diagnostic code and detail through live and sealed reads.
+-- An admissible row window that exceeds one read's storage work returns RowPageUnbounded.
+-- Its native kind, error metadata and Data refusal agree independently of messages, features and diagnostic names.
+-- A client may reduce a page after a byte or message size limit. RowPageUnbounded alone grants no such retry.
 -- Arrow temporal merges require ascending non-null composite keys (Int64, Utf8 or Binary) followed by nondecreasing Int64 times within each key.
 -- Series ASOF selects the last right row at or before the instant for backward and the first at or after it for forward.
 -- Nearest prefers backward at equal distance and an optional nonnegative tolerance includes its endpoint.

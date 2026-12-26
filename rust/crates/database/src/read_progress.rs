@@ -465,7 +465,8 @@ fn non_conflict_loss_tag(kind: &Kind) -> read_progress_step::PageLossKindTag {
             | IncorrectKind::TransactionCharacteristicsFixed | IncorrectKind::NumericValueOutOfRange
             | IncorrectKind::InputOutOfOrder | IncorrectKind::InvalidEntityId | IncorrectKind::UnindexedTx
             | IncorrectKind::InvalidArgText | IncorrectKind::InvalidArgBinary | IncorrectKind::UnknownBasis
-            | IncorrectKind::LimitExceeded(_) | IncorrectKind::InvalidPredicate | IncorrectKind::ErasedAggregateField
+            | IncorrectKind::LimitExceeded(_) | IncorrectKind::InvalidPredicate | IncorrectKind::RowPageUnbounded
+            | IncorrectKind::ErasedAggregateField
             | IncorrectKind::PinConflict | IncorrectKind::OutOfWindow | IncorrectKind::NotDisposed | IncorrectKind::NotEnded
             | IncorrectKind::UnitIdTooShort | IncorrectKind::MemberIpv4 | IncorrectKind::KeyColumnChanged
             | IncorrectKind::ReservedColumn | IncorrectKind::PublicationWrongDatabase | IncorrectKind::StaleWorkBoundLowered

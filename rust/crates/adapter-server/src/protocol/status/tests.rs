@@ -198,6 +198,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::NotErasable(Empty {}),
         Reason::InvalidPredicate(refusal::InvalidPredicateDetail { code: rtdb_typed::errors::INVALID_PREDICATE.name.into(), detail: "invalid filter".into() }),
         Reason::UnitIdTooShort(Empty {}),
+        Reason::RowPageUnbounded(Empty {}),
         Reason::HoldUnfound(refusal::HoldUnfound { mutation_index: Some(1), places: vec![0, 2] }),
         Reason::FencesUnconfirmed(refusal::FencesUnconfirmed::default()),
         Reason::FencesUnenrolled(refusal::FencesUnenrolled::default()),

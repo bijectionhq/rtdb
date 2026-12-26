@@ -179,6 +179,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::NotFound(missing) if absent_database(missing) => Reason::Gone(Gone::default()),
         Kind::Incorrect(IncorrectKind::UnitIdTooShort) => Reason::UnitIdTooShort(Empty {}),
         Kind::Incorrect(IncorrectKind::InvalidPredicate) => Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(error)),
+        Kind::Incorrect(IncorrectKind::RowPageUnbounded) => Reason::RowPageUnbounded(Empty {}),
         Kind::Incorrect(IncorrectKind::InvalidReadWitness) => Reason::InvalidReadWitness(proto::refusal::InvalidReadWitness {
             guard_index: None, answer_floor: error.answer_floor(),
         }),
@@ -424,14 +425,23 @@ mod tests {
     #[test]
     fn invalid_predicate_preserves_cause_through_status() {
         use prost::Message;
-        for code in [rtdb_value::errors::ROW_PAGE_UNBOUNDED, rtdb_typed::errors::INVALID_PREDICATE] {
-            let error = Anomaly::from_code(code, "bounded read rejected");
-            let refusal = proto::Refusal::new(reason_for_anomaly(&error), proto::RefusalEffect::NotApplied);
-            let status = tonic::Status::with_details(tonic::Code::InvalidArgument, "outer message", refusal.encode_to_vec().into());
-            let cause = proto::refusal::InvalidPredicateDetail::from_status(status);
-            assert_eq!(cause.code, error.code.name);
-            assert_eq!(cause.detail, "bounded read rejected");
-        }
+        let error = Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "bounded read rejected");
+        let refusal = proto::Refusal::new(reason_for_anomaly(&error), proto::RefusalEffect::NotApplied);
+        let status = tonic::Status::with_details(tonic::Code::InvalidArgument, "outer message", refusal.encode_to_vec().into());
+        let cause = proto::refusal::InvalidPredicateDetail::from_status(status);
+        assert_eq!(cause.code, error.code.name);
+        assert_eq!(cause.detail, "bounded read rejected");
+    }
+
+    #[test]
+    fn row_window_is_a_kind_independent_of_diagnostics() {
+        let row = rtdb_value::errors::ROW_PAGE_UNBOUNDED;
+        let error = Anomaly::from_code(row.clone(), "invalid predicate");
+        let decoded = rtdb_wire::error_codec::decode_anomaly(&rtdb_wire::error_codec::encode_anomaly(&error));
+        assert_eq!(decoded.code, error.code);
+        assert!(matches!(reason_for_anomaly(&decoded), Reason::RowPageUnbounded(_)));
+        let name_only = Code::new(row.name, Kind::Incorrect(IncorrectKind::InvalidPredicate));
+        assert!(matches!(reason_for_anomaly(&Anomaly::from_code(name_only, row.name)), Reason::InvalidPredicate(_)));
     }
 
     #[test]
@@ -831,6 +841,7 @@ mod tests {
             (Kind::Incorrect(IncorrectKind::MemberIpv4), Reason::MemberIpv4(Empty {})),
             (Kind::Incorrect(IncorrectKind::UnitIdTooShort), Reason::UnitIdTooShort(Empty {})),
             (Kind::Incorrect(IncorrectKind::InvalidReadWitness), Reason::InvalidReadWitness(Default::default())),
+            (Kind::Incorrect(IncorrectKind::RowPageUnbounded), Reason::RowPageUnbounded(Empty {})),
             (Kind::Incorrect(IncorrectKind::ErasedAggregateField), Reason::ErasedAggregateField(Empty {})),
             (Kind::Forbidden(ForbiddenKind::LedgerClass), Reason::LedgerClass(Empty {})),
             (Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable), Reason::ProtectedRowUnreadable(Empty {})),
