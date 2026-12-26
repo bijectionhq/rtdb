@@ -1,0 +1,44 @@
+[
+  {
+    "name": "silence_without_a_destruction_statement",
+    "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+    "find": "else if outstanding == Some(false) && recorded { Some(true) }",
+    "replace": "else if outstanding == Some(false) { Some(true) }",
+    "theorem": "link_recorded_release_spec"
+  },
+  {
+    "name": "accept_an_earlier_issue",
+    "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+    "find": "ensures out == (stored == observed),",
+    "replace": "ensures out == (stored <= observed),",
+    "theorem": "link_issued_ms"
+  },
+  {
+    "name": "allow_a_keeper_twice",
+    "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+    "find": "ensures out == (in_genesis && !repeated_keeper),",
+    "replace": "ensures out == in_genesis,",
+    "theorem": "link_request_member"
+  },
+  {
+    "name": "accept_an_ordered_prefix",
+    "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+    "find": "ensures out == (requested == received && in_order),",
+    "replace": "ensures out == (requested >= received && in_order),",
+    "theorem": "link_complete_round"
+  },
+  {
+    "name": "accept_another_segments_retirement",
+    "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+    "find": "ensures out == (duty_here && drop_here && named == erased),",
+    "replace": "ensures out == (duty_here && drop_here),",
+    "theorem": "link_in_scope"
+  },
+  {
+    "name": "omit_genesis_membership",
+    "file": "rust/crates/log/src/database_scope/release_step.rs",
+    "find": "ensures out == (same_database && same_segment && same_members && same_issue)",
+    "replace": "ensures out == (same_database && same_segment && same_issue)",
+    "theorem": "link_same_duty"
+  }
+]

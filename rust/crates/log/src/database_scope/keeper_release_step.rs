@@ -12,6 +12,13 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: keeper_round = RTDB.Log.KeeperRound.settle
+pub(super) open spec fn recorded_release_spec(outstanding: Option<bool>, recorded: bool) -> Option<bool> {
+    if outstanding == None { Some(false) }
+    else if outstanding == Some(false) && recorded { Some(true) }
+    else { None }
+}
+
 /// Elapsed time at the keeper, counted without a subtraction that can wrap.
 pub(super) proof fn margin_ms(issued: u64, now: u64) -> (elapsed: nat)
     ensures
@@ -34,8 +41,9 @@ pub(super) proof fn issued_by(issued: u64, now: u64, wait: nat) -> (passed: bool
 
 /// Even a one-millisecond difference identifies a different duty.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> stored == observed,
+    ensures out == (stored == observed),
 ))]
+// lean-link: keeper_round = RTDB.Log.KeeperRound.sameIssue
 pub(super) fn issued_ms(stored: u64, observed: u64) -> bool {
     stored == observed
 }
@@ -52,6 +60,7 @@ pub(super) fn owns<T>(port: Option<T>, same_database: bool, same_pool: bool) -> 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (in_genesis && !repeated_keeper),
 ))]
+// lean-link: keeper_round = RTDB.Log.KeeperRound.request
 pub(super) fn request_member(in_genesis: bool, repeated_keeper: bool) -> bool {
     in_genesis && !repeated_keeper
 }
@@ -60,6 +69,7 @@ pub(super) fn request_member(in_genesis: bool, repeated_keeper: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (requested == received && in_order),
 ))]
+// lean-link: keeper_round = RTDB.Log.KeeperRound.complete
 pub(super) fn complete_round(requested: usize, received: usize, in_order: bool) -> bool {
     in_order && received == requested
 }
@@ -68,6 +78,7 @@ pub(super) fn complete_round(requested: usize, received: usize, in_order: bool) 
 /// Only silence and a record of the exact store together authorize release on the operator's word.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == recorded_release_spec(outstanding, recorded),
         out == Some(false) <==> outstanding is None,
         out == Some(true) <==> outstanding == Some(false) && recorded,
         out is None <==> outstanding == Some(true) || (outstanding == Some(false) && !recorded),
@@ -129,8 +140,9 @@ pub(super) fn checkpoint_route<T>(checkpoint: T, same_database: bool) -> Option<
 
 /// Both the duty and the regional key retirement must belong to this database and name the same segment.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> duty_here && drop_here && named == erased,
+    ensures out == (duty_here && drop_here && named == erased),
 ))]
+// lean-link: keeper_round = RTDB.Log.KeeperRound.scope
 pub(super) fn in_scope(duty_here: bool, drop_here: bool, named: u128, erased: u128) -> bool {
     duty_here && drop_here && named == erased
 }

@@ -74,6 +74,7 @@ pub(super) fn ends_after_base(base: u64, through: u64) -> bool {
 
 /// Whether two names of a segment's keepers ask the same members to let go of the same bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_database && same_segment && same_members && same_issue)))]
+// lean-link: keeper_round = RTDB.Log.KeeperRound.sameDuty
 pub(super) fn same_duty(same_database: bool, same_segment: bool, same_members: bool, same_issue: bool) -> bool {
     same_database && same_segment && same_members && same_issue
 }

@@ -227,6 +227,7 @@ import RTDB.Log.FrameCommitment
 import RTDB.Log.FrameAddress
 import RTDB.Log.StreamBasis
 import RTDB.Log.LogkeeperControls
+import RTDB.Log.KeeperRound
 import RTDB.Log.MessagePosition
 import RTDB.Log.NeutralAnnex
 import RTDB.Log.PacketCover
