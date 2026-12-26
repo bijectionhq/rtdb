@@ -6107,6 +6107,7 @@
         "rtdb_cell::lifecycle::dispute::excludes": "rust/crates/cell/src/lifecycle/dispute.rs",
         "rtdb_cell::lifecycle::dispute::same_chain": "rust/crates/cell/src/lifecycle/dispute.rs",
         "rtdb_cell::lifecycle::dispute::same_end": "rust/crates/cell/src/lifecycle/dispute.rs",
+        "rtdb_cell::lifecycle::drop_judge_step::drop_epoch_for": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
         "rtdb_cell::lifecycle::drop_judge_step::fits_incident": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
         "rtdb_cell::lifecycle::drop_judge_step::is_of_ledger": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
         "rtdb_cell::lifecycle::drop_judge_step::ledger_word": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
@@ -6540,6 +6541,18 @@
           "file": "rust/crates/cell/src/peer/order_step.rs",
           "find": "        Asks::Act { forwarded, .. } => if from_control {\n            Needs::Control(Seen::Now)",
           "replace": "        Asks::Act { forwarded, .. } => if from_control {\n            Needs::Control(Seen::Kept)"
+        },
+        "drop_refusal_ignores_suspension": {
+          "function": "rtdb_cell::lifecycle::drop_judge_step::drop_epoch_for",
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "find": "match suspended { Some(epoch) => epoch, None => writer_epoch }",
+          "replace": "writer_epoch"
+        },
+        "drop_accepts_another_epoch": {
+          "function": "rtdb_cell::lifecycle::drop_judge_step::names_no_freeze",
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "find": "match named { Some(epoch) => epoch != writer_epoch, None => false }",
+          "replace": "false"
         },
         "an_outage_ends_a_head": {
           "function": "rtdb_cell::lifecycle::drop_judge_step::ledger_word",

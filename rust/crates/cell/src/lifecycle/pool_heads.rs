@@ -41,7 +41,7 @@ use super::ledger_loss::LedgerReads;
 use super::desk::DropScope;
 use super::drop_judge_step::{
     Hidden, Incident, LedgerWord, Ledgers, Ordered, UnderRestore, Unparkable, fits_incident, is_of_ledger, ledger_word, may_precede_commits,
-    names_no_freeze, takes_no_suspension, under_restore,
+    drop_epoch_for, names_no_freeze, takes_no_suspension, under_restore,
 };
 use super::end_run::{self, Settlement};
 use super::move_fence::{MoveFence, move_id};
@@ -918,14 +918,14 @@ impl PoolHeads {
         hidden: Option<[u8; 32]>,
     ) -> Result<()> {
         if names_no_freeze(
-            unparkable, suspended.is_some(), record.origin.scope_epoch.is_some_and(|named| named != committed.writer_epoch),
+            unparkable, suspended.is_some(), record.origin.scope_epoch, committed.writer_epoch,
             record.holds.fence_told().is_some_and(|told| told.fence.is_some()),
         ) {
             return Err(self.order_precedes_commits(db, committed.writer_epoch));
         }
         if record.origin.scope_epoch.is_some_and(|named| !drop_writer_step(named, committed.writer_epoch, suspended, barred)) {
             return Err(rtdb_writer::errors::writer_epoch_stale(
-                &self.log(db).db, suspended.unwrap_or(committed.writer_epoch),
+                &self.log(db).db, drop_epoch_for(suspended, committed.writer_epoch),
                 format!("The drop of {db} names a writer epoch that is not frozen, or that has moved. Suspend the database, look at \
                     its legal holds again and order the drop with the suspended epoch{}",
                     restore_drop_detail(hidden, suspended, committed.writer_epoch, fence)),
@@ -1711,10 +1711,6 @@ impl PoolHeads {
     pub fn quiet_window(&self) -> Result<QuietWindow> {
         QuietWindow::from_limits(self.own.limits, self.own.policy_floor().max_rate_ppm)
     }
-}
-
-fn drop_epoch_for(suspended: Option<u64>, writer_epoch: u64) -> u64 {
-    match suspended { Some(epoch) => epoch, None => writer_epoch }
 }
 
 fn restore_drop_detail(hidden: Option<[u8; 32]>, suspended: Option<u64>, writer_epoch: u64, fence: Option<Version>) -> String {
@@ -3133,6 +3129,18 @@ mod tests {
         }, unmarked()).await.unwrap_err();
         assert_eq!(refused.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
         assert_eq!(refused.context["writer-epoch"], parked.writer_epoch, "the refusal names the epoch to suspend");
+    }
+
+    #[test]
+    fn an_unfrozen_drop_checks_the_named_epoch_even_at_zero() {
+        let barred = Some(Unparkable::LostEntry);
+        assert!(!names_no_freeze(barred, false, None, u64::MAX, false));
+        assert!(!names_no_freeze(barred, false, Some(u64::MAX), u64::MAX, false));
+        assert!(names_no_freeze(barred, false, Some(0), u64::MAX, false));
+        assert!(names_no_freeze(barred, false, None, u64::MAX, true));
+        assert!(!names_no_freeze(barred, true, Some(0), u64::MAX, true));
+        assert_eq!(drop_epoch_for(Some(0), u64::MAX), 0);
+        assert_eq!(drop_epoch_for(None, u64::MAX), u64::MAX);
     }
 
     #[tokio::test]

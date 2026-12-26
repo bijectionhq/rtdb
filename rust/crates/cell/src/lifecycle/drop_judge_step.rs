@@ -85,12 +85,25 @@ pub(super) fn takes_no_suspension(quarantined: bool, unparkable: Option<Unparkab
     }
 }
 
+/// The refusal names the suspension's scope even if the parked head has since changed epoch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    suspended is None ==> out == writer_epoch,
+    suspended is Some ==> suspended == Some(out),
+))]
+pub(super) fn drop_epoch_for(suspended: Option<u64>, writer_epoch: u64) -> u64 {
+    match suspended { Some(epoch) => epoch, None => writer_epoch }
+}
+
 /// Whether an order is void over a head that a ledger bars and nobody suspended. Nothing froze it, so the order can only name
 /// the epoch of the head itself, and no fence.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> is_barred_unsuspended(unparkable, suspended) && (names_other_epoch || names_fence),
+    out <==> is_barred_unsuspended(unparkable, suspended)
+        && (names_fence || (named is Some && named != Some(writer_epoch))),
 ))]
-pub(super) fn names_no_freeze(unparkable: Option<Unparkable>, suspended: bool, names_other_epoch: bool, names_fence: bool) -> bool {
+pub(super) fn names_no_freeze(
+    unparkable: Option<Unparkable>, suspended: bool, named: Option<u64>, writer_epoch: u64, names_fence: bool,
+) -> bool {
+    let names_other_epoch = match named { Some(epoch) => epoch != writer_epoch, None => false };
     is_of_ledger(unparkable) && !suspended && (names_other_epoch || names_fence)
 }
 

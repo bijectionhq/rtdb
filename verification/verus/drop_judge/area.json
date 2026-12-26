@@ -10,6 +10,7 @@
     "proof::drop_judge_step::ledger_word": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
     "proof::drop_judge_step::is_of_ledger": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
     "proof::drop_judge_step::takes_no_suspension": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+    "proof::drop_judge_step::drop_epoch_for": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
     "proof::drop_judge_step::names_no_freeze": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
     "proof::drop_judge_step::may_precede_commits": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
     "proof::drop_judge_step::under_restore": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
@@ -21,6 +22,23 @@
     "proof::laws::another_incident_is_refused": "verification/verus/drop_judge/laws.rs"
   },
   "controls": {
+    "drop_refusal_ignores_suspension": {
+      "defect": "A stale drop names the parked writer even when a different suspension stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "find": "match suspended { Some(epoch) => epoch, None => writer_epoch }",
+          "replace": "writer_epoch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
+          "function": "drop_epoch_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_outage_ends_a_head": {
       "defect": "An outage of the key home ends a database that a writer could still park.",
       "mutate": [

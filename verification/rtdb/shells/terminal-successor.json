@@ -346,7 +346,7 @@
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "an order over a head that nobody can suspend ends only an epoch without a commit": "let\\s+suspended\\s+=\\s+matches!\\(committed\\.standing\\.writer_admission\\(\\),\\s*WriterAdmission::Suspended\\s*\\{\\s*\\.\\.\\s*\\}\\);\\s*may_precede_commits\\(unparkable,\\s*suspended,\\s*read_holds,\\s*tail\\.is_some\\(\\),\\s*committed\\.sealed_at\\s*!=\\s*committed\\.writer_epoch\\)[\\s\\S]*?if\\s*names_no_freeze\\(\\s*unparkable,\\s*suspended\\.is_some\\(\\),\\s*record\\.origin\\.scope_epoch\\.is_some_and\\(\\|named\\|\\s*named\\s*!=\\s*committed\\.writer_epoch\\),\\s*record\\.holds\\.fence_told\\(\\)\\.is_some_and\\(\\|told\\|\\s*told\\.fence\\.is_some\\(\\)\\),\\s*\\)\\s*\\{\\s*return\\s*Err\\("
+        "an order over a head that nobody can suspend ends only an epoch without a commit": "let\\s+suspended\\s+=\\s+matches!\\(committed\\.standing\\.writer_admission\\(\\),\\s*WriterAdmission::Suspended\\s*\\{\\s*\\.\\.\\s*\\}\\);\\s*may_precede_commits\\(unparkable,\\s*suspended,\\s*read_holds,\\s*tail\\.is_some\\(\\),\\s*committed\\.sealed_at\\s*!=\\s*committed\\.writer_epoch\\)[\\s\\S]*?if\\s*names_no_freeze\\(\\s*unparkable,\\s*suspended\\.is_some\\(\\),\\s*record\\.origin\\.scope_epoch,\\s*committed\\.writer_epoch,\\s*record\\.holds\\.fence_told\\(\\)\\.is_some_and\\(\\|told\\|\\s*told\\.fence\\.is_some\\(\\)\\),\\s*\\)\\s*\\{\\s*return\\s*Err\\("
       }
     },
     {
