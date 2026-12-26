@@ -1,6 +1,7 @@
 {
   "summary": "The type of a stored column follows from its own cells: null where all are, nullable where one is, and without a type where there is none. What the query declared, the columns beside it and the way of the page have no part in it.",
   "caller_sources": [
+    "rust/crates/columnar/src/documents.rs",
     "rust/crates/columnar/src/documents/stored.rs",
     "rust/crates/columnar/src/documents/batch.rs"
   ],
@@ -8,6 +9,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::column_presence::inspect_nulls": "rust/crates/columnar/src/column_presence.rs",
+    "proof::column_presence::field_action": "rust/crates/columnar/src/column_presence.rs",
+    "proof::column_presence::mask_evidence": "rust/crates/columnar/src/column_presence.rs",
+    "proof::laws::collapsed_union_needs_its_legs": "verification/verus/column_presence/laws.rs",
+    "proof::laws::null_replacement_forgets_extensions": "verification/verus/column_presence/laws.rs",
     "proof::column_presence::visible_presence": "rust/crates/columnar/src/column_presence.rs",
     "proof::laws::hidden_slots_do_not_type_a_child": "verification/verus/column_presence/laws.rs",
     "proof::column_presence::presence": "rust/crates/columnar/src/column_presence.rs",
@@ -18,6 +24,21 @@
     "proof::laws::there_is_a_column_of_each_kind": "verification/verus/column_presence/laws.rs"
   },
   "controls": {
+    "union_inherits_mask": {
+      "defect": "A union target acquires array nullability despite encoding nulls in its legs.",
+      "mutate": [{"file": "rust/crates/columnar/src/column_presence.rs", "find": "if declared || target_union { return false; }", "replace": "if declared { return false; }"}],
+      "expect": [{"file": "rust/crates/columnar/src/column_presence.rs", "function": "inspect_nulls", "category": "postcondition not satisfied"}]
+    },
+    "nullable_null_retains_extension": {
+      "defect": "A declared nullable extension keeps its metadata after collapsing to Null.",
+      "mutate": [{"file": "rust/crates/columnar/src/column_presence.rs", "find": "if changed && target_null { return FieldAction::NewNull; }", "replace": "if changed && target_null && !declared { return FieldAction::NewNull; }"}],
+      "expect": [{"file": "rust/crates/columnar/src/column_presence.rs", "function": "field_action", "category": "postcondition not satisfied"}]
+    },
+    "lost_source_null_leg": {
+      "defect": "An unmasked array rules out nulls from the original union without inspecting its legs.",
+      "mutate": [{"file": "rust/crates/columnar/src/column_presence.rs", "find": "if !masked && source_union { None } else { Some(masked) }", "replace": "Some(masked)"}],
+      "expect": [{"file": "rust/crates/columnar/src/column_presence.rs", "function": "mask_evidence", "category": "postcondition not satisfied"}]
+    },
     "a_parent_null_makes_the_child_nullable": {
       "defect": "The child counts the nulls of its parent as its own.",
       "mutate": [{

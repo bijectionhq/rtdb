@@ -5,6 +5,15 @@ namespace RTDB.Link.column_cell
 
 open RTDB.Read.ValueColumns
 
+theorem link_inspect_nulls (changed targetUnion declared : Bool) :
+    inspect_nulls changed targetUnion declared ↔ inspectNulls changed targetUnion declared := by
+  cases changed <;> cases targetUnion <;> cases declared <;> simp [inspect_nulls, inspectNulls]
+
+theorem union_never_widens_from_mask (changed declared : Bool) :
+    ¬ inspect_nulls changed true declared := by
+  rw [link_inspect_nulls]
+  exact union_excludes_mask changed declared
+
 theorem link_keeps_leg (repeated nullLeg nullable : Bool) :
     keeps_leg repeated nullLeg nullable ↔ keepsLeg repeated nullLeg nullable := by
   cases repeated <;> cases nullLeg <;> cases nullable <;> simp [keeps_leg, keepsLeg]
@@ -97,6 +106,8 @@ theorem admitted_cell_reads {V W C : Type} (c : Column V W C) (fits : V → Prop
   exact ⟨vs[row], found, reads vs all row vs[row] found⟩
 
 #print axioms link_decode_signed_spec
+#print axioms link_inspect_nulls
+#print axioms union_never_widens_from_mask
 #print axioms link_keeps_leg
 #print axioms nullable_value_needs_repacking
 #print axioms link_child_count_spec

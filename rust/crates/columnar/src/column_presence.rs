@@ -11,6 +11,47 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// How to obtain nullability when a normalized array replaces a document child.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum FieldAction {
+    NewNull,
+    Declared,
+    Inspect,
+}
+
+/// A union target stores nulls in its legs. A previously nullable field remains nullable.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (changed && !target_union && !declared),
+))]
+// lean-link: column_cell = RTDB.Read.ValueColumns.inspectNulls
+pub(crate) fn inspect_nulls(changed: bool, target_union: bool, declared: bool) -> bool {
+    if declared || target_union { return false; }
+    changed
+}
+
+/// Replacing a different type by Null discards its metadata even if already nullable.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is NewNull <==> changed && target_null,
+    out is Inspect <==> changed && !target_null && !target_union && !declared,
+    out is Declared <==> !changed || (!target_null && (declared || target_union)),
+))]
+pub(crate) fn field_action(changed: bool, target_null: bool, target_union: bool, declared: bool) -> FieldAction {
+    if changed && target_null { return FieldAction::NewNull; }
+    if inspect_nulls(changed, target_union, declared) { FieldAction::Inspect } else { FieldAction::Declared }
+}
+
+/// Only an unmasked array from a union can need its source legs decoded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(true) <==> masked,
+    out == Some(false) <==> !masked && !source_union,
+    out is None <==> !masked && source_union,
+))]
+pub(crate) fn mask_evidence(masked: bool, source_union: bool) -> Option<bool> {
+    if !masked && source_union { None } else { Some(masked) }
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -125,6 +166,19 @@ pub(crate) fn visible_presence(rows: usize, combined: usize, hidden: usize) -> P
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_collapsed_union_can_supply_nulls_without_an_array_mask() {
+        assert_eq!(field_action(true, true, false, true), FieldAction::NewNull);
+        assert_eq!(field_action(false, true, false, false), FieldAction::Declared);
+        assert_eq!(field_action(true, false, true, false), FieldAction::Declared);
+        assert_eq!(field_action(true, false, false, true), FieldAction::Declared);
+        assert_eq!(field_action(true, false, false, false), FieldAction::Inspect);
+        assert_eq!(mask_evidence(false, true), None);
+        assert_eq!(mask_evidence(false, false), Some(false));
+        assert_eq!(mask_evidence(true, true), Some(true));
+        assert_eq!(mask_evidence(true, false), Some(true));
+    }
 
     #[test]
     fn only_visible_children_determine_the_stored_type() {

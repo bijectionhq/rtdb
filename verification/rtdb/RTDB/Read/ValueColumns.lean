@@ -29,6 +29,14 @@ open RTDB.Read.PageBytes (Distinct read)
 
 variable {V W C D : Type}
 
+/-- On a non-Null target, the mask can widen the declaration only after a change to a plain field. -/
+def inspectNulls (changed targetUnion declared : Bool) : Prop :=
+  changed = true ∧ targetUnion = false ∧ declared = false
+
+theorem union_excludes_mask (changed declared : Bool) :
+    ¬ inspectNulls changed true declared := by
+  simp [inspectNulls]
+
 /-- Dense offsets survive only at fresh names, with nulls confined to the null leg. -/
 def keepsLeg (repeated nullLeg nullable : Bool) : Prop :=
   repeated = false ∧ (nullable = true → nullLeg = true)

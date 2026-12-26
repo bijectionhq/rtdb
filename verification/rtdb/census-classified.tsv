@@ -7120,6 +7120,8 @@ rust/crates/columnar/src/decimal.rs	precision_error	shell	puts one fixed error c
 rust/crates/columnar/src/decimal.rs	validate_decimal_precision	shell	projected_coefficient checks the bit width and extends the sign before fits_precision judges the number
 rust/crates/columnar/src/decimal.rs	validate_projected_decimals	shell	gives the decimal test and the precision check to check_leaf_cells
 rust/crates/columnar/src/decimal.rs	visit	shell	walks a present cell down to its leaves and gives each to the check
+rust/crates/columnar/src/documents.rs	normalized_field	shell	Builds the Arrow field selected by field_action and decodes the original union only when mask_evidence requests it.
+rust/crates/columnar/src/documents.rs	signed_column	shell	Reuses the original values buffer and null mask in the caller-selected signed primitive array.
 rust/crates/columnar/src/documents/batch.rs	admit_external_pages	shell	thin document-batch wrapper delegating pure capacity, column uniqueness, presence/null inclusion, depth, whole-bitmap, offset, and passthrough decisions to batch_step/column_presence
 rust/crates/columnar/src/documents/batch.rs	align_canonical_ingest_array	shell	thin document-batch wrapper delegating pure capacity, column uniqueness, presence/null inclusion, depth, whole-bitmap, offset, and passthrough decisions to batch_step/column_presence
 rust/crates/columnar/src/documents/batch.rs	canonical_argument_column	shell	thin document-batch wrapper delegating pure capacity, column uniqueness, presence/null inclusion, depth, whole-bitmap, offset, and passthrough decisions to batch_step/column_presence

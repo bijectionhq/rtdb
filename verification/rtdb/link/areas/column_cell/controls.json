@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_union_widens_from_the_mask",
+    "file": "rust/crates/columnar/src/column_presence.rs",
+    "find": "out == (changed && !target_union && !declared)",
+    "replace": "out == (changed && !declared)",
+    "theorem": "link_inspect_nulls"
+  },
+  {
     "name": "a_nullable_value_leg_keeps_its_offsets",
     "file": "rust/crates/columnar/src/union_legs.rs",
     "find": "out == (!repeated && (null_leg || !nullable))",

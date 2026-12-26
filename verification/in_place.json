@@ -19245,6 +19245,9 @@
         "rtdb_columnar::client_input::client_input_step::unsigned_cell": "rust/crates/columnar/src/client_input_step.rs",
         "rtdb_columnar::client_input::client_input_step::with_cause": "rust/crates/columnar/src/client_input_step.rs",
         "rtdb_columnar::column_presence::a_count_tells_the_cells": "rust/crates/columnar/src/column_presence.rs",
+        "rtdb_columnar::column_presence::field_action": "rust/crates/columnar/src/column_presence.rs",
+        "rtdb_columnar::column_presence::inspect_nulls": "rust/crates/columnar/src/column_presence.rs",
+        "rtdb_columnar::column_presence::mask_evidence": "rust/crates/columnar/src/column_presence.rs",
         "rtdb_columnar::column_presence::presence": "rust/crates/columnar/src/column_presence.rs",
         "rtdb_columnar::column_presence::visible_presence": "rust/crates/columnar/src/column_presence.rs",
         "rtdb_columnar::conform::conform_step::field_copies": "rust/crates/columnar/src/conform/conform_step.rs",
@@ -19702,6 +19705,24 @@
           "file": "rust/crates/columnar/src/read_rules.rs",
           "find": "{ width == 16 }",
           "replace": "{ width >= 16 }"
+        },
+        "union_inherits_mask": {
+          "function": "rtdb_columnar::column_presence::inspect_nulls",
+          "file": "rust/crates/columnar/src/column_presence.rs",
+          "find": "if declared || target_union { return false; }",
+          "replace": "if declared { return false; }"
+        },
+        "nullable_null_retains_extension": {
+          "function": "rtdb_columnar::column_presence::field_action",
+          "file": "rust/crates/columnar/src/column_presence.rs",
+          "find": "if changed && target_null { return FieldAction::NewNull; }",
+          "replace": "if changed && target_null && !declared { return FieldAction::NewNull; }"
+        },
+        "lost_source_null_leg": {
+          "function": "rtdb_columnar::column_presence::mask_evidence",
+          "file": "rust/crates/columnar/src/column_presence.rs",
+          "find": "if !masked && source_union { None } else { Some(masked) }",
+          "replace": "Some(masked)"
         },
         "argument_charge_ignores_increment": {
           "function": "rtdb_columnar::arguments_step::plus",

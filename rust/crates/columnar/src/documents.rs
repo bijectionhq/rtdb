@@ -9,6 +9,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::error::Result;
 
 use crate::{FundedColumn, arrow_relayout_bound, execution_type, from_field, relayout_arrow_column, to_field};
+use crate::column_presence::{FieldAction, field_action, mask_evidence};
 use rtdb_value::{column_type::ColumnKind, scalar_table::{has_scalar, signed_kind}};
 
 mod batch;
@@ -124,14 +125,16 @@ pub fn normalized_document_array(array: &ArrayRef, memory: &Arc<MemoryBudget>) -
 }
 
 pub fn normalized_field(field: &arrow_schema::Field, array: &ArrayRef) -> arrow_schema::Field {
-    let changed = array.data_type() != field.data_type();
-    if changed && array.data_type() == &DataType::Null {
-        return arrow_schema::Field::new(field.name(), DataType::Null, true);
-    }
-    let nullable = field.is_nullable() || (changed && !matches!(array.data_type(), DataType::Union(..)) && (
-        array.is_nullable() || (matches!(field.data_type(), DataType::Union(..)) && from_field(field).is_ok_and(|ty| ty.nullable()))
-    ));
-    field.clone().with_data_type(array.data_type().clone()).with_nullable(nullable)
+    let target = array.data_type();
+    let action = field_action(target != field.data_type(), target == &DataType::Null,
+        matches!(target, DataType::Union(..)), field.is_nullable());
+    let nullable = match action {
+        FieldAction::NewNull => return arrow_schema::Field::new(field.name(), DataType::Null, true),
+        FieldAction::Declared => field.is_nullable(),
+        FieldAction::Inspect => mask_evidence(array.is_nullable(), matches!(field.data_type(), DataType::Union(..)))
+            .unwrap_or_else(|| from_field(field).is_ok_and(|ty| ty.nullable())),
+    };
+    field.clone().with_data_type(target.clone()).with_nullable(nullable)
 }
 
 fn signed_column<From: ArrowPrimitiveType, To: ArrowPrimitiveType>(array: &dyn Array) -> ArrayRef {

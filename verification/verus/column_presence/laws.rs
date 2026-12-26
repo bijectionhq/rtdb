@@ -1,9 +1,24 @@
 // The type of a stored column follows from its own cells.
 
 use crate::column_presence::{Presence, a_count_tells_the_cells, counted, nulls_in, presence, told_by, visible_presence};
+use crate::column_presence::{field_action, mask_evidence};
 use vstd::prelude::*;
 
 verus! {
+
+/// Decoding the old union's legs is necessary exactly in the absence of other null evidence.
+fn collapsed_union_needs_its_legs(changed: bool, null: bool, union: bool, declared: bool, masked: bool) {
+    let action = field_action(changed, null, union, declared);
+    let evidence = mask_evidence(masked, true);
+    assert((action is Inspect && evidence is None) <==>
+        changed && !null && !union && !declared && !masked);
+}
+
+/// A null replacement always clears the old metadata, even on a previously nullable field.
+fn null_replacement_forgets_extensions(declared: bool) {
+    let action = field_action(true, true, false, declared);
+    assert(action is NewNull);
+}
 
 /// Which of the cells are null.
 pub open spec fn marks<T>(cells: Seq<Option<T>>) -> Seq<bool> {
