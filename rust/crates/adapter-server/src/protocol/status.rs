@@ -408,11 +408,6 @@ pub fn status_before_handoff(verb: Verb, error: Status) -> Status {
     }
 }
 
-/// `status` of a call that its handler ended. An order is left unsettled, whatever refused it.
-pub(crate) fn order_status(verb: Verb, status: Status) -> Status {
-    if status_step::order_status_marks_unsettled(verb.is_order()) { unsettled_write_status(status) } else { status }
-}
-
 /// What a client is told of a call of `verb` that was handed on and has no answer.
 pub(crate) fn lost_effect(verb: Verb) -> RefusalEffect {
     told_of(super::ingress_step::handed_on(Some(verb.is_mutating())))

@@ -5,6 +5,7 @@
     "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs",
     "rust/crates/adapter-server/src/protocol/interests.rs",
     "rust/crates/adapter-server/src/protocol/status.rs",
+    "rust/crates/adapter-server/src/protocol/status/write.rs",
     "rust/crates/history/src/history_pin.rs",
     "rust/crates/writer/src/pipeline/writer/publication.rs",
     "rust/crates/writer/src/speculation.rs",
@@ -67,7 +68,8 @@
     "proof::status_step::verb_appended_nothing": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
     "proof::status_step::decode_refusal_valid": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
     "proof::status_step::status_before_handoff_is_unappended": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
-    "proof::status_step::order_status_marks_unsettled": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+    "proof::laws::retained_write_status_has_a_reason": "verification/verus/w11_awmhc_steps/laws.rs",
+    "proof::status_step::handler_unsettled": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
     "proof::status_step::status_after_handoff_rechecks": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
     "proof::status_step::after_handoff_uses_anomaly": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
     "proof::status_step::after_handoff_reason_source": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
@@ -984,19 +986,36 @@
         }
       ]
     },
-    "w11_status_step_order_status_marks_unsettled_inverts_order": {
-      "defect": "order_status_marks_unsettled skips order verbs.",
+    "untold_write_settled": {
+      "defect": "A mutating handler loses its effect and the bare status reaches the caller unchanged.",
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
-          "find": "pub fn order_status_marks_unsettled(is_order: bool) -> bool {\n    is_order\n}",
-          "replace": "pub fn order_status_marks_unsettled(is_order: bool) -> bool {\n    !is_order\n}"
+          "find": "    is_order || (mutating && !told)",
+          "replace": "    is_order"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
-          "function": "order_status_marks_unsettled",
+          "function": "handler_unsettled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_status_step_handler_unsettled_inverts_order": {
+      "defect": "A handler can settle a lifecycle order on the strength of a typed refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+          "find": "    is_order || (mutating && !told)",
+          "replace": "    !is_order || (mutating && !told)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+          "function": "handler_unsettled",
           "category": "postcondition not satisfied"
         }
       ]

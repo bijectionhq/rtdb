@@ -455,7 +455,8 @@ class ProtocolsShellTests(ShellCase):
             "site: None, effect: RefusalEffect::MayHaveApplied", ("site: None, effect: RefusalEffect::NotApplied",))
         self.check_rejected_replacements(
             "adapter-controls", "a write whose handler told no effect stays open",
-            "if told || !verb.is_mutating()", ("if true",))
+            "status_step::handler_unsettled(verb.is_order(), verb.is_mutating(), told)",
+            ("false", "status_step::handler_unsettled(false, verb.is_mutating(), true)"))
         self.check_forbidden_replacements(
             "adapter-controls", "a refusal of a write that is made of a bare reason or a bare status",
             "impl WriteRefused {", ("impl From<Reason> for WriteRefused {",))

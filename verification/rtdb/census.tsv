@@ -244,13 +244,13 @@ rust/crates/adapter-server/src/protocol/seal_evidence.rs	rust/crates/adapter-ser
 rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs	rust/crates/adapter-server	kernel	11	6	0	0	0	0	0	0	0	5	6	0	restore_pages
 rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs	rust/crates/adapter-server	kernel	16	15	0	0	0	0	0	0	0	1	15	0	w12_ta_steps
 rust/crates/adapter-server/src/protocol/seal_evidence/tests.rs	rust/crates/adapter-server	test	74	0	0	0	0	0	0	0	74	0	0	0	-
-rust/crates/adapter-server/src/protocol/status.rs	rust/crates/adapter-server	kernel	54	0	0	1	0	1	0	52	0	0	0	0	-
+rust/crates/adapter-server/src/protocol/status.rs	rust/crates/adapter-server	kernel	53	0	0	1	0	1	0	51	0	0	0	0	-
 rust/crates/adapter-server/src/protocol/status/class.rs	rust/crates/adapter-server	kernel+test	8	5	0	0	0	0	0	0	1	2	5	0	refusal_effect
 rust/crates/adapter-server/src/protocol/status/effect.rs	rust/crates/adapter-server	kernel	11	5	4	0	0	0	0	0	0	2	9	0	refusal_effect
 rust/crates/adapter-server/src/protocol/status/order.rs	rust/crates/adapter-server	kernel	7	0	0	4	0	0	0	3	0	0	0	0	-
 rust/crates/adapter-server/src/protocol/status/status_step.rs	rust/crates/adapter-server	kernel	17	14	0	0	0	0	0	0	0	3	14	0	w11_awmhc_steps
 rust/crates/adapter-server/src/protocol/status/tests.rs	rust/crates/adapter-server	test	25	0	0	0	0	0	0	0	25	0	0	0	-
-rust/crates/adapter-server/src/protocol/status/write.rs	rust/crates/adapter-server	kernel+test	24	0	0	6	0	15	0	0	3	0	0	0	-
+rust/crates/adapter-server/src/protocol/status/write.rs	rust/crates/adapter-server	kernel+test	25	0	0	6	0	0	0	15	4	0	0	0	-
 rust/crates/adapter-server/src/protocol/verb.rs	rust/crates/adapter-server	kernel+test	8	0	0	5	0	2	0	0	1	0	0	0	-
 rust/crates/adapter-server/src/protocol/verb/ingress_step.rs	rust/crates/adapter-server	kernel+test	20	10	1	0	0	0	0	0	4	5	11	0	ingress_route
 rust/crates/adapter-server/src/protocol/verb/table.rs	rust/crates/adapter-server	kernel	8	6	0	0	0	0	0	0	0	2	6	0	ingress_route;refusal_effect;writer_access

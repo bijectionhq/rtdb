@@ -15,6 +15,15 @@ use vstd::prelude::*;
 
 verus! {
 
+/// No handler can turn an untyped write failure into a definite answer.
+fn retained_write_status_has_a_reason(order: bool, empty: bool, reason: bool, unspecified: bool) {
+    let valid = decode_refusal_valid(empty, reason, unspecified);
+    let open = handler_unsettled(order, true, valid);
+    assert(!open <==> !order && !empty && reason && !unspecified);
+    let read = handler_unsettled(false, false, valid);
+    assert(!read);
+}
+
 /// CoW tree reservations always cover the 4 KiB page-decode overhead, edit workspace totals never
 /// shrink below accumulated bytes, and unclosed page walks never descend into leaves.
 proof fn cow_tree_budget_and_walk_sound(root_length: usize, acc: usize, is_closed: bool, is_new: bool)

@@ -2215,7 +2215,7 @@
         "rtdb_adapter_server::protocol::status::status_step::feed_status_rewrites_unsettled": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::grpc_code_reason_group": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::observe_page_opening_kind": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
-        "rtdb_adapter_server::protocol::status::status_step::order_status_marks_unsettled": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+        "rtdb_adapter_server::protocol::status::status_step::handler_unsettled": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::relayed_cover_max": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::relayed_owner_placed_next": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::relayed_placed_next": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
@@ -3401,12 +3401,18 @@
           "replace": "    } else if has_cut {\n        PageOpeningKind::None",
           "defect": "observe_page_opening_kind returns None when cut is present without cert."
         },
-        "w11_status_step_order_status_marks_unsettled_inverts_order": {
-          "function": "rtdb_adapter_server::protocol::status::status_step::order_status_marks_unsettled",
+        "untold_write_settled": {
+          "function": "rtdb_adapter_server::protocol::status::status_step::handler_unsettled",
           "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
-          "find": "pub fn order_status_marks_unsettled(is_order: bool) -> bool {\n    is_order\n}",
-          "replace": "pub fn order_status_marks_unsettled(is_order: bool) -> bool {\n    !is_order\n}",
-          "defect": "order_status_marks_unsettled skips order verbs."
+          "find": "    is_order || (mutating && !told)",
+          "replace": "    is_order"
+        },
+        "w11_status_step_handler_unsettled_inverts_order": {
+          "function": "rtdb_adapter_server::protocol::status::status_step::handler_unsettled",
+          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+          "find": "    is_order || (mutating && !told)",
+          "replace": "    !is_order || (mutating && !told)",
+          "defect": "A handler can settle a lifecycle order on the strength of a typed refusal."
         },
         "w11_status_step_relayed_cover_max_picks_min": {
           "function": "rtdb_adapter_server::protocol::status::status_step::relayed_cover_max",

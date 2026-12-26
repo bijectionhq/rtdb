@@ -8,7 +8,7 @@ use tonic::Status;
 
 use super::{
     Effect, Reason, Refusal, RefusalEffect, Verb, cancelled_status, decode_status_refusal, effect_behind, lost_effect,
-    order_status, status_before_handoff, status_from_anomaly, status_from_verb_anomaly, unappended_write_status,
+    status_before_handoff, status_from_anomaly, status_from_verb_anomaly, status_step, unappended_write_status,
     unsettled_write_status,
 };
 
@@ -70,7 +70,11 @@ impl WriteStatus {
     /// whose status tells no effect: that one is the transport's, or somebody forgot it.
     pub(crate) fn of_handler(verb: Verb, status: Status) -> Self {
         let told = decode_status_refusal(&status).is_some();
-        if told || !verb.is_mutating() { Self(order_status(verb, status)) } else { Self::unsettled(status) }
+        if status_step::handler_unsettled(verb.is_order(), verb.is_mutating(), told) {
+            Self::unsettled(status)
+        } else {
+            Self(status)
+        }
     }
 
     /// `status` of a call that may have written, or whose key nobody looked up.
@@ -148,5 +152,13 @@ mod tests {
         assert!(!settled.leaves_open());
         assert!(!WriteStatus::of_handler(Verb::PinFeed, settled.into_status()).leaves_open());
         assert!(WriteStatus::before(Verb::Publish, forgotten()).leaves_open(), "an earlier call under the key can have written");
+    }
+
+    #[test]
+    fn a_definite_handler_status_cannot_settle_an_order() {
+        for &verb in Verb::ALL {
+            let status = WriteStatus::before(Verb::PinFeed, Status::invalid_argument("refused")).into_status();
+            assert_eq!(effect(WriteStatus::of_handler(verb, status)) == Effect::MayHaveApplied, verb.is_order(), "{verb:?}");
+        }
     }
 }

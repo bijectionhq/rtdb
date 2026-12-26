@@ -74,13 +74,13 @@ pub fn status_before_handoff_is_unappended(is_repeatable: bool) -> bool {
     is_repeatable
 }
 
-/// Whether `order_status` forces an unsettled write status on completion.
+/// A handler cannot settle an order. Other mutating verbs need a typed refusal to speak for them.
 #[cfg_attr(verus_keep_ghost, verus_spec(unsettled =>
     ensures
-        unsettled == is_order,
+        !unsettled <==> !is_order && (!mutating || told),
 ))]
-pub fn order_status_marks_unsettled(is_order: bool) -> bool {
-    is_order
+pub fn handler_unsettled(is_order: bool, mutating: bool, told: bool) -> bool {
+    is_order || (mutating && !told)
 }
 
 /// Whether `status_after_handoff` re-evaluates refusal effect for a mutating verb.

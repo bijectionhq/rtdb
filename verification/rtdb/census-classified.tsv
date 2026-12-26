@@ -1835,7 +1835,6 @@ rust/crates/adapter-server/src/protocol/status.rs	observe_read_edep	shell	gRPC s
 rust/crates/adapter-server/src/protocol/status.rs	observe_wire_edep	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	open_effect	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	open_refusal	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
-rust/crates/adapter-server/src/protocol/status.rs	order_status	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	outcome_unknown	shell	class::outcome_unknown decides; open callees: class (this file)
 rust/crates/adapter-server/src/protocol/status.rs	read_status	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	reason_for_code	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
@@ -1871,7 +1870,7 @@ rust/crates/adapter-server/src/protocol/status/write.rs	edited	shell	tells the c
 rust/crates/adapter-server/src/protocol/status/write.rs	effect	shell	decides nothing: builds, reads or hands on what it holds
 rust/crates/adapter-server/src/protocol/status/write.rs	leaves_open	shell	leaves_open of write_step.rs decides; the rest passes values on
 rust/crates/adapter-server/src/protocol/status/write.rs	lost	shell	decides nothing: builds, reads or hands on what it holds
-rust/crates/adapter-server/src/protocol/status/write.rs	of_handler	shell	chooses by the form of its input and hands on to unsettled; no arithmetic of its own
+rust/crates/adapter-server/src/protocol/status/write.rs	of_handler	shell	passes verb flags and decoded refusal presence to handler_unsettled and applies the indicated status conversion
 rust/crates/adapter-server/src/protocol/status/write.rs	of_node	shell	chooses by the form of its input and hands on to edited; no arithmetic of its own
 rust/crates/adapter-server/src/protocol/status/write.rs	open	shell	decides nothing: builds, reads or hands on what it holds
 rust/crates/adapter-server/src/protocol/status/write.rs	settled	shell	decides nothing: builds, reads or hands on what it holds

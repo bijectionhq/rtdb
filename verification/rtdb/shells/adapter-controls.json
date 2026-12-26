@@ -49,7 +49,7 @@
         "rust/crates/adapter-server/src/protocol/status/write.rs"
       ],
       "require": {
-        "a write whose handler told no effect stays open": "let told = decode_status_refusal\\(&status\\)\\.is_some\\(\\);\\s*if told \\|\\| !verb\\.is_mutating\\(\\) \\{ Self\\(order_status\\(verb, status\\)\\) \\} else \\{ Self::unsettled\\(status\\) \\}"
+        "a write whose handler told no effect stays open": "let told = decode_status_refusal\\(&status\\)\\.is_some\\(\\);\\s*if status_step::handler_unsettled\\(verb\\.is_order\\(\\), verb\\.is_mutating\\(\\), told\\) \\{\\s*Self::unsettled\\(status\\)\\s*\\} else \\{\\s*Self\\(status\\)\\s*\\}"
       }
     },
     {
