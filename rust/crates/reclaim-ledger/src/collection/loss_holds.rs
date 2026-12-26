@@ -218,10 +218,11 @@ impl LossHolds {
 
     /// Since when a loss that is overdue at `now` waits.
     pub fn overdue(&self, now: i64) -> Option<i64> {
-        match self.state {
-            LossHoldState::Waiting { since_micros } if now.saturating_sub(since_micros) >= LOSS_HOLDS_ALERT_MICROS => Some(since_micros),
-            _ => None,
-        }
+        let waiting = match self.state {
+            LossHoldState::Waiting { since_micros } => Some(since_micros),
+            LossHoldState::Decided { .. } | LossHoldState::NothingLeft { .. } | LossHoldState::SealedEmpty => None,
+        };
+        loss_step::overdue(waiting, now, LOSS_HOLDS_ALERT_MICROS)
     }
 
     fn encode(&self) -> Result<Bytes> {
@@ -325,8 +326,9 @@ impl CollectionRecords<'_> {
 
     /// Whether the disposal of a database that ended as `ended` says still waits for its loss record to settle.
     pub async fn loss_waits(&self, ended: &StoredEnding) -> Result<bool> {
-        Ok(ended.ending() == DisposalEnd::DeclaredLoss
-            && self.loss_holds(ended.database()).await?.is_none_or(|record| !record.settled()))
+        let lost = ended.ending() == DisposalEnd::DeclaredLoss;
+        let record = if lost { self.loss_holds(ended.database()).await? } else { None };
+        Ok(loss_step::loss_waits(lost, record.map(|held| held.recorded().stage)))
     }
 
     /// What is recorded about `lost`. `None` before a pass opened the wait.
@@ -555,6 +557,12 @@ mod tests {
     #[test]
     fn a_wait_is_overdue_after_a_day_and_a_settled_one_never() {
         let record = waiting(AboveEnd::Unknown);
+        assert!(loss_step::loss_waits(true, None));
+        assert!(!loss_step::loss_waits(false, None));
+        assert!(loss_step::loss_waits(true, Some(record.recorded().stage)));
+        assert!(!loss_step::loss_waits(true, Some(record.nothing_left(6).recorded().stage)));
+        assert_eq!(loss_step::overdue(Some(i64::MIN), i64::MAX, LOSS_HOLDS_ALERT_MICROS), Some(i64::MIN));
+        assert_eq!(loss_step::overdue(Some(i64::MAX), i64::MIN, LOSS_HOLDS_ALERT_MICROS), None);
         assert_eq!(record.overdue(5 + LOSS_HOLDS_ALERT_MICROS - 1), None);
         assert_eq!(record.overdue(5 + LOSS_HOLDS_ALERT_MICROS), Some(5));
         assert_eq!(record.nothing_left(6).overdue(i64::MAX), None);

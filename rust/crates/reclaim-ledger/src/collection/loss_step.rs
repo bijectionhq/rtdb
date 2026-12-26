@@ -231,3 +231,28 @@ pub(super) fn sealed_empty(
         None => false,
     }
 }
+
+/// Without a recorded end to the wait, a declared loss still blocks disposal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (lost && (stage is None || stage == Some(Stage::Waiting))),
+))]
+pub(super) fn loss_waits(lost: bool, stage: Option<Stage>) -> bool {
+    match stage {
+        Some(stage) => lost && !settled(stage),
+        None => lost,
+    }
+}
+
+/// Compare in a wider clock so even opposite ends of the timestamp range are exact.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match waiting {
+        Some(start) => if start + delay <= now { Some(start) } else { None },
+        None => None,
+    }),
+))]
+pub(super) fn overdue(waiting: Option<i64>, now: i64, delay: i64) -> Option<i64> {
+    match waiting {
+        Some(start) if now as i128 - start as i128 >= delay as i128 => Some(start),
+        _ => None,
+    }
+}

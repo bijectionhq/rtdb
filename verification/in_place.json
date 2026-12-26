@@ -44213,6 +44213,8 @@
         "rtdb_reclaim_ledger::collection::lease_edit_run::LeaseEditRun::on": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
         "rtdb_reclaim_ledger::collection::lease_edit_run::LeaseEditRun::step": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
         "rtdb_reclaim_ledger::collection::lease_edit_run::begin": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+        "rtdb_reclaim_ledger::collection::loss_step::overdue": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+        "rtdb_reclaim_ledger::collection::loss_step::loss_waits": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::decided": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::settled": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::LossRemains::kept": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
@@ -44339,6 +44341,18 @@
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::valid_pack_name": "rust/crates/reclaim-ledger/src/seal_archive_step.rs"
       },
       "controls": {
+        "loss_step_wrong_overdue": {
+          "function": "rtdb_reclaim_ledger::collection::loss_step::overdue",
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "start as i128 >= delay as i128",
+          "replace": "start as i128 > delay as i128"
+        },
+        "loss_step_wrong_loss_waits": {
+          "function": "rtdb_reclaim_ledger::collection::loss_step::loss_waits",
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "        None => lost,",
+          "replace": "        None => false,"
+        },
         "loss_step_wrong_decided": {
           "function": "rtdb_reclaim_ledger::collection::loss_step::decided",
           "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
