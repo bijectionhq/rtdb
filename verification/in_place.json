@@ -65183,6 +65183,18 @@
           "find": "matches!(self, First(_) | Shared)",
           "replace": "matches!(self, First(_))"
         },
+        "seal_archive_index_step_refuses_exact_retry": {
+          "function": "rtdb_reclaim_ledger::seal_archive::index_step::place",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "find": "            return Place::Stands;",
+          "replace": "            return Place::Refused;"
+        },
+        "seal_archive_index_step_refuses_singleton": {
+          "function": "rtdb_reclaim_ledger::seal_archive::index_step::sound",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "find": "|| pack.range.last.0 < pack.range.first.0 {",
+          "replace": "|| pack.range.last.0 <= pack.range.first.0 {"
+        },
         "seal_archive_index_step_sound_skips_order_check": {
           "function": "rtdb_reclaim_ledger::seal_archive::index_step::sound",
           "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",

@@ -527,6 +527,10 @@ mod tests {
         let (second_write, third_write) = bijection_effects::join2(archive.index(second), archive.index(third)).await;
         second_write.unwrap();
         third_write.unwrap();
+        for pack in [first, second, third] {
+            archive.index(pack).await.unwrap();
+            assert_eq!(archive.index(Entry { bytes: 2, ..pack }).await.unwrap_err().code, rtdb_log::errors::CUT_EVIDENCE);
+        }
 
         assert!(archive.retired(Lsn(7)).await.unwrap().is_empty());
         let retired = archive.retired(Lsn(8)).await.unwrap();
@@ -534,6 +538,7 @@ mod tests {
         archive.forget_deleted(&retired.iter().collect()).await.unwrap();
         archive.index(first).await.unwrap();
         assert!(!archive.contains(first.range).await.unwrap());
+        archive.index(second).await.unwrap();
         assert!(archive.contains(second.range).await.unwrap());
         assert!(archive.contains(third.range).await.unwrap());
         assert_eq!(archive.packs_through(Lsn(8)).await.unwrap(), vec![second.range]);
@@ -627,6 +632,10 @@ mod tests {
         assert_eq!(manifest.packs[0].bytes, 512);
         assert_eq!(manifest.seek(Lsn(9)), 0);
         assert_eq!(manifest.seek(Lsn(10)), 1);
+        let singleton = Entry { range: SegmentRange { first: Lsn(7), last: Lsn(7), segment: 1 }, birth: false, bytes: 512 };
+        assert!(index_step::sound(&[singleton], Lsn(6)));
+        assert!(!index_step::sound(&[singleton], Lsn(7)));
+        assert!(!index_step::sound(&[singleton, singleton], Lsn(6)));
         assert_eq!(manifest.encode().as_ref(), bytes.as_slice());
         for end in 0..bytes.len() { assert!(Manifest::decode(&bytes[..end]).is_err(), "{end}"); }
         assert!(Manifest::decode(&[&bytes[..], &[0]].concat()).is_err());

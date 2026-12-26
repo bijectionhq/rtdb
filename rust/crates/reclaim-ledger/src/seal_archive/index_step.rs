@@ -38,19 +38,29 @@ pub(super) open spec fn ordered(packs: Seq<Entry>, retired: u64) -> bool {
 }
 
 /// Whether stored packs can be an index. Any other index is damaged.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out ==> ordered(packs@, retired.0)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> ordered(packs@, retired.0)))]
 pub(super) fn sound(packs: &[Entry], retired: Lsn) -> bool {
     let mut previous = retired.0;
     let mut at: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= packs@.len(), retired.0 <= previous,
+            at == 0 ==> previous == retired.0,
+            at > 0 ==> previous == packs@[at - 1].range.last.0,
             ordered(packs@.take(at as int), retired.0),
             forall|i: int| 0 <= i < at ==> (#[trigger] packs@[i]).range.last.0 <= previous,
         decreases packs@.len() - at,
     ))]
     while at < packs.len() {
         let pack = packs[at];
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if ordered(packs@, retired.0) {
+                assert(lies(packs@[at as int], at as int, retired.0));
+                if at > 0 { assert(packs@[at - 1].range.last.0 < packs@[at as int].range.first.0); }
+                assert(previous < pack.range.first.0);
+            }
+        }
         if (pack.birth && (at != 0 || retired.0 != 0)) || pack.range.first.0 <= previous || pack.range.last.0 < pack.range.first.0 {
             return false;
         }
@@ -113,13 +123,25 @@ fn same(a: Entry, b: Entry) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires ordered(packs@, retired.0),
     ensures
-        out is Stands ==> pack.range.last.0 <= retired.0 || packs@.contains(pack),
+        out is Stands <==> (pack.range.last.0 <= retired.0 || packs@.contains(pack)),
         out matches Place::At(at) ==> at <= packs@.len() && ordered(packs@.insert(at as int, pack), retired.0),
 ))]
 pub(super) fn place(packs: &[Entry], retired: Lsn, pack: Entry) -> Place {
     let (first, last) = (pack.range.first.0, pack.range.last.0);
     if last <= retired.0 { return Place::Stands; }
     let at = seek(packs, retired, pack.range.first);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if packs@.contains(pack) {
+            let held = choose|i: int| 0 <= i < packs@.len() && packs@[i] == pack;
+            assert(lies(packs@[held], held, retired.0));
+            if held > at {
+                assert(packs@[at as int].range.last.0 < packs@[held].range.first.0);
+            }
+            assert(held == at);
+            assert(at < packs@.len() && packs@[at as int] == pack);
+        }
+    }
     if at < packs.len() {
         let next = packs[at];
         if same(next, pack) {
