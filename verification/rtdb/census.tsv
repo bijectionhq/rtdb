@@ -40,9 +40,10 @@ rust/crates/adapter-api/src/evidence/edep.rs	rust/crates/adapter-api	kernel+test
 rust/crates/adapter-api/src/evidence/floors.rs	rust/crates/adapter-api	kernel+test	41	0	0	0	0	7	0	23	11	0	0	0	-
 rust/crates/adapter-api/src/evidence/floors/admission_step.rs	rust/crates/adapter-api	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	answer_fit;w18_c10_steps
 rust/crates/adapter-api/src/evidence/floors/floors_step.rs	rust/crates/adapter-api	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w17_c07_steps
-rust/crates/adapter-api/src/evidence/member_read.rs	rust/crates/adapter-api	kernel+test	12	0	0	1	0	10	0	0	1	0	0	0	-
+rust/crates/adapter-api/src/evidence/member_read.rs	rust/crates/adapter-api	kernel+test	13	0	0	1	0	10	0	0	2	0	0	0	-
 rust/crates/adapter-api/src/evidence/mod.rs	rust/crates/adapter-api	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
 rust/crates/adapter-api/src/evidence/observation.rs	rust/crates/adapter-api	kernel+test	5	2	0	0	0	0	0	0	2	1	2	0	fresh_observation
+rust/crates/adapter-api/src/evidence/pool_step.rs	rust/crates/adapter-api	kernel	3	3	0	0	0	0	0	0	0	0	3	0	adapter_pool_evidence
 rust/crates/adapter-api/src/evidence/publication.rs	rust/crates/adapter-api	kernel+test	12	0	0	0	0	10	0	0	2	0	0	0	-
 rust/crates/adapter-api/src/evidence/purge.rs	rust/crates/adapter-api	kernel+test	16	0	0	0	0	8	0	0	7	1	0	0	-
 rust/crates/adapter-api/src/evidence/read_selection.rs	rust/crates/adapter-api	kernel+test	10	0	0	2	0	7	0	0	1	0	0	0	-

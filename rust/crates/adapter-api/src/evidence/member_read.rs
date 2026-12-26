@@ -97,7 +97,7 @@ impl VerifiedDelegation {
     pub fn actor(&self) -> &TenantSelector { &self.actor }
 
     pub fn require_live(&self, now: i64, skew_ceil_micros: i64) -> Result<()> {
-        if now > self.not_after.saturating_add(skew_ceil_micros) {
+        if !super::pool_step::live(now, self.not_after, skew_ceil_micros) {
             return Err(invalid());
         }
         Ok(())
@@ -115,12 +115,12 @@ pub fn verify(
     let statement = Signed::<Statement>::from_bytes(&delegation.signature)
         .and_then(|signed| signed.verify(slot.key()))
         .map_err(|_| invalid())?;
-    if statement.cell != cell
-        || statement.pool != pool
-        || statement.activation != slot.version()
-        || statement.digest != digest(delegation)
-        || delegation.member.as_ref() != member.as_slice()
-        || delegation.request_digest.as_ref() != request_digest.as_slice()
+    if !super::pool_step::in_scope(statement.cell == cell, statement.pool == pool, statement.activation, slot.version())
+        || !super::pool_step::delegated(
+            statement.digest == digest(delegation),
+            delegation.member.as_ref() == member.as_slice(),
+            delegation.request_digest.as_ref() == request_digest.as_slice(),
+        )
     {
         return Err(invalid());
     }
@@ -132,6 +132,15 @@ pub fn verify(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skewed_expiry_saturates_at_both_ends() {
+        for (expiry, skew) in [(i64::MAX, 1), (i64::MIN, -1), (-1, 1), (100, -5)] {
+            for now in [i64::MIN, i64::MIN + 1, 0, 95, 96, i64::MAX] {
+                assert_eq!(super::super::pool_step::live(now, expiry, skew), now <= expiry.saturating_add(skew));
+            }
+        }
+    }
 
     #[test]
     fn delegation_binds_request_member_pool_and_expiry_with_skew() {

@@ -1,0 +1,30 @@
+{
+  "summary": "Pool evidence binds a signer scope, a member request and an inclusive skew-adjusted deadline.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/evidence/clock_bounds.rs",
+    "rust/crates/adapter-api/src/evidence/member_read.rs"
+  ],
+  "flags": ["--no-external-by-default"],
+  "required_functions": {
+    "proof::pool_step::in_scope": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "proof::pool_step::delegated": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "proof::pool_step::live": "rust/crates/adapter-api/src/evidence/pool_step.rs"
+  },
+  "controls": {
+    "pool_wrong_activation": {
+      "defect": "A signature from another activation passes the scope check.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "cell && pool && activation == selected\n", "replace": "cell && pool\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "in_scope", "category": "postcondition not satisfied"}]
+    },
+    "pool_substituted_request": {
+      "defect": "A delegation for another request passes admission.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "signed_digest && member && request\n", "replace": "signed_digest && member\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "delegated", "category": "postcondition not satisfied"}]
+    },
+    "pool_expiry_exclusive": {
+      "defect": "The last live microsecond is refused.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "now as i128 <= end", "replace": "(now as i128) < end"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "live", "category": "postcondition not satisfied"}]
+    }
+  }
+}

@@ -166,9 +166,7 @@ pub fn verify(
     let bounds = decode_bounds(evidence)?;
     let cut = cut.told().map_err(|refused| invalid(&format!("Clock bounds cut: {refused}")))?;
     let statement = Signed::<ClockBoundsSeal>::from_bytes(&evidence.seal)?.verify(slot.key())?;
-    if statement.cell != cell
-        || statement.pool != pool
-        || statement.activation != slot.version()
+    if !super::pool_step::in_scope(statement.cell == cell, statement.pool == pool, statement.activation, slot.version())
         || statement.database_id != cut.database
         || statement.cut_position != cut.position
         || statement.cut_time_micros != cut.time_micros
