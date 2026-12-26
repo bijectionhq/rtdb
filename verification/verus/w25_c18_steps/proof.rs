@@ -1,5 +1,20 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_store;
+
+#[path = "../../../rust/crates/store/src/register/exchange.rs"]
+mod exchange;
+pub mod register {
+    pub use crate::exchange::Ruling;
+}
+
+#[path = "../../../rust/crates/cell-records/src/records/exit_limit.rs"]
+mod exit_limit;
+#[path = "../../../rust/crates/cell-records/src/records/records_step.rs"]
+mod records_step;
+#[path = "../../../rust/crates/cell-records/src/records/roster_step.rs"]
+mod roster_step;
+
 #[path = "../../../rust/crates/cell/src/head_access/listed_deadlines_step.rs"]
 mod listed_deadlines_step;
 #[path = "../../../rust/crates/lineage/src/lineage/lost_mark_step.rs"]

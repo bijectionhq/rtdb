@@ -16,14 +16,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::served_logs_step::reject_statement": "rust/crates/cell-records/src/records/served_logs_step.rs",
-    "proof::served_logs_step::check_row": "rust/crates/cell-records/src/records/served_logs_step.rs",
-    "proof::served_logs_step::may_surrender": "rust/crates/cell-records/src/records/served_logs_step.rs",
-    "proof::served_logs_step::given_up": "rust/crates/cell-records/src/records/served_logs_step.rs",
-    "proof::served_logs_step::node_start": "rust/crates/cell-records/src/records/served_logs_step.rs",
-    "proof::served_logs_step::won": "rust/crates/cell-records/src/records/served_logs_step.rs",
-    "proof::served_logs_step::write_at": "rust/crates/cell-records/src/records/served_logs_step.rs",
-    "proof::served_logs_step::exchange_result": "rust/crates/cell-records/src/records/served_logs_step.rs",
+    "proof::records_step::statement_allowed": "rust/crates/cell-records/src/records/records_step.rs",
+    "proof::roster_step::stays": "rust/crates/cell-records/src/records/roster_step.rs",
+    "proof::roster_step::lease_held": "rust/crates/cell-records/src/records/roster_step.rs",
+    "proof::roster_step::settled_for_node": "rust/crates/cell-records/src/records/roster_step.rs",
+    "proof::exit_limit::exit": "rust/crates/cell-records/src/records/exit_limit.rs",
     "proof::listed_deadlines_step::within_limit": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
     "proof::listed_deadlines_step::read_database": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
     "proof::listed_deadlines_step::read_budget": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
@@ -79,6 +76,31 @@
     "proof::laws::a_large_part_implies_a_memory_notice_without_room": "verification/verus/w25_c18_steps/laws.rs"
   },
   "controls": {
+    "w25_c18_exit_retry_rewrites_stamp": {
+      "defect": "A retry can postpone another node's next exit by replacing the original stamp.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/exit_limit.rs", "find": "Some(LastExit { own: true, .. }) => Exit::Won,", "replace": "Some(LastExit { own: true, .. }) => Exit::Claim,"}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/exit_limit.rs", "function": "exit", "category": "postcondition not satisfied"}]
+    },
+    "w25_c18_exit_mistakes_another_winner": {
+      "defect": "A node reports success on another node's settled stamp.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/roster_step.rs", "find": "matches!(named, Some(true))", "replace": "matches!(named, Some(_))"}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/roster_step.rs", "function": "settled_for_node", "category": "postcondition not satisfied"}]
+    },
+    "w25_c18_surrender_blocks_at_expiry": {
+      "defect": "The roster still treats the seat as live at its exact expiry.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/roster_step.rs", "find": "    expires_at_millis > now_millis\n}", "replace": "    expires_at_millis >= now_millis\n}"}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/roster_step.rs", "function": "stays", "category": "postcondition not satisfied"}]
+    },
+    "w25_c18_surrender_ignores_live_member": {
+      "defect": "A live member's logs become available for surrender.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/roster_step.rs", "find": "Some(expiry) => stays(expiry, now),", "replace": "Some(expiry) => stays(now, expiry),"}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/roster_step.rs", "function": "lease_held", "category": "postcondition not satisfied"}]
+    },
+    "w25_c18_statement_hides_padding": {
+      "defect": "An oversized statement fits after trimming its surrounding whitespace.",
+      "mutate": [{"file": "rust/crates/cell-records/src/records/records_step.rs", "find": "trimmed_bytes != 0 && original_bytes <= limit", "replace": "trimmed_bytes != 0 && trimmed_bytes <= limit"}],
+      "expect": [{"file": "rust/crates/cell-records/src/records/records_step.rs", "function": "statement_allowed", "category": "postcondition not satisfied"}]
+    },
     "w25_c18_listed_deadlines_within_limit": {
       "defect": "Accepts a page that omitted a fork.",
       "mutate": [

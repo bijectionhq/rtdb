@@ -19409,6 +19409,24 @@
           "find": " && asked.stock_count <= born.stock_count && asked.stock_micros <= born.stock_micros\n}",
           "replace": " && asked.stock_micros <= born.stock_micros\n}"
         },
+        "w25_c18_exit_retry_rewrites_stamp": {
+          "function": "rtdb_cell_records::records::exit_limit::exit",
+          "file": "rust/crates/cell-records/src/records/exit_limit.rs",
+          "find": "Some(LastExit { own: true, .. }) => Exit::Won,",
+          "replace": "Some(LastExit { own: true, .. }) => Exit::Claim,"
+        },
+        "w25_c18_surrender_ignores_live_member": {
+          "function": "rtdb_cell_records::records::roster_step::lease_held",
+          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "find": "Some(expiry) => stays(expiry, now),",
+          "replace": "Some(expiry) => stays(now, expiry),"
+        },
+        "w25_c18_statement_hides_padding": {
+          "function": "rtdb_cell_records::records::records_step::statement_allowed",
+          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "find": "trimmed_bytes != 0 && original_bytes <= limit",
+          "replace": "trimmed_bytes != 0 && trimmed_bytes <= limit"
+        },
         "nodes_leave_one_after_another": {
           "function": "rtdb_cell_records::records::exit_limit::exit",
           "file": "rust/crates/cell-records/src/records/exit_limit.rs",
