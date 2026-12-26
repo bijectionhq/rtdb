@@ -350,5 +350,20 @@ mod tests {
         assert!(empty.is_empty());
         assert_eq!(before.get(&2).unwrap().len(), 2);
         assert!(before.get(&2).unwrap().contains(&other));
+
+        let mut pairs = BTreeSet::from([(2_u8, one.clone())]);
+        for (group, item, stands) in [
+            (1, &one, true), (2, &other, true), (2, &one, false), (1, &one, false),
+            (3, &one, false), (2, &other, false), (1, &other, true), (2, &one, true),
+        ] {
+            list_under(&mut map, group, item, stands);
+            let pair = (group, item.clone());
+            if stands { pairs.insert(pair); } else { pairs.remove(&pair); }
+            assert!(map.iter().all(|(_, members)| !members.is_empty()));
+            let actual: BTreeSet<_> = map.iter().flat_map(|(&g, members)| {
+                members.iter().map(move |member| (g, member.clone()))
+            }).collect();
+            assert_eq!(actual, pairs);
+        }
     }
 }

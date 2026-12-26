@@ -40,10 +40,37 @@
     "proof::laws::a_change_of_one_entry_keeps_the_index": "verification/verus/keyed_index/laws.rs",
     "proof::laws::two_memberships": "verification/verus/keyed_index/laws.rs",
     "proof::laws::group_witness": "verification/verus/keyed_index/laws.rs",
+    "proof::laws::group_history": "verification/verus/keyed_index/laws.rs",
     "proof::laws::independent_memberships_commute": "verification/verus/keyed_index/laws.rs",
     "proof::laws::a_row_is_found_where_it_counts": "verification/verus/keyed_index/laws.rs"
   },
   "controls": {
+    "an_edit_spills_into_another_group": {
+      "defect": "The reader uses a decision for an item even when it came from a different group.",
+      "mutate": [{
+        "file": "verification/verus/keyed_index/laws.rs",
+        "find": "if edit.0 == group && edit.1 == item { edit.2 } else { present }",
+        "replace": "if edit.1 == item { edit.2 } else { present }"
+      }],
+      "expect": [{
+        "file": "verification/verus/keyed_index/laws.rs",
+        "function": "group_history",
+        "category": "assertion failed"
+      }]
+    },
+    "a_surviving_group_requires_a_new_member": {
+      "defect": "A member present before the batch cannot keep its group alive without a fresh insertion.",
+      "mutate": [{
+        "file": "verification/verus/keyed_index/laws.rs",
+        "find": "(exists|t: T| #[trigger] membership_after(edits@, g, t, listed(*old(map), g, t))),",
+        "replace": "(exists|t: T| #[trigger] membership_after(edits@, g, t, false)),"
+      }],
+      "expect": [{
+        "file": "verification/verus/keyed_index/laws.rs",
+        "function": "group_history",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_surviving_sibling_is_ignored": {
       "defect": "Removing one item is said to drop its whole group even when a different member remains.",
       "mutate": [{

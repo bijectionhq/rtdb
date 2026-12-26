@@ -373,6 +373,65 @@ proof fn group_witness<G, T, S: Contained<T>, M: Shown<G, S>>(map: M, group: G) 
     choose|one: T| list.has(one)
 }
 
+/// Project the edit stream onto one membership, including its answer before the first edit.
+spec fn membership_after<G, T>(edits: Seq<(G, T, bool)>, group: G, item: T, initial: bool) -> bool {
+    edits.fold_left(initial, |present: bool, edit: (G, T, bool)|
+        if edit.0 == group && edit.1 == item { edit.2 } else { present })
+}
+
+/// Repeated edits can remove and recreate groups.
+/// A group exists precisely when at least one of its members survives the entire prefix.
+fn group_history<G: Copy, T: Copy, S: Grouped<T>, M: Rows<G, S>>(map: &mut M, edits: &[(G, T, bool)])
+    requires no_empty_list::<G, T, S, M>(*old(map)),
+    ensures
+        no_empty_list::<G, T, S, M>(*final(map)),
+        forall|g: G, t: T| #[trigger] listed(*final(map), g, t)
+            == membership_after(edits@, g, t, listed(*old(map), g, t)),
+        forall|g: G| (#[trigger] final(map).held(g)) is Some <==>
+            (exists|t: T| #[trigger] membership_after(edits@, g, t, listed(*old(map), g, t))),
+{
+    let mut end = 0usize;
+    while end < edits.len()
+        invariant
+            end <= edits@.len(),
+            no_empty_list::<G, T, S, M>(*map),
+            forall|g: G, t: T| #[trigger] listed(*map, g, t)
+                == membership_after(edits@.take(end as int), g, t, listed(*old(map), g, t)),
+        decreases edits@.len() - end,
+    {
+        let (group, item, stands) = edits[end];
+        let ghost before = *map;
+        list_under::<G, T, S, M>(map, group, item, stands);
+        proof {
+            let prefix = edits@.take(end as int);
+            let next = edits@.take(end + 1);
+            assert(next.drop_last() =~= prefix);
+            assert(next.last() == (group, item, stands));
+            assert forall|g: G, t: T| #[trigger] listed(*map, g, t)
+                == membership_after(next, g, t, listed(*old(map), g, t)) by {
+                reveal_with_fuel(Seq::fold_left, 2);
+                assert(listed(before, g, t) == membership_after(prefix, g, t, listed(*old(map), g, t)));
+                assert(listed(*map, g, t) == if g == group && t == item { stands } else { listed(before, g, t) });
+            }
+        }
+        end += 1;
+    }
+    proof {
+        assert(edits@.take(end as int) =~= edits@);
+        assert forall|g: G| (#[trigger] map.held(g)) is Some <==>
+            (exists|t: T| #[trigger] membership_after(edits@, g, t, listed(*old(map), g, t))) by {
+            if map.held(g) is Some {
+                let t = group_witness::<G, T, S, M>(*map, g);
+                assert(membership_after(edits@, g, t, listed(*old(map), g, t)));
+            } else {
+                assert forall|t: T| !#[trigger] membership_after(edits@, g, t, listed(*old(map), g, t)) by {
+                    assert(!listed(*map, g, t));
+                }
+            }
+        }
+    }
+}
+
 /// Two distinct membership decisions commute, including when both touch the same group.
 /// Only their membership and group presence must agree.
 fn independent_memberships_commute<G: Copy, T: Copy, S: Grouped<T>, M: Rows<G, S>>(
