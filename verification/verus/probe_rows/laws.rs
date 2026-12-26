@@ -1,9 +1,29 @@
 //! What a join relies on when it ends the output rows of one probe row after another.
 
 use crate::probe_rows::ProbeRows;
+use crate::join_growth;
 use vstd::prelude::*;
 
 verus! {
+
+/// When the last position in the old allocation has been written, the requested
+/// replacement fits the next row and respects the caller's position limit.
+fn another_join_row(len: usize, limit: usize, item: usize) -> (out: Option<(usize, usize)>)
+    requires len < limit,
+    ensures
+        out matches Some((held, temporary)) ==> {
+            &&& held == join_growth::next_capacity_spec(len as nat, limit as nat) * item + 256
+            &&& temporary == len * item
+        },
+        out is None ==> join_growth::next_capacity_spec(len as nat, limit as nat) * item + 256 > usize::MAX
+            || len * item > usize::MAX,
+{
+    let action = join_growth::admission(len, len, limit);
+    assert(action is Grow);
+    let grown = join_growth::next_capacity(len, limit);
+    assert(len + 1 <= grown <= limit);
+    join_growth::charges(len, grown, item)
+}
 
 /// The output rows up to `end` that no probe row wrote before are those of `row`, whether they took a run or not, and the
 /// next probe row may follow.

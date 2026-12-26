@@ -1,5 +1,12 @@
 [
   {
+    "name": "join_doubling_overrides_the_position_limit",
+    "file": "rust/crates/columnar/src/join_growth.rs",
+    "find": "limit < 16 || limit < capacity + capacity",
+    "replace": "limit < 16",
+    "theorem": "link_next_capacity_spec"
+  },
+  {
     "name": "a_mismatched_array_can_lend",
     "file": "rust/crates/columnar/src/gather_step.rs",
     "find": "end <= length && same && scalar && !bottom",

@@ -13,6 +13,14 @@ def within (base size start width : Nat) : Prop :=
 def funded (bytes reserved : Nat) : Prop :=
   ∀ index < bytes, index < reserved
 
+/-- A join grows to at least sixteen slots or twice the old space, capped by its row limit. -/
+def joinCapacity (capacity limit : Nat) : Nat := min limit (max 16 (2 * capacity))
+
+theorem next_join_row {capacity limit : Nat} (room : capacity < limit) :
+    capacity + 1 ≤ joinCapacity capacity limit ∧ joinCapacity capacity limit ≤ limit := by
+  simp only [joinCapacity, Nat.min_def, Nat.max_def]
+  (repeat' split) <;> omega
+
 /-- A nonempty span may borrow only from an array of the declared scalar type. -/
 def lendable (stop length : Nat) (same scalar bottom : Bool) : Prop :=
   stop ≤ length ∧ same = true ∧ scalar = true ∧ bottom = false

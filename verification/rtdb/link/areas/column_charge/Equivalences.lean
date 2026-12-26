@@ -136,6 +136,22 @@ theorem smallest_reservation (current target ask : Nat) :
     additional_runs_spec current target ≤ ask ↔ target ≤ current + ask := by
   rw [link_additional_runs_spec, run_deficit_minimal]
 
+theorem link_next_capacity_spec (capacity limit : Nat) :
+    next_capacity_spec capacity limit = joinCapacity capacity limit := by
+  simp only [next_capacity_spec, joinCapacity, Nat.min_def, Nat.max_def]
+  (repeat' split) <;> omega
+
+theorem join_reservation_minimum {capacity limit : Nat} (room : capacity < limit) :
+    1 ≤ additional_runs_spec capacity (next_capacity_spec capacity limit) ∧
+      capacity + additional_runs_spec capacity (next_capacity_spec capacity limit) ≤ limit := by
+  rw [link_next_capacity_spec, link_additional_runs_spec]
+  have fits := next_join_row room
+  unfold runDeficit
+  omega
+
+#print axioms link_next_capacity_spec
+#print axioms join_reservation_minimum
+
 theorem link_span_row_spec (source : Option Nat) (place : Nat) :
     span_row_spec source place = spanRow source place := by
   cases source <;> simp [span_row_spec, spanRow, Nat.add_comm]

@@ -7754,6 +7754,8 @@ rust/crates/columnar/src/ipc/framing.rs	read_message_prefix	shell	reads the exte
 rust/crates/columnar/src/join_positions.rs	end_row	shell	delegates run length and insertion to ProbeRows and reservation to grow
 rust/crates/columnar/src/join_positions.rs	grow	shell	Reserves the temporary and retained amounts computed by join_growth and hands the old buffer lease to the caller
 rust/crates/columnar/src/join_positions.rs	next	shell	advances the span cursor by the count and run returned by ProbeRows::span
+rust/crates/columnar/src/join_positions.rs	push	shell	passes the addressable row limit and the supplied position to push_with_limit for join_growth admission
+rust/crates/columnar/src/join_positions.rs	push_outer	shell	passes the signed Arrow offset limit and the optional position to the same join_growth admission
 rust/crates/columnar/src/join_positions.rs	push_with_limit	shell	Applies join_growth admission to the vector and holds the replacement lease across try_reserve_exact
 rust/crates/columnar/src/join_positions.rs	size_error	shell	Constructs the typed join size diagnostic after allocation refusal
 rust/crates/columnar/src/kernel.rs	add_take_row	shell	Delegates to kernel_step::row_held

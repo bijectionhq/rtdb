@@ -1049,8 +1049,8 @@ rust/crates/columnar/src/ipc/framing.rs	rust/crates/columnar	kernel+test	3	0	0	0
 rust/crates/columnar/src/ipc/ipc_step.rs	rust/crates/columnar	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w17_c10_steps
 rust/crates/columnar/src/ipc/message_frame.rs	rust/crates/columnar	kernel+test	7	5	0	0	0	0	0	0	2	0	5	0	arrow_allocation;message_frame;message_place
 rust/crates/columnar/src/ipc/message_place.rs	rust/crates/columnar	kernel+test	20	17	0	0	0	0	0	0	2	1	17	0	message_place
-rust/crates/columnar/src/join_growth.rs	rust/crates/columnar	kernel+test	6	3	0	0	0	0	0	0	2	1	3	0	probe_rows
-rust/crates/columnar/src/join_positions.rs	rust/crates/columnar	kernel	13	0	0	6	0	2	0	5	0	0	0	0	-
+rust/crates/columnar/src/join_growth.rs	rust/crates/columnar	kernel+test	6	2	1	0	0	0	0	0	2	1	3	0	probe_rows
+rust/crates/columnar/src/join_positions.rs	rust/crates/columnar	kernel	13	0	0	6	0	0	0	7	0	0	0	0	-
 rust/crates/columnar/src/kernel.rs	rust/crates/columnar	kernel+test	39	0	0	1	0	0	0	35	3	0	0	0	-
 rust/crates/columnar/src/kernel/kernel_step.rs	rust/crates/columnar	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w13_c04_steps
 rust/crates/columnar/src/layout.rs	rust/crates/columnar	kernel	11	0	0	0	0	0	0	11	0	0	0	0	-

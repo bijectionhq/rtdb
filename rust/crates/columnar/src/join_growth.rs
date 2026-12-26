@@ -8,6 +8,15 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub enum Push { Full, Grow, Append }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: column_charge = RTDB.Read.ColumnCharge.joinCapacity
+pub open spec fn next_capacity_spec(capacity: nat, limit: nat) -> nat {
+    if limit < 16 || limit < capacity + capacity { limit }
+    else if capacity < 8 { 16 } else { capacity + capacity }
+}
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Full <==> len == limit,
     out is Grow <==> len != limit && len == capacity,
@@ -21,6 +30,7 @@ pub fn admission(len: usize, capacity: usize, limit: usize) -> Push {
 
 /// Double the allocation, with room for at least sixteen entries unless the limit is smaller.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == next_capacity_spec(capacity as nat, limit as nat),
     out == if limit < 16 || limit < 2 * capacity { limit as int }
         else if capacity < 8 { 16int } else { 2 * capacity },
     capacity < limit ==> capacity < out <= limit,
@@ -68,7 +78,10 @@ mod tests {
         assert!(matches!(admission(3, 8, 4), Push::Append));
         assert_eq!(next_capacity(0, 3), 3);
         assert_eq!(next_capacity(0, 32), 16);
+        assert_eq!(next_capacity(8, 32), 16);
+        assert_eq!(next_capacity(9, 17), 17);
         assert_eq!(next_capacity(9, 32), 18);
+        assert_eq!(next_capacity(usize::MAX / 2 + 1, usize::MAX - 1), usize::MAX - 1);
         assert_eq!(next_capacity(usize::MAX - 1, usize::MAX), usize::MAX);
     }
 

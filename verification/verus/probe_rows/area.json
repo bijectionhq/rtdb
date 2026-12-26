@@ -20,11 +20,46 @@
     "proof::probe_rows::ProbeRows::first_run": "rust/crates/columnar/src/probe_rows.rs",
     "proof::probe_rows::ProbeRows::span": "rust/crates/columnar/src/probe_rows.rs",
     "proof::laws::an_ended_row_wrote_the_rows_up_to_its_end": "verification/verus/probe_rows/laws.rs",
+    "proof::laws::another_join_row": "verification/verus/probe_rows/laws.rs",
     "proof::join_growth::admission": "rust/crates/columnar/src/join_growth.rs",
     "proof::join_growth::charges": "rust/crates/columnar/src/join_growth.rs",
     "proof::join_growth::next_capacity": "rust/crates/columnar/src/join_growth.rs"
   },
   "controls": {
+    "join_charge_forgets_the_old_allocation": {
+      "defect": "The caller charges only the replacement while the original allocation is still live.",
+      "mutate": [
+        {
+          "file": "verification/verus/probe_rows/laws.rs",
+          "find": "join_growth::charges(len, grown, item)",
+          "replace": "join_growth::charges(0, grown, item)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/probe_rows/laws.rs",
+          "function": "another_join_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_doubling_wraps_to_the_old_capacity": {
+      "defect": "Overflow in the doubling step leaves no room for the next legal position.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/join_growth.rs",
+          "find": "None => return limit,",
+          "replace": "None => return capacity,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/join_growth.rs",
+          "function": "next_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_later_row_joins_the_identity": {
       "defect": "A probe row that wrote one row after a probe row without a match is read as the row before it.",
       "mutate": [

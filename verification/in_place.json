@@ -21804,6 +21804,12 @@
           "find": "if doubled < 16 { 16 }",
           "replace": "if doubled < 16 { 8 }"
         },
+        "join_growth_loses_the_last_row": {
+          "function": "rtdb_columnar::join_growth::next_capacity",
+          "file": "rust/crates/columnar/src/join_growth.rs",
+          "find": "None => return limit,",
+          "replace": "None => return capacity,"
+        },
         "runs_grow_too_early": {
           "function": "rtdb_columnar::row_runs::filled_runs",
           "file": "rust/crates/columnar/src/row_runs.rs",
