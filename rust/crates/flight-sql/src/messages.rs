@@ -21,6 +21,12 @@ use tonic_prost::{ProstCodec, ProstEncoder};
 
 use crate::service::Service;
 
+#[path = "messages_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod messages_step;
+
+use messages_step::StringHolder;
+
 /// The generated Flight server, with a charge for each message that a call may send before its caller is known. The generated
 /// server keeps the calls that read no message.
 #[derive(Clone)]
@@ -62,6 +68,27 @@ macro_rules! charged {
     }};
 }
 
+impl ChargedFlight {
+    /// The methods that answer or read a stream.
+    fn call_streaming(
+        &mut self, method: Option<&str>, request: http::Request<Body>, memory: DecodeMemory,
+    ) -> <Self as Serve<http::Request<Body>>>::Future {
+        match method {
+            Some("ListFlights") => charged!(self, request, server_streaming, list_flights, memory),
+            Some("DoGet") => charged!(self, request, server_streaming, do_get, memory),
+            Some("DoAction") => charged!(self, request, server_streaming, do_action, memory),
+            Some("ListActions") => charged!(self, request, server_streaming, list_actions, memory),
+            Some("DoPut") => {
+                // The upload reads its messages after the login and charges what it keeps of each.
+                let memory = memory.passing();
+                charged!(self, request, streaming, do_put, memory)
+            }
+            // A handshake and an exchange end without reading a message.
+            _ => Serve::call(&mut self.generated, request),
+        }
+    }
+}
+
 impl Serve<http::Request<Body>> for ChargedFlight {
     type Response = http::Response<Body>;
     type Error = Infallible;
@@ -73,20 +100,10 @@ impl Serve<http::Request<Body>> for ChargedFlight {
         let memory = self.unadmitted.decoding();
         let method = request.uri().path().rsplit_once('/').map(|(_, method)| method.to_owned());
         match method.as_deref() {
-            Some("ListFlights") => charged!(self, request, server_streaming, list_flights, memory),
             Some("GetFlightInfo") => charged!(self, request, unary, get_flight_info, memory),
             Some("PollFlightInfo") => charged!(self, request, unary, poll_flight_info, memory),
             Some("GetSchema") => charged!(self, request, unary, get_schema, memory),
-            Some("DoGet") => charged!(self, request, server_streaming, do_get, memory),
-            Some("DoAction") => charged!(self, request, server_streaming, do_action, memory),
-            Some("ListActions") => charged!(self, request, server_streaming, list_actions, memory),
-            Some("DoPut") => {
-                // The upload reads its messages after the login and charges what it keeps of each.
-                let memory = memory.passing();
-                charged!(self, request, streaming, do_put, memory)
-            }
-            // A handshake and an exchange end without reading a message.
-            _ => Serve::call(&mut self.generated, request),
+            method => self.call_streaming(method, request, memory),
         }
     }
 }
@@ -118,20 +135,18 @@ impl FlightMessage for flight::Ticket {}
 impl FlightMessage for flight::Empty {}
 impl FlightMessage for flight::Action {
     /// The name of the action is copied.
-    fn allocated(frame: &[u8]) -> usize { strings(frame, 1) }
+    fn allocated(frame: &[u8]) -> usize { strings(frame, messages_step::string_field(StringHolder::Action)) }
 }
 impl FlightMessage for flight::FlightDescriptor {
-    fn allocated(frame: &[u8]) -> usize { strings(frame, 3) }
+    fn allocated(frame: &[u8]) -> usize { strings(frame, messages_step::string_field(StringHolder::Descriptor)) }
 }
 impl FlightMessage for flight::FlightData {
     fn allocated(mut frame: &[u8]) -> usize {
         let mut bytes = 0_usize;
         while let Ok((tag, wire)) = decode_key(&mut frame) {
-            if tag == 1 && wire == WireType::LengthDelimited {
-                let Some((descriptor, rest)) = decode_varint(&mut frame).ok()
-                    .and_then(|length| frame.split_at_checked(usize::try_from(length).ok()?)) else { break };
-                bytes = bytes.saturating_add(flight::FlightDescriptor::allocated(descriptor));
-                frame = rest;
+            if messages_step::is_descriptor(tag, wire == WireType::LengthDelimited) {
+                let Some(descriptor) = take_field(&mut frame) else { break };
+                bytes = messages_step::with_bytes(bytes, flight::FlightDescriptor::allocated(descriptor));
             } else if skip_field(wire, tag, &mut frame, DecodeContext::default()).is_err() {
                 break;
             }
@@ -140,15 +155,24 @@ impl FlightMessage for flight::FlightData {
     }
 }
 
+/// Takes the bytes of a length-delimited field, whose key is read, off the frame. None where the frame does not hold it whole.
+fn take_field<'a>(frame: &mut &'a [u8]) -> Option<&'a [u8]> {
+    let length = decode_varint(frame).ok()?;
+    let held: &'a [u8] = *frame;
+    let (field, rest) = held.split_at_checked(messages_step::whole_field(length, held.len())?)?;
+    *frame = rest;
+    Some(field)
+}
+
 /// What the strings with the number `field` take. A list grows by doubling and holds its former part while it moves, so it takes
 /// at most four times its entries. Prost stops where this stops, at the first field that it cannot read.
 fn strings(mut frame: &[u8], field: u32) -> usize {
-    const EACH: usize = 4 * size_of::<String>() + 64;
+    let each = messages_step::entry_charge(size_of::<String>());
     let mut bytes = 0_usize;
     while let Ok((tag, wire)) = decode_key(&mut frame) {
         let before = frame.len();
         if skip_field(wire, tag, &mut frame, DecodeContext::default()).is_err() { break; }
-        if tag == field { bytes = bytes.saturating_add(EACH + 2 * (before - frame.len())); }
+        bytes = messages_step::after_field(bytes, tag, field, each, messages_step::field_span(before, frame.len()));
     }
     bytes
 }
@@ -178,7 +202,7 @@ impl<M: FlightMessage> Decoder for ChargedDecoder<M> {
 
     fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> Result<Option<M>, Status> {
         let frame = frame.copy_to_bytes(frame.remaining());
-        let bytes = frame.len().saturating_add(M::allocated(&frame));
+        let bytes = messages_step::with_bytes(frame.len(), M::allocated(&frame));
         let _charged = self.1.charge(bytes).map_err(rtdb_wire::grpc::anomaly)?;
         M::decode(frame).map(Some).map_err(|error| Status::internal(error.to_string()))
     }

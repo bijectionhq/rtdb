@@ -5,6 +5,10 @@
 //! past `ColdTierPolicy::warm_window`, compaction graduates it to cold Parquet (16,384-row Row Groups
 //! for indexed tables, 65,536-row Row Groups for append-heavy archives) without dual-format copies.
 
+#[path = "cold_tier_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cold_tier_step;
+
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -121,19 +125,19 @@ impl ColdTierPolicy {
     /// Validates that file-size bounds (128–256 MiB), patch ratio (`<= 100%`), warm window, and Row Group sizes are well-formed.
     pub fn validate(&self) -> Result<()> {
         let _ = self.warm_window_micros()?;
-        if !(MIN_TARGET_COLD_FILE_BYTES..=MAX_TARGET_COLD_FILE_BYTES).contains(&self.target_cold_file_bytes) {
+        if !cold_tier_step::file_size(self.target_cold_file_bytes, MIN_TARGET_COLD_FILE_BYTES, MAX_TARGET_COLD_FILE_BYTES) {
             return Err(crate::invalid(format!(
                 "Cold target file size {} bytes must lie in {}..={} bytes (128-256 MiB)",
                 self.target_cold_file_bytes, MIN_TARGET_COLD_FILE_BYTES, MAX_TARGET_COLD_FILE_BYTES
             )));
         }
-        if u64::from(self.max_patch_ratio_bps) > PATCH_RATIO_DENOMINATOR {
+        if !cold_tier_step::patch_share(self.max_patch_ratio_bps, PATCH_RATIO_DENOMINATOR) {
             return Err(crate::invalid(format!(
                 "Cold max_patch_ratio_bps {} exceeds 100% ({PATCH_RATIO_DENOMINATOR})",
                 self.max_patch_ratio_bps
             )));
         }
-        if self.indexed_row_group_rows == 0 || self.archive_row_group_rows == 0 {
+        if !cold_tier_step::group_sizes(self.indexed_row_group_rows, self.archive_row_group_rows) {
             return Err(crate::invalid("Cold Parquet Row Group size must be positive"));
         }
         Ok(())
@@ -153,8 +157,8 @@ impl ColdTierPolicy {
 
     /// The warm window expressed in microseconds, checked against signed 64-bit timestamp arithmetic.
     pub fn warm_window_micros(&self) -> Result<i64> {
-        i64::try_from(self.warm_window.as_micros())
-            .map_err(|_| crate::invalid("Cold warm window exceeds microsecond timestamp range"))
+        cold_tier_step::warm_micros(self.warm_window.as_micros())
+            .ok_or_else(|| crate::invalid("Cold warm window exceeds microsecond timestamp range"))
     }
 
     /// The configured patch ratio threshold as a fraction in `0.0..=1.0`.
@@ -187,29 +191,14 @@ impl ColdTierPolicy {
         profile: ColdTableProfile,
     ) -> Result<ColdTarget> {
         let warm_micros = self.warm_window_micros()?;
-        let eligible = class == FileClass::Historical
-            && level > 0
-            && max_recency.is_some_and(|recency| cold_eligible(recency.0, now.0, warm_micros));
-        if eligible {
-            let row_group_rows = if rtdb_effects::buggify!("maintenance.cold.small_row_group", 200_000) {
-                64
-            } else {
-                self.row_group_rows(profile)
-            };
-            Ok(ColdTarget {
-                format: DataFormat::Parquet,
-                row_group_rows,
-            })
+        let aged = max_recency.is_some_and(|recency| cold_eligible(recency.0, now.0, warm_micros));
+        if cold_tier_step::cold_output(class == FileClass::Historical, level, aged) {
+            let small = rtdb_effects::buggify!("maintenance.cold.small_row_group", 200_000);
+            let row_group_rows = cold_tier_step::cold_rows(self.row_group_rows(profile), small);
+            Ok(ColdTarget { format: DataFormat::Parquet, row_group_rows })
         } else {
-            let row_group_rows = if rtdb_effects::buggify!("maintenance.cold.small_warm_page", 150_000) {
-                warm_page_size.min(16).max(1)
-            } else {
-                warm_page_size
-            };
-            Ok(ColdTarget {
-                format: DataFormat::ArrowIpc,
-                row_group_rows,
-            })
+            let small = rtdb_effects::buggify!("maintenance.cold.small_warm_page", 150_000);
+            Ok(ColdTarget::arrow(cold_tier_step::warm_rows(warm_page_size, small)))
         }
     }
 
@@ -223,10 +212,10 @@ impl ColdTierPolicy {
         warm_page_size: usize,
         profile: ColdTableProfile,
     ) -> Result<ColdTarget> {
-        let level = u32::try_from(key.level()).unwrap_or(u32::MAX);
+        let level = cold_tier_step::trie_level(key.level());
         let class = if level == 0 {
             FileClass::L0
-        } else if key.recency().is_some() {
+        } else if cold_tier_step::historical_trie(level, key.recency().is_some()) {
             FileClass::Historical
         } else {
             FileClass::Current
@@ -238,10 +227,7 @@ impl ColdTierPolicy {
 
 /// Conservative timestamp ceiling for a historical `r<date>` partition.
 pub fn partition_ceiling(date: CivilDate) -> Option<Timestamp> {
-    if date.year() < 0 {
-        return None;
-    }
-    date.epoch_day().checked_mul(86_400_000_000).map(Timestamp)
+    cold_tier_step::ceiling_micros(date.year(), date.epoch_day()).map(Timestamp)
 }
 
 /// Selects the cold Parquet Row Group profile for `table` from the head's live table definition:
@@ -253,14 +239,10 @@ pub fn table_cold_profile(
     meta: &rtdb_fold_persisted::history::DbHead,
     table: &TableRef,
 ) -> ColdTableProfile {
-    if meta.declares_accelerators(table)
-        || meta.table(table).is_some_and(|def| !def.staged_side_indexes.is_empty())
-    {
-        ColdTableProfile::Indexed
-    } else if meta
-        .table(table)
-        .is_some_and(|def| def.history == rtdb_fold_persisted::meta::HistoryAccess::Archive)
-    {
+    let definition = meta.table(table);
+    let staged = definition.is_some_and(|def| !def.staged_side_indexes.is_empty());
+    let archive = definition.is_some_and(|def| def.history == rtdb_fold_persisted::meta::HistoryAccess::Archive);
+    if cold_tier_step::archive_profile(meta.declares_accelerators(table), staged, archive) {
         ColdTableProfile::Archive
     } else {
         ColdTableProfile::Indexed
@@ -281,7 +263,7 @@ pub fn select_offloadable_cold_runs(
     let warm_micros = policy.warm_window_micros()?;
     let mut entries = Vec::new();
     for trie in tries {
-        if entries.len() >= MAX_COLD_MANIFEST_RUNS {
+        if !cold_tier_step::manifest_room(entries.len(), MAX_COLD_MANIFEST_RUNS) {
             break;
         }
         let ceiling = trie.key.recency().and_then(partition_ceiling);

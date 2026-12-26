@@ -4,6 +4,10 @@
 //! The front passes over an assertion whose retraction the same section holds at or below the cut: the two add nothing. It
 //! keeps every other retraction, because its assertion lies in another section.
 
+#[path = "front_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod front_step;
+
 use std::borrow::Borrow;
 
 use rtdb_value::index_key::KeyRange;
@@ -32,7 +36,8 @@ pub struct RangeFront<T> {
 
 /// The row key of an entry: what its key holds before a version and a valid slice.
 fn row_key(entry: &SignedEntry, sliced: bool) -> &[u8] {
-    if sliced { sliced_entry_key(&entry.key).unwrap_or(&entry.key) } else { &entry.key }
+    let prefix = if sliced { sliced_entry_key(&entry.key) } else { None };
+    front_step::row_key(&entry.key, prefix)
 }
 
 /// Gathers the front of one range of one section from entries in the order of the page.
@@ -61,26 +66,31 @@ impl<T: Borrow<SignedEntry>> Front<T> {
 
     fn walk(&mut self, mut entries: impl Iterator<Item = T>) -> bool { entries.all(|entry| self.offer(entry)) }
 
+    fn begin_row(&mut self, key: &[u8]) -> bool {
+        let changed = front_step::starts_row(self.at.as_deref().map(|at| at == key));
+        let next = if changed { self.left.leaves(self.kept.len()) } else { None };
+        let Some(left) = front_step::advance(self.left, changed, next) else {
+            self.goes_on = true;
+            return false;
+        };
+        self.left = left;
+        if changed {
+            self.at = Some(front_step::remember(self.at.take(), key));
+        }
+        true
+    }
+
     /// Stops only between two row keys, so no version of a row is left behind.
     fn offer(&mut self, entry: T) -> bool {
         let next: &SignedEntry = entry.borrow();
-        if weight(Selection::All, self.cut, next) == 0 { return true; }
-        let key = row_key(next, self.reading.sliced);
-        if self.at.as_deref() != Some(key) {
-            let Some(left) = self.left.leaves(self.kept.len()) else {
-                self.goes_on = true;
-                return false;
-            };
-            self.left = left;
-            let at = self.at.get_or_insert_default();
-            at.clear();
-            at.extend_from_slice(key);
-        }
-        let ends = self.kept.last().is_some_and(|last| {
+        if front_step::skip_entry(weight(Selection::All, self.cut, next)) { return true; }
+        if !self.begin_row(row_key(next, self.reading.sliced)) { return false; }
+        let ends = self.kept.last().map(|last| {
             let last: &SignedEntry = last.borrow();
-            page_rows::cancels(last.version == next.version && last.key == next.key, last.sign == Sign::Plus, next.sign == Sign::Plus)
+            let same = front_step::same_edit(last.version == next.version, last.key == next.key);
+            page_rows::cancels(same, last.sign == Sign::Plus, next.sign == Sign::Plus)
         });
-        if ends { self.kept.pop(); } else { self.kept.push(entry); }
+        if front_step::remove_last(ends) { self.kept.pop(); } else { self.kept.push(entry); }
         true
     }
 
@@ -88,7 +98,7 @@ impl<T: Borrow<SignedEntry>> Front<T> {
     fn finish(self) -> (Vec<T>, Option<Vec<u8>>) {
         let Self { reading, mut kept, at, goes_on, .. } = self;
         if reading.direction == ScanDirection::Reverse { kept.reverse(); }
-        (kept, at.filter(|_| goes_on))
+        (kept, front_step::stop_key(at, goes_on))
     }
 }
 

@@ -3,6 +3,11 @@
 //! Each aggregate has one `output_type(input, grouping, filtered)` called once at bind. `rtdb-query-operators` reduces
 //! the rows. Aliases are catalog names only; incomparable `MIN`/`MAX` is rejected at bind time.
 
+#[path = "aggregate_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod aggregate_step;
+use aggregate_step::{Average, Extremum};
+
 use rtdb_value::{
     error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},
@@ -49,22 +54,26 @@ fn common_leg(input: &LogicalType) -> Option<LogicalType> {
     })
 }
 
+fn empty_input(input: &LogicalType) -> bool {
+    aggregate_step::no_values(matches!(input, LogicalType::Nothing), matches!(input, LogicalType::Null))
+}
+
 /// Whether the legs of an input hold more than one of days, local times and instants.
 fn mixes_clocks(input: &LogicalType) -> bool {
-    let (mut day, mut local, mut zoned) = (false, false, false);
+    let mut seen = (false, false, false);
     for leg in input.legs() {
-        match leg {
-            LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli) => day = true,
-            LogicalType::Scalar(ScalarType::Timestamp { timezone: None, .. }) => local = true,
-            LogicalType::Scalar(ScalarType::Timestamp { timezone: Some(_), .. }) => zoned = true,
-            _ => {}
-        }
+        let clock = match leg {
+            LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli) => aggregate_step::clock_leg(true, None),
+            LogicalType::Scalar(ScalarType::Timestamp { timezone, .. }) => aggregate_step::clock_leg(false, Some(timezone.is_some())),
+            _ => continue,
+        };
+        seen = aggregate_step::observe(seen, clock);
     }
-    aggregate_inputs::mixes_clocks(day, local, zoned)
+    aggregate_inputs::mixes_clocks(seen.0, seen.1, seen.2)
 }
 
 fn sum_output(input: &LogicalType) -> Result<LogicalType> {
-    if matches!(input, LogicalType::Nothing | LogicalType::Null) {
+    if empty_input(input) {
         return Ok(LogicalType::Null);
     }
     if let Some(promoted) = common_leg(input) {
@@ -74,19 +83,18 @@ fn sum_output(input: &LogicalType) -> Result<LogicalType> {
 }
 
 fn avg_output(input: &LogicalType) -> Result<LogicalType> {
-    if matches!(input, LogicalType::Nothing | LogicalType::Null) {
+    if empty_input(input) {
         return Ok(LogicalType::Scalar(ScalarType::F64));
     }
     let promoted = common_leg(input).ok_or_else(|| {
         Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, format!("Incomparable types in AVG aggregate: {input:?}"))
     })?;
-    match promoted {
-        ty @ LogicalType::Scalar(ScalarType::Duration(_)) => Ok(ty),
-        LogicalType::Nothing | LogicalType::Null => Ok(LogicalType::Scalar(ScalarType::F64)),
-        LogicalType::Scalar(s) if is_numeric_scalar(&s) => {
-            Ok(LogicalType::Scalar(ScalarType::F64))
-        }
-        other => Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, format!("Cannot compute AVERAGE over type {other:?}"))),
+    let numeric = matches!(&promoted, LogicalType::Scalar(s) if is_numeric_scalar(s));
+    let duration = matches!(&promoted, LogicalType::Scalar(ScalarType::Duration(_)));
+    match aggregate_step::average(empty_input(&promoted), numeric, duration) {
+        Average::Duration => Ok(promoted),
+        Average::Float => avg_or_stat_output(input),
+        Average::Reject => Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, format!("Cannot compute AVERAGE over type {promoted:?}"))),
     }
 }
 
@@ -94,31 +102,43 @@ fn avg_or_stat_output(_input: &LogicalType) -> Result<LogicalType> {
     Ok(LogicalType::Scalar(ScalarType::F64))
 }
 
+fn ordered_input(input: &LogicalType) -> bool {
+    use ScalarType as S;
+    let scalar = match input {
+        LogicalType::Scalar(s) => aggregate_step::ordered_scalar(
+            is_numeric_scalar(s),
+            matches!(s, S::Duration(_) | S::DateDay | S::DateMilli | S::Timestamp { .. } | S::Time { .. }),
+            matches!(s, S::Utf8 | S::Binary | S::Keyword | S::Uri),
+        ),
+        _ => false,
+    };
+    aggregate_step::ordered_input(empty_input(input), scalar)
+}
+
+fn incomparable(input: &LogicalType) -> Result<LogicalType> {
+    let form = input.type_form()?;
+    let data = rtdb_value::type_edn::vector_type_data(&form)?;
+    Err(Anomaly::from_code(crate::errors::INCOMPARABLE_MIN_MAX_TYPES, format!("Incomparable types in min/max aggregate: #xt/type {form}"))
+        .with_context("from-type", data))
+}
+
+fn unsupported(ty: &LogicalType) -> Result<LogicalType> {
+    let code = crate::errors::UNSUPPORTED_MIN_MAX_TYPE;
+    let Ok(form) = ty.type_form() else {
+        return Err(Anomaly::from_code(code.clone(), format!("Unsupported type in min/max aggregate: {ty:?}")));
+    };
+    let data = rtdb_value::type_edn::column_type_data(&form)?;
+    Err(Anomaly::from_code(code, format!("Unsupported type in min/max aggregate: {form}"))
+        .with_context("unsupported-type", data))
+}
+
 /// `MIN`/`MAX` over incomparable legs, or over a type with no total order, is a bind error.
 fn min_max_output(input: &LogicalType) -> Result<LogicalType> {
-    use LogicalType as T;
-    use ScalarType as S;
-    match common_leg(input).filter(|_| !mixes_clocks(input)) {
-        None => {
-            let form = input.type_form()?;
-            let data = rtdb_value::type_edn::vector_type_data(&form)?;
-            Err(Anomaly::from_code(crate::errors::INCOMPARABLE_MIN_MAX_TYPES, format!("Incomparable types in min/max aggregate: #xt/type {form}"))
-            .with_context("from-type", data))
-        }
-        Some(ty @ (T::Nothing | T::Null | T::Scalar(
-            S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64 | S::F16 | S::F32 | S::F64
-            | S::Decimal { .. } | S::Duration(_) | S::DateDay | S::DateMilli | S::Timestamp { .. } | S::Time { .. }
-            | S::Utf8 | S::Binary | S::Keyword | S::Uri,
-        ))) => Ok(ty),
-        Some(ty) => {
-            let code = crate::errors::UNSUPPORTED_MIN_MAX_TYPE;
-            let Ok(form) = ty.type_form() else {
-                return Err(Anomaly::from_code(code.clone(), format!("Unsupported type in min/max aggregate: {ty:?}")));
-            };
-            let data = rtdb_value::type_edn::column_type_data(&form)?;
-            Err(Anomaly::from_code(code, format!("Unsupported type in min/max aggregate: {form}"))
-                .with_context("unsupported-type", data))
-        }
+    let Some(ty) = common_leg(input) else { return incomparable(input) };
+    match aggregate_step::extremum(mixes_clocks(input), ordered_input(&ty)) {
+        Extremum::Keep => Ok(ty),
+        Extremum::Incomparable => incomparable(input),
+        Extremum::Unsupported => unsupported(&ty),
     }
 }
 
@@ -131,7 +151,9 @@ fn bool_agg_output(input: &LogicalType) -> Result<LogicalType> {
 /// statement is bound, and the same refusal guards each executor's runtime input, so no value is ever counted as a
 /// boolean it is not (`rtdb_value::junction`).
 pub fn require_boolean_input(input: &LogicalType) -> Result<()> {
-    if input.all_legs_match(|leg| matches!(leg, LogicalType::Null | LogicalType::Scalar(ScalarType::Bool))) {
+    if input.all_legs_match(|leg| aggregate_step::boolean_leg(
+        matches!(leg, LogicalType::Null), matches!(leg, LogicalType::Scalar(ScalarType::Bool)),
+    )) {
         Ok(())
     } else {
         Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Boolean aggregate requires boolean input"))
@@ -164,109 +186,27 @@ pub fn output_type_for(
 
 /// Returns all built-in aggregate definitions (aliases live in `Nameable`, never in plan variants).
 pub fn builtin_aggregates() -> Vec<AggregateDef> {
+    let definition = |id, names, output_type: fn(&LogicalType) -> Result<LogicalType>, leaves| {
+        AggregateDef { id, names, output_type, leaves }
+    };
     vec![
-        AggregateDef {
-            id: AggregateId::Count,
-            names: Nameable::named("count"),
-            output_type: count_output,
-            leaves: Leaves::Zero,
-        },
-        AggregateDef {
-            id: AggregateId::CountStar,
-            names: Nameable::SyntaxOnly,
-            output_type: count_output,
-            leaves: Leaves::Zero,
-        },
-        AggregateDef {
-            id: AggregateId::Sum,
-            names: Nameable::named("sum"),
-            output_type: sum_output,
-            leaves: Leaves::Null,
-        },
-        AggregateDef {
-            id: AggregateId::Avg,
-            names: Nameable::named("avg"),
-            output_type: avg_output,
-            leaves: Leaves::Null,
-        },
-        AggregateDef {
-            id: AggregateId::Min,
-            names: Nameable::named("min"),
-            output_type: min_max_output,
-            leaves: Leaves::Null,
-        },
-        AggregateDef {
-            id: AggregateId::Max,
-            names: Nameable::named("max"),
-            output_type: min_max_output,
-            leaves: Leaves::Null,
-        },
-        AggregateDef {
-            id: AggregateId::BoolAnd,
-            names: Nameable::with_aliases("bool_and", &["every", "all"]),
-            output_type: bool_agg_output,
-            leaves: Leaves::Null,
-        },
-        AggregateDef {
-            id: AggregateId::BoolOr,
-            names: Nameable::with_aliases("bool_or", &["any"]),
-            output_type: bool_agg_output,
-            leaves: Leaves::Null,
-        },
-        AggregateDef {
-            id: AggregateId::ArrayAgg,
-            names: Nameable::named("array_agg"),
-            output_type: list_output,
-            leaves: Leaves::NullWithoutRows,
-        },
-        AggregateDef {
-            id: AggregateId::VecAgg,
-            names: Nameable::named("vec_agg"),
-            output_type: list_output,
-            leaves: Leaves::EmptyWithoutRows,
-        },
-        AggregateDef {
-            id: AggregateId::StringAgg,
-            names: Nameable::named("string_agg"),
-            output_type: string_agg_output,
-            leaves: Leaves::Null,
-        },
-        AggregateDef {
-            id: AggregateId::VarPop,
-            names: Nameable::named("var_pop"),
-            output_type: avg_or_stat_output,
-            leaves: Leaves::Null,
-        },
-        AggregateDef {
-            id: AggregateId::VarSamp,
-            names: Nameable::with_aliases("var_samp", &["variance"]),
-            output_type: avg_or_stat_output,
-            leaves: Leaves::Null,
-        },
-        AggregateDef {
-            id: AggregateId::StddevPop,
-            names: Nameable::named("stddev_pop"),
-            output_type: avg_or_stat_output,
-            leaves: Leaves::Null,
-        },
-        AggregateDef {
-            id: AggregateId::StddevSamp,
-            names: Nameable::with_aliases("stddev_samp", &["stddev"]),
-            output_type: avg_or_stat_output,
-            leaves: Leaves::Null,
-        },
-        AggregateDef {
-            id: AggregateId::PercentileCont,
-            names: Nameable::named("percentile_cont"),
-            output_type: avg_or_stat_output,
-            leaves: Leaves::Null,
-        },
-        AggregateDef {
-            id: AggregateId::PercentileDisc,
-            names: Nameable::named("percentile_disc"),
-            output_type: percentile_disc_output,
-            leaves: Leaves::Null,
-        },
+        definition(AggregateId::Count, Nameable::named("count"), count_output, Leaves::Zero),
+        definition(AggregateId::CountStar, Nameable::SyntaxOnly, count_output, Leaves::Zero),
+        definition(AggregateId::Sum, Nameable::named("sum"), sum_output, Leaves::Null),
+        definition(AggregateId::Avg, Nameable::named("avg"), avg_output, Leaves::Null),
+        definition(AggregateId::Min, Nameable::named("min"), min_max_output, Leaves::Null),
+        definition(AggregateId::Max, Nameable::named("max"), min_max_output, Leaves::Null),
+        definition(AggregateId::BoolAnd, Nameable::with_aliases("bool_and", &["every", "all"]), bool_agg_output, Leaves::Null),
+        definition(AggregateId::BoolOr, Nameable::with_aliases("bool_or", &["any"]), bool_agg_output, Leaves::Null),
+        definition(AggregateId::ArrayAgg, Nameable::named("array_agg"), list_output, Leaves::NullWithoutRows),
+        definition(AggregateId::VecAgg, Nameable::named("vec_agg"), list_output, Leaves::EmptyWithoutRows),
+        definition(AggregateId::StringAgg, Nameable::named("string_agg"), string_agg_output, Leaves::Null),
+        definition(AggregateId::VarPop, Nameable::named("var_pop"), avg_or_stat_output, Leaves::Null),
+        definition(AggregateId::VarSamp, Nameable::with_aliases("var_samp", &["variance"]), avg_or_stat_output, Leaves::Null),
+        definition(AggregateId::StddevPop, Nameable::named("stddev_pop"), avg_or_stat_output, Leaves::Null),
+        definition(AggregateId::StddevSamp, Nameable::with_aliases("stddev_samp", &["stddev"]), avg_or_stat_output, Leaves::Null),
+        definition(AggregateId::PercentileCont, Nameable::named("percentile_cont"), avg_or_stat_output, Leaves::Null),
+        definition(AggregateId::PercentileDisc, Nameable::named("percentile_disc"), percentile_disc_output, Leaves::Null),
     ]
 }
 
@@ -275,6 +215,16 @@ mod tests {
     use super::*;
 
     fn scalar(ty: ScalarType) -> LogicalType { LogicalType::Scalar(ty) }
+
+    #[test]
+    fn null_numeric_and_boolean_inputs_keep_their_aggregate_rules() {
+        assert_eq!(sum_output(&LogicalType::Null).unwrap(), LogicalType::Null);
+        assert_eq!(avg_output(&LogicalType::Nothing).unwrap(), scalar(ScalarType::F64));
+        assert_eq!(avg_output(&scalar(ScalarType::U64)).unwrap(), scalar(ScalarType::F64));
+        assert!(avg_output(&scalar(ScalarType::Bool)).is_err());
+        assert!(require_boolean_input(&scalar(ScalarType::Bool).maybe()).is_ok());
+        assert!(require_boolean_input(&scalar(ScalarType::U8)).is_err());
+    }
 
     #[test]
     fn min_max_over_incomparable_legs_is_a_bind_error() {

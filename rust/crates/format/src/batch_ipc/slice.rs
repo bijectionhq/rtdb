@@ -1,3 +1,7 @@
+#[path = "slice_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod slice_step;
+
 use std::{mem::{size_of, size_of_val}, ops::Range, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, make_array};
@@ -13,7 +17,7 @@ use rtdb_columnar::{nested_layout, run_ends_within, runs_of_rows};
 pub(super) fn prepare(array: &dyn Array, field: &Field, rows: Range<usize>, memory: &Arc<MemoryBudget>)
     -> Option<(ArrayRef, Arc<MemoryReservation>, usize)> {
     if array.data_type() != field.data_type() { return None; }
-    let mut reservation = memory.reserve(field.size().checked_mul(4)?.checked_add(1024)?).ok()?;
+    let mut reservation = memory.reserve(slice_step::scratch(field.size())?).ok()?;
     let work = Arc::get_mut(&mut reservation)?;
     let data = slice(&array.to_data(), rows, work, 0)?;
     let body = ipc_body_bytes(&data)?;
@@ -21,82 +25,114 @@ pub(super) fn prepare(array: &dyn Array, field: &Field, rows: Range<usize>, memo
 }
 
 fn slice(data: &ArrayData, rows: Range<usize>, work: &mut MemoryReservation, depth: usize) -> Option<ArrayData> {
-    if rows.start > rows.end || rows.end > data.len() || depth > 64 { return None; }
+    if !slice_step::allowed(rows.start, rows.end, data.len(), depth) { return None; }
     if !nested_layout(data.data_type()) { return scalar(data, rows, work); }
-    let nulls = data.nulls().map(|nulls| nulls.slice(rows.start, rows.len())).filter(|nulls| nulls.null_count() > 0);
-    let nulls = match nulls {
-        Some(nulls) => Some(trim_null_padding(&nulls, work)?.unwrap_or(nulls)),
-        None => None,
-    };
+    let nulls = nested_nulls(data, rows.clone(), work)?;
     let builder = ArrayDataBuilder::new(data.data_type().clone()).len(rows.len()).nulls(nulls.clone());
-    let child_depth = depth + 1;
-    let builder = match data.data_type() {
-        DataType::List(_) | DataType::Map(_, _) => {
-            let offsets = data.buffer::<i32>(0).get(rows.start..=rows.end)?;
-            if nulls.as_ref().is_some_and(|nulls| {
-                nulls.iter().zip(offsets.iter().zip(offsets.iter().skip(1))).any(|(valid, (start, end))| !valid && start != end)
-            }) {
-                return None;
-            }
-            let start = usize::try_from(*offsets.first()?).ok()?;
-            let end = usize::try_from(*offsets.last()?).ok()?;
-            let child = slice(data.child_data().first()?, start..end, work, child_depth)?;
-            if matches!(data.data_type(), DataType::Map(_, _)) {
-                let keys = child.child_data().first()?;
-                if keys.null_count() != 0 || matches!(keys.data_type(), DataType::Null | DataType::Union(_, _) | DataType::RunEndEncoded(_, _)) {
-                    return None;
-                }
-            }
-            let offsets = if start == 0 {
-                data.buffers().first()?.slice_with_length((data.offset() + rows.start) * size_of::<i32>(), size_of_val(offsets))
-            } else {
-                reserve(work, size_of_val(offsets))?;
-                let moved = offsets.iter().map(|offset| i32::try_from(moved_offset(usize::try_from(*offset).ok()?, start, 0)?).ok());
-                Buffer::from_vec(moved.collect::<Option<Vec<i32>>>()?)
-            };
-            builder.add_buffer(offsets).add_child_data(child)
-        }
-        DataType::Struct(_) => {
-            let mut children = Vec::with_capacity(data.child_data().len());
-            for child in data.child_data() {
-                if nulls.as_ref().is_some_and(|nulls| nulls.iter().zip(rows.clone()).any(|(valid, row)| !valid && !is_padding(child, row))) {
-                    return None;
-                }
-                children.push(slice(child, rows.clone(), work, child_depth)?);
-            }
-            builder.child_data(children)
-        }
+    let depth = depth + 1;
+    match data.data_type() {
+        DataType::List(_) | DataType::Map(_, _) => list(data, rows, nulls.as_ref(), builder, work, depth),
+        DataType::Struct(_) => structure(data, rows, nulls.as_ref(), builder, work, depth),
         DataType::FixedSizeList(field, width) => {
-            let width = usize::try_from(*width).ok()?;
-            let start = data.offset().checked_add(rows.start)?.checked_mul(width)?;
-            let end = start.checked_add(rows.len().checked_mul(width)?)?;
-            let child = data.child_data().first()?;
-            if width != 0 && nulls.as_ref().is_some_and(|nulls| {
-                nulls.iter().zip((start..end).step_by(width)).any(|(valid, row)| {
-                    !valid && (row..row + width).any(|index| !is_padding(child, index))
-                })
-            }) {
-                return None;
-            }
-            let child = slice(child, start..end, work, child_depth)?;
-            let retained = work.bytes();
-            if nulls.is_some() && !field.is_nullable() {
-                reserve(work, aligned(child.len().div_ceil(8))?)?;
-            }
-            let result = builder.add_child_data(child).build();
-            work.settle_to(retained).ok()?;
-            return result.ok();
+            fixed_list(data, rows, nulls.as_ref(), (*width, field.is_nullable()), builder, work, depth)
         }
-        DataType::Union(fields, UnionMode::Dense) => return dense_union(data, fields, rows, builder, work, child_depth),
-        DataType::RunEndEncoded(ends, _) => return match ends.data_type() {
-            DataType::Int16 => run_ends::<i16>(data, rows, builder, work, child_depth),
-            DataType::Int32 => run_ends::<i32>(data, rows, builder, work, child_depth),
-            DataType::Int64 => run_ends::<i64>(data, rows, builder, work, child_depth),
-            _ => None,
-        },
-        _ => return None,
-    };
-    builder.build().ok()
+        DataType::Union(fields, UnionMode::Dense) => dense_union(data, fields, rows, builder, work, depth),
+        DataType::RunEndEncoded(ends, _) => encoded(data, ends, rows, builder, work, depth),
+        _ => None,
+    }
+}
+
+fn nested_nulls(data: &ArrayData, rows: Range<usize>, work: &mut MemoryReservation) -> Option<Option<NullBuffer>> {
+    let nulls = data.nulls().map(|nulls| nulls.slice(rows.start, rows.len())).filter(|nulls| nulls.null_count() > 0);
+    match nulls {
+        Some(nulls) => Some(Some(trim_null_padding(&nulls, work)?.unwrap_or(nulls))),
+        None => Some(None),
+    }
+}
+
+fn list(data: &ArrayData, rows: Range<usize>, nulls: Option<&NullBuffer>, builder: ArrayDataBuilder,
+    work: &mut MemoryReservation, depth: usize) -> Option<ArrayData> {
+    let offsets = data.buffer::<i32>(0).get(rows.start..=rows.end)?;
+    if nulls.is_some_and(|nulls| nulls.iter().zip(offsets.windows(2))
+        .any(|(valid, pair)| !slice_step::clean_list(valid, pair[0], pair[1]))) {
+        return None;
+    }
+    let selected = list_range(offsets)?;
+    let child = slice(data.child_data().first()?, selected.clone(), work, depth)?;
+    if matches!(data.data_type(), DataType::Map(_, _)) {
+        let keys = child.child_data().first()?;
+        let unsupported = matches!(keys.data_type(), DataType::Null | DataType::Union(_, _) | DataType::RunEndEncoded(_, _));
+        if !slice_step::map_keys(keys.null_count(), unsupported) { return None; }
+    }
+    let offsets = list_offsets(data, rows.start, offsets, selected.start, work)?;
+    build_child(builder.add_buffer(offsets), child)
+}
+
+fn list_range(offsets: &[i32]) -> Option<Range<usize>> {
+    let start = usize::try_from(*offsets.first()?).ok()?;
+    let end = usize::try_from(*offsets.last()?).ok()?;
+    Some(start..end)
+}
+
+fn list_offsets(data: &ArrayData, row: usize, offsets: &[i32], start: usize, work: &mut MemoryReservation) -> Option<Buffer> {
+    if start == 0 {
+        return Some(data.buffers().first()?.slice_with_length((data.offset() + row) * size_of::<i32>(), size_of_val(offsets)));
+    }
+    reserve(work, size_of_val(offsets))?;
+    let moved = offsets.iter().map(|offset| i32::try_from(moved_offset(usize::try_from(*offset).ok()?, start, 0)?).ok());
+    Some(Buffer::from_vec(moved.collect::<Option<Vec<i32>>>()?))
+}
+
+fn build_child(builder: ArrayDataBuilder, child: ArrayData) -> Option<ArrayData> {
+    builder.add_child_data(child).build().ok()
+}
+
+fn structure(data: &ArrayData, rows: Range<usize>, nulls: Option<&NullBuffer>, builder: ArrayDataBuilder,
+    work: &mut MemoryReservation, depth: usize) -> Option<ArrayData> {
+    let mut children = Vec::with_capacity(data.child_data().len());
+    for child in data.child_data() {
+        if nulls.is_some_and(|nulls| nulls.iter().zip(rows.clone()).any(|(valid, row)| !valid && !is_padding(child, row))) {
+            return None;
+        }
+        children.push(slice(child, rows.clone(), work, depth)?);
+    }
+    builder.child_data(children).build().ok()
+}
+
+fn fixed_padding(nulls: Option<&NullBuffer>, child: &ArrayData, rows: Range<usize>, width: usize) -> bool {
+    width == 0 || nulls.is_none_or(|nulls| {
+        nulls.iter().zip(rows.step_by(width)).all(|(valid, row)| {
+            valid || (row..row + width).all(|index| is_padding(child, index))
+        })
+    })
+}
+
+fn fixed_list(data: &ArrayData, rows: Range<usize>, nulls: Option<&NullBuffer>, layout: (i32, bool),
+    builder: ArrayDataBuilder, work: &mut MemoryReservation, depth: usize) -> Option<ArrayData> {
+    let (width, nullable) = layout;
+    let width = usize::try_from(width).ok()?;
+    let start = data.offset().checked_add(rows.start)?.checked_mul(width)?;
+    let end = start.checked_add(rows.len().checked_mul(width)?)?;
+    let child = data.child_data().first()?;
+    if !fixed_padding(nulls, child, start..end, width) { return None; }
+    let child = slice(child, start..end, work, depth)?;
+    let retained = work.bytes();
+    if slice_step::copy_validity(nulls.is_some(), nullable) {
+        reserve(work, aligned(slice_step::bitmap_bytes(child.len()))?)?;
+    }
+    let result = build_child(builder, child);
+    work.settle_to(retained).ok()?;
+    result
+}
+
+fn encoded(data: &ArrayData, ends: &Field, rows: Range<usize>, builder: ArrayDataBuilder,
+    work: &mut MemoryReservation, depth: usize) -> Option<ArrayData> {
+    match ends.data_type() {
+        DataType::Int16 => run_ends::<i16>(data, rows, builder, work, depth),
+        DataType::Int32 => run_ends::<i32>(data, rows, builder, work, depth),
+        DataType::Int64 => run_ends::<i64>(data, rows, builder, work, depth),
+        _ => None,
+    }
 }
 
 fn dense_union(data: &ArrayData, fields: &UnionFields, rows: Range<usize>, builder: ArrayDataBuilder,
@@ -140,7 +176,7 @@ fn run_ends<T: ArrowNativeType + Ord>(data: &ArrayData, rows: Range<usize>, buil
     let physical = runs_of_rows(run_ends, start, end, |run_end| run_end.as_usize())?;
     let selected = run_ends.get(physical.clone())?;
     let child = slice(values, physical.clone(), work, depth)?;
-    let ends = if selected.is_empty() || (start == 0 && selected.last()?.as_usize() == end) {
+    let ends = if slice_step::reuse_ends(start, end, selected.last().map(|value| value.as_usize())) {
         ends.slice(physical.start, physical.len())
     } else {
         reserve(work, size_of_val(selected))?;
@@ -161,36 +197,49 @@ fn is_padding(data: &ArrayData, row: usize) -> bool {
 
 fn scalar(data: &ArrayData, rows: Range<usize>, work: &mut MemoryReservation) -> Option<ArrayData> {
     let sliced = data.slice(rows.start, rows.len());
-    let clean = |is_empty: &dyn Fn(usize) -> bool| {
-        sliced.nulls().is_none_or(|nulls| nulls.null_count() == 0 || nulls.iter().enumerate().all(|(row, valid)| valid || is_empty(row)))
-    };
-    let compatible = match data.data_type() {
+    if !scalar_padding(&sliced) { return None; }
+    rebuild_scalar(sliced, work)
+}
+
+fn clean(sliced: &ArrayData, is_empty: impl Fn(usize) -> bool) -> bool {
+    sliced.nulls().is_none_or(|nulls| nulls.null_count() == 0 || nulls.iter().enumerate().all(|(row, valid)| valid || is_empty(row)))
+}
+
+fn empty_value<T: ArrowNativeType + PartialEq>(sliced: &ArrayData) -> bool {
+    let offsets = sliced.buffer::<T>(0);
+    clean(sliced, |row| offsets.get(row).zip(offsets.get(row + 1)).is_some_and(|(start, end)| start == end))
+}
+
+fn empty_bit(sliced: &ArrayData, row: usize) -> bool {
+    let bit = sliced.offset() + row;
+    sliced.buffers().first().and_then(|bits| bits.get(bit / 8)).is_some_and(|byte| byte & (1 << (bit % 8)) == 0)
+}
+
+fn scalar_padding(sliced: &ArrayData) -> bool {
+    match sliced.data_type() {
         DataType::Null => true,
-        DataType::Boolean => clean(&|row| {
-            let bit = sliced.offset() + row;
-            sliced.buffers().first().and_then(|bits| bits.get(bit / 8)).is_some_and(|byte| byte & (1 << (bit % 8)) == 0)
-        }),
-        DataType::Utf8 | DataType::Binary => {
-            let offsets = sliced.buffer::<i32>(0);
-            clean(&|row| offsets.get(row).zip(offsets.get(row + 1)).is_some_and(|(start, end)| start == end))
-        }
-        DataType::LargeUtf8 | DataType::LargeBinary => {
-            let offsets = sliced.buffer::<i64>(0);
-            clean(&|row| offsets.get(row).zip(offsets.get(row + 1)).is_some_and(|(start, end)| start == end))
-        }
-        DataType::FixedSizeBinary(width) => clean(&|row| empty_slot(&sliced, row, *width as usize)),
-        ty => ty.primitive_width().is_some_and(|width| clean(&|row| empty_slot(&sliced, row, width))),
-    };
-    if !compatible { return None; }
+        DataType::Boolean => clean(sliced, |row| empty_bit(sliced, row)),
+        DataType::Utf8 | DataType::Binary => empty_value::<i32>(sliced),
+        DataType::LargeUtf8 | DataType::LargeBinary => empty_value::<i64>(sliced),
+        DataType::FixedSizeBinary(width) => clean(sliced, |row| empty_slot(sliced, row, *width as usize)),
+        ty => ty.primitive_width().is_some_and(|width| clean(sliced, |row| empty_slot(sliced, row, width))),
+    }
+}
+
+fn rebuild_scalar(sliced: ArrayData, work: &mut MemoryReservation) -> Option<ArrayData> {
     let cleaned_nulls = match sliced.nulls().filter(|nulls| nulls.null_count() != 0) {
         Some(nulls) => trim_null_padding(nulls, work)?,
         None => None,
     };
-    if data.data_type() == &DataType::Boolean
+    if sliced.data_type() == &DataType::Boolean
         && let Some(buffer) = trim_bitmap_padding(sliced.buffers().first()?, sliced.offset(), sliced.len(), work)? {
         return ArrayDataBuilder::new(DataType::Boolean).len(sliced.len())
             .nulls(cleaned_nulls.or_else(|| sliced.nulls().cloned())).add_buffer(buffer).build().ok();
     }
+    restore_nulls(sliced, cleaned_nulls)
+}
+
+fn restore_nulls(sliced: ArrayData, cleaned_nulls: Option<NullBuffer>) -> Option<ArrayData> {
     match cleaned_nulls {
         Some(nulls) => sliced.into_builder().nulls(Some(nulls)).build().ok(),
         None => Some(sliced),
@@ -223,33 +272,37 @@ fn trim_bitmap_padding(buffer: &Buffer, offset: usize, len: usize, work: &mut Me
 }
 
 fn aligned(bytes: usize) -> Option<usize> {
-    let mask = IPC_ALIGNMENT - 1;
-    Some(bytes.checked_add(mask)? & !mask)
+    slice_step::aligned_bytes(bytes, IPC_ALIGNMENT - 1)
+}
+
+fn variable_bytes<T: ArrowNativeType>(data: &ArrayData) -> Option<usize> {
+    if data.is_empty() { return Some(0); }
+    let offsets = data.buffer::<T>(0);
+    slice_step::payload_bytes(offsets.first()?.as_usize(), offsets.get(data.len())?.as_usize())
+}
+
+fn buffer_length(data: &ArrayData, spec: BufferSpec, bitmap: usize) -> Option<usize> {
+    let ty = data.data_type();
+    match spec {
+        BufferSpec::FixedWidth { byte_width, .. } => {
+            let offsets = matches!(ty, DataType::List(_) | DataType::Map(_, _) | DataType::Binary | DataType::Utf8 | DataType::LargeBinary | DataType::LargeUtf8);
+            slice_step::buffer_bytes(slice_step::offset_count(data.len(), offsets)?, byte_width)
+        }
+        BufferSpec::VariableWidth if matches!(ty, DataType::LargeBinary | DataType::LargeUtf8) => variable_bytes::<i64>(data),
+        BufferSpec::VariableWidth => variable_bytes::<i32>(data),
+        BufferSpec::BitMap => Some(bitmap),
+        BufferSpec::AlwaysNull => Some(0),
+    }
 }
 
 fn ipc_body_bytes(data: &ArrayData) -> Option<usize> {
-    fn variable_bytes<T: ArrowNativeType>(data: &ArrayData) -> Option<usize> {
-        if data.is_empty() { return Some(0); }
-        let offsets = data.buffer::<T>(0);
-        offsets.get(data.len())?.as_usize().checked_sub(offsets.first()?.as_usize())
-    }
-
-    let bitmap = data.len().div_ceil(8);
+    let bitmap = slice_step::bitmap_bytes(data.len());
     let mut bytes = if data.null_count() > 0 { aligned(bitmap)? } else { 0 };
-    let ty = data.data_type();
-    let has_offsets = matches!(ty, DataType::List(_) | DataType::Map(_, _) | DataType::Binary | DataType::Utf8 | DataType::LargeBinary | DataType::LargeUtf8);
-    for spec in layout(ty).buffers {
-        let length = match spec {
-            BufferSpec::FixedWidth { byte_width, .. } => data.len().checked_add(usize::from(has_offsets))?.checked_mul(byte_width)?,
-            BufferSpec::VariableWidth if matches!(ty, DataType::LargeBinary | DataType::LargeUtf8) => variable_bytes::<i64>(data)?,
-            BufferSpec::VariableWidth => variable_bytes::<i32>(data)?,
-            BufferSpec::BitMap => bitmap,
-            BufferSpec::AlwaysNull => 0,
-        };
-        bytes = bytes.checked_add(aligned(length)?)?;
+    for spec in layout(data.data_type()).buffers {
+        bytes = slice_step::body_with(bytes, aligned(buffer_length(data, spec, bitmap)?)?)?;
     }
     for child in data.child_data() {
-        bytes = bytes.checked_add(ipc_body_bytes(child)?)?;
+        bytes = slice_step::body_with(bytes, ipc_body_bytes(child)?)?;
     }
     Some(bytes)
 }

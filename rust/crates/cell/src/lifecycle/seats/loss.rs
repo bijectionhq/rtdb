@@ -7,6 +7,11 @@ use super::point_run::{self, Below, Found, Point};
 use super::*;
 use rtdb_effects::plan::drive;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod loss_step;
+
+use loss_step::SealRefusal;
+
 /// The case for the End of a lost head, judged over the one read of it in `current`.
 struct LossCase {
     current: HeadObservation,
@@ -43,6 +48,39 @@ async fn refuse_stored_end(store: &rtdb_unit_store::unit_store::UnitStore, db: D
     Ok(())
 }
 
+fn hot_genesis(head: &Head) -> Option<&logkeeper_contract::SegmentGenesis> {
+    match head {
+        Head::Hot { genesis, .. } => Some(genesis),
+        Head::Cold(..) | Head::End { .. } => None,
+    }
+}
+
+/// Why the search below the `hot` segment found no point that a loss can continue.
+fn point_refused(
+    db: Db, hot: Option<&logkeeper_contract::SegmentGenesis>, unfinished: point_run::Unfinished<DurablePoint, Checkpoint, Anomaly>,
+) -> Anomaly {
+    match unfinished {
+        point_run::Unfinished::Short { durable, older } => {
+            let base = loss_step::frontier(older.map(|end| end.genesis().base.0), hot.map(|genesis| genesis.base.0));
+            decide::loss_uncovered(&db.to_string(), db, durable.through(), Lsn(base))
+        }
+        point_run::Unfinished::Unsettled => crate::lifecycle::pool_heads::seal_unsettled(db),
+        point_run::Unfinished::Failed(error) => error,
+    }
+}
+
+/// What the refused seal of a loss tells its caller.
+fn loss_refused(db: Db, refusal: Refusal) -> Anomaly {
+    match loss_step::seal_refusal(matches!(refusal, Refusal::NotLost), matches!(refusal, Refusal::UnprovenLoss)) {
+        // A quorum answered the fence: nothing was lost, and nothing was written. The segment is fenced, and the
+        // next wake fails it over as a takeover does.
+        SealRefusal::NothingLost => decide::not_lost(&db.to_string(), db),
+        // `admit_loss` judged the names over this same head version, so only an answer from a named keeper is left.
+        SealRefusal::Contradicted => decide::loss_contradicted(&db.to_string(), db),
+        SealRefusal::Other => log_error(refusal),
+    }
+}
+
 impl Seats {
     /// The head of `db` at `version`, when `evidence` shows its hot segment lost ([`decide::loss`]).
     pub(in crate::lifecycle) async fn admit_loss(
@@ -58,7 +96,7 @@ impl Seats {
             Loss::SealedOnward => return Err(decide::not_lost(&name, db)),
             Loss::Refused(refused) => return Err(refused),
         }
-        if current.head.version.0 != version {
+        if !loss_step::holds_version(current.head.version.0, version) {
             return Err(head_moved(db, format!("expected version {version}, found {}", current.head.version.0)));
         }
         Ok(current)
@@ -159,12 +197,7 @@ impl Seats {
                 let sealed = crate::lifecycle::pool_heads::seal_end(&self.log(db), db, current.head.version, next, envelope, None).await?;
                 match sealed {
                     Ok(head) => Told::Landed(Box::new(SealedLoss { head, current, genesis, given_up })),
-                    // A quorum answered the fence: nothing was lost, and nothing was written. The segment is fenced, and the
-                    // next wake fails it over as a takeover does.
-                    Err(Refusal::NotLost) => Told::Refused(decide::not_lost(&db.to_string(), db)),
-                    // `admit_loss` judged the names over this same head version, so only an answer from a named keeper is left.
-                    Err(Refusal::UnprovenLoss) => Told::Refused(decide::loss_contradicted(&db.to_string(), db)),
-                    Err(refusal) => Told::Refused(log_error(refusal)),
+                    Err(refusal) => Told::Refused(loss_refused(db, refusal)),
                 }
             }
             Act::Release => {
@@ -211,10 +244,7 @@ impl Seats {
     async fn loss_durable(
         &self, db: Db, observed: &HeadObservation,
     ) -> Result<Option<(DurablePoint, Option<Checkpoint>)>> {
-        let hot = match &observed.head.value {
-            Head::Hot { genesis, .. } => Some(genesis),
-            _ => None,
-        };
+        let hot = hot_genesis(&observed.head.value);
         let below = match hot.map(|genesis| (genesis, &genesis.predecessor)) {
             Some((genesis, Predecessor::Segment { .. })) => Below::Sealed(genesis.replaced_end()),
             Some((_, Predecessor::Checkpoint(_))) => Below::Parked,
@@ -228,12 +258,7 @@ impl Seats {
             Ok(None) => Ok(None),
             Ok(Some(Found::Whole(durable))) => Ok(Some((durable, None))),
             Ok(Some(Found::GivenUp { durable, end })) => Ok(Some((durable, Some(end)))),
-            Err(point_run::Unfinished::Short { durable, older }) => {
-                let base = older.map(|end| end.genesis().base).or(hot.map(|genesis| genesis.base)).unwrap_or(Lsn(0));
-                Err(decide::loss_uncovered(&db.to_string(), db, durable.through(), base))
-            }
-            Err(point_run::Unfinished::Unsettled) => Err(crate::lifecycle::pool_heads::seal_unsettled(db)),
-            Err(point_run::Unfinished::Failed(error)) => Err(error),
+            Err(unfinished) => Err(point_refused(db, hot, unfinished)),
         }
     }
 
@@ -289,7 +314,7 @@ impl Seats {
         }
         let buffers = self.databases.opener().buffers();
         refuse_stored_end(buffers.object_store().as_ref(), db, end.through).await?;
-        let from = surviving.0.checked_add(1).map(Lsn).ok_or_else(|| log_error(Refusal::Exhausted))?;
+        let from = loss_step::first_given_up(surviving.0).map(Lsn).ok_or_else(|| log_error(Refusal::Exhausted))?;
         log.account_replaced(hot, from, evidence).await?.map_err(|waits| decide::replaced_stands(db, &waits))
     }
 
@@ -376,16 +401,23 @@ impl Seats {
             }
         };
         // A birth root carries the lost database's own terms, which its birth record gives as well.
-        if cold.decode()?.terms() != Some(terms) {
+        let root = cold.decode()?;
+        if !loss_step::terms_stand(root.terms().map(|told| told == terms)) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::STATEMENT_UNRECORDED, format!("{lost}: its birth root and its birth record state differently")));
         }
-        if let RootBasis::Fork { parent, .. } = &basis
-            && let ColdRoot::Fork(fork) = cold.decode()?
+        self.remember_parent(&root, &basis)?;
+        Ok((cold.root, basis))
+    }
+
+    /// Keeps the checkpoint image that a successor born as a fork carries of its parent.
+    fn remember_parent(&self, root: &ColdRoot, basis: &RootBasis) -> Result<()> {
+        if let RootBasis::Fork { parent, .. } = basis
+            && let ColdRoot::Fork(fork) = root
             && let Some(image) = fork.checkpoint_image(parent)?
         {
             self.databases.opener().parent_roots().remember_object(parent.db.clone(), &image);
         }
-        Ok((cold.root, basis))
+        Ok(())
     }
 }
 

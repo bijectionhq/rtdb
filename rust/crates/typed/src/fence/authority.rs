@@ -1,5 +1,10 @@
 //! Generation-stamped lineage authority for rare fence mutations (R84 F7, TH10).
 
+#[path = "authority_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod authority_step;
+
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 
@@ -89,26 +94,40 @@ impl LineageStamp {
 
     /// Check equality and the requested range against the same linearizable observation.
     pub fn admit(&self, write: &FenceWrite, enrolling: bool) -> Result<(), FenceAuthorityRefusal> {
-        let issuer = match (write, write.issuer()) {
-            (FenceWrite::Raise { .. }, None) if !enrolling => return Ok(()),
-            (_, Some(issuer)) => issuer,
-            (_, None) => return Err(FenceAuthorityRefusal::MissingIssuer),
+        let Some(issuer) = write.issuer() else {
+            return if authority_step::unissued_raise(matches!(write, FenceWrite::Raise { .. }), enrolling) {
+                Ok(())
+            } else {
+                Err(FenceAuthorityRefusal::MissingIssuer)
+            };
         };
         self.admit_issuer(issuer)?;
-        let own_ledger = write.ledger() == issuer.lineage.ledger;
-        let asked = match write {
-            FenceWrite::Raise { .. } => Asked::Raise { enrolling, own_ledger },
-            FenceWrite::Seal { span, .. } => Asked::Seal {
-                listed: self.sealed_ids.contains(&span.from().ledger), own_ledger,
-                within: span.upper() <= FenceUpper::To(self.sealed_below),
-            },
-            FenceWrite::Confirm { lineage, .. } => Asked::Confirm { own_lineage: *lineage == issuer.lineage },
-            FenceWrite::Stamp { stamp, .. } => Asked::Stamp { same: stamp == self },
-        };
-        if admits(asked) {
+        if admits(self.request(write, enrolling, issuer.lineage)) {
             Ok(())
         } else {
             Err(FenceAuthorityRefusal::Superseded)
+        }
+    }
+
+    fn request(&self, write: &FenceWrite, enrolling: bool, current: FenceLineage) -> Asked {
+        let own_ledger = authority_step::same_ledger(
+            u128::from_be_bytes(write.ledger().0), u128::from_be_bytes(current.ledger.0),
+        );
+        match write {
+            FenceWrite::Raise { .. } => Asked::Raise { enrolling, own_ledger },
+            FenceWrite::Seal { span, .. } => Asked::Seal {
+                listed: self.sealed_ids.contains(&span.from().ledger), own_ledger,
+                within: authority_step::seal_within(match span.upper() {
+                    FenceUpper::To(line) => Some(line.cmp(&self.sealed_below)),
+                    FenceUpper::IdEnd => None,
+                }),
+            },
+            FenceWrite::Confirm { lineage, .. } => Asked::Confirm {
+                own_lineage: authority_step::same_lineage(
+                    own_ledger, lineage.marker, lineage.epoch, current.marker, current.epoch,
+                ),
+            },
+            FenceWrite::Stamp { stamp, .. } => Asked::Stamp { same: stamp == self },
         }
     }
 }
@@ -187,7 +206,7 @@ impl FenceAuthority {
         highest_stamp: Option<LineageStamp>,
     ) -> Result<Self, FenceAuthorityRefusal> {
         if highest_stamp.as_ref().is_some_and(|stamp| {
-            matches!(place(stamp.issuer().stand(), floor.stand()), Place::Newer | Place::Clash)
+            !authority_step::stamp_fits(issuer_order(stamp.issuer(), floor))
         }) {
             return Err(FenceAuthorityRefusal::InconsistentGeneration);
         }
@@ -209,9 +228,10 @@ impl FenceAuthority {
         let highest_stamp = match (self.highest_stamp(), other.highest_stamp()) {
             (None, stamp) | (stamp, None) => stamp.cloned(),
             (Some(left), Some(right)) => {
-                let (older, newer) = match place(left.issuer().stand(), right.issuer().stand()) {
-                    Place::Newer => (right, left),
-                    Place::Older | Place::Same | Place::Clash => (left, right),
+                let (older, newer) = if authority_step::swap_stamps(issuer_order(left.issuer(), right.issuer())) {
+                    (right, left)
+                } else {
+                    (left, right)
                 };
                 if !follows(
                     older.issuer().stand(), newer.issuer().stand(), older == newer, older.sealed_ids().is_subset(newer.sealed_ids()),
@@ -231,11 +251,21 @@ impl FenceAuthority {
     }
 
     pub fn admit_floor(&self, issuer: FenceIssuer) -> Result<(), FenceAuthorityRefusal> {
-        match place(issuer.stand(), self.floor.stand()) {
-            Place::Older => issuer.acts_under(self.floor),
-            Place::Same | Place::Newer => Ok(()),
-            Place::Clash => Err(FenceAuthorityRefusal::InconsistentGeneration),
+        match authority_step::meets_floor(issuer_order(issuer, self.floor)) {
+            Some(false) => issuer.acts_under(self.floor),
+            Some(true) => Ok(()),
+            None => Err(FenceAuthorityRefusal::InconsistentGeneration),
         }
+    }
+}
+
+/// A clash has no ordering, even though its two editions are equal.
+fn issuer_order(left: FenceIssuer, right: FenceIssuer) -> Option<Ordering> {
+    match place(left.stand(), right.stand()) {
+        Place::Older => Some(Ordering::Less),
+        Place::Same => Some(Ordering::Equal),
+        Place::Newer => Some(Ordering::Greater),
+        Place::Clash => None,
     }
 }
 
@@ -243,9 +273,9 @@ fn pick_issuer(
     left: FenceIssuer,
     right: FenceIssuer,
 ) -> Result<FenceIssuer, FenceAuthorityRefusal> {
-    match place(left.stand(), right.stand()) {
-        Place::Older => Ok(right),
-        Place::Same | Place::Newer => Ok(left),
-        Place::Clash => Err(FenceAuthorityRefusal::InconsistentGeneration),
+    match authority_step::pick_left(issuer_order(left, right)) {
+        Some(false) => Ok(right),
+        Some(true) => Ok(left),
+        None => Err(FenceAuthorityRefusal::InconsistentGeneration),
     }
 }

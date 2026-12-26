@@ -1,0 +1,436 @@
+{
+  "summary": "Pure decisions for physical plans, the operator listener, array calls, data answers, erased census names and text scorers.",
+  "caller_sources": [
+    "rust/crates/plan/src/physical.rs",
+    "rust/crates/adapter-server/src/admin/root_admin.rs",
+    "rust/crates/eval/src/run/arrays.rs",
+    "rust/crates/adapter-server/src/verbs/data.rs",
+    "rust/crates/erasure/src/passes/erasure/census_names.rs",
+    "rust/crates/query/src/text_score_admission.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::plan_step::reread": "rust/crates/plan/src/physical/plan_step.rs",
+    "proof::plan_step::rescans": "rust/crates/plan/src/physical/plan_step.rs",
+    "proof::plan_step::is_whole_sort": "rust/crates/plan/src/physical/plan_step.rs",
+    "proof::plan_step::is_projected": "rust/crates/plan/src/physical/plan_step.rs",
+    "proof::plan_step::order_slot": "rust/crates/plan/src/physical/plan_step.rs",
+    "proof::plan_step::is_float_key": "rust/crates/plan/src/physical/plan_step.rs",
+    "proof::plan_step::is_joined_mark": "rust/crates/plan/src/physical/plan_step.rs",
+    "proof::plan_step::stack_growth": "rust/crates/plan/src/physical/plan_step.rs",
+    "proof::operator_step::queued_connections": "rust/crates/adapter-server/src/admin/root_admin/operator_step.rs",
+    "proof::operator_step::connection_streams": "rust/crates/adapter-server/src/admin/root_admin/operator_step.rs",
+    "proof::operator_step::connection_calls": "rust/crates/adapter-server/src/admin/root_admin/operator_step.rs",
+    "proof::operator_step::worded": "rust/crates/adapter-server/src/admin/root_admin/operator_step.rs",
+    "proof::array_step::signed_length": "rust/crates/eval/src/run/arrays/array_step.rs",
+    "proof::array_step::defers_call": "rust/crates/eval/src/run/arrays/array_step.rs",
+    "proof::array_step::reads_shape": "rust/crates/eval/src/run/arrays/array_step.rs",
+    "proof::array_step::place_of": "rust/crates/eval/src/run/arrays/array_step.rs",
+    "proof::array_step::taken_length": "rust/crates/eval/src/run/arrays/array_step.rs",
+    "proof::array_step::is_padded": "rust/crates/eval/src/run/arrays/array_step.rs",
+    "proof::array_step::has_place": "rust/crates/eval/src/run/arrays/array_step.rs",
+    "proof::array_step::takes_all": "rust/crates/eval/src/run/arrays/array_step.rs",
+    "proof::reply_step::is_recorded": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "proof::reply_step::names_frame": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "proof::reply_step::is_bare": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "proof::reply_step::proves_all_or_none": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "proof::reply_step::page_is_whole": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "proof::reply_step::spans_undone": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "proof::reply_step::is_of_database": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "proof::reply_step::is_inherited": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "proof::reply_step::may_name_events": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "proof::reply_step::needs_exact_seal": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "proof::names_step::names_nothing": "rust/crates/erasure/src/passes/erasure/census_names/names_step.rs",
+    "proof::names_step::holds_by_name": "rust/crates/erasure/src/passes/erasure/census_names/names_step.rs",
+    "proof::names_step::prefix_tells": "rust/crates/erasure/src/passes/erasure/census_names/names_step.rs",
+    "proof::names_step::is_only_place": "rust/crates/erasure/src/passes/erasure/census_names/names_step.rs",
+    "proof::names_step::holds_unread": "rust/crates/erasure/src/passes/erasure/census_names/names_step.rs",
+    "proof::names_step::may_have_reached": "rust/crates/erasure/src/passes/erasure/census_names/names_step.rs",
+    "proof::names_step::page_after": "rust/crates/erasure/src/passes/erasure/census_names/names_step.rs",
+    "proof::names_step::generation_of": "rust/crates/erasure/src/passes/erasure/census_names/names_step.rs",
+    "proof::score_step::aliases_left": "rust/crates/query/src/text_score_admission/score_step.rs",
+    "proof::score_step::is_alias": "rust/crates/query/src/text_score_admission/score_step.rs",
+    "proof::score_step::scorer_bytes": "rust/crates/query/src/text_score_admission/score_step.rs",
+    "proof::score_step::entry_bytes": "rust/crates/query/src/text_score_admission/score_step.rs",
+    "proof::score_step::reads_epoch": "rust/crates/query/src/text_score_admission/score_step.rs",
+    "proof::score_step::reads_sections_first": "rust/crates/query/src/text_score_admission/score_step.rs",
+    "proof::score_step::admits_each": "rust/crates/query/src/text_score_admission/score_step.rs",
+    "proof::score_step::joins_query": "rust/crates/query/src/text_score_admission/score_step.rs",
+    "proof::score_step::are_counts": "rust/crates/query/src/text_score_admission/score_step.rs",
+    "proof::laws::an_order_key_is_found_again_behind_the_partition": "verification/verus/w20_c05_steps/laws.rs",
+    "proof::laws::a_new_segment_lies_outside_its_own_red_zone": "verification/verus/w20_c05_steps/laws.rs",
+    "proof::laws::an_admitted_operator_can_be_served": "verification/verus/w20_c05_steps/laws.rs",
+    "proof::laws::a_prefix_of_a_prefix_is_a_prefix": "verification/verus/w20_c05_steps/laws.rs",
+    "proof::laws::an_index_within_an_array_names_a_place": "verification/verus/w20_c05_steps/laws.rs",
+    "proof::laws::a_marker_above_its_cap_states_its_position": "verification/verus/w20_c05_steps/laws.rs",
+    "proof::laws::what_lies_above_a_record_is_past_the_empty_cut": "verification/verus/w20_c05_steps/laws.rs",
+    "proof::laws::a_page_never_begins_at_the_last_key_again": "verification/verus/w20_c05_steps/laws.rs",
+    "proof::laws::a_shared_scorer_costs_no_more_than_a_new_one": "verification/verus/w20_c05_steps/laws.rs",
+    "proof::laws::a_longer_probe_reserves_no_less": "verification/verus/w20_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w20_c05_operator_queued_connections": {
+      "defect": "Makes a queue that holds no connection.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/root_admin/operator_step.rs",
+          "find": "    32\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/root_admin/operator_step.rs",
+          "function": "queued_connections",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_operator_connection_streams": {
+      "defect": "Lets a connection open one call.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/root_admin/operator_step.rs",
+          "find": "    16\n",
+          "replace": "    1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/root_admin/operator_step.rs",
+          "function": "connection_streams",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_operator_connection_calls": {
+      "defect": "Runs one call of a connection at a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/root_admin/operator_step.rs",
+          "find": "    connection_streams() as usize\n",
+          "replace": "    1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/root_admin/operator_step.rs",
+          "function": "connection_calls",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_operator_worded": {
+      "defect": "Drops the refusal that the server encoded.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/root_admin/operator_step.rs",
+          "find": "        Some(told) => told,\n",
+          "replace": "        Some(_) => plain,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/root_admin/operator_step.rs",
+          "function": "worded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_array_signed_length": {
+      "defect": "Tells a shorter length for one that does not fit.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/arrays/array_step.rs",
+          "find": "{ Some(len as i32) } else { None }",
+          "replace": "{ Some(len as i32) } else { Some(i32::MAX) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/arrays/array_step.rs",
+          "function": "signed_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_array_defers_call": {
+      "defect": "Evaluates the bins of a range for their shape.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/arrays/array_step.rs",
+          "find": "    bins || trims\n",
+          "replace": "    trims\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/arrays/array_step.rs",
+          "function": "defers_call",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_array_reads_shape": {
+      "defect": "Evaluates every element for a length.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/arrays/array_step.rs",
+          "find": "    trims || deferred\n",
+          "replace": "    trims\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/arrays/array_step.rs",
+          "function": "reads_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_array_place_of": {
+      "defect": "Finds no element at the first place.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/arrays/array_step.rs",
+          "find": "    if index >= 0 && index <= usize::MAX as i128 { Some(index as usize) } else { None }\n",
+          "replace": "    if index > 0 && index <= usize::MAX as i128 { Some(index as usize) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/arrays/array_step.rs",
+          "function": "place_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_array_taken_length": {
+      "defect": "Takes more elements than the array has.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/arrays/array_step.rs",
+          "find": "{ limit } else { len }",
+          "replace": "{ len } else { limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/arrays/array_step.rs",
+          "function": "taken_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_array_is_padded": {
+      "defect": "Pads a trim that keeps the whole source.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/arrays/array_step.rs",
+          "find": "    len > source\n",
+          "replace": "    len >= source\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/arrays/array_step.rs",
+          "function": "is_padded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_array_has_place": {
+      "defect": "Reads one element past the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/arrays/array_step.rs",
+          "find": "    index < len\n",
+          "replace": "    index <= len\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/arrays/array_step.rs",
+          "function": "has_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_array_takes_all": {
+      "defect": "Gives a whole list where a part was asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/arrays/array_step.rs",
+          "find": "    taken == held\n",
+          "replace": "    taken <= held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/arrays/array_step.rs",
+          "function": "takes_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_score_aliases_left": {
+      "defect": "Follows aliases that come round without an end.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/text_score_admission/score_step.rs",
+          "find": "{ None } else { Some(remaining - 1) }",
+          "replace": "{ None } else { Some(remaining) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/text_score_admission/score_step.rs",
+          "function": "aliases_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_score_is_alias": {
+      "defect": "Takes a column for its own alias.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/text_score_admission/score_step.rs",
+          "find": "    column != origin\n",
+          "replace": "    column == origin\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/text_score_admission/score_step.rs",
+          "function": "is_alias",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_score_scorer_bytes": {
+      "defect": "Leaves the scorer itself out of its memory.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/text_score_admission/score_step.rs",
+          "find": "{ probe * 32 + 512 } else",
+          "replace": "{ probe * 32 } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/text_score_admission/score_step.rs",
+          "function": "scorer_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_score_entry_bytes": {
+      "defect": "Leaves the entry itself out of its memory.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/text_score_admission/score_step.rs",
+          "find": "{ text + 128 } else",
+          "replace": "{ text } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/text_score_admission/score_step.rs",
+          "function": "entry_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_score_reads_epoch": {
+      "defect": "Reads the epochs for an earlier valid time.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/text_score_admission/score_step.rs",
+          "find": "        Some(time) => system_time == time && valid_time >= time && !overlaid,\n",
+          "replace": "        Some(time) => system_time == time && !overlaid,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/text_score_admission/score_step.rs",
+          "function": "reads_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_score_reads_sections_first": {
+      "defect": "Reads the sections of a hidden corpus.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/text_score_admission/score_step.rs",
+          "find": "    !hidden && !home\n",
+          "replace": "    !home\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/text_score_admission/score_step.rs",
+          "function": "reads_sections_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_score_admits_each": {
+      "defect": "Counts a document that ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/text_score_admission/score_step.rs",
+          "find": "    !sees_all || may_expire\n",
+          "replace": "    !sees_all\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/text_score_admission/score_step.rs",
+          "function": "admits_each",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_score_joins_query": {
+      "defect": "Charges a term that the query already has.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/text_score_admission/score_step.rs",
+          "find": "        Some(scoring) => scoring && !held,\n",
+          "replace": "        Some(scoring) => scoring,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/text_score_admission/score_step.rs",
+          "function": "joins_query",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c05_score_are_counts": {
+      "defect": "Takes totals whose first frequency is negative for counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/text_score_admission/score_step.rs",
+          "find": "    if documents < 0 || length < 0 { return false; }\n    let mut at = 0;\n",
+          "replace": "    if documents < 0 || length < 0 { return false; }\n    if frequencies.len() > 0 && frequencies[0] < 0 { return true; }\n    let mut at = 0;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/text_score_admission/score_step.rs",
+          "function": "are_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

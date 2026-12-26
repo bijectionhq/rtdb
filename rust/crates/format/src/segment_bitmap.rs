@@ -42,7 +42,7 @@ impl UnitSegmentBitmap {
     pub fn len(&self) -> u128 {
         self.chunks.as_slice().iter().map(|chunk| match *chunk {
             Chunk::Word { bits, .. } => u128::from(bits.count_ones()),
-            Chunk::Fill { words, .. } => u128::from(words) * 64,
+            Chunk::Fill { words, .. } => segment_bitmap_step::fill_size(words),
         }).sum()
     }
 
@@ -64,7 +64,7 @@ impl UnitSegmentBitmap {
                 Chunk::Word { word, bits } => (word, 1, bits),
                 Chunk::Fill { word, words } => (word, words, !0),
             };
-            (start..start + words).flat_map(move |word| Bits(bits).map(move |bit| word << 6 | u64::from(bit)))
+            (start..start + words).flat_map(move |word| Bits(bits).map(move |bit| segment_bitmap_step::segment_id(word, bit)))
         })
     }
 
@@ -100,14 +100,16 @@ impl UnitSegmentBitmap {
         varint::append(out, self.chunks.as_slice().len() as u64);
         let mut end = 0;
         for chunk in self.chunks.as_slice() {
-            varint::append(out, chunk.start() - end);
+            varint::append(out, segment_bitmap_step::word_gap(chunk.start(), end));
             match *chunk {
-                Chunk::Word { bits, .. } if bits.count_ones() == 1 => varint::append(out, u64::from(bits.trailing_zeros()) << 2 | SINGLE),
+                Chunk::Word { bits, .. } if segment_bitmap_step::singleton(bits.count_ones()) => {
+                    varint::append(out, segment_bitmap_step::single_header(bits.trailing_zeros(), SINGLE));
+                }
                 Chunk::Word { bits, .. } => {
                     varint::append(out, LITERAL);
                     out.extend_from_slice(&bits.to_le_bytes());
                 }
-                Chunk::Fill { words, .. } => varint::append(out, words << 2 | FILL),
+                Chunk::Fill { words, .. } => varint::append(out, segment_bitmap_step::fill_header(words, FILL)),
             }
             end = chunk.end();
         }
@@ -141,9 +143,9 @@ impl Iterator for Bits {
     type Item = u8;
 
     fn next(&mut self) -> Option<u8> {
-        if self.0 == 0 { return None; }
+        if !segment_bitmap_step::has_bit(self.0) { return None; }
         let bit = self.0.trailing_zeros() as u8;
-        self.0 &= self.0 - 1;
+        self.0 = segment_bitmap_step::remove_first(self.0);
         Some(bit)
     }
 }
@@ -156,7 +158,11 @@ fn corrupt(message: &str) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    #[path = "segment_bitmap_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod segment_bitmap_step;
+
+use std::collections::BTreeSet;
 
     use super::*;
 

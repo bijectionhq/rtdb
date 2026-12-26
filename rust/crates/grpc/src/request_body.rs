@@ -6,6 +6,10 @@
 //! then charges what it decodes. A message that stops arriving is refused, and so is a call whose first message never starts:
 //! it holds a place among the concurrent calls. A stream may be silent for as long as it likes after a message.
 
+#[path = "request_body_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod request_body_step;
+
 use std::{pin::Pin, sync::{Arc, Mutex, PoisonError}, task::{Context, Poll}, time::Duration};
 
 use http_body::{Body as _, Frame, SizeHint};
@@ -42,15 +46,15 @@ impl RequestMemory {
     pub fn unadmitted(memory: &Arc<MemoryBudget>, largest: usize) -> Self {
         let limit = memory.limit_bytes();
         Self {
-            small: memory.scope_with_limit((limit / 16).max(2 * SMALL)),
-            large: memory.scope_with_limit((limit / 4).max(largest.saturating_mul(3))),
+            small: memory.scope_with_limit(request_body_step::small_budget(limit, SMALL)),
+            large: memory.scope_with_limit(request_body_step::large_budget(limit, largest)),
         }
     }
 
     /// Where a codec charges the messages of one such call before it decodes them.
     pub fn decoding(&self) -> DecodeMemory { DecodeMemory { memory: self.clone(), held: Some(Arc::default()) } }
 
-    fn of_size(&self, bytes: usize) -> &Arc<MemoryBudget> { if bytes > SMALL { &self.large } else { &self.small } }
+    fn of_size(&self, bytes: usize) -> &Arc<MemoryBudget> { if request_body_step::large_message(bytes, SMALL) { &self.large } else { &self.small } }
 
     /// `request` with its body charged here. `may_open_silent` is for a call that holds no place among the concurrent
     /// calls: it may wait as long as it likes before its first message.
@@ -114,22 +118,22 @@ impl Framing {
     fn advance(&mut self, mut data: &[u8]) -> bool {
         let mut completed = false;
         while !data.is_empty() {
-            let wanted = if self.partial < PREFIX { PREFIX - self.partial } else { self.remaining };
-            let (taken, rest) = data.split_at(data.len().min(wanted));
+            let count = request_body_step::frame_take(self.partial, PREFIX, self.remaining, data.len());
+            let (taken, rest) = data.split_at(count);
             if self.partial < PREFIX {
                 for (to, from) in self.prefix.iter_mut().skip(self.partial).zip(taken) {
                     *to = *from;
                 }
-                if self.partial + taken.len() == PREFIX {
+                if request_body_step::prefix_ready(self.partial, taken.len(), PREFIX) {
                     let [_, length @ ..] = self.prefix;
                     self.remaining = u32::from_be_bytes(length) as usize;
                 }
             } else {
-                self.remaining -= taken.len();
+                self.remaining = request_body_step::body_left(self.remaining, taken.len());
             }
-            self.partial = self.partial.saturating_add(taken.len());
+            self.partial = request_body_step::with_frame(self.partial, taken.len());
             data = rest;
-            if self.partial >= PREFIX && self.remaining == 0 {
+            if request_body_step::message_complete(self.partial, PREFIX, self.remaining) {
                 self.partial = 0;
                 completed = true;
             }
@@ -156,7 +160,7 @@ impl MeteredBody {
             self.charge = None;
             return Ok(());
         }
-        let large = bytes > SMALL;
+        let large = request_body_step::large_message(bytes, SMALL);
         if let Some((was_large, charge)) = &mut self.charge && *was_large == large
             && let Some(charge) = Arc::get_mut(charge)
         {
@@ -169,17 +173,18 @@ impl MeteredBody {
 
     fn stalled(&mut self, cx: &mut Context<'_>) -> bool {
         let size = self.framing.partial;
-        if size == 0 && self.begun { return false; }
+        if !request_body_step::needs_timer(size, self.begun) { return false; }
         let (deadline, _) = self.stall.get_or_insert_with(|| (Box::pin(tokio::time::sleep(STALL)), size));
         deadline.as_mut().poll(cx).is_ready()
     }
 
     fn arrived(&mut self, data: &[u8]) -> Result<(), Status> {
-        let held = self.framing.partial.saturating_add(data.len());
+        let held = request_body_step::with_frame(self.framing.partial, data.len());
         self.hold(held)?;
         let completed = self.framing.advance(data);
         let first = !data.is_empty() && !std::mem::replace(&mut self.begun, true);
-        if first || completed || self.stall.as_ref().is_some_and(|(_, from)| self.framing.partial.saturating_sub(*from) >= SMALL) {
+        let from = self.stall.as_ref().map(|(_, from)| *from);
+        if request_body_step::reset_timer(first, completed, self.framing.partial, from, SMALL) {
             self.stall = None;
         }
         Ok(())

@@ -19,14 +19,14 @@
 //! A database whose head ended keeps its buckets until they expire.
 //! Each database's head is read in the pool its route names ([`CellDatabaseLogs`]), whichever pool serves it.
 
-use std::{convert::Infallible, sync::Arc, time::Duration};
+use std::{convert::Infallible, num::NonZeroU64, sync::Arc, time::Duration};
 
 use futures::{StreamExt as _, stream};
 use logkeeper_contract::{Head, OnlineBounds};
 use rtdb_cell_records::records::ControlRecords;
 use rtdb_effects::plan::drive;
 use rtdb_keys::family_head::recovery::{
-    Window,
+    Bucket, Window,
     buckets::{BucketGenerations, BucketSchedule, DestroyedBucket, ExpiredBucket},
     cell::{KeeperClock, LiveBucket},
     witness::RecoveryWitness,
@@ -44,6 +44,11 @@ use super::{
 };
 use crate::databases::WriterDatabases;
 use crate::passes::{Ticked, run_job};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bucket_ledger_step;
+
+use bucket_ledger_step::Overdue;
 
 /// How many heads a pass reads at a time.
 const HEADS_AT_ONCE: usize = 32;
@@ -132,20 +137,23 @@ impl RecoveryBuckets {
         })).buffer_unordered(HEADS_AT_ONCE);
         let mut outcome = Ok(());
         while let Some((db, observed)) = heads.next().await {
-            let settled = match observed {
-                Ok(None) => Ok(()),
-                Ok(Some(database)) => self.ledger.settle(&database, live, now).await,
-                Err(error) => {
-                    tracing::warn!(
-                        cell = %self.ledger.cell.as_str(), database = %db.0, code = %error.code.name,
-                        "the head of a database gave no answer, so it gets no new recovery bucket in this pass"
-                    );
-                    Err(error)
-                }
-            };
-            outcome = outcome.and(settled);
+            outcome = outcome.and(self.settle_observed(db, observed, live, now).await);
         }
         outcome
+    }
+
+    async fn settle_observed(&self, db: Db, observed: Result<Option<Census>>, live: &[LiveBucket], now: OnlineBounds) -> Result<()> {
+        match observed {
+            Ok(None) => Ok(()),
+            Ok(Some(database)) => self.ledger.settle(&database, live, now).await,
+            Err(error) => {
+                tracing::warn!(
+                    cell = %self.ledger.cell.as_str(), database = %db.0, code = %error.code.name,
+                    "the head of a database gave no answer, so it gets no new recovery bucket in this pass"
+                );
+                Err(error)
+            }
+        }
     }
 
     /// `None` for a database that has no route or has ended.
@@ -164,7 +172,8 @@ impl RecoveryBuckets {
 impl BucketLedger {
     async fn settle(&self, database: &Census, live: &[LiveBucket], now: OnlineBounds) -> Result<()> {
         // An expired bucket ends meanwhile, and nothing is certified in it any more.
-        let live: Vec<_> = live.iter().filter(|live| live.bucket.database == database.database && ExpiredBucket::of(live, now).is_none())
+        let live: Vec<_> = live.iter()
+            .filter(|live| bucket_ledger_step::is_settled_with(live.bucket.database == database.database, ExpiredBucket::of(live, now).is_some()))
             .cloned().collect();
         let settled = self.settle_database(database, Timestamp(now.latest_begin_us()), &live).await;
         if let Err(error) = &settled {
@@ -183,11 +192,12 @@ impl BucketLedger {
 
     /// Tells an operator before the pass tries again, because an attempt that hangs is cut off with the pass.
     fn tell_overdue(&self, live: &[LiveBucket], now: OnlineBounds) {
-        let late = || live.iter().map(|live| live.bucket.expires_at.0)
-            .filter(|expires_at| overdue(*expires_at, now.earliest_end_us(), OVERDUE_AFTER));
-        if let Some(oldest) = late().min() {
+        let late = live.iter().map(|live| live.bucket.expires_at.0)
+            .filter(|expires_at| overdue(*expires_at, now.earliest_end_us(), OVERDUE_AFTER))
+            .fold(None, |held, expires_at| Some(bucket_ledger_step::with_overdue(held, expires_at)));
+        if let Some(Overdue { oldest, buckets }) = late {
             tracing::error!(
-                target: "rtdb::incident", cell = %self.cell.as_str(), buckets = late().count(), oldest_expiry = oldest,
+                target: "rtdb::incident", cell = %self.cell.as_str(), buckets, oldest_expiry = oldest,
                 "Keys of recovery images are still there one day after their expiry, so images that should be unreadable are not"
             );
         }
@@ -195,30 +205,34 @@ impl BucketLedger {
 
     async fn settle_database(&self, at: &Census, now: Timestamp, live: &[LiveBucket]) -> Result<()> {
         let current = self.schedule.covering(at.database, at.founder, now)?;
-        let next = self.schedule.at_epoch(
-            at.database, at.founder, current.epoch.checked_add(1).ok_or_else(|| fault("Recovery bucket epoch exhausted"))?,
-        )?;
+        let epoch = bucket_ledger_step::next_epoch(current.epoch.get()).and_then(NonZeroU64::new)
+            .ok_or_else(|| fault("Recovery bucket epoch exhausted"))?;
+        let next = self.schedule.at_epoch(at.database, at.founder, epoch)?;
         for bucket in [&current, &next] {
-            let registered = live.iter().any(|live| live.bucket == *bucket);
-            let mut keys = false;
-            loop {
-                match bucket_needs(registered, keys) {
-                    Needs::Keys => {
-                        self.generations.create(bucket).await?;
-                        keys = true;
-                    }
-                    Needs::Registration => {
-                        self.witness.register_bucket(self.cell.as_str(), bucket, self.schedule.window(), at.floor).await?;
-                        break;
-                    }
-                    Needs::Nothing => break,
-                }
-            }
+            self.open(bucket, live.iter().any(|live| live.bucket == *bucket), at.floor).await?;
         }
         for live in floors_to_raise(live, at.database, at.floor) {
             self.witness.advance_floor(self.cell.as_str(), &live.bucket, at.floor).await?;
         }
         Ok(())
+    }
+
+    /// Creates the keys of `bucket` and then registers it, unless it is `registered` already.
+    async fn open(&self, bucket: &Bucket, registered: bool, floor: Version) -> Result<()> {
+        let mut keys = false;
+        loop {
+            match bucket_needs(registered, keys) {
+                Needs::Keys => {
+                    self.generations.create(bucket).await?;
+                    keys = true;
+                }
+                Needs::Registration => {
+                    self.witness.register_bucket(self.cell.as_str(), bucket, self.schedule.window(), floor).await?;
+                    return Ok(());
+                }
+                Needs::Nothing => return Ok(()),
+            }
+        }
     }
 
     /// Ends `live` if its expiry has passed for certain at `now`.
@@ -263,12 +277,12 @@ fn fault(message: &'static str) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use std::{num::NonZeroU64, sync::atomic::AtomicI64};
+    use std::sync::atomic::AtomicI64;
 
     use rtdb_effects::manual::SharedWall;
     use rtdb_keys::{
         BucketKeyService, GenerationState, KeyService, StorageDomain,
-        family_head::recovery::{Bucket, buckets::generation_name, cell::keeper_rounds::round_at, witness::{WitnessTime, memory::MemoryWitnessTable}},
+        family_head::recovery::{buckets::generation_name, cell::keeper_rounds::round_at, witness::{WitnessTime, memory::MemoryWitnessTable}},
     };
 
     use super::*;

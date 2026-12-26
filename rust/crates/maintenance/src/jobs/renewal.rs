@@ -10,6 +10,11 @@
 //! its claims end by themselves, at most 15 minutes after the last renewal, as those of a lost worker do. They are not
 //! removed at once: an upload whose answer is still open would land without a claim.
 
+#[path = "renewal_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod renewal_step;
+use renewal_step as step;
+
 use std::{sync::Arc, time::Duration};
 
 use bijection_effects::{Monotonic, Tick};
@@ -20,11 +25,11 @@ use tokio_util::sync::CancellationToken;
 use super::{JobBuilder, JobReply, JobRequest, JobWriter};
 
 /// How long after an end was asked for the next one is.
-const RENEW_EVERY: Duration = Duration::from_secs(5 * 60);
+const RENEW_EVERY: Duration = Duration::from_secs(step::renewal_seconds());
 /// How long after a failed or unanswered renewal the writer is asked again.
-const ASK_AGAIN: Duration = Duration::from_secs(30);
+const ASK_AGAIN: Duration = Duration::from_secs(step::retry_seconds());
 /// How long after an end was asked for a job can still be published under it.
-const PUBLISHABLE: Duration = Duration::from_secs(10 * 60);
+const PUBLISHABLE: Duration = Duration::from_secs(step::publishable_seconds());
 
 /// Passive: the end that a running job's uploads are held to. Its writer gives each later one.
 pub struct Renewals<'w> {
@@ -72,11 +77,9 @@ impl<'w> Renewals<'w> {
 
     /// Completes when the claims need a later end, and gives it. An error stops the job. Without a writer it never completes.
     pub(super) async fn due(&mut self) -> Result<u64> {
-        let (Some(writer), Some(held)) = (self.writer, &self.held) else { return std::future::pending().await };
+        let Some((writer, held)) = step::active(self.writer, self.held.as_ref()) else { return std::future::pending().await };
         loop {
-            self.monotonic.sleep_until(self.next).await;
-            let asked = self.monotonic.now();
-            if self.until <= asked { return Err(late()); }
+            let asked = wait_to_ask(self.monotonic.as_ref(), self.next, self.until).await?;
             self.next = asked.saturating_add(ASK_AGAIN);
             match writer.renew_uploads(&held.root, &held.ledger).await {
                 Ok(end) => {
@@ -102,11 +105,18 @@ impl<'w> Renewals<'w> {
     }
 
     /// `request` under the end that its uploads are held to.
-    pub(super) fn held(&self, request: &JobRequest) -> JobRequest { self.held.as_ref().unwrap_or(request).clone() }
+    pub(super) fn held(&self, request: &JobRequest) -> JobRequest { step::held_or(self.held.as_ref(), request).clone() }
+}
+
+async fn wait_to_ask(clock: &dyn Monotonic, next: Tick, until: Tick) -> Result<Tick> {
+    clock.sleep_until(next).await;
+    let asked = clock.now();
+    if !step::in_time(until.saturating_duration_since(asked).as_nanos()) { return Err(late()); }
+    Ok(asked)
 }
 
 fn stops(error: &Anomaly) -> bool {
-    error.code == crate::errors::JOB_LATE || error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken))
+    step::stops(error.code == crate::errors::JOB_LATE, error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)))
 }
 
 fn late() -> Anomaly {
@@ -125,7 +135,10 @@ pub(super) async fn build_held(
     loop {
         let renewal = async {
             let end = renewals.due().await?;
-            if renew(&uploads, end).await { renewals.confirmed(end).await } else { Ok(()) }
+            match step::confirmable(end, renew(&uploads, end).await) {
+                Some(confirmed) => renewals.confirmed(confirmed).await,
+                None => Ok(()),
+            }
         };
         let renewed = tokio::select! {
             biased;

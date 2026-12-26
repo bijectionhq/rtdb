@@ -1,5 +1,8 @@
 //! Passive delivery of one left window. Only Position survives a page.
 //! B holds the caller's admitted rows and their charges, C its opaque seek.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod equality_step;
+
 use super::{MAX_SEEK_EMPTY_WINDOWS, PrefixChain, ResumeStrategy, RunSplitAnchor, invalid};
 use crate::{
     planning::{JOIN_SCRATCH_BYTES, ProbeAccess, ProbeInputs, probe_access},
@@ -10,6 +13,7 @@ use crate::{
         pair_page::slots_without_pair,
     },
 };
+use equality_step::RunReply;
 use rtdb_value::error::Result;
 
 #[derive(Clone, Debug)]
@@ -26,11 +30,8 @@ impl<C> Position<C> {
 
     pub fn validate(&self, slots: usize) -> Result<()> {
         let s = self.split;
-        if self.ordinal >= slots || s.run_skip > s.emitted || s.run_skip > SIDE_LIMIT
-            || (self.run.is_none() && s.run_skip != s.emitted)
-            || (s.emitted == s.run_skip && s.run_behind != PrefixChain::empty())
-            || (s.run_skip == 0 && s.run_behind != s.behind)
-        {
+        let chains = (s.run_behind == PrefixChain::empty(), s.run_behind == s.behind);
+        if !equality_step::is_anchored((self.ordinal, slots), s.run_skip, s.emitted, SIDE_LIMIT, self.run.is_some(), chains) {
             return Err(invalid("Invalid equality resume anchor"));
         }
         Ok(())
@@ -61,6 +62,29 @@ enum Source<B, C> {
     Batch { slot: usize, resume: Resume, receipt: Receipt },
     Run { rows: B, next: Option<C> },
     Null,
+}
+
+impl<B, C> Source<B, C> {
+    /// Where a batch resumes behind its pairs, and whether a run goes on behind its rows.
+    fn behind(&self) -> (Option<usize>, bool) {
+        match self {
+            Self::Batch { resume, .. } => (Some(resume.left), false),
+            Self::Run { next, .. } => (None, next.is_some()),
+            Self::Null => (None, false),
+        }
+    }
+}
+
+/// The evidence of a prefix after the rows at `rights`, and how many they are.
+fn extended<B>(
+    mut chain: PrefixChain, rows: &B, rights: impl Iterator<Item = usize>, digest: &mut impl FnMut(&B, usize) -> Option<[u8; 32]>,
+) -> Result<(PrefixChain, usize)> {
+    let mut taken = 0;
+    for right in rights {
+        chain = chain.extend_digest(&digest(rows, right).ok_or_else(|| invalid("Missing right digest"))?);
+        taken += 1;
+    }
+    Ok((chain, taken))
 }
 
 enum Pending<'a, K, B, C> {
@@ -95,11 +119,9 @@ pub struct Traversal<'a, K, B, C> {
 
 impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
     pub fn open(left: &'a [Option<K>], mode: Mode, at: Position<C>, limit: usize) -> Result<Self> {
-        let resuming = at.run.is_some() || at.split.emitted != 0;
-        if left.len() > SIDE_LIMIT || !(1..=SIDE_LIMIT).contains(&limit)
-            || (resuming && left.get(at.ordinal).and_then(Option::as_ref).is_none())
-            || (at.split.emitted != 0 && !shows_right(mode))
-        {
+        let resuming = equality_step::is_resuming(at.run.is_some(), at.split.emitted);
+        let keyed = left.get(at.ordinal).and_then(Option::as_ref).is_some();
+        if !equality_step::opens(left.len(), limit, SIDE_LIMIT, resuming, keyed, at.split.emitted, shows_right(mode)) {
             return Err(invalid("Invalid equality traversal"));
         }
         if !left.is_empty() || at.ordinal != 0 {
@@ -121,19 +143,12 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
     /// Drive until I/O or prefix feedback is needed. A batch that settles
     /// nothing excludes its least key from subsequent batches.
     pub fn request(&mut self, mut digest: impl FnMut(&B, usize) -> Option<[u8; 32]>) -> Result<Request<'a, K, C>> {
-        match self.pending {
-            Pending::Offer { .. } => return Ok(Request::Offer),
-            Pending::Done => return Ok(Request::Done),
-            Pending::Failed => return Err(invalid("Failed equality traversal")),
-            Pending::Ready => {},
-            Pending::Run { .. } | Pending::Batch { .. } => return Err(invalid("Missing equality reply")),
-        }
+        if let Some(standing) = self.standing()? { return Ok(standing); }
         let start = self.at.ordinal;
         let (Some(key), 1..) = (self.left.get(start), self.plan.room) else {
             self.pending = Pending::Done;
             return Ok(Request::Done);
         };
-        let existence = !shows_right(self.mode);
         let Some(key) = key.as_ref() else {
             self.pending = Pending::Offer {
                 pairs: vec![Pair { left: start, right: None }; emissions(self.mode, 0)],
@@ -142,50 +157,72 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
             return Ok(Request::Offer);
         };
         if self.at.run.is_none() {
-            if let Some((slot, window)) = self.windows.iter().enumerate()
-                .find_map(|(i, w)| w.as_ref().filter(|w| w.settles(key)).map(|w| (i, w)))
-            {
-                let end = self.left.iter().enumerate().skip(start)
-                    .find(|(_, slot)| slot.as_ref().is_some_and(|k| !window.settles(k)))
-                    .map_or(self.left.len(), |(i, _)| i);
-                let emitted = self.at.split.emitted;
-                let from = Resume { left: start, emitted };
-                let result = page(self.mode, self.left.get(..end).ok_or_else(|| invalid("Missing equality window"))?, &window.keys, from, self.plan.room, JOIN_SCRATCH_BYTES)?;
-                if emitted != 0 {
-                    let mut chain = PrefixChain::empty();
-                    for (i, _) in window.keys.iter().enumerate().filter(|(_, k)| k.as_ref() == Some(key)).take(emitted) {
-                        chain = chain.extend_digest(&digest(&window.rows, i).ok_or_else(|| invalid("Missing right digest"))?);
-                    }
-                    self.at.split.verify_skip(chain)?;
-                }
-                self.strategy(ResumeStrategy::BatchRunResume);
-                self.pending = Pending::Offer {
-                    pairs: result.pairs,
-                    source: Source::Batch {
-                        slot, resume: result.resume.unwrap_or(Resume { left: end, emitted: 0 }), receipt: result.receipt,
-                    },
-                };
-                return Ok(Request::Offer);
-            }
-            let first = self.windows.iter().all(Option::is_none) && self.plan.runs == 0;
-            if first || (self.at.split.emitted == 0 && self.frontier.admits(Some(key))) {
-                let members: Vec<_> = self.left.iter().skip(start)
-                    .map(|s| s.as_ref().filter(|k| self.frontier.admits(Some(*k)))).collect();
-                let probes = probes(&members)?;
-                self.plan.unsettled = probes.len();
-                if first || probe_access(self.plan) == ProbeAccess::Batch {
-                    let slot = usize::from(!first);
-                    *self.windows.get_mut(slot).ok_or_else(|| invalid("Missing equality window"))? = None;
-                    self.pending = Pending::Batch { slot, probes };
-                    return Ok(Request::Batch { members, existence });
-                }
-            }
+            if self.offer_window(key, &mut digest)? { return Ok(Request::Offer); }
+            if let Some(batch) = self.ask_batch(key)? { return Ok(batch); }
         }
-        let replay = self.at.split.run_skip != 0;
-        let limit = if replay { self.at.split.run_skip } else if existence { 1 } else { self.plan.room };
+        Ok(self.ask_run(key))
+    }
+
+    /// What stands before the next request: an offer to accept, or the end.
+    fn standing(&self) -> Result<Option<Request<'a, K, C>>> {
+        match self.pending {
+            Pending::Offer { .. } => Ok(Some(Request::Offer)),
+            Pending::Done => Ok(Some(Request::Done)),
+            Pending::Failed => Err(invalid("Failed equality traversal")),
+            Pending::Ready => Ok(None),
+            Pending::Run { .. } | Pending::Batch { .. } => Err(invalid("Missing equality reply")),
+        }
+    }
+
+    /// The first slot from `start` on whose key the window does not settle.
+    fn window_end(&self, start: usize, window: &Window<'_, K, B>) -> usize {
+        self.left.iter().enumerate().skip(start)
+            .find(|(_, slot)| slot.as_ref().is_some_and(|k| !window.settles(k)))
+            .map_or(self.left.len(), |(i, _)| i)
+    }
+
+    /// Offers the pairs of the held window that settles `key`, if one does.
+    fn offer_window(&mut self, key: &K, digest: &mut impl FnMut(&B, usize) -> Option<[u8; 32]>) -> Result<bool> {
+        let held = self.windows.iter().enumerate()
+            .find_map(|(i, w)| w.as_ref().filter(|w| w.settles(key)).map(|w| (i, w)));
+        let Some((slot, window)) = held else { return Ok(false) };
+        let from = Resume { left: self.at.ordinal, emitted: self.at.split.emitted };
+        let end = self.window_end(from.left, window);
+        let left = self.left.get(..end).ok_or_else(|| invalid("Missing equality window"))?;
+        let result = page(self.mode, left, &window.keys, from, self.plan.room, JOIN_SCRATCH_BYTES)?;
+        if from.emitted != 0 {
+            let partners = window.keys.iter().enumerate().filter(|(_, k)| k.as_ref() == Some(key)).map(|(i, _)| i);
+            let (chain, _) = extended(PrefixChain::empty(), &window.rows, partners.take(from.emitted), digest)?;
+            self.at.split.verify_skip(chain)?;
+        }
+        self.strategy(ResumeStrategy::BatchRunResume);
+        let resume = result.resume.unwrap_or(Resume { left: end, emitted: 0 });
+        self.pending = Pending::Offer { pairs: result.pairs, source: Source::Batch { slot, resume, receipt: result.receipt } };
+        Ok(true)
+    }
+
+    /// Asks for the next batched window, where one may settle `key` for less than its run.
+    fn ask_batch(&mut self, key: &K) -> Result<Option<Request<'a, K, C>>> {
+        let first = self.windows.iter().all(Option::is_none) && self.plan.runs == 0;
+        if !equality_step::may_batch(first, self.at.split.emitted, self.frontier.admits(Some(key))) { return Ok(None); }
+        let members: Vec<_> = self.left.iter().skip(self.at.ordinal)
+            .map(|s| s.as_ref().filter(|k| self.frontier.admits(Some(*k)))).collect();
+        let probes = probes(&members)?;
+        self.plan.unsettled = probes.len();
+        if !first && probe_access(self.plan) != ProbeAccess::Batch { return Ok(None); }
+        let slot = equality_step::window_slot(first);
+        *self.windows.get_mut(slot).ok_or_else(|| invalid("Missing equality window"))? = None;
+        self.pending = Pending::Batch { slot, probes };
+        Ok(Some(Request::Batch { members, existence: !shows_right(self.mode) }))
+    }
+
+    fn ask_run(&mut self, key: &'a K) -> Request<'a, K, C> {
+        let skip = self.at.split.run_skip;
+        let replay = skip != 0;
+        let limit = equality_step::run_limit(skip, !shows_right(self.mode), self.plan.room);
         self.strategy(if replay { ResumeStrategy::RunSplitResume } else { ResumeStrategy::RunCursorSeek });
         self.pending = Pending::Run { limit };
-        Ok(Request::Run { key, after: self.at.run.clone(), limit, replay })
+        Request::Run { key, after: self.at.run.clone(), limit, replay }
     }
 
     pub fn batch(&mut self, keys: Vec<Option<K>>, below: Option<K>, rows: B) -> Result<()> {
@@ -208,42 +245,52 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
         let Pending::Run { limit } = std::mem::replace(&mut self.pending, Pending::Failed) else {
             return Err(invalid("Unexpected equality run"));
         };
-        if count > limit || (next.is_some() && self.at.run == next) {
+        if equality_step::refuses_run(count, limit, next.is_some() && self.at.run == next) {
             return Err(invalid("Invalid equality run progress"));
         }
-        if count == 0 && next.is_some() {
-            self.at.run = next;
-            self.empty += 1;
-            if self.empty >= MAX_SEEK_EMPTY_WINDOWS {
-                self.pending = Pending::Done;
-                if self.accepted == 0 {
-                    self.strategy = Some(ResumeStrategy::SeekProgressEmpty);
-                }
-            } else {
-                self.pending = Pending::Ready;
-            }
-            return Ok(());
+        match equality_step::run_reply(count, next.is_some(), self.at.split.run_skip) {
+            RunReply::Empty => self.pass_empty(next),
+            RunReply::Replay => self.replay(&rows, count, next, &mut digest)?,
+            RunReply::Offer => self.offer_run(rows, count, next),
         }
-        if self.at.split.run_skip > 0 {
-            let split = &mut self.at.split;
-            for i in 0..count {
-                split.run_behind = split.run_behind.extend_digest(&digest(&rows, i).ok_or_else(|| invalid("Missing right digest"))?);
-            }
-            split.run_skip -= count;
-            if split.run_skip == 0 {
-                *split = split.verify_skip(split.run_behind)?;
-            }
-            self.at.run = Some(next.ok_or_else(|| invalid("Short equality replay"))?);
-            self.pending = Pending::Ready;
-            return Ok(());
-        }
-        let n = if count == 0 && self.at.split.emitted > 0 { 0 } else { emissions(self.mode, count) };
-        let pairs = (0..n).map(|i| Pair {
-            left: self.at.ordinal,
-            right: (count > 0 && shows_right(self.mode)).then_some(i),
-        }).collect();
-        self.pending = Pending::Offer { pairs, source: Source::Run { rows, next } };
         Ok(())
+    }
+
+    /// Goes on behind a reply without a row, or ends the request after too many of them.
+    fn pass_empty(&mut self, next: Option<C>) {
+        self.at.run = next;
+        self.empty += 1;
+        if !equality_step::gives_up(self.empty, MAX_SEEK_EMPTY_WINDOWS) {
+            self.pending = Pending::Ready;
+            return;
+        }
+        self.pending = Pending::Done;
+        if self.accepted == 0 {
+            self.strategy = Some(ResumeStrategy::SeekProgressEmpty);
+        }
+    }
+
+    /// Proves the emitted prefix by the rows of a reply. The last of them settles the evidence.
+    fn replay(
+        &mut self, rows: &B, count: usize, next: Option<C>, digest: &mut impl FnMut(&B, usize) -> Option<[u8; 32]>,
+    ) -> Result<()> {
+        let split = &mut self.at.split;
+        (split.run_behind, _) = extended(split.run_behind, rows, 0..count, digest)?;
+        split.run_skip = equality_step::still_skipped(split.run_skip, count);
+        if split.run_skip == 0 {
+            *split = split.verify_skip(split.run_behind)?;
+        }
+        self.at.run = Some(next.ok_or_else(|| invalid("Short equality replay"))?);
+        self.pending = Pending::Ready;
+        Ok(())
+    }
+
+    fn offer_run(&mut self, rows: B, count: usize, next: Option<C>) {
+        let left = self.at.ordinal;
+        let shown = count > 0 && shows_right(self.mode);
+        let n = equality_step::offered_pairs(count, self.at.split.emitted, emissions(self.mode, count));
+        let pairs = (0..n).map(|i| Pair { left, right: shown.then_some(i) }).collect();
+        self.pending = Pending::Offer { pairs, source: Source::Run { rows, next } };
     }
 
     pub fn offer(&self) -> Result<Offer<'_, B>> {
@@ -265,45 +312,52 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
             return Err(invalid("Unexpected equality feedback"));
         };
         let accepted = pairs.get(..count).ok_or_else(|| invalid("Invalid equality prefix"))?;
-        let stop = pairs.get(count);
+        let stop = pairs.get(count).map(|pair| pair.left);
         let start = self.at.ordinal;
-        let end = match (&source, stop) {
-            (_, Some(pair)) => pair.left,
-            (Source::Batch { resume, .. }, None) => resume.left,
-            (Source::Run { next: Some(_), .. }, None) if shows_right(self.mode) => start,
-            (Source::Run { .. } | Source::Null, None) => start + 1,
-        };
-        self.omitted += slots_without_pair(accepted, start, self.at.split.emitted > 0, end);
-        self.accepted += count;
-        self.plan.room -= count;
-        if end != start { self.at = Position::at(end); }
+        let (resume, goes_on) = source.behind();
+        let end = equality_step::accepted_end(stop, resume, goes_on && shows_right(self.mode), start);
+        self.settle_slots(accepted, end);
         match source {
-            Source::Batch { slot, .. } => {
-                let window = self.windows.get(slot).and_then(Option::as_ref).ok_or_else(|| invalid("Missing equality window"))?;
-                let mut behind = self.at.split.behind;
-                let mut n = 0;
-                for i in accepted.iter().filter(|p| p.left == end).filter_map(|p| p.right) {
-                    behind = behind.extend_digest(&digest(&window.rows, i).ok_or_else(|| invalid("Missing right digest"))?);
-                    n += 1;
-                }
-                self.at.split = self.at.split.split_in_batch(n, behind)?;
-            }
-            Source::Run { rows, next } if end == start => {
-                let mut behind = self.at.split.behind;
-                for i in accepted.iter().filter_map(|p| p.right) {
-                    behind = behind.extend_digest(&digest(&rows, i).ok_or_else(|| invalid("Missing right digest"))?);
-                }
-                self.at.split = if stop.is_some() {
-                    self.at.split.split_after_anchor(count, behind)?
-                } else {
-                    self.at.run = next;
-                    self.at.split.advance_anchored(count, behind)?
-                };
-            }
+            Source::Batch { slot, .. } => self.split_batch(slot, accepted, &mut digest)?,
+            Source::Run { rows, next } if end == start => self.split_run(&rows, next, accepted, stop.is_some(), &mut digest)?,
             Source::Run { .. } => self.plan.ran(),
             Source::Null => {},
         }
         self.pending = if stop.is_none() { Pending::Ready } else { Pending::Done };
+        Ok(())
+    }
+
+    /// Counts what an accepted prefix gives and leaves out, and moves to the slot where it ends.
+    fn settle_slots(&mut self, accepted: &[Pair], end: usize) {
+        let start = self.at.ordinal;
+        self.omitted += slots_without_pair(accepted, start, self.at.split.emitted > 0, end);
+        self.accepted += accepted.len();
+        self.plan.room -= accepted.len();
+        if end != start { self.at = Position::at(end); }
+    }
+
+    /// Anchors the pairs of the last slot that a prefix of a batched window gave.
+    fn split_batch(&mut self, slot: usize, accepted: &[Pair], digest: &mut impl FnMut(&B, usize) -> Option<[u8; 32]>) -> Result<()> {
+        let window = self.windows.get(slot).and_then(Option::as_ref).ok_or_else(|| invalid("Missing equality window"))?;
+        let end = self.at.ordinal;
+        let rights = accepted.iter().filter(|p| p.left == end).filter_map(|p| p.right);
+        let (behind, n) = extended(self.at.split.behind, &window.rows, rights, digest)?;
+        self.at.split = self.at.split.split_in_batch(n, behind)?;
+        Ok(())
+    }
+
+    /// Anchors the pairs that a prefix of a run gave. `stopped`: the reply had more of them.
+    fn split_run(
+        &mut self, rows: &B, next: Option<C>, accepted: &[Pair], stopped: bool,
+        digest: &mut impl FnMut(&B, usize) -> Option<[u8; 32]>,
+    ) -> Result<()> {
+        let (behind, _) = extended(self.at.split.behind, rows, accepted.iter().filter_map(|p| p.right), digest)?;
+        self.at.split = if stopped {
+            self.at.split.split_after_anchor(accepted.len(), behind)?
+        } else {
+            self.at.run = next;
+            self.at.split.advance_anchored(accepted.len(), behind)?
+        };
         Ok(())
     }
 
@@ -317,7 +371,7 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
 
 /// An unfinished scan proves existence only with an admitted witness.
 pub fn settled(existence: bool, rows: usize, done: bool) -> bool {
-    done || (existence && rows != 0)
+    equality_step::is_settled(existence, rows, done)
 }
 
 /// The final run of an unfinished ordered batch may straddle its boundary.

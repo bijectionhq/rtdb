@@ -1,0 +1,241 @@
+{
+  "summary": "Pure decisions for SQL call arguments, wire forms of a loss, read leases, retained batches and member progress.",
+  "caller_sources": [
+    "rust/crates/sql/src/expression.rs",
+    "rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs",
+    "rust/crates/blob/src/read_lease.rs",
+    "rust/crates/database/src/retained_batches.rs",
+    "rust/crates/row-deadlines/src/member.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::lowering_step::branch_demand": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::lowering_step::element_demand": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::lowering_step::argument_demand": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::lowering_step::sum_leg": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::lowering_step::mixes_exact": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::lowering_step::bare_name_fits": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::lowering_step::catalog_verdict": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::lowering_step::order_fits": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::lowering_step::quantifier_fits": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::lowering_step::fraction_fits": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::lowering_step::is_hidden": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::lowering_step::zone_fits": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::loss_step::names_database": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+    "proof::loss_step::is_statement_digest": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+    "proof::loss_step::basis_read": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+    "proof::loss_step::basis_number": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+    "proof::loss_step::above_end_number": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+    "proof::loss_step::refusal_number": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
+    "proof::lease_step::micros_left": "rust/crates/blob/src/read_lease/lease_step.rs",
+    "proof::lease_step::nearer": "rust/crates/blob/src/read_lease/lease_step.rs",
+    "proof::lease_step::window_end": "rust/crates/blob/src/read_lease/lease_step.rs",
+    "proof::lease_step::counted_end": "rust/crates/blob/src/read_lease/lease_step.rs",
+    "proof::lease_step::ends_sooner": "rust/crates/blob/src/read_lease/lease_step.rs",
+    "proof::batch_step::is_empty_window": "rust/crates/database/src/retained_batches/batch_step.rs",
+    "proof::batch_step::starts_at_birth": "rust/crates/database/src/retained_batches/batch_step.rs",
+    "proof::batch_step::reads_batch_time": "rust/crates/database/src/retained_batches/batch_step.rs",
+    "proof::batch_step::position_before": "rust/crates/database/src/retained_batches/batch_step.rs",
+    "proof::batch_step::position_of": "rust/crates/database/src/retained_batches/batch_step.rs",
+    "proof::batch_step::told_restore": "rust/crates/database/src/retained_batches/batch_step.rs",
+    "proof::batch_step::event_charge": "rust/crates/database/src/retained_batches/batch_step.rs",
+    "proof::member_step::guards_layout": "rust/crates/row-deadlines/src/member/member_step.rs",
+    "proof::member_step::gated_start": "rust/crates/row-deadlines/src/member/member_step.rs",
+    "proof::member_step::takes_member": "rust/crates/row-deadlines/src/member/member_step.rs",
+    "proof::member_step::wakes": "rust/crates/row-deadlines/src/member/member_step.rs",
+    "proof::member_step::append_part": "rust/crates/row-deadlines/src/member/member_step.rs",
+    "proof::laws::a_passed_projection_comes_back": "verification/verus/w20_c04_steps/laws.rs",
+    "proof::laws::a_null_demand_reaches_no_effect": "verification/verus/w20_c04_steps/laws.rs",
+    "proof::laws::a_sum_ignores_the_order_of_types": "verification/verus/w20_c04_steps/laws.rs",
+    "proof::laws::a_met_type_stays_met": "verification/verus/w20_c04_steps/laws.rs",
+    "proof::laws::a_bare_name_is_no_empty_call": "verification/verus/w20_c04_steps/laws.rs",
+    "proof::laws::a_plain_name_is_hidden_least": "verification/verus/w20_c04_steps/laws.rs",
+    "proof::laws::a_written_basis_is_read_back": "verification/verus/w20_c04_steps/laws.rs",
+    "proof::laws::a_told_refusal_is_never_mistaken": "verification/verus/w20_c04_steps/laws.rs",
+    "proof::laws::a_joined_deadline_leaves_the_shorter_time": "verification/verus/w20_c04_steps/laws.rs",
+    "proof::laws::a_later_clock_leaves_no_more": "verification/verus/w20_c04_steps/laws.rs",
+    "proof::laws::a_longer_window_ends_no_earlier": "verification/verus/w20_c04_steps/laws.rs",
+    "proof::laws::a_batch_lies_after_the_position_before_it": "verification/verus/w20_c04_steps/laws.rs",
+    "proof::laws::a_larger_document_is_charged_no_less": "verification/verus/w20_c04_steps/laws.rs",
+    "proof::laws::a_member_key_keeps_every_prefix": "verification/verus/w20_c04_steps/laws.rs",
+    "proof::laws::a_keyed_enrollment_takes_no_bare_consume": "verification/verus/w20_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w20_c04_lease_micros_left": {
+      "defect": "Leaves a moment of every window.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_lease/lease_step.rs",
+          "find": "    if now < deadline { (deadline as i128 - now as i128) as u64 } else { 0 }\n",
+          "replace": "    if now < deadline { 1 } else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_lease/lease_step.rs",
+          "function": "micros_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_lease_nearer": {
+      "defect": "Keeps a deadline that ends later.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_lease/lease_step.rs",
+          "find": "-> i64 {\n    if held <= other { held } else { other }\n",
+          "replace": "-> i64 {\n    held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_lease/lease_step.rs",
+          "function": "nearer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_lease_window_end": {
+      "defect": "Ends a window where it opens.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_lease/lease_step.rs",
+          "find": "    if window <= u128::MAX - from { from + window } else { u128::MAX }\n",
+          "replace": "    from\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_lease/lease_step.rs",
+          "function": "window_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_lease_counted_end": {
+      "defect": "Loses the count that goes on through a suspend.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_lease/lease_step.rs",
+          "find": "        Some(from) => Some(window_end(from, window)),\n",
+          "replace": "        Some(from) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_lease/lease_step.rs",
+          "function": "counted_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_lease_ends_sooner": {
+      "defect": "Replaces a cutoff that ends no later.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_lease/lease_step.rs",
+          "find": "    next < held\n",
+          "replace": "    next <= held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_lease/lease_step.rs",
+          "function": "ends_sooner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_member_guards_layout": {
+      "defect": "Takes a guard of another layout.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/member/member_step.rs",
+          "find": "    guarded == generation\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/member/member_step.rs",
+          "function": "guards_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_member_gated_start": {
+      "defect": "Starts a lane anew while its wake waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/member/member_step.rs",
+          "find": "None => if waits { GatedStart::Lost } else { GatedStart::Enrollment },",
+          "replace": "None => GatedStart::Enrollment,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/member/member_step.rs",
+          "function": "gated_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_member_takes_member": {
+      "defect": "Takes a place outside the enrollment.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/member/member_step.rs",
+          "find": "        Some(admitted) => !keyed && admitted,\n",
+          "replace": "        Some(admitted) => !keyed,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/member/member_step.rs",
+          "function": "takes_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_member_wakes": {
+      "defect": "Consumes another event.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/member/member_step.rs",
+          "find": "        Some(same) => same,\n",
+          "replace": "        Some(same) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/member/member_step.rs",
+          "function": "wakes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c04_member_append_part": {
+      "defect": "Adds a byte that is no part of the key.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/member/member_step.rs",
+          "find": "        key.push(part[i]);\n        i += 1;\n    }\n",
+          "replace": "        key.push(part[i]);\n        i += 1;\n    }\n    key.push(0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/member/member_step.rs",
+          "function": "append_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

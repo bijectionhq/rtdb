@@ -1,0 +1,760 @@
+{
+  "summary": "Pure decisions for FSST columns, sealed reads, YAML fields, contributor rows, gRPC prefaces and lineage custody.",
+  "caller_sources": [
+    "rust/crates/format/src/fsst.rs",
+    "rust/crates/read-tiers/src/read_tiers.rs",
+    "rust/crates/host/src/config/yaml.rs",
+    "rust/crates/typed/src/count_contributors/row.rs",
+    "rust/crates/grpc/src/server.rs",
+    "rust/crates/lineage/src/lineage/custody.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::fsst_step::sample_size": "rust/crates/format/src/fsst_step.rs",
+    "proof::fsst_step::unspent": "rust/crates/format/src/fsst_step.rs",
+    "proof::fsst_step::repeated": "rust/crates/format/src/fsst_step.rs",
+    "proof::fsst_step::score": "rust/crates/format/src/fsst_step.rs",
+    "proof::fsst_step::longest": "rust/crates/format/src/fsst_step.rs",
+    "proof::fsst_step::escaped": "rust/crates/format/src/fsst_step.rs",
+    "proof::fsst_step::compare_size": "rust/crates/format/src/fsst_step.rs",
+    "proof::fsst_step::complete": "rust/crates/format/src/fsst_step.rs",
+    "proof::read_tiers_step::range_bytes": "rust/crates/read-tiers/src/read_tiers_step.rs",
+    "proof::read_tiers_step::chunk_size": "rust/crates/read-tiers/src/read_tiers_step.rs",
+    "proof::read_tiers_step::chunk_end": "rust/crates/read-tiers/src/read_tiers_step.rs",
+    "proof::read_tiers_step::next_chunk": "rust/crates/read-tiers/src/read_tiers_step.rs",
+    "proof::read_tiers_step::miss_charge": "rust/crates/read-tiers/src/read_tiers_step.rs",
+    "proof::read_tiers_step::keep_object": "rust/crates/read-tiers/src/read_tiers_step.rs",
+    "proof::read_tiers_step::cache_effects": "rust/crates/read-tiers/src/read_tiers_step.rs",
+    "proof::read_tiers_step::local_hit": "rust/crates/read-tiers/src/read_tiers_step.rs",
+    "proof::yaml_step::boolean": "rust/crates/host/src/config/yaml_step.rs",
+    "proof::yaml_step::in_range": "rust/crates/host/src/config/yaml_step.rs",
+    "proof::yaml_step::integer": "rust/crates/host/src/config/yaml_step.rs",
+    "proof::yaml_step::retain_field": "rust/crates/host/src/config/yaml_step.rs",
+    "proof::yaml_step::empty_mapping": "rust/crates/host/src/config/yaml_step.rs",
+    "proof::yaml_step::mapping_allowed": "rust/crates/host/src/config/yaml_step.rs",
+    "proof::yaml_step::fresh": "rust/crates/host/src/config/yaml_step.rs",
+    "proof::yaml_step::negative": "rust/crates/host/src/config/yaml_step.rs",
+    "proof::row_step::selected": "rust/crates/typed/src/count_contributors/row_step.rs",
+    "proof::row_step::flag": "rust/crates/typed/src/count_contributors/row_step.rs",
+    "proof::row_step::fits_count": "rust/crates/typed/src/count_contributors/row_step.rs",
+    "proof::row_step::count": "rust/crates/typed/src/count_contributors/row_step.rs",
+    "proof::row_step::descend": "rust/crates/typed/src/count_contributors/row_step.rs",
+    "proof::row_step::allowed_member": "rust/crates/typed/src/count_contributors/row_step.rs",
+    "proof::row_step::signed_word": "rust/crates/typed/src/count_contributors/row_step.rs",
+    "proof::row_step::decimal_scale": "rust/crates/typed/src/count_contributors/row_step.rs",
+    "proof::server_step::queue_capacity": "rust/crates/grpc/src/server_step.rs",
+    "proof::server_step::can_transfer": "rust/crates/grpc/src/server_step.rs",
+    "proof::server_step::received": "rust/crates/grpc/src/server_step.rs",
+    "proof::server_step::remaining": "rust/crates/grpc/src/server_step.rs",
+    "proof::server_step::complete": "rust/crates/grpc/src/server_step.rs",
+    "proof::server_step::needs_timer": "rust/crates/grpc/src/server_step.rs",
+    "proof::server_step::advance": "rust/crates/grpc/src/server_step.rs",
+    "proof::server_step::timed_out": "rust/crates/grpc/src/server_step.rs",
+    "proof::custody_step::first_page": "rust/crates/lineage/src/lineage/custody_step.rs",
+    "proof::custody_step::can_be_empty": "rust/crates/lineage/src/lineage/custody_step.rs",
+    "proof::custody_step::within_capacity": "rust/crates/lineage/src/lineage/custody_step.rs",
+    "proof::custody_step::valid_children": "rust/crates/lineage/src/lineage/custody_step.rs",
+    "proof::custody_step::valid_link": "rust/crates/lineage/src/lineage/custody_step.rs",
+    "proof::custody_step::page_shape": "rust/crates/lineage/src/lineage/custody_step.rs",
+    "proof::custody_step::accept_page": "rust/crates/lineage/src/lineage/custody_step.rs",
+    "proof::custody_step::allows_cut": "rust/crates/lineage/src/lineage/custody_step.rs",
+    "proof::laws::comparing_a_sampled_prefix_never_exceeds_either_bound": "verification/verus/w20_c14_steps/laws.rs",
+    "proof::laws::a_peer_chunk_consumes_only_the_outstanding_span": "verification/verus/w20_c14_steps/laws.rs",
+    "proof::laws::a_peer_fill_saves_the_charge_without_losing_the_object": "verification/verus/w20_c14_steps/laws.rs",
+    "proof::laws::configured_integers_survive_a_signed_row_word": "verification/verus/w20_c14_steps/laws.rs",
+    "proof::laws::a_null_is_dropped_only_when_nullable": "verification/verus/w20_c14_steps/laws.rs",
+    "proof::laws::the_last_descent_exhausts_nesting": "verification/verus/w20_c14_steps/laws.rs",
+    "proof::laws::two_preface_reads_consume_their_combined_length": "verification/verus/w20_c14_steps/laws.rs",
+    "proof::laws::a_complete_preface_never_needs_a_deadline": "verification/verus/w20_c14_steps/laws.rs",
+    "proof::laws::empty_custody_is_a_fenced_head": "verification/verus/w20_c14_steps/laws.rs",
+    "proof::laws::advancing_a_fence_never_restores_a_retired_cut": "verification/verus/w20_c14_steps/laws.rs"
+  },
+  "controls": {
+    "w20_c14_read_tiers_range_bytes": {
+      "defect": "Skips the range charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/read_tiers_step.rs",
+          "find": "    if start < end { end - start } else { 0 }\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/read_tiers_step.rs",
+          "function": "range_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_read_tiers_chunk_size": {
+      "defect": "Lets a chunk exceed the peer limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/read_tiers_step.rs",
+          "find": "    if left < limit { left } else { limit }\n",
+          "replace": "    left\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/read_tiers_step.rs",
+          "function": "chunk_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_read_tiers_chunk_end": {
+      "defect": "Leaves the peer cursor stationary.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/read_tiers_step.rs",
+          "find": "    at + chunk_size(range_bytes(at, length), limit)\n",
+          "replace": "    at\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/read_tiers_step.rs",
+          "function": "chunk_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_read_tiers_next_chunk": {
+      "defect": "Requests another chunk at the end of the object.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/read_tiers_step.rs",
+          "find": "    if at < length { Some(chunk_end(at, length, limit)) } else { None }\n",
+          "replace": "    if at <= length { Some(chunk_end(at, length, limit)) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/read_tiers_step.rs",
+          "function": "next_chunk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_read_tiers_miss_charge": {
+      "defect": "Bills peer hits as provider misses.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/read_tiers_step.rs",
+          "find": "    match source {\n        Fetch::PeerObject => None,\n        Fetch::ProviderObject | Fetch::ProviderRange => Some(bytes),\n    }\n",
+          "replace": "    Some(bytes)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/read_tiers_step.rs",
+          "function": "miss_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_read_tiers_keep_object": {
+      "defect": "Drops every whole-object fill.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/read_tiers_step.rs",
+          "find": "    match source {\n        Fetch::PeerObject | Fetch::ProviderObject => true,\n        Fetch::ProviderRange => false,\n    }\n",
+          "replace": "    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/read_tiers_step.rs",
+          "function": "keep_object",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_read_tiers_cache_effects": {
+      "defect": "Skips whole-object cache population.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/read_tiers_step.rs",
+          "find": "    (miss_charge(source, bytes), keep_object(source))\n",
+          "replace": "    (miss_charge(source, bytes), false)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/read_tiers_step.rs",
+          "function": "cache_effects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_read_tiers_local_hit": {
+      "defect": "Reports a miss as a hit for a valid key.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/read_tiers_step.rs",
+          "find": "    matches!(held, Some(true))\n",
+          "replace": "    held.is_some()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/read_tiers_step.rs",
+          "function": "local_hit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_yaml_boolean": {
+      "defect": "Decodes unknown spellings as false.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "find": "    if yes { Some(true) } else { negative(no) }\n",
+          "replace": "    if yes { Some(true) } else { Some(false) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "function": "boolean",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_yaml_in_range": {
+      "defect": "Refuses the smallest signed setting.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "find": "    value >= i32::MIN as i64 && value <= i32::MAX as i64\n",
+          "replace": "    value > i32::MIN as i64 && value <= i32::MAX as i64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "function": "in_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_yaml_integer": {
+      "defect": "Loses nonzero settings.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "find": "    if in_range(value) { Some(value as i32) } else { None }\n",
+          "replace": "    if in_range(value) { Some(0) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "function": "integer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_yaml_retain_field": {
+      "defect": "Drops null even for a non-nullable field.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "find": "    !(nullable && null)\n",
+          "replace": "    !null\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "function": "retain_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_yaml_empty_mapping": {
+      "defect": "Discards every tagged mapping.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "find": "    null && tagged\n",
+          "replace": "    tagged\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "function": "empty_mapping",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_yaml_mapping_allowed": {
+      "defect": "Rejects a null tag payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "find": "    mapping || empty_mapping(tagged, null)\n",
+          "replace": "    mapping\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "function": "mapping_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_yaml_fresh": {
+      "defect": "Accepts duplicate field names.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "find": "    !replaced\n",
+          "replace": "    replaced\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "function": "fresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_yaml_negative": {
+      "defect": "Rejects the negative boolean spelling.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "find": "    if no { Some(false) } else { None }\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/yaml_step.rs",
+          "function": "negative",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_row_selected": {
+      "defect": "Drops columns when no projection is specified.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "find": "    match named { None => true, Some(found) => found }\n",
+          "replace": "    match named { None => false, Some(found) => found }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "function": "selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_row_flag": {
+      "defect": "Accepts a noncanonical flag.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "find": "    match byte { 0 => Some(false), 1 => Some(true), _ => None }\n",
+          "replace": "    match byte { 0 => Some(false), 1 => Some(true), _ => Some(false) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "function": "flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_row_fits_count": {
+      "defect": "Refuses the largest representable count.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "find": "    raw <= usize::MAX as u64\n",
+          "replace": "    raw < usize::MAX as u64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "function": "fits_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_row_count": {
+      "defect": "Reads a nonempty collection as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "find": "    if fits_count(raw) { Some(raw as usize) } else { None }\n",
+          "replace": "    if fits_count(raw) { Some(0) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_row_descend": {
+      "defect": "Restores the consumed nesting level.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "find": "    if depth > 0 { Some(depth - 1) } else { None }\n",
+          "replace": "    if depth > 0 { Some(depth) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "function": "descend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_row_allowed_member": {
+      "defect": "Accepts null as a collection member.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "find": "    !null\n",
+          "replace": "    null\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "function": "allowed_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_row_signed_word": {
+      "defect": "Shifts every negative integer up by one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "find": "    if bits <= i64::MAX as u64 {\n        bits as i64\n    } else {\n        -1 - (u64::MAX - bits) as i64\n    }\n",
+          "replace": "    if bits <= i64::MAX as u64 {\n        bits as i64\n    } else {\n        -((u64::MAX - bits) as i64)\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "function": "signed_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_row_decimal_scale": {
+      "defect": "Reads every decimal as unscaled.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "find": "    byte as u32\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "function": "decimal_scale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_server_queue_capacity": {
+      "defect": "Ignores the single-connection queue setting.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/server_step.rs",
+          "find": "    if single { 1 } else { 32 }\n",
+          "replace": "    32\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/server_step.rs",
+          "function": "queue_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_server_can_transfer": {
+      "defect": "Allows I/O after cancellation.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/server_step.rs",
+          "find": "    !ended\n",
+          "replace": "    ended\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/server_step.rs",
+          "function": "can_transfer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_server_received": {
+      "defect": "Counts previously filled bytes twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/server_step.rs",
+          "find": "    after - before\n",
+          "replace": "    after\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/server_step.rs",
+          "function": "received",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_server_remaining": {
+      "defect": "Fails to consume arrived preface bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/server_step.rs",
+          "find": "    if arrived < needed { needed - arrived } else { 0 }\n",
+          "replace": "    needed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/server_step.rs",
+          "function": "remaining",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_server_complete": {
+      "defect": "Releases the deadline a byte early.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/server_step.rs",
+          "find": "    left == 0\n",
+          "replace": "    left <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/server_step.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_server_needs_timer": {
+      "defect": "Checks the deadline even after the preface arrives.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/server_step.rs",
+          "find": "    pending && !complete(left)\n",
+          "replace": "    pending\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/server_step.rs",
+          "function": "needs_timer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_server_advance": {
+      "defect": "Uses the pre-read count to arm the timer.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/server_step.rs",
+          "find": "    let left = remaining(needed, arrived);\n    (left, needs_timer(left, pending))\n",
+          "replace": "    let left = remaining(needed, arrived);\n    (left, needs_timer(needed, pending))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/server_step.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_server_timed_out": {
+      "defect": "Times out a pending timer.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/server_step.rs",
+          "find": "    matches!(timer, Some(true))\n",
+          "replace": "    timer.is_some()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/server_step.rs",
+          "function": "timed_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_custody_first_page": {
+      "defect": "Treats the first successor as the root page.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "find": "    ordinal == 0\n",
+          "replace": "    ordinal <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "function": "first_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_custody_can_be_empty": {
+      "defect": "Accepts an empty initial page without a fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "find": "    first_page(ordinal) && floor != 0\n",
+          "replace": "    first_page(ordinal)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "function": "can_be_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_custody_within_capacity": {
+      "defect": "Refuses a full custody page.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "find": "    children <= limit\n",
+          "replace": "    children < limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "function": "within_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_custody_valid_children": {
+      "defect": "Allows empty successors.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "find": "    within_capacity(children, limit) && (children > 0 || can_be_empty(ordinal, floor))\n",
+          "replace": "    within_capacity(children, limit)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "function": "valid_children",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_custody_valid_link": {
+      "defect": "Reverses the predecessor sentinel rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "find": "    first_page(ordinal) == zero_digest\n",
+          "replace": "    first_page(ordinal) != zero_digest\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "function": "valid_link",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_custody_page_shape": {
+      "defect": "Skips the predecessor link check.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "find": "    valid_children(ordinal, floor, children, limit) && valid_link(ordinal, zero_digest)\n",
+          "replace": "    valid_children(ordinal, floor, children, limit)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "function": "page_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_custody_accept_page": {
+      "defect": "Accepts a page from a different parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "find": "    shape && expected == origin\n",
+          "replace": "    shape\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "function": "accept_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_custody_allows_cut": {
+      "defect": "Rejects a fork exactly at the fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "find": "    version >= floor\n",
+          "replace": "    version > floor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "function": "allows_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

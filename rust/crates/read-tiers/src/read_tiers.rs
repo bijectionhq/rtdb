@@ -3,6 +3,11 @@
 //! `ReadTiers` holds ONLY sealed bytes (never keys, never plaintext, never `UnitOpener`),
 //! and exposes concrete reserved-read methods directly.
 
+#[path = "read_tiers_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_tiers_step;
+
+use read_tiers_step::Fetch;
 use std::{ops::Range, sync::Arc};
 
 use bytes::Bytes;
@@ -63,8 +68,7 @@ impl ReadTiers {
     }
 
     pub fn holds(&self, key: &ObjectKey) -> bool {
-        self.cache_key(key)
-            .is_ok_and(|k| self.cache.holds_object(&k))
+        read_tiers_step::local_hit(self.cache_key(key).ok().map(|k| self.cache.holds_object(&k)))
     }
 
     pub async fn fill_from_peer(&self, key: &ObjectKey, length: u64, sha256: &[u8; 32]) -> bool {
@@ -92,8 +96,7 @@ impl ReadTiers {
         };
         let mut digest = Sha256::new();
         let mut at = 0;
-        while at < length {
-            let end = length.min(at + MAX_PEER_RANGE_BYTES as u64);
+        while let Some(end) = read_tiers_step::next_chunk(at, length, MAX_PEER_RANGE_BYTES as u64) {
             let Some(chunk) = self.cache.peer_range(&cache_key, at..end).await else {
                 return Ok(false);
             };
@@ -149,19 +152,24 @@ impl ReadTiers {
         self.provider.head(key, ctx).await
     }
 
+    fn account_read(&self, key: &ObjectKey, bytes: &Bytes, source: Fetch) {
+        let (miss, keep) = read_tiers_step::cache_effects(source, bytes.len() as u64);
+        if let Some(size) = miss { self.cache.record_miss(size); }
+        if keep { self.keep(key, bytes); }
+    }
+
     /// Reads the whole sealed object `key` through disk cache -> peer -> provider, caching on miss.
     pub async fn read_whole(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Bytes> {
         if let Some(hit) = self.local(key).await {
             return Ok(hit);
         }
         if let Some(peer) = self.peer(key).await {
-            self.keep(key, &peer);
+            self.account_read(key, &peer, Fetch::PeerObject);
             return Ok(peer);
         }
         let _admission = self.io.admit(ctx)?;
         let bytes = self.provider.read(key, None, ctx).await?;
-        self.cache.record_miss(bytes.len() as u64);
-        self.keep(key, &bytes);
+        self.account_read(key, &bytes, Fetch::ProviderObject);
         Ok(bytes)
     }
 
@@ -184,10 +192,10 @@ impl ReadTiers {
         }
         let _admission = self
             .io
-            .admit_scheduled(ctx, range.end.saturating_sub(range.start))
+            .admit_scheduled(ctx, read_tiers_step::range_bytes(range.start, range.end))
             .await?;
         let bytes = self.provider.read(key, Some(range), ctx).await?;
-        self.cache.record_miss(bytes.len() as u64);
+        self.account_read(key, &bytes, Fetch::ProviderRange);
         Ok(bytes)
     }
 
@@ -226,8 +234,7 @@ impl ReadTiers {
             .admit_scheduled(&ctx, reservation.length() as u64)
             .await?;
         let bytes = self.provider.read(key, None, &ctx).await?;
-        self.cache.record_miss(bytes.len() as u64);
-        self.keep(key, &bytes);
+        self.account_read(key, &bytes, Fetch::ProviderObject);
         reservation.finish(bytes)
     }
 }

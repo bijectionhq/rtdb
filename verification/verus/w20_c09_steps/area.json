@@ -1,0 +1,494 @@
+{
+  "summary": "Pure decisions for feed pages, exact sums, believed rows, join traversals, encounter searches and Top-K heaps.",
+  "caller_sources": [
+    "rust/crates/database/src/feeds/feed.rs",
+    "rust/crates/value/src/exact_sum.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/believed.rs",
+    "rust/crates/typed/src/query/resumable/equality.rs",
+    "rust/crates/geometry/src/encounters.rs",
+    "rust/crates/query-operators/src/sort/top_k.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::change_step::shows_before": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::shows_after": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::closes": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::is_drop": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::before_drop": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::follows": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::tells_no_erase": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::earliest": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::is_past": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::omits_group": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::starts_empty": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::told_of_drop": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::resumes_at": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::images_through": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::sum_step::special_text": "rust/crates/value/src/exact_sum/sum_step.rs",
+    "proof::sum_step::exponent_of": "rust/crates/value/src/exact_sum/sum_step.rs",
+    "proof::sum_step::is_negative": "rust/crates/value/src/exact_sum/sum_step.rs",
+    "proof::sum_step::contributors_of": "rust/crates/value/src/exact_sum/sum_step.rs",
+    "proof::sum_step::scale_gap": "rust/crates/value/src/exact_sum/sum_step.rs",
+    "proof::sum_step::fits_low_half": "rust/crates/value/src/exact_sum/sum_step.rs",
+    "proof::sum_step::is_zero": "rust/crates/value/src/exact_sum/sum_step.rs",
+    "proof::sum_step::whole_digits": "rust/crates/value/src/exact_sum/sum_step.rs",
+    "proof::sum_step::narrowed_digits": "rust/crates/value/src/exact_sum/sum_step.rs",
+    "proof::sum_step::signed_number": "rust/crates/value/src/exact_sum/sum_step.rs",
+    "proof::believed_step::is_open": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::earlier_settled": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::position_of": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::archive_floor": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::scratch_bytes": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::page_route": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::open_mode": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::leaves_older": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::believed_step::page_rank": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+    "proof::equality_step::is_anchored": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::is_resuming": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::opens": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::run_limit": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::may_batch": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::window_slot": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::refuses_run": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::run_reply": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::gives_up": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::still_skipped": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::offered_pairs": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::accepted_end": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::is_settled": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+    "proof::encounter_step::admits_metric": "rust/crates/geometry/src/encounters/encounter_step.rs",
+    "proof::encounter_step::is_one_place": "rust/crates/geometry/src/encounters/encounter_step.rs",
+    "proof::encounter_step::motion_fault": "rust/crates/geometry/src/encounters/encounter_step.rs",
+    "proof::encounter_step::elapsed": "rust/crates/geometry/src/encounters/encounter_step.rs",
+    "proof::encounter_step::overlap": "rust/crates/geometry/src/encounters/encounter_step.rs",
+    "proof::encounter_step::pair_count": "rust/crates/geometry/src/encounters/encounter_step.rs",
+    "proof::encounter_step::pair_room": "rust/crates/geometry/src/encounters/encounter_step.rs",
+    "proof::encounter_step::times_meet": "rust/crates/geometry/src/encounters/encounter_step.rs",
+    "proof::encounter_step::is_new_pair": "rust/crates/geometry/src/encounters/encounter_step.rs",
+    "proof::encounter_step::exceeds": "rust/crates/geometry/src/encounters/encounter_step.rs",
+    "proof::encounter_step::cover_parts": "rust/crates/geometry/src/encounters/encounter_step.rs",
+    "proof::top_k_step::admits_plan": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_k_step::heap_bytes": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_k_step::first_room": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_k_step::numbers_rows": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_k_step::next_arrival": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_k_step::incoming_slot": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_k_step::serial_rows": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_k_step::is_full": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_k_step::batch_fate": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_k_step::released": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_k_step::source_room": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_k_step::may_compact": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_k_step::skipped": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::laws::a_page_never_goes_on_past_its_stop": "verification/verus/w20_c09_steps/laws.rs",
+    "proof::laws::the_first_erase_ignores_the_order_of_tables": "verification/verus/w20_c09_steps/laws.rs",
+    "proof::laws::an_image_is_shown_before_the_drop": "verification/verus/w20_c09_steps/laws.rs",
+    "proof::laws::contributors_ignore_the_order_of_parts": "verification/verus/w20_c09_steps/laws.rs",
+    "proof::laws::a_narrowed_scale_stays_in_range": "verification/verus/w20_c09_steps/laws.rs",
+    "proof::laws::the_settled_position_ignores_the_order_of_rows": "verification/verus/w20_c09_steps/laws.rs",
+    "proof::laws::an_open_row_reads_the_whole_archive": "verification/verus/w20_c09_steps/laws.rs",
+    "proof::laws::a_fresh_slot_is_anchored": "verification/verus/w20_c09_steps/laws.rs",
+    "proof::laws::a_replay_fits_one_page": "verification/verus/w20_c09_steps/laws.rs",
+    "proof::laws::motions_that_meet_overlap": "verification/verus/w20_c09_steps/laws.rs",
+    "proof::laws::sources_stay_within_the_kept_rows": "verification/verus/w20_c09_steps/laws.rs"
+  },
+  "controls": {
+    "w20_c09_sum_special_text": {
+      "defect": "Names a negative infinity as the positive one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "find": "else { SpecialText::NegativeInfinite }",
+          "replace": "else { SpecialText::Infinite }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "function": "special_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_sum_exponent_of": {
+      "defect": "Forgets the weight of the lowest bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "find": "    low as i64 - unit as i64\n",
+          "replace": "    low as i64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "function": "exponent_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_sum_is_negative": {
+      "defect": "Takes the least number for a positive one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "find": "    top >= 0x8000_0000_0000_0000\n}\n\n/// The contributors",
+          "replace": "    top > 0x8000_0000_0000_0000\n}\n\n/// The contributors"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "function": "is_negative",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_sum_contributors_of": {
+      "defect": "A full count starts again at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "find": "if more > u64::MAX - held { u64::MAX }",
+          "replace": "if more > u64::MAX - held { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "function": "contributors_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_sum_scale_gap": {
+      "defect": "Leaves a decimal of scale 38 one digit short.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "find": "    38 - scale as u32\n",
+          "replace": "    39 - scale as u32\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "function": "scale_gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_sum_fits_low_half": {
+      "defect": "Drops the highest limb without a look.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "find": "    third == sign && fourth == sign\n",
+          "replace": "    third == sign\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "function": "fits_low_half",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_sum_is_zero": {
+      "defect": "Calls a size with a set limb zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "find": "            return false;\n",
+          "replace": "            return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "function": "is_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_sum_whole_digits": {
+      "defect": "Finds an empty whole part.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "find": "    if digits > scale {",
+          "replace": "    if digits >= scale {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "function": "whole_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_sum_narrowed_digits": {
+      "defect": "Keeps the scale after it took the zeros.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "find": "Some((digits - lost, 38 - lost as u8))",
+          "replace": "Some((digits - lost, 38))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "function": "narrowed_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_sum_signed_number": {
+      "defect": "Loses the sign.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "find": "Some(0 - size as i128)",
+          "replace": "Some(size as i128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "function": "signed_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_equality_is_anchored": {
+      "defect": "Resumes a replay without evidence of what it replays.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "find": "        && (skip != 0 || chains.1)\n",
+          "replace": "        && (skip != 0 || chains.0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "function": "is_anchored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_equality_is_resuming": {
+      "defect": "A cursor alone does not count as a resumed run.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "find": "    has_run || emitted != 0\n",
+          "replace": "    emitted != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "function": "is_resuming",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_equality_opens": {
+      "defect": "Resumes a slot that has no key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "find": "(!resuming || keyed) && ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_equality_run_limit": {
+      "defect": "Reads a whole page to find one witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "find": "else if existence { 1 } else { room }\n}\n\n/// Whether a batch may",
+          "replace": "else { room }\n}\n\n/// Whether a batch may"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "function": "run_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_equality_may_batch": {
+      "defect": "Batches a slot that already emitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "find": "    first || (emitted == 0 && admitted)\n",
+          "replace": "    first || admitted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "function": "may_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_equality_window_slot": {
+      "defect": "Puts every batch in the place of the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "find": "    if first { 0 } else { 1 }\n",
+          "replace": "    if first { 0 } else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "function": "window_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_equality_refuses_run": {
+      "defect": "Takes a cursor that did not move.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "find": "    count > limit || stands_still\n",
+          "replace": "    count > limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "function": "refuses_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_equality_run_reply": {
+      "defect": "Offers an empty reply of a run that goes on.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "find": "    if count == 0 && goes_on { RunReply::Empty } else if",
+          "replace": "    if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "function": "run_reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_equality_gives_up": {
+      "defect": "Asks once more than it may.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "find": "    empty >= most\n",
+          "replace": "    empty > most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "function": "gives_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_equality_still_skipped": {
+      "defect": "Replays the same rows again.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "find": "    skip - count\n",
+          "replace": "    skip\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "function": "still_skipped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_equality_offered_pairs": {
+      "defect": "Counts the end of a slot that emitted as a miss.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "find": "    if count == 0 && emitted > 0 { 0 } else { shown }\n",
+          "replace": "    shown\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "function": "offered_pairs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_equality_accepted_end": {
+      "defect": "Leaves a slot whose run goes on.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "find": "if stays { start } else { start + 1 },\n",
+          "replace": "start + 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "function": "accepted_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_equality_is_settled": {
+      "defect": "Proves existence without a witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "find": "    done || (existence && rows != 0)\n",
+          "replace": "    done || existence\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "function": "is_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -25,6 +25,12 @@ use crate::{
     },
 };
 
+#[path = "register_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod register_step;
+
+use register_step::{EntryStart, StoredCounter, StoredTotals};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CensusHostRegister {
     pub(crate) history: Arc<DeclaredLine<CensusRegister>>,
@@ -85,7 +91,7 @@ impl CensusHostRegister {
     /// passes the edit that replaced it, without another edit. An edit is never older than the floor then in force.
     /// `RTDB.Erase.DeclarationHistory.a_readable_cut_keeps_its_declaration` proves that no such read changes.
     pub(crate) fn forget_below(&mut self, floor: Timestamp) {
-        if self.history.superseded(floor) > 0 { Arc::make_mut(&mut self.history).forget_below(floor); }
+        if register_step::forgets_any(self.history.superseded(floor)) { Arc::make_mut(&mut self.history).forget_below(floor); }
         // The birth's position stays: the version line of the fork starts after it.
         if let Some(birth) = self.filtered_birth.as_mut().filter(|birth| birth.time < floor) {
             Arc::make_mut(birth).aggregate = Aggregate::empty(CensusRegister::ungrouped());
@@ -95,7 +101,7 @@ impl CensusHostRegister {
     /// Folds a declaration edit at the head cut: it names the declaration it replaces, and is in force from the edit's
     /// position on. An edit at the position of the newest entry replaces it.
     fn edit(&mut self, edit: CensusRegisterEdit, at: u64, time: Timestamp) -> Result<()> {
-        if edit.previous != self.register().version() { return Err(register_mismatch()); }
+        if !register_step::names_replaced(edit.previous, self.register().version()) { return Err(register_mismatch()); }
         self.declare(at, time, edit.declaration)
     }
 
@@ -160,28 +166,45 @@ impl Schema for CensusHostRegister {
         let snapshot = proto::CensusFoldSnapshot::decode(bytes).map_err(|error| invalid(error.to_string()))?;
         let mut history: Option<DeclaredLine<CensusRegister>> = None;
         for entry in snapshot.history {
-            let at = Version(entry.at.ok_or_else(|| invalid("A census declaration entry requires its position"))?);
-            let time = Timestamp(entry.time.ok_or_else(|| invalid("A census declaration entry requires its time"))?);
+            let (at, time) = stated_start(
+                entry.at, entry.time, "A census declaration entry requires its position", "A census declaration entry requires its time",
+            )?;
+            let at = Version(at);
             let register = declaration_from_proto(entry.register.ok_or_else(|| invalid("A census declaration entry requires its register"))?)?;
             if let Some(history) = &mut history {
-                if at <= history.since() { return Err(register_mismatch()); }
+                if !register_step::comes_after(history.since().0, at.0) { return Err(register_mismatch()); }
                 history.set(at, time, register).map_err(late)?;
             } else {
                 history = Some(DeclaredLine::starting(at, time, register));
             }
         }
         let history = history.ok_or_else(register_mismatch)?;
-        let filtered_birth = snapshot.filtered_birth.map(|birth| Ok::<_, Anomaly>(Arc::new(FilteredBirthCensus {
-            position: birth.position.ok_or_else(|| invalid("A birth census requires its position"))?,
-            time: Timestamp(birth.time.ok_or_else(|| invalid("A birth census requires its time"))?),
-            aggregate: aggregate_from_proto(birth.aggregate.ok_or_else(|| invalid("A birth census requires its aggregate"))?)?,
-        }))).transpose()?;
+        let filtered_birth = snapshot.filtered_birth.map(birth_from_proto).transpose()?.map(Arc::new);
         Ok(Self {
             history: Arc::new(history),
             filtered_birth,
             persisted: persisted_from_proto(snapshot.persisted)?,
         })
     }
+}
+
+/// The position and the time of a stored entry. `no_position` and `no_time` say which of them is absent.
+fn stated_start(
+    position: Option<u64>, time: Option<i64>, no_position: &'static str, no_time: &'static str,
+) -> Result<(u64, Timestamp)> {
+    match register_step::entry_start(position, time) {
+        EntryStart::At { position, time } => Ok((position, Timestamp(time))),
+        EntryStart::NoPosition => Err(invalid(no_position)),
+        EntryStart::NoTime => Err(invalid(no_time)),
+    }
+}
+
+fn birth_from_proto(birth: proto::FilteredBirthCensusEntry) -> Result<FilteredBirthCensus> {
+    let (position, time) = stated_start(
+        birth.position, birth.time, "A birth census requires its position", "A birth census requires its time",
+    )?;
+    let aggregate = aggregate_from_proto(birth.aggregate.ok_or_else(|| invalid("A birth census requires its aggregate"))?)?;
+    Ok(FilteredBirthCensus { position, time, aggregate })
 }
 
 fn declaration_at(at: Version, time: Timestamp, register: &CensusRegister) -> proto::CensusDeclarationAt {
@@ -209,28 +232,48 @@ pub(super) fn aggregate_to_proto(aggregate: &Aggregate) -> proto::CensusAggregat
 /// each moment 16 bytes.
 pub(super) fn aggregate_from_proto(aggregate: proto::CensusAggregate) -> Result<Aggregate> {
     let register = declaration_from_proto(aggregate.register.ok_or_else(|| invalid("A census aggregate requires its register"))?)?;
-    let moment = |bytes: Vec<u8>| bytes.try_into().map(Moment).map_err(|_| invalid("A census moment has 16 bytes"));
-    let totals = aggregate.totals.into_iter().map(|group| {
-        let moments: [Vec<u8>; 4] = group.moments.try_into().map_err(|_| invalid("A census group carries four moments"))?;
-        let [a, b, c, d] = moments;
-        Ok(GroupTotals {
-            totals: Totals {
-                live_keys: group.live_keys.ok_or_else(|| invalid("A census group requires its live keys"))?,
-                logical_key_bytes: group.logical_key_bytes.ok_or_else(|| invalid("A census group requires its key bytes"))?,
-                logical_value_bytes: group.logical_value_bytes.ok_or_else(|| invalid("A census group requires its value bytes"))?,
-                index_bytes: group.index_bytes.ok_or_else(|| invalid("A census group requires its index bytes"))?,
-            },
-            moments: [moment(a)?, moment(b)?, moment(c)?, moment(d)?],
-        })
-    }).collect::<Result<Vec<_>>>()?;
-    let counters = aggregate.counters.into_iter().map(|counter| Ok(CounterTotal {
-        value: counter.value.ok_or_else(|| invalid("A census counter total requires its value"))?,
-        moment: moment(counter.moment.ok_or_else(|| invalid("A census counter total requires its moment"))?)?,
-    })).collect::<Result<Vec<_>>>()?;
-    if totals.len() != register.groups().len() + 1 || counters.len() != register.counters().len() {
+    let totals = aggregate.totals.into_iter().map(group_from_proto).collect::<Result<Vec<_>>>()?;
+    let counters = aggregate.counters.into_iter().map(counter_from_proto).collect::<Result<Vec<_>>>()?;
+    if !register_step::has_every_total(totals.len(), register.groups().len(), counters.len(), register.counters().len()) {
         return Err(register_mismatch());
     }
     Ok(Aggregate { register, totals, counters })
+}
+
+fn group_from_proto(group: proto::CensusGroupTotals) -> Result<GroupTotals> {
+    let moments: [Vec<u8>; 4] = group.moments.try_into().map_err(|_| invalid("A census group carries four moments"))?;
+    let [a, b, c, d] = moments;
+    let stored = register_step::stored_totals(
+        group.live_keys, group.logical_key_bytes, group.logical_value_bytes, group.index_bytes,
+    );
+    Ok(GroupTotals {
+        totals: whole_totals(stored)?,
+        moments: [moment_from_proto(a)?, moment_from_proto(b)?, moment_from_proto(c)?, moment_from_proto(d)?],
+    })
+}
+
+fn whole_totals(stored: StoredTotals) -> Result<Totals> {
+    match stored {
+        StoredTotals::Whole { live_keys, key_bytes, value_bytes, index_bytes } => Ok(Totals {
+            live_keys, logical_key_bytes: key_bytes, logical_value_bytes: value_bytes, index_bytes,
+        }),
+        StoredTotals::NoLiveKeys => Err(invalid("A census group requires its live keys")),
+        StoredTotals::NoKeyBytes => Err(invalid("A census group requires its key bytes")),
+        StoredTotals::NoValueBytes => Err(invalid("A census group requires its value bytes")),
+        StoredTotals::NoIndexBytes => Err(invalid("A census group requires its index bytes")),
+    }
+}
+
+fn counter_from_proto(counter: proto::CensusCounterTotal) -> Result<CounterTotal> {
+    match register_step::stored_counter(counter.value, counter.moment) {
+        StoredCounter::Whole { value, moment } => Ok(CounterTotal { value, moment: moment_from_proto(moment)? }),
+        StoredCounter::NoValue => Err(invalid("A census counter total requires its value")),
+        StoredCounter::NoMoment => Err(invalid("A census counter total requires its moment")),
+    }
+}
+
+fn moment_from_proto(bytes: Vec<u8>) -> Result<Moment> {
+    bytes.try_into().map(Moment).map_err(|_| invalid("A census moment has 16 bytes"))
 }
 
 fn register_mismatch() -> Anomaly { super::register_mismatch() }

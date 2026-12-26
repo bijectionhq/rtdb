@@ -1,0 +1,501 @@
+{
+  "summary": "Pure decisions for inherited erase masks, grouped expiry residues, statements of a database's end, Flight uploads and point reads.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/lineage_masks.rs",
+    "rust/crates/fold-persisted/src/history/expiry_carries.rs",
+    "rust/crates/adapter-api/src/evidence/database_end.rs",
+    "rust/crates/format/src/ipc/flight.rs",
+    "rust/crates/query-scan/src/point_settling.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::lineage_masks_step::is_foreign": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "proof::lineage_masks_step::issuer_rank": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "proof::lineage_masks_step::first_deadline": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "proof::lineage_masks_step::admits_corrections": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "proof::lineage_masks_step::loses_counts": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "proof::lineage_masks_step::evidence_room": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "proof::lineage_masks_step::overflows": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "proof::lineage_masks_step::erased_after": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "proof::expiry_carries_step::is_past": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+    "proof::expiry_carries_step::admits_checkpoint": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+    "proof::expiry_carries_step::folds": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+    "proof::expiry_carries_step::written_rows": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+    "proof::expiry_carries_step::read_rows": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+    "proof::expiry_carries_step::changes_width": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+    "proof::expiry_carries_step::origin": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+    "proof::expiry_carries_step::boundary": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+    "proof::database_end_step::statement_items": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::database_end_step::is_statement": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::database_end_step::shared_cut_items": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::database_end_step::is_shared_cut": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::database_end_step::cause_code": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::database_end_step::cause_shape": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::database_end_step::order_item": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::database_end_step::names_signer": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::database_end_step::names_birth": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::flight_step::header_charge": "rust/crates/format/src/ipc/flight_step.rs",
+    "proof::flight_step::body_charge": "rust/crates/format/src/ipc/flight_step.rs",
+    "proof::flight_step::buffer_charge": "rust/crates/format/src/ipc/flight_step.rs",
+    "proof::flight_step::column_charge": "rust/crates/format/src/ipc/flight_step.rs",
+    "proof::flight_step::node_charge": "rust/crates/format/src/ipc/flight_step.rs",
+    "proof::flight_step::flat_columns": "rust/crates/format/src/ipc/flight_step.rs",
+    "proof::flight_step::bitmap_bytes": "rust/crates/format/src/ipc/flight_step.rs",
+    "proof::flight_step::has_validity": "rust/crates/format/src/ipc/flight_step.rs",
+    "proof::flight_step::least_offsets": "rust/crates/format/src/ipc/flight_step.rs",
+    "proof::flight_step::whole_offsets": "rust/crates/format/src/ipc/flight_step.rs",
+    "proof::flight_step::holds_layout": "rust/crates/format/src/ipc/flight_step.rs",
+    "proof::flight_step::is_uncounted": "rust/crates/format/src/ipc/flight_step.rs",
+    "proof::point_settling_step::take_pending": "rust/crates/query-scan/src/point_settling_step.rs",
+    "proof::point_settling_step::is_inverted": "rust/crates/query-scan/src/point_settling_step.rs",
+    "proof::point_settling_step::before_end": "rust/crates/query-scan/src/point_settling_step.rs",
+    "proof::point_settling_step::page_counts": "rust/crates/query-scan/src/point_settling_step.rs",
+    "proof::point_settling_step::is_repeated": "rust/crates/query-scan/src/point_settling_step.rs",
+    "proof::laws::the_first_deadline_ignores_the_order_of_erases": "verification/verus/w20_c07_steps/laws.rs",
+    "proof::laws::no_erase_relaxes_a_deadline": "verification/verus/w20_c07_steps/laws.rs",
+    "proof::laws::an_ancestor_comes_before_a_stranger": "verification/verus/w20_c07_steps/laws.rs",
+    "proof::laws::two_coordinates_are_ordered": "verification/verus/w20_c07_steps/laws.rs",
+    "proof::laws::an_earlier_cut_reads_no_more": "verification/verus/w20_c07_steps/laws.rs",
+    "proof::laws::an_origin_survives_its_checkpoint": "verification/verus/w20_c07_steps/laws.rs",
+    "proof::laws::a_boundary_ignores_the_order_of_admissions": "verification/verus/w20_c07_steps/laws.rs",
+    "proof::laws::a_written_cause_is_read_again": "verification/verus/w20_c07_steps/laws.rs",
+    "proof::laws::a_read_cause_has_its_own_facts": "verification/verus/w20_c07_steps/laws.rs",
+    "proof::laws::a_charge_grows_with_its_bytes": "verification/verus/w20_c07_steps/laws.rs",
+    "proof::laws::a_row_has_two_offsets": "verification/verus/w20_c07_steps/laws.rs",
+    "proof::laws::a_later_read_takes_every_page_of_an_earlier_one": "verification/verus/w20_c07_steps/laws.rs",
+    "proof::laws::an_erase_counts_at_every_cut": "verification/verus/w20_c07_steps/laws.rs"
+  },
+  "controls": {
+    "w20_c07_lineage_is_foreign": {
+      "defect": "Takes the erases of this database for inherited ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "find": "    database != own\n",
+          "replace": "    database == own\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "function": "is_foreign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_lineage_issuer_rank": {
+      "defect": "Puts an issuer that is no ancestor first.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "find": "        None => usize::MAX,\n    }\n}\n\n/// The deadline",
+          "replace": "        None => 0,\n    }\n}\n\n/// The deadline"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "function": "issuer_rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_lineage_first_deadline": {
+      "defect": "Keeps the latest deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "find": "if next < held { next } else { held }",
+          "replace": "if next < held { held } else { next }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "function": "first_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_lineage_admits_corrections": {
+      "defect": "Writes corrections where only their family is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "find": "    family && schema\n}",
+          "replace": "    family\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "function": "admits_corrections",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_lineage_loses_counts": {
+      "defect": "Tells nobody of rows whose evidence was too long.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "find": "    gone != 0 || unread != 0\n",
+          "replace": "    gone != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "function": "loses_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_lineage_evidence_room": {
+      "defect": "Gives erases that can be divided the room of one that cannot.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "find": "    if divisible { part } else { whole }\n}",
+          "replace": "    { let _ = (divisible, part); whole }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "function": "evidence_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_lineage_overflows": {
+      "defect": "Takes evidence for whole that left rows out.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "find": "    unread > 0\n}",
+          "replace": "    unread == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "function": "overflows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_lineage_erased_after": {
+      "defect": "Tells of an erase that the cut already had.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "find": "    erased > position\n",
+          "replace": "    erased >= position\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "function": "erased_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_flight_header_charge": {
+      "defect": "Leaves out the room of the message itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "find": "    scaled.checked_add(8192)\n",
+          "replace": "    Some(scaled)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "function": "header_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_flight_body_charge": {
+      "defect": "Charges a copied body without its rounding.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "find": "    body.checked_add(63)\n",
+          "replace": "    Some(body)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "function": "body_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_flight_buffer_charge": {
+      "defect": "Leaves out what the allocations of a buffer round up.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "find": "    scaled.checked_add(512)\n",
+          "replace": "    Some(scaled)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "function": "buffer_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_flight_column_charge": {
+      "defect": "Leaves out the arrays that own a column.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "find": "    scaled.checked_add(4096)\n",
+          "replace": "    Some(scaled)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "function": "column_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_flight_node_charge": {
+      "defect": "Charges a node for its entries at a byte each.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "find": "    entries.checked_mul(4096)\n",
+          "replace": "    Some(entries)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "function": "node_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_flight_flat_columns": {
+      "defect": "Takes a flat dictionary for a column with children.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "find": "None => if dictionary { Some(1) } else { None },",
+          "replace": "None => if dictionary { None } else { None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "function": "flat_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_flight_bitmap_bytes": {
+      "defect": "Leaves the last rows without a byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "find": "else { whole + 1 }",
+          "replace": "else { whole }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "function": "bitmap_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_flight_has_validity": {
+      "defect": "Asks a Null column for a validity buffer.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "find": "        FlatLayout::Null => false,",
+          "replace": "        FlatLayout::Null => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "function": "has_validity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_flight_least_offsets": {
+      "defect": "Asks a column without rows for no offsets, and every other one too.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "find": "    entries.checked_mul(width)\n",
+          "replace": "    { let _ = entries; Some(0) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "function": "least_offsets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_flight_whole_offsets": {
+      "defect": "Takes a buffer that ends within an offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "find": "    width != 0 && bytes % width == 0\n",
+          "replace": "    width != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "function": "whole_offsets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_flight_holds_layout": {
+      "defect": "Takes a buffer that is shorter than its layout.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "find": "    length >= least\n",
+          "replace": "    length <= least\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "function": "holds_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_flight_is_uncounted": {
+      "defect": "Leaves the header of a node without a null count as it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "find": "    nulls < 0\n}",
+          "replace": "    nulls > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "function": "is_uncounted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_settling_take_pending": {
+      "defect": "Leaves the mark of a row that is settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/point_settling_step.rs",
+          "find": "    *pending = false;\n",
+          "replace": "    *pending = was;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/point_settling_step.rs",
+          "function": "take_pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_settling_is_inverted": {
+      "defect": "Takes bounds in order for ones that exclude each other.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/point_settling_step.rs",
+          "find": "    lower > upper\n",
+          "replace": "    lower < upper\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/point_settling_step.rs",
+          "function": "is_inverted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_settling_before_end": {
+      "defect": "Takes a version at the exclusive end of the time read.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/point_settling_step.rs",
+          "find": "    from < upper\n}",
+          "replace": "    from <= upper\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/point_settling_step.rs",
+          "function": "before_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_settling_page_counts": {
+      "defect": "Leaves a page unread that may hold an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/point_settling_step.rs",
+          "find": "=> erase || before_end(from, upper),",
+          "replace": "=> { let _ = erase; before_end(from, upper) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/point_settling_step.rs",
+          "function": "page_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c07_settling_is_repeated": {
+      "defect": "Takes a row for repeated where it is new.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/point_settling_step.rs",
+          "find": "    !first\n",
+          "replace": "    first\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/point_settling_step.rs",
+          "function": "is_repeated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

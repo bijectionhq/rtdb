@@ -5,10 +5,14 @@
 //! Where one fails, that execution runs a plan made without the assumption, in which the constant fails only if a row asks
 //! for it. A plan holds no constant's value, so it serves every parameter, session zone and statement time.
 
+#[path = "constants_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod constants_step;
+
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use crate::{Expr, NamedExpr, Relation, RelationNode, with_children};
 use crate::can_fail::infallible;
-use rtdb_value::{counter::next_usize, error::{Anomaly, Result}};
+use rtdb_value::error::{Anomaly, Result};
 
 /// A plan that keeps the query's rows and failures in each execution in which every one of `constants` has a value.
 pub struct Assuming { pub plan: Arc<Relation>, pub constants: Vec<Expr> }
@@ -22,7 +26,7 @@ pub fn prepare_assuming_constants(relation: Arc<Relation>, decorrelates: bool) -
     if held.constants.is_empty() { return Ok(Assuming { plan: crate::prepare(relation, decorrelates)?, constants: Vec::new() }); }
     let plan = held.give_back(&crate::prepare(assumed, decorrelates)?)?;
     // A constant that a rule put where `give_back` does not look has no value there.
-    if plan.parameter_indices().range(held.first..).next().is_some() {
+    if constants_step::escaped(held.first, plan.parameter_indices().last().copied()) {
         return Ok(Assuming { plan: crate::prepare(relation, decorrelates)?, constants: Vec::new() });
     }
     Ok(Assuming { plan, constants: held.constants.into_values().collect() })
@@ -39,10 +43,11 @@ impl Held {
             RelationNode::Apply { arguments, .. } | RelationNode::Mark { arguments, .. } => arguments.as_slice(),
             _ => &[],
         }).map(|(index, _)| *index).collect();
-        let first = match bound.last() {
-            Some(index) => relation.parameter_count().max(next_usize(*index, exhausted)?),
-            None => relation.parameter_count(),
+        let bound_end = match bound.last() {
+            Some(index) => constants_step::advance(*index).ok_or_else(exhausted)?,
+            None => 0,
         };
+        let first = constants_step::first_slot(relation.parameter_count(), bound_end);
         Ok(Self { first, next: first, bound, constants: BTreeMap::new() })
     }
 
@@ -51,10 +56,10 @@ impl Held {
     fn constant(&self, expression: &Expr) -> bool {
         if expression.is_volatile() { return false; }
         let mut constant = true;
-        expression.visit(&mut |expression| constant &= match expression {
-            Expr::Column { .. } | Expr::Correlated { .. } | Expr::RowCopy(_) => false,
-            Expr::Parameter { index, .. } => !self.bound.contains(index),
-            _ => true,
+        expression.visit(&mut |expression| {
+            let reads_row = matches!(expression, Expr::Column { .. } | Expr::Correlated { .. } | Expr::RowCopy(_));
+            let bound = matches!(expression, Expr::Parameter { index, .. } if self.bound.contains(index));
+            constant = constants_step::row_independent(constant, reads_row, bound);
         });
         constant
     }
@@ -63,8 +68,12 @@ impl Held {
     fn hold_in(&mut self, mut expression: Expr) -> Result<Expr> {
         let mut failed = None;
         expression.rewrite(&mut |expression| {
-            if failed.is_some() || matches!(expression, Expr::Parameter { .. }) || infallible(expression) || !self.constant(expression) { return; }
-            let next = match next_usize(self.next, exhausted) { Ok(next) => next, Err(error) => { failed = Some(error); return; } };
+            if !constants_step::inspect(failed.is_some(), matches!(expression, Expr::Parameter { .. })) { return; }
+            if infallible(expression) || !self.constant(expression) { return; }
+            let Some(next) = constants_step::advance(self.next) else {
+                failed = Some(exhausted());
+                return;
+            };
             let index = std::mem::replace(&mut self.next, next);
             let held = Expr::Parameter { index, data_type: expression.data_type() };
             let constant = self.give_back_in(std::mem::replace(expression, held));
@@ -76,6 +85,7 @@ impl Held {
     fn give_back_in(&self, mut expression: Expr) -> Expr {
         expression.rewrite(&mut |expression| {
             let Expr::Parameter { index, .. } = expression else { return };
+            if !constants_step::allocated(*index, self.first, self.next) { return; }
             if let Some(constant) = self.constants.get(index) { *expression = constant.clone(); }
         });
         expression
@@ -92,10 +102,12 @@ impl Held {
                 });
             }
             let relation = with_children(relation, |input| self.hold(input, candidates))?;
-            match relation.node() {
-                RelationNode::Filter { .. } | RelationNode::Join { condition: Some(_), .. } => mapped(&relation, &mut |expression| self.hold_in(expression)),
-                RelationNode::Values { .. } if candidates => mapped(&relation, &mut |expression| self.hold_in(expression)),
-                _ => Ok(relation),
+            let predicate = matches!(relation.node(), RelationNode::Filter { .. } | RelationNode::Join { condition: Some(_), .. });
+            let values = matches!(relation.node(), RelationNode::Values { .. });
+            if constants_step::rewrite_input(predicate, values, candidates) {
+                mapped(&relation, &mut |expression| self.hold_in(expression))
+            } else {
+                Ok(relation)
             }
         })
     }
@@ -105,7 +117,8 @@ impl Held {
             let relation = with_children(relation, |input| self.give_back(input))?;
             let mut holds = false;
             relation.for_each_expression(|expression| expression.visit(&mut |expression| {
-                holds |= matches!(expression, Expr::Parameter { index, .. } if self.constants.contains_key(index));
+                let held = matches!(expression, Expr::Parameter { index, .. } if self.constants.contains_key(index));
+                holds = constants_step::needs_restore(holds, held);
             }));
             if holds { mapped(&relation, &mut |expression| Ok(self.give_back_in(expression))) } else { Ok(relation) }
         })
@@ -118,9 +131,6 @@ fn rebuilt(relation: &Relation, node: RelationNode) -> Result<Arc<Relation>> {
 
 /// The relation with `f` of each expression that a rewrite can move a constant into. An expression keeps its type.
 fn mapped(relation: &Arc<Relation>, f: &mut impl FnMut(Expr) -> Result<Expr>) -> Result<Arc<Relation>> {
-    fn named(expressions: &[NamedExpr], f: &mut impl FnMut(Expr) -> Result<Expr>) -> Result<Vec<NamedExpr>> {
-        expressions.iter().map(|named| Ok(NamedExpr { field: named.field.clone(), expr: f(named.expr.clone())? })).collect()
-    }
     let node = match relation.node() {
         RelationNode::Values { rows } => RelationNode::Values {
             rows: rows.iter().map(|row| row.iter().map(|cell| f(cell.clone())).collect::<Result<Vec<_>>>()).collect::<Result<Vec<_>>>()?,
@@ -138,6 +148,16 @@ fn mapped(relation: &Arc<Relation>, f: &mut impl FnMut(Expr) -> Result<Expr>) ->
             input: Arc::clone(input), dependent: Arc::clone(dependent), arguments: arguments.clone(),
             condition: condition.clone().map(&mut *f).transpose()?, comparison: f(comparison.clone())?, output: output.clone(),
         },
+        _ => return mapped_output(relation, f),
+    };
+    rebuilt(relation, node)
+}
+
+fn mapped_output(relation: &Arc<Relation>, f: &mut impl FnMut(Expr) -> Result<Expr>) -> Result<Arc<Relation>> {
+    fn named(expressions: &[NamedExpr], f: &mut impl FnMut(Expr) -> Result<Expr>) -> Result<Vec<NamedExpr>> {
+        expressions.iter().map(|named| Ok(NamedExpr { field: named.field.clone(), expr: f(named.expr.clone())? })).collect()
+    }
+    let node = match relation.node() {
         RelationNode::Project { input, expressions } => RelationNode::Project { input: Arc::clone(input), expressions: named(expressions, f)? },
         RelationNode::Extend { input, expressions } => RelationNode::Extend { input: Arc::clone(input), expressions: named(expressions, f)? },
         RelationNode::Rename { input, prefix, expressions } => RelationNode::Rename {

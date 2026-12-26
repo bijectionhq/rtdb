@@ -1,0 +1,67 @@
+//! Composition laws for the production decisions.
+
+use vstd::prelude::*;
+
+verus! {
+
+/// A four-byte replacement at the slot ends exactly four bytes beyond the encoded displacement.
+proof fn slot_and_parameter_compose(base: usize, delta: u16)
+    requires delta > 0, base + delta + 4 <= usize::MAX,
+    ensures
+        decimal::offset_at(base, delta as usize) matches Some(slot)
+            && decimal::offset_at(slot, 4) == Some((base + delta + 4) as usize),
+{
+}
+
+/// Empty partitions cannot undo evidence for a table, even when it has zero rows.
+proof fn empty_partition_preserves_evidence(known: bool, flushed: Option<i64>, live: i64)
+    ensures join::evidence(join::evidence(known, flushed, live), None, 0)
+        == join::evidence(known, flushed, live),
+{
+}
+
+/// Clamping a recorded estimate again leaves the same estimate.
+proof fn stable_distinct_count(n: u64, rows: u64)
+    ensures
+        join::bounded(join::bounded(n, rows), rows) == join::bounded(n, rows),
+        1 <= join::bounded(n, rows) <= join::positive(rows),
+{
+}
+
+/// If a larger descriptor fits, so does the descriptor before appending the label.
+proof fn smaller_registration_fits(labels: usize, added: usize, retained: usize)
+    requires meter::fits(meter::descriptor_bytes(labels + added, retained as int)) is Some,
+    ensures meter::fits(meter::descriptor_bytes(labels as int, retained as int)) is Some,
+{
+}
+
+/// Adding a second query invalidates every admitted redemption.
+proof fn redemption_is_exclusive(counts: usize, exact: bool)
+    requires count::admitted(counts, exact, true),
+    ensures count::eligible(counts, exact), !count::admitted(2, exact, true),
+{
+}
+
+/// Once a grant is present, the next role cannot grant the same database.
+proof fn merging_consumes_the_database(blanket: bool, wildcard: bool)
+    requires auth::can_merge(false, blanket, wildcard),
+    ensures !auth::can_merge(true, blanket, wildcard), !blanket, !wildcard,
+{
+}
+
+/// Even a literal percent in the input cannot make a percent token a single-byte match.
+proof fn like_actions_are_disjoint(token: u8, byte: u8)
+    requires regex::many(token),
+    ensures !regex::one(token, byte),
+{
+}
+
+/// A retry keeps the pattern offset fixed and advances the candidate end by exactly one byte.
+proof fn retry_advances(end: usize, after: usize)
+    requires end < usize::MAX,
+    ensures regex::retry(Some((end, after))) matches Some(state)
+        && state.0 == end + 1 && state.1 == after && state.2 == Some((state.0, after)),
+{
+}
+
+}

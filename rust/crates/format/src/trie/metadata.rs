@@ -5,6 +5,10 @@ use {
 
 use super::bloom::Bloom;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod metadata_step;
+use metadata_step::{last_recency, least_time, not_ruled_out, projects_stored_times, row_span, spans_all_time, tells_bounds, within_ids};
+
 use super::reach_step::{Extent, Limits, all_known};
 use super::select_step::{Dated, ScanBounds, may_show_page, select};
 use super::summary_step::{Bounds, BoundsSummary, join_summary};
@@ -37,15 +41,11 @@ pub struct Summary(BoundsSummary);
 impl Summary {
     fn of_header(header: PieceHeader) -> Self {
         let may_hold_erase = header.op == EventOp::Erase;
-        let valid_time = if may_hold_erase {
-            Interval::ALL
-        } else {
-            header.valid_time
-        };
+        let (valid_from, valid_to) = row_span(may_hold_erase, header.valid_time.lower().0, header.valid_time.upper().0);
         Self(BoundsSummary {
             iid: point(u128::from_be_bytes(header.iid.0)),
-            valid_from: point(valid_time.lower().0),
-            valid_to: point(valid_time.upper().0),
+            valid_from: point(valid_from),
+            valid_to: point(valid_to),
             system_from: point(header.system_from.0),
             positions: header.position.map(|position| point(position.0)),
             recency: header.recency.map(|recency| point(recency.0)),
@@ -113,7 +113,7 @@ impl Summary {
                 min_system_from: self.system_from_range().0,
                 max_system_from: self.system_from_range().1,
             }),
-            recency: self.recency_range().map(|(_, upper)| upper),
+            recency: last_recency(self.0.recency.map(|range| (range.lower, range.upper))).map(Timestamp),
             iid_range: Some(self.iid_range()),
             iid_filter: None,
         }
@@ -172,7 +172,7 @@ impl TemporalSummary {
         super::reach_step::may_show((self.min_valid_from.0, self.max_valid_to.0), self.min_system_from.0, recency.0,
             (valid.lower().0, valid.upper().0), (system.lower().0, system.upper().0))
     }
-    pub fn may_hold_erase(self) -> bool { self.min_valid_from == Timestamp::MIN && self.max_valid_to == Timestamp::MAX }
+    pub fn may_hold_erase(self) -> bool { spans_all_time(self.min_valid_from.0, self.max_valid_to.0) }
     fn extent(self) -> Extent {
         Extent {
             valid: (self.min_valid_from.0, self.max_valid_to.0),
@@ -223,8 +223,9 @@ impl PageSummary {
     }
 
     fn may_hold(&self, iid: Iid) -> bool {
-        self.iid_range.is_none_or(|(lower, upper)| lower <= iid && iid <= upper)
-            && self.iid_filter.as_ref().is_none_or(|filter| filter.may_contain(&iid))
+        let range = self.iid_range.map(|(lower, upper)| (u128::from_be_bytes(lower.0), u128::from_be_bytes(upper.0)));
+        within_ids(range, u128::from_be_bytes(iid.0))
+            && not_ruled_out(self.iid_filter.as_ref().map(|filter| filter.may_contain(&iid)))
     }
 }
 
@@ -298,8 +299,8 @@ fn select_pages_impl<'a>(
     eligible.clear();
     emitted.clear();
     dependent.clear();
-    eligible.extend(pages.filter(|page| options.iid.is_none_or(|iid| page.may_hold(iid))));
-    if options.bypass_temporal_pruning || !all_known(eligible.as_slice(), |page: &PageSummary| page.temporal.is_some() && page.recency.is_some()) {
+    eligible.extend(pages.filter(|page| not_ruled_out(options.iid.map(|iid| page.may_hold(iid)))));
+    if options.bypass_temporal_pruning || !all_known(eligible.as_slice(), |page: &PageSummary| tells_bounds(page.temporal.is_some(), page.recency.is_some())) {
         std::mem::swap(eligible, emitted);
         return;
     }
@@ -307,8 +308,8 @@ fn select_pages_impl<'a>(
         valid: (options.bounds.valid_time.lower().0, options.bounds.valid_time.upper().0),
         system: (options.bounds.system_time.lower().0, options.bounds.system_time.upper().0),
         limits: Limits {
-            least: options.bounds.valid_time.lower().min(options.bounds.system_time.lower()).0,
-            projects: options.projects_temporal_columns && !options.clamp_valid_time,
+            least: least_time(options.bounds.valid_time.lower().0, options.bounds.system_time.lower().0),
+            projects: projects_stored_times(options.projects_temporal_columns, options.clamp_valid_time),
         },
     };
     let dated: Vec<Dated<'a, PageSummary>> = eligible.iter().filter_map(|&page| {

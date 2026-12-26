@@ -2,6 +2,11 @@
 //! It does not repair topology, snap coordinates or dissolve overlapping sets.
 //! A WGS84 ring's orientation fixes its interior, so only Cartesian rings are
 //! reoriented: shells counterclockwise, holes clockwise.
+#[path = "standardize_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod standardize_step;
+use standardize_step as step;
+
 use std::cmp::Ordering;
 
 use num_traits::Zero;
@@ -81,7 +86,7 @@ fn line(points: &mut [Vertex]) {
         .map(|(a, b)| compare(a, b))
         .find(|order| *order != Ordering::Equal);
     // Retain the established convention: the larger endpoint comes first.
-    if order == Some(Ordering::Less) {
+    if step::reverse_line(order.map(|ordering| ordering as i8)) {
         points.reverse();
     }
 }
@@ -92,20 +97,18 @@ fn polygon(
     work: &mut GeometryWork,
 ) -> Result<(), GeometryRefusal> {
     for (index, ring) in rings.iter_mut().enumerate() {
-        if ring.is_empty() {
-            continue;
-        }
-        if planar {
+        if step::orient(planar, ring.len()) {
             let xy: Vec<Pos> = ring.iter().map(|point| [point[0], point[1]]).collect();
             let counterclockwise = work.scoped(|work| {
                 Ok::<_, GeometryRefusal>(
                     crate::topology::twice_ring_area(&xy, work)? > crate::exact::Rational::zero(),
                 )
             })?;
-            if counterclockwise != (index == 0) {
+            if step::reverse_ring(index, counterclockwise) {
                 ring.reverse();
             }
         }
+        if ring.is_empty() { continue; }
         ring.pop();
         let Some((first, &start)) = ring
             .iter()
@@ -141,112 +144,92 @@ fn slots(value: &Geometry) -> usize {
     }
 }
 
+fn reserve(value: &Geometry, count: usize, work: &mut GeometryWork) -> Result<(), GeometryRefusal> {
+    let slots = slots(value);
+    // Shared prefixes also consume comparisons.
+    let factor = step::scan_factor(step::log_input(slots).ilog2() as usize);
+    let components = value.component_count();
+    work.charge(step::combine(slots.saturating_mul(factor), components))?;
+    let points = step::combine(step::retained_bytes(value.retained_bytes()), step::position_bytes(count));
+    work.allocate(step::combine(points, step::component_bytes(components)))?;
+    Ok(())
+}
+
 pub(crate) fn standardize(
     mut value: Geometry,
     work: &mut GeometryWork,
 ) -> Result<Geometry, GeometryRefusal> {
     work.scoped(|work| {
         let count = value.position_count();
-        let slots = slots(&value);
-        // Account comparison scans by coordinates, including shared prefixes.
-        work.charge(
-            slots
-                .saturating_mul(slots.max(1).ilog2() as usize + 3)
-                .saturating_add(value.component_count()),
-        )?;
-        work.allocate(
-            value
-                .retained_bytes()
-                .saturating_mul(8)
-                .saturating_add(count.saturating_mul(32))
-                .saturating_add(value.component_count().saturating_mul(256)),
-        )?;
+        reserve(&value, count, work)?;
         let planar = !value.space.frame.is_geographic();
-        let mut input_heights = value.heights.take().map(Vec::into_iter);
-        let mut output_heights = input_heights.as_ref().map(|_| Vec::with_capacity(count));
-        value.coords = match value.coords {
-            Coords::Empty => Coords::Empty,
-            Coords::Point(point) => Coords::Point(position(
-                vertex(point, &mut input_heights),
-                &mut output_heights,
-            )),
-            Coords::MultiPoint(points) => {
-                let mut points: Vec<_> = points
-                    .into_iter()
-                    .map(|point| point.map(|point| vertex(point, &mut input_heights)))
-                    .collect();
-                points.sort_by(|a, b| match (a, b) {
-                    (Some(a), Some(b)) => compare(a, b),
-                    (None, None) => Ordering::Equal,
-                    (None, Some(_)) => Ordering::Less,
-                    (Some(_), None) => Ordering::Greater,
-                });
-                Coords::MultiPoint(
-                    points
-                        .into_iter()
-                        .map(|point| point.map(|point| position(point, &mut output_heights)))
-                        .collect(),
-                )
-            },
-            Coords::Points(points) => {
-                let mut points = take(points, &mut input_heights);
-                line(&mut points);
-                Coords::Points(restore(points, &mut output_heights))
-            },
-            Coords::Lines(lines) => {
-                let mut lines: Vec<_> = lines
-                    .into_iter()
-                    .map(|points| take(points, &mut input_heights))
-                    .collect();
-                if value.kind == Kind::Polygon {
-                    polygon(&mut lines, planar, work)?;
-                } else {
-                    lines.iter_mut().for_each(|points| line(points));
-                    lines.sort_by(|a, b| sequence(a, b));
-                }
-                Coords::Lines(
-                    lines
-                        .into_iter()
-                        .map(|points| restore(points, &mut output_heights))
-                        .collect(),
-                )
-            },
-            Coords::Polygons(polygons) => {
-                let mut polygons: Vec<Vec<_>> = polygons
-                    .into_iter()
-                    .map(|rings| {
-                        rings
-                            .into_iter()
-                            .map(|points| take(points, &mut input_heights))
-                            .collect()
-                    })
-                    .collect();
-                for rings in &mut polygons {
-                    polygon(rings, planar, work)?;
-                }
-                polygons.sort_by(|a, b| polygon_order(a, b));
-                Coords::Polygons(
-                    polygons
-                        .into_iter()
-                        .map(|rings| {
-                            rings
-                                .into_iter()
-                                .map(|points| restore(points, &mut output_heights))
-                                .collect()
-                        })
-                        .collect(),
-                )
-            },
-            Coords::Collection(members) => Coords::Collection(
-                members
-                    .into_iter()
-                    .map(|member| standardize(member, work))
-                    .collect::<Result<_, _>>()?,
-            ),
-        };
-        value.heights = output_heights;
+        let mut input = value.heights.take().map(Vec::into_iter);
+        let mut output = input.as_ref().map(|_| Vec::with_capacity(count));
+        value.coords = normalize(value.coords, value.kind, planar, &mut input, &mut output, work)?;
+        value.heights = output;
         Ok(value)
     })
+}
+
+type Output = Option<Vec<f64>>;
+
+fn normalize(
+    coords: Coords, kind: Kind, planar: bool, input: &mut Heights, output: &mut Output, work: &mut GeometryWork,
+) -> Result<Coords, GeometryRefusal> {
+    Ok(match coords {
+        Coords::Empty => Coords::Empty,
+        Coords::Point(point) => Coords::Point(position(vertex(point, input), output)),
+        Coords::MultiPoint(points) => multipoint(points, input, output),
+        Coords::Points(points) => {
+            let mut points = take(points, input);
+            line(&mut points);
+            Coords::Points(restore(points, output))
+        }
+        Coords::Lines(lines) => normalize_lines(lines, kind, planar, input, output, work)?,
+        Coords::Polygons(polygons) => normalize_polygons(polygons, planar, input, output, work)?,
+        Coords::Collection(members) => Coords::Collection(
+            members.into_iter().map(|member| standardize(member, work)).collect::<Result<_, _>>()?,
+        ),
+    })
+}
+
+fn multipoint(points: Vec<Option<Pos>>, input: &mut Heights, output: &mut Output) -> Coords {
+    let mut points: Vec<_> = points.into_iter().map(|point| point.map(|p| vertex(p, input))).collect();
+    points.sort_by(|a, b| match (a, b) {
+        (Some(a), Some(b)) => compare(a, b),
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Less,
+        (Some(_), None) => Ordering::Greater,
+    });
+    Coords::MultiPoint(points.into_iter().map(|point| point.map(|p| position(p, output))).collect())
+}
+
+fn normalize_lines(
+    lines: Vec<Vec<Pos>>, kind: Kind, planar: bool, input: &mut Heights, output: &mut Output, work: &mut GeometryWork,
+) -> Result<Coords, GeometryRefusal> {
+    let mut lines: Vec<_> = lines.into_iter().map(|points| take(points, input)).collect();
+    if kind == Kind::Polygon {
+        polygon(&mut lines, planar, work)?;
+    } else {
+        lines.iter_mut().for_each(|points| line(points));
+        lines.sort_by(|a, b| sequence(a, b));
+    }
+    Ok(Coords::Lines(lines.into_iter().map(|points| restore(points, output)).collect()))
+}
+
+fn normalize_polygons(
+    polygons: Vec<Vec<Vec<Pos>>>, planar: bool, input: &mut Heights, output: &mut Output, work: &mut GeometryWork,
+) -> Result<Coords, GeometryRefusal> {
+    let mut polygons: Vec<Vec<_>> = polygons.into_iter()
+        .map(|rings| rings.into_iter().map(|points| take(points, input)).collect())
+        .collect();
+    for rings in &mut polygons {
+        polygon(rings, planar, work)?;
+    }
+    polygons.sort_by(|a, b| polygon_order(a, b));
+    Ok(Coords::Polygons(polygons.into_iter()
+        .map(|rings| rings.into_iter().map(|points| restore(points, output)).collect())
+        .collect()))
 }
 
 #[cfg(test)]

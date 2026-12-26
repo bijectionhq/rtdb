@@ -1,0 +1,1078 @@
+{
+  "summary": "Slice bounds, deadline sweeps, node settings, held losses, gRPC framing and cold-tier selection.",
+  "caller_sources": [
+    "rust/crates/format/src/batch_ipc/slice.rs",
+    "rust/crates/row-deadlines/src/ended_copies.rs",
+    "rust/crates/host/src/config/node.rs",
+    "rust/crates/typed/src/held_losses.rs",
+    "rust/crates/grpc/src/request_body.rs",
+    "rust/crates/maintenance/src/compact/cold_tier.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::slice_step::scratch": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::allowed": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::clean_list": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::map_keys": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::copy_validity": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::reuse_ends": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::offset_count": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::buffer_bytes": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::payload_bytes": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::body_with": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::bitmap_bytes": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::aligned_bytes": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::ended_copies_step::list_more": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+    "proof::ended_copies_step::listing_bytes": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+    "proof::ended_copies_step::application_row": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+    "proof::ended_copies_step::deadline_matches": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+    "proof::ended_copies_step::include_expiry": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+    "proof::ended_copies_step::visit_expiries": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+    "proof::ended_copies_step::take_slot": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+    "proof::ended_copies_step::reuse_listing": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+    "proof::node_step::cache_limit": "rust/crates/host/src/config/node_step.rs",
+    "proof::node_step::spill_limit": "rust/crates/host/src/config/node_step.rs",
+    "proof::node_step::flight_available": "rust/crates/host/src/config/node_step.rs",
+    "proof::node_step::reader_bytes": "rust/crates/host/src/config/node_step.rs",
+    "proof::node_step::addressable": "rust/crates/host/src/config/node_step.rs",
+    "proof::node_step::valid_budget": "rust/crates/host/src/config/node_step.rs",
+    "proof::node_step::slice_count": "rust/crates/host/src/config/node_step.rs",
+    "proof::node_step::admits_page": "rust/crates/host/src/config/node_step.rs",
+    "proof::held_losses_step::loss_number": "rust/crates/typed/src/held_losses_step.rs",
+    "proof::held_losses_step::removed_kind": "rust/crates/typed/src/held_losses_step.rs",
+    "proof::held_losses_step::add_versions": "rust/crates/typed/src/held_losses_step.rs",
+    "proof::held_losses_step::ordered_pair": "rust/crates/typed/src/held_losses_step.rs",
+    "proof::held_losses_step::ascending": "rust/crates/typed/src/held_losses_step.rs",
+    "proof::held_losses_step::report_fits": "rust/crates/typed/src/held_losses_step.rs",
+    "proof::held_losses_step::hold_matches": "rust/crates/typed/src/held_losses_step.rs",
+    "proof::held_losses_step::places_fit": "rust/crates/typed/src/held_losses_step.rs",
+    "proof::request_body_step::small_budget": "rust/crates/grpc/src/request_body_step.rs",
+    "proof::request_body_step::large_budget": "rust/crates/grpc/src/request_body_step.rs",
+    "proof::request_body_step::large_message": "rust/crates/grpc/src/request_body_step.rs",
+    "proof::request_body_step::frame_take": "rust/crates/grpc/src/request_body_step.rs",
+    "proof::request_body_step::prefix_ready": "rust/crates/grpc/src/request_body_step.rs",
+    "proof::request_body_step::body_left": "rust/crates/grpc/src/request_body_step.rs",
+    "proof::request_body_step::with_frame": "rust/crates/grpc/src/request_body_step.rs",
+    "proof::request_body_step::message_complete": "rust/crates/grpc/src/request_body_step.rs",
+    "proof::request_body_step::needs_timer": "rust/crates/grpc/src/request_body_step.rs",
+    "proof::request_body_step::reset_timer": "rust/crates/grpc/src/request_body_step.rs",
+    "proof::cold_tier_step::file_size": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+    "proof::cold_tier_step::patch_share": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+    "proof::cold_tier_step::group_sizes": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+    "proof::cold_tier_step::warm_micros": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+    "proof::cold_tier_step::cold_output": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+    "proof::cold_tier_step::cold_rows": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+    "proof::cold_tier_step::warm_rows": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+    "proof::cold_tier_step::trie_level": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+    "proof::cold_tier_step::historical_trie": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+    "proof::cold_tier_step::ceiling_micros": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+    "proof::cold_tier_step::archive_profile": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+    "proof::cold_tier_step::manifest_room": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+    "proof::laws::a_child_range_stays_within_its_parent": "verification/verus/w20_c13_steps/laws.rs",
+    "proof::laws::a_nonempty_reused_run_starts_at_zero": "verification/verus/w20_c13_steps/laws.rs",
+    "proof::laws::the_last_slot_leaves_no_further_visit": "verification/verus/w20_c13_steps/laws.rs",
+    "proof::laws::an_unscoped_expiry_search_stops_at_its_first_hit": "verification/verus/w20_c13_steps/laws.rs",
+    "proof::laws::inherited_memory_still_fits_a_page": "verification/verus/w20_c13_steps/laws.rs",
+    "proof::laws::a_stateless_reader_needs_flight": "verification/verus/w20_c13_steps/laws.rs",
+    "proof::laws::loss_codes_round_trip_in_order": "verification/verus/w20_c13_steps/laws.rs",
+    "proof::laws::grouped_counts_are_independent_of_batching": "verification/verus/w20_c13_steps/laws.rs",
+    "proof::laws::an_empty_message_finishes_at_its_prefix": "verification/verus/w20_c13_steps/laws.rs",
+    "proof::laws::a_whole_quantum_renews_the_timer": "verification/verus/w20_c13_steps/laws.rs",
+    "proof::laws::only_aged_dated_runs_above_level_zero_promote": "verification/verus/w20_c13_steps/laws.rs",
+    "proof::laws::an_index_overrides_archive_sizing": "verification/verus/w20_c13_steps/laws.rs"
+  },
+  "controls": {
+    "w20_c13_slice_scratch": {
+      "defect": "Undercharges the slice reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    Some(bytes) => bytes.checked_add(1024),",
+          "replace": "    Some(bytes) => bytes.checked_add(1023),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "scratch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_allowed": {
+      "defect": "Rejects the last allowed nesting level.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    start <= end && end <= len && depth <= 64",
+          "replace": "    start <= end && end <= len && depth < 64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_clean_list": {
+      "defect": "Allows a null list to retain nonempty data.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    present || start == end",
+          "replace": "    present || start <= end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "clean_list",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_map_keys": {
+      "defect": "Allows a null key.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    !unsupported && nulls == 0",
+          "replace": "    !unsupported && nulls <= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "map_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_copy_validity": {
+      "defect": "Charges validity for the wrong fixed-list child.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    has_nulls && !nullable",
+          "replace": "    has_nulls && nullable"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "copy_validity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_reuse_ends": {
+      "defect": "Borrows a run extending beyond the selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    match last { None => true, Some(value) => first == 0 && value == end }",
+          "replace": "    match last { None => true, Some(value) => first == 0 && value >= end }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "reuse_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_offset_count": {
+      "defect": "Forgets the terminal offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    if offsets { rows.checked_add(1) } else { Some(rows) }",
+          "replace": "    if offsets { Some(rows) } else { Some(rows) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "offset_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_buffer_bytes": {
+      "defect": "Adds width instead of scaling by it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    count.checked_mul(width)",
+          "replace": "    count.checked_add(width)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "buffer_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_payload_bytes": {
+      "defect": "Reverses the selected payload bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    end.checked_sub(start)",
+          "replace": "    start.checked_sub(end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "payload_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_body_with": {
+      "defect": "Drops the next buffer from the body size.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    bytes.checked_add(extra)",
+          "replace": "    Some(bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "body_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_bitmap_bytes": {
+      "defect": "Truncates a partial bitmap byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    if bits % 8 == 0 { bits / 8 } else { bits / 8 + 1 }",
+          "replace": "    if bits % 8 == 0 { bits / 8 } else { bits / 8 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "bitmap_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_aligned_bytes": {
+      "defect": "Leaves low bits set after rounding up.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    Some(sum) => Some(sum & !mask),",
+          "replace": "    Some(sum) => Some(sum),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "aligned_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_ended_copies_list_more": {
+      "defect": "Starts another listing at the round bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "find": "    count < round",
+          "replace": "    count <= round"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "function": "list_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_ended_copies_listing_bytes": {
+      "defect": "Omits the fixed listing reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "find": "    Some(bytes) if bytes <= usize::MAX - 4096 => bytes + 4096,",
+          "replace": "    Some(bytes) if bytes <= usize::MAX - 4096 => bytes,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "function": "listing_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_ended_copies_application_row": {
+      "defect": "Removes reaction slots instead of application slots.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "find": "fn application_row(reaction: bool) -> bool {\n    !reaction\n}",
+          "replace": "fn application_row(reaction: bool) -> bool {\n    reaction\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "function": "application_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_ended_copies_deadline_matches": {
+      "defect": "Reports a reaction as a row deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "find": "    !reaction && named",
+          "replace": "    named"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "function": "deadline_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_ended_copies_include_expiry": {
+      "defect": "Drops the first expiry of an unscoped search.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "find": "    match named { Some(matches) => matches, None => true }",
+          "replace": "    match named { Some(matches) => matches, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "function": "include_expiry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_ended_copies_visit_expiries": {
+      "defect": "Stops a scoped search at its first hit.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "find": "    !found || scoped",
+          "replace": "    !found"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "function": "visit_expiries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_ended_copies_take_slot": {
+      "defect": "Consumes a slot after reaching the enrollment limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "find": "    if left == 0 || found == most { None } else { Some(left - 1) }",
+          "replace": "    if left == 0 || found > most { None } else { Some(left - 1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "function": "take_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_ended_copies_reuse_listing": {
+      "defect": "Reuses reachability after retained roots changed.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "find": "    same_live && same_retained",
+          "replace": "    same_live"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "function": "reuse_listing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_node_cache_limit": {
+      "defect": "Drops the ratio-derived cache limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/node_step.rs",
+          "find": "    match explicit { Some(bytes) => bytes, None => ratio_bytes }",
+          "replace": "    match explicit { Some(bytes) => bytes, None => 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/node_step.rs",
+          "function": "cache_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_node_spill_limit": {
+      "defect": "Ignores an explicit spill limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/node_step.rs",
+          "find": "    match explicit { Some(limit) => limit, None => default_bytes }",
+          "replace": "    match explicit { Some(limit) => default_bytes, None => default_bytes }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/node_step.rs",
+          "function": "spill_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_node_flight_available": {
+      "defect": "Rejects a stateless reader with Flight SQL.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/node_step.rs",
+          "find": "    flight || !stateless",
+          "replace": "    flight && !stateless"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/node_step.rs",
+          "function": "flight_available",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_node_reader_bytes": {
+      "defect": "Drops the inherited execution budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/node_step.rs",
+          "find": "    match explicit { Some(bytes) => bytes, None => execution as u64 }",
+          "replace": "    match explicit { Some(bytes) => bytes, None => 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/node_step.rs",
+          "function": "reader_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_node_addressable": {
+      "defect": "Rejects the largest addressable budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/node_step.rs",
+          "find": "    if bytes > usize::MAX as u64 { None } else { Some(bytes as usize) }",
+          "replace": "    if bytes >= usize::MAX as u64 { None } else { Some(bytes as usize) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/node_step.rs",
+          "function": "addressable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_node_valid_budget": {
+      "defect": "Rejects a one-byte inherited budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/node_step.rs",
+          "find": "    match explicit { Some(bytes) => bytes > 0, None => execution > 0 }",
+          "replace": "    match explicit { Some(bytes) => bytes > 0, None => execution > 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/node_step.rs",
+          "function": "valid_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_node_slice_count": {
+      "defect": "Disables slicing when the count is omitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/node_step.rs",
+          "find": "    match stated { Some(count) => count, None => 1 }",
+          "replace": "    match stated { Some(count) => count, None => 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/node_step.rs",
+          "function": "slice_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_node_admits_page": {
+      "defect": "Rejects an exact page budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/node_step.rs",
+          "find": "    budget >= layout",
+          "replace": "    budget > layout"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/node_step.rs",
+          "function": "admits_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_held_losses_loss_number": {
+      "defect": "Emits the reserved loss tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/held_losses_step.rs",
+          "find": "fn loss_number(removed: bool) -> u32 {\n    if removed { 2 } else { 1 }\n}",
+          "replace": "fn loss_number(removed: bool) -> u32 {\n    if removed { 3 } else { 1 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/held_losses_step.rs",
+          "function": "loss_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_held_losses_removed_kind": {
+      "defect": "Accepts the reserved tag as a removal.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/held_losses_step.rs",
+          "find": "    match tag { 1 => Some(false), 2 => Some(true), _ => None }",
+          "replace": "    match tag { 1 => Some(false), 3 => Some(true), _ => None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/held_losses_step.rs",
+          "function": "removed_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_held_losses_add_versions": {
+      "defect": "Undercounts a saturated sum.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/held_losses_step.rs",
+          "find": "    if more > u64::MAX - total { u64::MAX } else { total + more }",
+          "replace": "    if more > u64::MAX - total { total } else { total + more }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/held_losses_step.rs",
+          "function": "add_versions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_held_losses_ordered_pair": {
+      "defect": "Admits duplicate loss lines.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/held_losses_step.rs",
+          "find": "fn ordered_pair(a: u32, b: u32, earlier_hold: bool) -> bool {\n    a < b || (a == b && earlier_hold)\n}",
+          "replace": "fn ordered_pair(a: u32, b: u32, earlier_hold: bool) -> bool {\n    a <= b || (a == b && earlier_hold)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/held_losses_step.rs",
+          "function": "ordered_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_held_losses_ascending": {
+      "defect": "Permits a repeated kind or unfound place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/held_losses_step.rs",
+          "find": "    previous < next",
+          "replace": "    previous <= next"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/held_losses_step.rs",
+          "function": "ascending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_held_losses_report_fits": {
+      "defect": "Excludes a report at the byte limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/held_losses_step.rs",
+          "find": "    lines <= max_lines && bytes <= max_bytes",
+          "replace": "    lines <= max_lines && bytes < max_bytes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/held_losses_step.rs",
+          "function": "report_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_held_losses_hold_matches": {
+      "defect": "Applies the hold check to removals.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/held_losses_step.rs",
+          "find": "    kind != 1 || same_hold",
+          "replace": "    kind != 2 || same_hold"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/held_losses_step.rs",
+          "function": "hold_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_held_losses_places_fit": {
+      "defect": "Accepts missing places without enough room for omissions.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/held_losses_step.rs",
+          "find": "    matched && omissions_fit",
+          "replace": "    matched || omissions_fit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/held_losses_step.rs",
+          "function": "places_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_request_body_small_budget": {
+      "defect": "Doubles the small-message share.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "    let share = limit / 16;",
+          "replace": "    let share = limit / 8;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "function": "small_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_request_body_large_budget": {
+      "defect": "Halves the large-message share.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "    let share = limit / 4;",
+          "replace": "    let share = limit / 8;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "function": "large_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_request_body_large_message": {
+      "defect": "Charges a threshold-sized message to the large budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "    bytes > small",
+          "replace": "    bytes >= small"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "function": "large_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_request_body_frame_take": {
+      "defect": "Stops reading when a whole segment is available.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "    if available < wanted { available } else { wanted }",
+          "replace": "    if available < wanted { available } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "function": "frame_take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_request_body_prefix_ready": {
+      "defect": "Decodes an incomplete length prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "    partial + taken == prefix",
+          "replace": "    partial + taken < prefix"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "function": "prefix_ready",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_request_body_body_left": {
+      "defect": "Fails to consume delivered body bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "    remaining - taken",
+          "replace": "    remaining"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "function": "body_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_request_body_with_frame": {
+      "defect": "Loses the charge on overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "    if received > usize::MAX - partial { usize::MAX } else { partial + received }",
+          "replace": "    if received > usize::MAX - partial { partial } else { partial + received }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "function": "with_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_request_body_message_complete": {
+      "defect": "Misses a zero-length message.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "fn message_complete(partial: usize, prefix: usize, remaining: usize) -> bool {\n    partial >= prefix && remaining == 0\n}",
+          "replace": "fn message_complete(partial: usize, prefix: usize, remaining: usize) -> bool {\n    partial > prefix && remaining == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "function": "message_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_request_body_needs_timer": {
+      "defect": "Leaves the first silent message unbounded.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "    size != 0 || !begun",
+          "replace": "    size != 0 && !begun"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "function": "needs_timer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_request_body_reset_timer": {
+      "defect": "Keeps the previous timer across a completed message.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "    first || completed || grew",
+          "replace": "    first || grew"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "function": "reset_timer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_cold_tier_file_size": {
+      "defect": "Rejects a file at the upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "find": "    low <= bytes && bytes <= high",
+          "replace": "    low <= bytes && bytes < high"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "function": "file_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_cold_tier_patch_share": {
+      "defect": "Rejects a full patch share.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "find": "    bps as u64 <= denominator",
+          "replace": "    bps as u64 < denominator"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "function": "patch_share",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_cold_tier_group_sizes": {
+      "defect": "Accepts a zero row group.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "find": "    indexed != 0 && archive != 0",
+          "replace": "    indexed != 0 || archive != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "function": "group_sizes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_cold_tier_warm_micros": {
+      "defect": "Rejects the largest signed warm window.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "find": "    if micros > i64::MAX as u128 { None } else { Some(micros as i64) }",
+          "replace": "    if micros >= i64::MAX as u128 { None } else { Some(micros as i64) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "function": "warm_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_cold_tier_cold_output": {
+      "defect": "Promotes level zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "find": "    history && level != 0 && aged",
+          "replace": "    history && level == 0 && aged"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "function": "cold_output",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_cold_tier_cold_rows": {
+      "defect": "Uses warm page sizing for a small cold group.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "find": "    if small { 64 } else { rows }",
+          "replace": "    if small { 16 } else { rows }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "function": "cold_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_cold_tier_warm_rows": {
+      "defect": "Allows an empty small warm page.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "find": "    if !small { rows } else if rows == 0 { 1 } else if rows > 16 { 16 } else { rows }",
+          "replace": "    if !small { rows } else if rows == 0 { 0 } else if rows > 16 { 16 } else { rows }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "function": "warm_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_cold_tier_trie_level": {
+      "defect": "Classifies out-of-range levels as level zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "find": "    if level < 0 || level > u32::MAX as i64 { u32::MAX } else { level as u32 }",
+          "replace": "    if level < 0 || level > u32::MAX as i64 { 0 } else { level as u32 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "function": "trie_level",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_cold_tier_historical_trie": {
+      "defect": "Treats a dated L0 run as historical.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "find": "    dated && level != 0",
+          "replace": "    dated"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "function": "historical_trie",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_cold_tier_ceiling_micros": {
+      "defect": "Drops the ceiling of year zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "find": "    if year < 0 { None } else { day.checked_mul(86_400_000_000) }",
+          "replace": "    if year <= 0 { None } else { day.checked_mul(86_400_000_000) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "function": "ceiling_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_cold_tier_archive_profile": {
+      "defect": "Chooses archive groups for staged indexes.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "find": "    !accelerated && !staged && requested",
+          "replace": "    !accelerated && requested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "function": "archive_profile",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_cold_tier_manifest_room": {
+      "defect": "Overfills a cold manifest.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "find": "    used < capacity",
+          "replace": "    used <= capacity"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
+          "function": "manifest_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

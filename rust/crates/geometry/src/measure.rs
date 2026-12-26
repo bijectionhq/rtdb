@@ -1,6 +1,11 @@
 //! Canonical set measurements, in metres and square metres. Overlapping and
 //! duplicate components contribute once. Area and perimeter measure polygonal
 //! support; length measures linear support. XYZ requires ground projection.
+#[path = "measure_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod measure_step;
+use measure_step as step;
+
 use serde::{
     Deserialize,
     Serialize,
@@ -131,12 +136,12 @@ pub(crate) fn surface_area(frame: &CoordinateFrame) -> f64 {
 /// meridian; an arc over a pole is two meridians joined by a half turn there.
 pub(crate) fn arc_zone(frame: &CoordinateFrame, p: Pos, q: Pos, work: &mut GeometryWork) -> Result<(f64, f64), GeometryRefusal> {
     work.charge(1)?;
-    if p[1].abs() == 90.0 && p[1] == q[1] {
+    if step::pole_turn(p[1].abs() == 90.0, p[1] == q[1]) {
         // Two longitudes of one pole: the boundary turns there.
         let d = turn(p, q);
         return Ok((zone_per_radian(frame, p[1].to_radians()) * d.to_radians(), d));
     }
-    if p[1].abs() == 90.0 || q[1].abs() == 90.0 {
+    if step::meridian(p[1].abs() == 90.0, q[1].abs() == 90.0) {
         return Ok((0.0, 0.0));
     }
     let d = turn(p, q);
@@ -151,6 +156,11 @@ pub(crate) fn arc_zone(frame: &CoordinateFrame, p: Pos, q: Pos, work: &mut Geome
         };
         return Ok((zone_per_radian(frame, pole.to_radians()) * std::f64::consts::PI, d));
     }
+    swept_zone(frame, p, q, d, work)
+}
+
+
+fn swept_zone(frame: &CoordinateFrame, p: Pos, q: Pos, d: f64, work: &mut GeometryWork) -> Result<(f64, f64), GeometryRefusal> {
     // On the auxiliary sphere the arc's plane, normal n, gives
     // tan β = −(n_x cos λ + n_y sin λ) / n_z along it; tan φ = tan β / (1 − f).
     let (a, b) = (arcs::direction(p), arcs::direction(q));
@@ -176,7 +186,6 @@ pub(crate) fn arc_zone(frame: &CoordinateFrame, p: Pos, q: Pos, work: &mut Geome
     )?;
     Ok((zone, d))
 }
-
 
 pub(crate) fn edge_length(
     p: Pos,
@@ -216,37 +225,40 @@ pub(crate) fn ring_area(
             area / 2.0 * unit.metres_per_unit.get() * unit.metres_per_unit.get()
         },
         frame @ (CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. }) => {
-            // Each arc sweeps the authalic zone between the equator and its
-            // path. The result is the area left of the ring up to a multiple
-            // of the ellipsoid's, which callers reduce: a ring around a pole
-            // adds half the ellipsoid, and a pole vertex turns the ring between
-            // the meridians it arrives and leaves on.
-            let mut zone = 0.0;
-            let mut turned = 0.0;
-            for edge in ring.windows(2) {
-                let (swept, turn_degrees) = arc_zone(frame, edge[0], edge[1], work)?;
-                zone += swept;
-                turned += turn_degrees;
-            }
-            if ring.len() >= 4 && ring.first() == ring.last() {
-                let open = &ring[..ring.len() - 1];
-                let n = open.len();
-                for (i, vertex) in open.iter().enumerate() {
-                    let (before, after) = (open[(i + n - 1) % n], open[(i + 1) % n]);
-                    if vertex[1].abs() == 90.0 && before[1].abs() != 90.0 && after[1].abs() != 90.0
-                    {
-                        let d = turn(before, after);
-                        zone += zone_per_radian(frame, vertex[1].to_radians()) * d.to_radians();
-                        turned += d;
-                    }
-                }
-                if (turned / 360.0).round() != 0.0 {
-                    zone -= surface_area(frame) / 2.0;
-                }
-            }
-            -zone
+            geographic_area(frame, ring, work)?
         },
     })
+}
+
+fn geographic_area(frame: &CoordinateFrame, ring: &[Pos], work: &mut GeometryWork) -> Result<f64, GeometryRefusal> {
+    // Each arc sweeps the authalic zone between the equator and its
+    // path. The result is the area left of the ring up to a multiple
+    // of the ellipsoid's, which callers reduce: a ring around a pole
+    // adds half the ellipsoid, and a pole vertex turns the ring between
+    // the meridians it arrives and leaves on.
+    let mut zone = 0.0;
+    let mut turned = 0.0;
+    for edge in ring.windows(2) {
+        let (swept, turn_degrees) = arc_zone(frame, edge[0], edge[1], work)?;
+        zone += swept;
+        turned += turn_degrees;
+    }
+    if step::closed_ring(ring.len(), ring.first() == ring.last()) {
+        let open = &ring[..ring.len() - 1];
+        let n = open.len();
+        for (i, vertex) in open.iter().enumerate() {
+            let (before, after) = (open[step::previous(i, n)], open[step::following(i, n)]);
+            if step::isolated_pole(vertex[1].abs() == 90.0, before[1].abs() == 90.0, after[1].abs() == 90.0) {
+                let d = turn(before, after);
+                zone += zone_per_radian(frame, vertex[1].to_radians()) * d.to_radians();
+                turned += d;
+            }
+        }
+        if (turned / 360.0).round() != 0.0 {
+            zone -= surface_area(frame) / 2.0;
+        }
+    }
+    Ok(-zone)
 }
 
 pub fn measure(
@@ -263,115 +275,138 @@ pub fn measure(
     work.scoped(|work| {
         let mut west = false;
         let mut east = false;
-        if geometry.space.frame.is_geographic() && measurement == Measurement::Perimeter {
+        if step::inspect_seam(geometry.space.frame.is_geographic(), measurement == Measurement::Perimeter) {
             work.charge(geometry.position_count())?;
             geometry.for_each(|point| {
-                west |= point[0] == -180.0;
-                east |= point[0] == 180.0;
+                (west, east) = step::seam_state(west, east, point[0] == -180.0, point[0] == 180.0);
             });
         }
-        if matches!(geometry.coords, Coords::Collection(_))
-            || measurement == Measurement::Length
-            || west && east
-        {
-            use crate::topology::{
-                visit_boundary,
-                BoundaryDomain,
-            };
-            let mut sum = 0.0;
-            let domain = if measurement == Measurement::Length {
-                BoundaryDomain::Lines
-            } else {
-                BoundaryDomain::Areas
-            };
-            let mut exact_area = num_rational::BigRational::from_integer(0.into());
-            visit_boundary(geometry, &[geometry], domain, work, &mut |piece, work| {
-                if measurement == Measurement::Area {
-                    match &geometry.space.frame {
-                        CoordinateFrame::Cartesian { .. } => crate::topology::add_area(
-                            &mut exact_area,
-                            &piece.twice_area,
-                            piece.interior_left,
-                            work,
-                        )?,
-                        CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. } => {
-                            // An edge along meridians turns at a pole alone, and the poles are added below.
-                            if !piece.along_meridians {
-                                let value = ring_area(&[piece.start, piece.end], geometry, work)?;
-                                sum += if piece.interior_left { value } else { -value };
-                            }
-                        },
-                    }
-                } else {
-                    sum += edge_length(piece.start, piece.end, geometry, work)?;
-                }
-                Ok(false)
-            })?;
-            if measurement == Measurement::Area {
-                match &geometry.space.frame {
-                    CoordinateFrame::Cartesian { unit, .. } => {
-                        sum = crate::topology::area(&exact_area, work)?
-                            * unit.metres_per_unit.get()
-                            * unit.metres_per_unit.get();
-                    },
-                    frame @ (CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. }) => {
-                        let poles = crate::topology::degrees_at_the_poles(geometry, work)?;
-                        sum += zone_per_radian(frame, std::f64::consts::FRAC_PI_2) * poles.to_radians();
-                        // Rounding alone takes it past either end.
-                        sum = sum.clamp(0.0, surface_area(frame));
-                    },
-                }
-            }
-            return finite(sum);
+        if step::use_boundary(
+            matches!(geometry.coords, Coords::Collection(_)), measurement == Measurement::Length, west, east,
+        ) {
+            boundary_measure(geometry, measurement, work)
+        } else {
+            direct_measure(geometry, measurement, work)
         }
-        work.allocate(
-            geometry
-                .position_count()
-                .saturating_add(geometry.component_count())
-                .saturating_mul(16),
-        )?;
-        let mut sum = 0.0;
-        match (measurement, &geometry.space.frame) {
-            (Measurement::Area, CoordinateFrame::Cartesian { unit, .. }) => {
-                let exact = crate::topology::polygon_area(geometry, work)?;
-                sum = crate::topology::area(&exact, work)?
-                    * unit.metres_per_unit.get()
-                    * unit.metres_per_unit.get();
-            },
-            (Measurement::Area, _) => {
-                // Outer rings run counterclockwise and holes clockwise, so the
-                // signed areas add up to the region's, modulo the ellipsoid.
-                let geographic = geometry.space.frame.is_geographic();
-                for polygon in geometry.polygons() {
-                    let mut area = 0.0;
-                    for ring in polygon {
-                        area += ring_area(&crate::arcs::without_seam_cuts(geographic, ring), geometry, work)?;
-                    }
-                    sum += area.rem_euclid(surface_area(&geometry.space.frame));
-                }
-            },
-            (Measurement::Length | Measurement::Perimeter, _) => {
-                // A ring's cut along the antimeridian is interior, no perimeter.
-                let geographic = geometry.space.frame.is_geographic();
-                let lines: Vec<std::borrow::Cow<'_, [Pos]>> = if measurement == Measurement::Length {
-                    geometry.lines().into_iter().map(|line| std::borrow::Cow::Borrowed(&line[..])).collect()
-                } else {
-                    geometry
-                        .polygons()
-                        .into_iter()
-                        .flatten()
-                        .map(|ring| crate::arcs::without_seam_cuts(geographic, ring))
-                        .collect()
-                };
-                for line in lines {
-                    for edge in line.windows(2) {
-                        sum += edge_length(edge[0], edge[1], geometry, work)?;
-                    }
-                }
-            },
-        }
-        finite(sum)
     })
+}
+
+fn boundary_measure(geometry: &Geometry, measurement: Measurement, work: &mut GeometryWork) -> Result<f64, GeometryRefusal> {
+    use crate::topology::{
+        visit_boundary,
+        BoundaryDomain,
+    };
+    let mut sum = 0.0;
+    let domain = if measurement == Measurement::Length {
+        BoundaryDomain::Lines
+    } else {
+        BoundaryDomain::Areas
+    };
+    let mut exact_area = num_rational::BigRational::from_integer(0.into());
+    visit_boundary(geometry, &[geometry], domain, work, &mut |piece, work| {
+        if measurement == Measurement::Area {
+            add_boundary_piece(geometry, work, piece, &mut exact_area, &mut sum)?;
+        } else {
+            sum += edge_length(piece.start, piece.end, geometry, work)?;
+        }
+        Ok(false)
+    })?;
+    if measurement == Measurement::Area {
+        sum = boundary_area(geometry, work, &exact_area, sum)?;
+    }
+    finite(sum)
+}
+
+fn add_boundary_piece(
+    geometry: &Geometry, work: &mut GeometryWork, piece: crate::topology::BoundaryPiece,
+    exact_area: &mut num_rational::BigRational, sum: &mut f64,
+) -> Result<(), GeometryRefusal> {
+    match &geometry.space.frame {
+        CoordinateFrame::Cartesian { .. } => crate::topology::add_area(
+            exact_area,
+            &piece.twice_area,
+            piece.interior_left,
+            work,
+        )?,
+        CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. } => {
+            // An edge along meridians turns at a pole alone, and the poles are added below.
+            if !piece.along_meridians {
+                let value = ring_area(&[piece.start, piece.end], geometry, work)?;
+                *sum += if piece.interior_left { value } else { -value };
+            }
+        },
+    }
+    Ok(())
+}
+
+fn boundary_area(
+    geometry: &Geometry, work: &mut GeometryWork, exact_area: &num_rational::BigRational, mut sum: f64,
+) -> Result<f64, GeometryRefusal> {
+    match &geometry.space.frame {
+        CoordinateFrame::Cartesian { unit, .. } => {
+            sum = crate::topology::area(exact_area, work)?
+                * unit.metres_per_unit.get()
+                * unit.metres_per_unit.get();
+        },
+        frame @ (CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. }) => {
+            let poles = crate::topology::degrees_at_the_poles(geometry, work)?;
+            sum += zone_per_radian(frame, std::f64::consts::FRAC_PI_2) * poles.to_radians();
+            // Rounding alone takes it past either end.
+            sum = sum.clamp(0.0, surface_area(frame));
+        },
+    }
+    Ok(sum)
+}
+
+fn direct_measure(geometry: &Geometry, measurement: Measurement, work: &mut GeometryWork) -> Result<f64, GeometryRefusal> {
+    work.allocate(step::scratch_bytes(geometry.position_count(), geometry.component_count()))?;
+    let mut sum = 0.0;
+    match (measurement, &geometry.space.frame) {
+        (Measurement::Area, CoordinateFrame::Cartesian { unit, .. }) => {
+            let exact = crate::topology::polygon_area(geometry, work)?;
+            sum = crate::topology::area(&exact, work)?
+                * unit.metres_per_unit.get()
+                * unit.metres_per_unit.get();
+        },
+        (Measurement::Area, _) => {
+            // Outer rings run counterclockwise and holes clockwise, so the
+            // signed areas add up to the region's, modulo the ellipsoid.
+            let geographic = geometry.space.frame.is_geographic();
+            for polygon in geometry.polygons() {
+                let mut area = 0.0;
+                for ring in polygon {
+                    area += ring_area(&crate::arcs::without_seam_cuts(geographic, ring), geometry, work)?;
+                }
+                sum += area.rem_euclid(surface_area(&geometry.space.frame));
+            }
+        },
+        (Measurement::Length | Measurement::Perimeter, _) => {
+            sum = line_measure(geometry, measurement, work)?;
+        },
+    }
+    finite(sum)
+}
+
+fn line_measure(geometry: &Geometry, measurement: Measurement, work: &mut GeometryWork) -> Result<f64, GeometryRefusal> {
+    let mut sum = 0.0;
+    // A ring's cut along the antimeridian is interior, no perimeter.
+    let geographic = geometry.space.frame.is_geographic();
+    let lines: Vec<std::borrow::Cow<'_, [Pos]>> = if measurement == Measurement::Length {
+        geometry.lines().into_iter().map(|line| std::borrow::Cow::Borrowed(&line[..])).collect()
+    } else {
+        geometry
+            .polygons()
+            .into_iter()
+            .flatten()
+            .map(|ring| crate::arcs::without_seam_cuts(geographic, ring))
+            .collect()
+    };
+    for line in lines {
+        for edge in line.windows(2) {
+            sum += edge_length(edge[0], edge[1], geometry, work)?;
+        }
+    }
+    Ok(sum)
 }
 
 fn finite(value: f64) -> Result<f64, GeometryRefusal> {

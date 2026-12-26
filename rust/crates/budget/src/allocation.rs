@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod allocation_step;
+
 use std::sync::{Arc, Mutex};
 
 use rtdb_value::error::{Anomaly, Result};
@@ -5,6 +8,7 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::arena::FundedArena;
 use crate::credit::{BudgetAlloc, Credit, allocation_size_overflow};
 use crate::memory::{MemoryBudget, MemoryReservation};
+use allocation_step as step;
 
 /// Call-owned budget scope backed by a chunk-refilled [`Credit`].
 /// Keep the scope alive until returned values have been dropped or transferred to another charged owner.
@@ -52,10 +56,7 @@ impl AllocationScope {
 
     /// Transfers the charge for retained allocations to their next owner.
     pub fn into_reservation(self) -> Result<Option<Arc<MemoryReservation>>> {
-        let direct = {
-            let mut guard = self.direct.lock().map_err(|_| scope_poisoned())?;
-            std::mem::take(&mut *guard)
-        };
+        let direct = self.take_direct()?;
         let credit = self.credit.clone();
         drop(self);
         Ok(Some(credit.into_or_split_reservation(direct)?))
@@ -68,18 +69,24 @@ impl AllocationScope {
 
     /// Releases every direct charge and unused chunk slack on this scope, leaving live `BudgetAlloc` allocations charged.
     pub fn reset(&self) -> Result<()> {
-        let mut direct = self.direct.lock().map_err(|_| scope_poisoned())?;
-        let released = std::mem::take(&mut *direct);
-        drop(direct);
+        let released = self.take_direct()?;
         self.credit.release(released);
         self.credit.flush_unused();
         Ok(())
     }
 
+    /// Takes what the scope owes, which is then nothing. The lock ends here, before the credit takes its own.
+    fn take_direct(&self) -> Result<usize> {
+        let mut direct = self.direct.lock().map_err(|_| scope_poisoned())?;
+        let (taken, left) = step::handed_over(*direct);
+        *direct = left;
+        Ok(taken)
+    }
+
     /// Charges `bytes` directly to this scope's [`Credit`] before allocation; charges last until `reset` or drop.
     pub fn reserve(&self, bytes: usize) -> Result<()> {
         let mut direct = self.direct.lock().map_err(|_| scope_poisoned())?;
-        let next = direct.checked_add(bytes).ok_or_else(allocation_size_overflow)?;
+        let next = step::owed_with(*direct, bytes).ok_or_else(allocation_size_overflow)?;
         self.credit.charge(bytes)?;
         *direct = next;
         Ok(())
@@ -89,7 +96,7 @@ impl AllocationScope {
 impl Drop for AllocationScope {
     fn drop(&mut self) {
         let direct = *self.direct.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if direct != 0 {
+        if step::owes_release(direct) {
             self.credit.release(direct);
         }
     }

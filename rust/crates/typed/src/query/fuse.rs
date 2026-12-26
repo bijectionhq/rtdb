@@ -4,6 +4,11 @@
 //! stored vector, cannot enter the fusion through another component. Each component still ranks its own top 128
 //! before that bound applies, and reports `truncated` when its ranking continued past that depth.
 
+#[path = "fuse_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fuse_step;
+use fuse_step as step;
+
 use std::collections::BTreeMap;
 
 use rtdb_value::{coord::TimedCut, error::{Anomaly, ConflictKind, Kind, Result}};
@@ -21,7 +26,7 @@ const RANK_OFFSET: f64 = 60.0;
 
 /// Every component occupies a report slot, including text legs with no vector service.
 pub fn checked_fused_report_bytes(served: &[Option<super::VectorServed>], truncated: &[bool]) -> Option<u64> {
-    let bytes = std::mem::size_of_val(served).checked_add(std::mem::size_of_val(truncated))?;
+    let bytes = step::report_bytes(std::mem::size_of_val(served), std::mem::size_of_val(truncated))?;
     u64::try_from(bytes).ok()
 }
 
@@ -85,10 +90,9 @@ pub(crate) fn meets_ceiling(
 pub(crate) fn valid_weights(weights: impl Iterator<Item = F64>) -> bool {
     let mut positive = false;
     for weight in weights {
-        if !weight.0.is_finite() || weight.0 < 0.0 {
-            return false;
-        }
-        positive |= weight.0 > 0.0;
+        let Some(next) = step::weight_state(positive, weight.0.is_finite(), weight.0 < 0.0, weight.0 > 0.0)
+            else { return false };
+        positive = next;
     }
     positive
 }
@@ -101,10 +105,10 @@ pub type ComponentRanks = Vec<Option<u32>>;
 /// A row absent from every contributing window has no score.
 pub fn fusion_score(slots: impl IntoIterator<Item = (F64, Option<u32>)>) -> Option<F64> {
     let mut terms: Vec<_> = slots.into_iter().filter_map(|(weight, rank)| {
-        if weight.0 == 0.0 { return None; }
+        if !step::contributes(weight.0 == 0.0, rank.is_some()) { return None; }
         rank.map(|rank| weight.0 / (RANK_OFFSET + f64::from(rank)))
     }).collect();
-    if terms.is_empty() { return None; }
+    if !step::has_score(terms.len()) { return None; }
     terms.sort_unstable_by(f64::total_cmp);
     Some(F64(terms.into_iter().sum()))
 }
@@ -135,12 +139,26 @@ impl Query {
 
     pub fn check_fuse(&self) -> std::result::Result<(), String> {
         let Shape::Fuse { components, limit, after, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
-        if !(2..=MAX_FUSE_COMPONENTS).contains(&components.len()) {
+        if !step::component_count(components.len(), MAX_FUSE_COMPONENTS) {
             return Err("Fusion requires 2 to 32 components".into());
         }
-        if *limit > MAX_FUSE_WINDOW {
+        if !step::page_fits(*limit, MAX_FUSE_WINDOW) {
             return Err("A fused page holds at most 128 hits".into());
         }
+        Self::check_components(components)?;
+        let representative = components.first().map(|component| &component.predicate);
+        if !step::outer_selection(!self.staged.is_empty(), self.section_after.is_some(), Some(&self.predicate) == representative) {
+            return Err("Fusion selects and stages rows through its components".into());
+        }
+        let member = after.as_ref().map(|cursor| components.iter()
+            .any(|component| Some(&component.predicate.table) == cursor.position.table.as_ref()));
+        if !step::cursor_allowed(member) {
+            return Err("A fused continuation names a component table".into());
+        }
+        Ok(())
+    }
+
+    fn check_components(components: &[FuseComponent]) -> std::result::Result<(), String> {
         for component in components {
             if component.project.admits_expired() {
                 return Err("A fused page cannot read expired rows".into());
@@ -152,23 +170,13 @@ impl Query {
         if !valid_weights(components.iter().map(|component| component.weight)) {
             return Err("Fusion weights must be finite and nonnegative, with at least one positive weight".into());
         }
-        if !self.staged.is_empty() || self.section_after.is_some()
-            || Some(&self.predicate) != components.first().map(|component| &component.predicate)
-        {
-            return Err("Fusion selects and stages rows through its components".into());
-        }
-        if after.as_ref().is_some_and(|cursor| !components.iter()
-            .any(|component| Some(&component.predicate.table) == cursor.position.table.as_ref()))
-        {
-            return Err("A fused continuation names a component table".into());
-        }
         Ok(())
     }
 
     pub(crate) fn shares_fuse_selection(&self) -> bool {
         let Shape::Fuse { components, .. } = &self.shape else { return false };
         components.first().is_some_and(|first| components.iter().all(|component|
-            component.predicate == self.predicate && component.staged == first.staged))
+            step::same_selection(component.predicate == self.predicate, component.staged == first.staged)))
     }
 
     /// The ceilings that bound the hits of each table: the stored vector column of each ceilinged vector

@@ -17,6 +17,9 @@ use crate::typed::{cells, derive::{RoutedDerivation, TypedDerivation}, placer::r
 
 use super::Observation;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod replay_step;
+
 pub(super) async fn compare(
     observation: Observation, head: &HeadState, time: Timestamp, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, admission: &mut Admission,
 ) -> Result<bool> {
@@ -59,7 +62,7 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
     type Budget = Budget<'a>;
     type Sections = IndexSections;
 
-    fn generation(&self, table: &TableRef) -> u64 { self.head.meta.table(table).map_or(0, |def| def.generation) }
+    fn generation(&self, table: &TableRef) -> u64 { replay_step::generation_of(self.head.meta.table(table).map(|def| def.generation)) }
     fn visibility_column(&self, _: &TableRef) -> Option<&str> { self.visibility }
 
     fn text_statistics(

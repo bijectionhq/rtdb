@@ -11,6 +11,11 @@ use uuid::Uuid;
 use super::{Db, HeadAccess, Pool, keeper_refusal};
 use crate::lifecycle::acts::DropEvidence;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ended_step;
+
+use ended_step::{EndFacts, Look};
+
 /// Heads whose End contradicts what a record says of the end.
 pub const END_DISAGREES_TOTAL: &str = "rtdb_database_end_disagrees_total";
 
@@ -61,13 +66,31 @@ impl StatedEnd {
 
     /// Whether `kept` tells the same of this end. A fact that an older build did not record is no contradiction.
     fn same_facts(&self, kept: &EndedDatabase) -> bool {
-        fn same<T: PartialEq>(kept: Option<T>, read: Option<T>) -> bool { kept.is_none() || kept == read }
-        let ordered = self.ordered.map(|ordered| match ordered { DropOrdered::By(_) => true, DropOrdered::ByNobody => false });
-        kept.access.as_ref().is_none_or(|access| access.pool == self.pool) && kept.at.as_ref().is_none_or(|at| {
-            at.head_version == self.head_version && at.position == self.position
-                && same(at.unreadable_by_micros, self.unreadable_by_micros)
-                && same(at.dropped_at_micros, self.dropped_at_micros) && same(at.ordered, ordered)
-        })
+        let pool = kept.access.as_ref().map(|access| access.pool == self.pool);
+        ended_step::facts_agree(pool, kept.at.as_ref().map(|at| ended_step::end_agrees(recorded_facts(at), self.facts())))
+    }
+
+    fn facts(&self) -> EndFacts {
+        EndFacts {
+            head_version: self.head_version, position: self.position,
+            unreadable_by: self.unreadable_by_micros, dropped_at: self.dropped_at_micros,
+            ordered: self.ordered.map(|ordered| match ordered { DropOrdered::By(_) => true, DropOrdered::ByNobody => false }),
+        }
+    }
+}
+
+fn recorded_facts(at: &EndedAt) -> EndFacts {
+    EndFacts {
+        head_version: at.head_version, position: at.position,
+        unreadable_by: at.unreadable_by_micros, dropped_at: at.dropped_at_micros, ordered: at.ordered,
+    }
+}
+
+/// The successor of a lost database.
+fn heir_of(end: &DatabaseEnd) -> Option<u128> {
+    match end {
+        DatabaseEnd::Lost(loss) => Some(loss.successor.0.as_u128()),
+        DatabaseEnd::Dropped | DatabaseEnd::Ended => None,
     }
 }
 
@@ -78,9 +101,9 @@ fn continued_end(head: &Head, loss: Option<&LossRecord>) -> Option<DatabaseEnd> 
     match (rtdb_head_look::end_of(head), cause) {
         (EndRead::Ended, _) => Some(DatabaseEnd::Ended),
         (EndRead::Lost, EndCause::Lost { successor: Some((_, successor)) }) => {
-            let successor = Db(Uuid::from_u128(successor.0));
-            let shared = loss.filter(|loss| loss.successor == successor).and_then(|loss| loss.surviving);
-            Some(DatabaseEnd::Lost(LossRecord::decided(successor, shared)))
+            let shared = loss.filter(|loss| ended_step::names_heir(Some(successor.0), loss.successor.0.as_u128()))
+                .and_then(|loss| loss.surviving);
+            Some(DatabaseEnd::Lost(LossRecord::decided(Db(Uuid::from_u128(successor.0)), shared)))
         }
         (EndRead::Silent | EndRead::Dropped | EndRead::Lost | EndRead::Unexplained, _) => None,
     }
@@ -100,7 +123,7 @@ fn kept_end(kept: Option<&EndedDatabase>, loss: Option<&LossRecord>, read: Optio
         (Some(kept), _) =>
             KeptEnd::Recorded { kind: kind_of(&kept.end), same_facts: read.is_some_and(|read| read.same_facts(kept)) },
         (None, Some(loss)) if loss.stage == LossStage::Decided => {
-            let named = |read: &StatedEnd| matches!(&read.end, DatabaseEnd::Lost(ended) if ended.successor == loss.successor);
+            let named = |read: &StatedEnd| ended_step::names_heir(heir_of(&read.end), loss.successor.0.as_u128());
             KeptEnd::Recorded { kind: EndRead::Lost, same_facts: read.is_some_and(named) }
         }
         (None, _) => KeptEnd::Unrecorded,
@@ -137,6 +160,65 @@ impl ReadThrough {
     }
 }
 
+/// How many more pools are looked at once the first one does not hold the head.
+const MORE_LOOKS: u32 = 1;
+
+/// What decides whether a caller hears the end of a database, and through which pool its head is read.
+struct AskedEnd {
+    same_birth: bool,
+    audience: AudienceRead,
+    through: ReadThrough,
+    kept: Option<EndedDatabase>,
+}
+
+/// What a look at the head says of the end.
+struct LookedEnd {
+    look: HeadLook,
+    pool: Pool,
+    stated: Option<StatedEnd>,
+    /// Why the head, or the order that its End selected, was not read.
+    unread: Option<Anomaly>,
+}
+
+impl LookedEnd {
+    fn silent(look: HeadLook, pool: &Pool, unread: Option<Anomaly>) -> Self {
+        Self { look, pool: pool.clone(), stated: None, unread }
+    }
+
+    /// What `head` says, read through the pool `through`.
+    async fn of(head: Result<OwnHead>, through: &Pool, loss: Option<&LossRecord>) -> Self {
+        let settled = match head {
+            Ok(OwnHead::Settled(settled)) => settled,
+            Ok(OwnHead::Absent) => return Self::silent(HeadLook::Absent, through, None),
+            Ok(OwnHead::Unborn) => return Self::silent(HeadLook::Unborn, through, None),
+            Err(error) => return Self::silent(HeadLook::Unread, through, Some(error)),
+        };
+        let SettledHead { pool, head, .. } = &*settled;
+        let read = rtdb_head_look::end_of(&head.value);
+        let stated = match read {
+            EndRead::Dropped => match selected_drop(&settled).await {
+                Ok(drop) => Some(StatedEnd::of(pool, DatabaseEnd::Dropped, head, drop.as_ref())),
+                Err(error) => return Self::silent(HeadLook::Unread, pool, Some(error)),
+            },
+            _ => continued_end(&head.value, loss).map(|end| StatedEnd::of(pool, end, head, None)),
+        };
+        Self { look: HeadLook::Read(read), pool: pool.clone(), stated, unread: None }
+    }
+
+    /// The answer that carries `statement`. `recorded_at_millis` is when the kept record of the end was written.
+    fn answer(self, statement: EndStatement, recorded: KeptEnd, recorded_at_millis: Option<i64>) -> EndAnswer {
+        let look = self.look;
+        match (statement, self.stated) {
+            (EndStatement::Unknown, _) => EndAnswer::Unknown,
+            (EndStatement::NotEnded, _) => EndAnswer::NotEnded { pool: self.pool },
+            (EndStatement::Unexplained, _) => EndAnswer::Unexplained,
+            (EndStatement::Disagreement, _) => EndAnswer::Disagreement(format!("The head reads {look:?} and the record says {recorded:?}")),
+            (EndStatement::Sign(_), Some(stated)) => EndAnswer::Ended(Box::new(StatedEnd { recorded_at_millis, ..stated })),
+            (EndStatement::AskAgain | EndStatement::Sign(_), _) => EndAnswer::AskAgain(self.unread),
+        }
+    }
+}
+
 impl HeadAccess {
     /// `None` where no record names a pool of the storage domain of `db`.
     pub(super) async fn read_through(&self, records: &ControlRecords, db: Db, birth: &NamedRecord) -> Result<Option<ReadThrough>> {
@@ -155,8 +237,8 @@ impl HeadAccess {
     /// The head of `db`. Its key names the storage domain and no pool, so a read through any pool of the domain finds it, and
     /// it is checked under the pool that it names.
     pub(super) async fn own_head(&self, db: Db, through: &Pool) -> Result<OwnHead> {
-        let mut pool = through.clone();
-        for _ in 0..2 {
+        let (mut pool, mut left) = (through.clone(), MORE_LOOKS);
+        loop {
             let log = self.logs.of(&pool).await?.database(db.0);
             let head = match log.head().await {
                 Ok(head) => head,
@@ -164,14 +246,39 @@ impl HeadAccess {
                 Err(Refusal::RetiredUnborn { .. }) => return Ok(OwnHead::Unborn),
                 Err(error) => return Err(keeper_refusal(error)),
             };
-            if head.pool == log.db.pool {
-                log.check_head(&head.value).map_err(keeper_refusal)?;
-                return Ok(OwnHead::Settled(Box::new(SettledHead { pool, log, head })));
+            match ended_step::after_look(head.pool == log.db.pool, left) {
+                Look::Settled => {
+                    log.check_head(&head.value).map_err(keeper_refusal)?;
+                    return Ok(OwnHead::Settled(Box::new(SettledHead { pool, log, head })));
+                }
+                Look::Again(rest) => (pool, left) = (Pool::new(head.pool.name.as_str()), rest),
+                Look::Moved => return Err(keeper_refusal(Refusal::Busy)),
             }
-            pool = Pool::new(head.pool.name.as_str());
         }
-        // The database moved between the two reads.
-        Err(keeper_refusal(Refusal::Busy))
+    }
+
+    /// What the records say of `db` and of the caller. `None` where none tells of it, or none names a pool to read its head
+    /// through.
+    async fn asked_end(
+        &self, records: &ControlRecords, db: Db, member: Option<TenantMember<'_>>, birth_key: &[u8],
+    ) -> Result<Option<AskedEnd>> {
+        let named = records.binding(&self.cell, db).await?;
+        let kept = records.ended(&self.cell, db).await?;
+        let kept_pool = kept.as_ref().and_then(|kept| kept.access.as_ref()).map(|access| ReadThrough::Route(access.pool.clone()));
+        let (same_birth, audience, through) = match (&named, &kept) {
+            (Some(named), _) => {
+                let admitted = ended_step::is_admitted(named.access.is_hidden(), named.access.admits(member));
+                (rtdb_log::feed_key::at_birth(&named.birth.feed_key, db.0) == birth_key,
+                    if admitted { AudienceRead::Admits } else { AudienceRead::Refuses },
+                    self.read_through(records, db, &named.birth).await?.or(kept_pool))
+            }
+            (None, Some(kept)) => {
+                let realm = rtdb_domain::names::CellName::try_from(self.cell.to_string())?;
+                (kept.was_born_with(db, birth_key), kept.audience(db, &realm, member), kept_pool)
+            }
+            (None, None) => return Ok(None),
+        };
+        Ok(through.map(|through| AskedEnd { same_birth, audience, through, kept }))
     }
 
     /// How `database` ended, for a pool that signs it. `birth_key` is the key that the caller says it was born with. It keeps
@@ -184,75 +291,25 @@ impl HeadAccess {
     ) -> Result<EndAnswer> {
         let db = Db(database);
         let records = self.registers.control_records();
-        let named = records.binding(&self.cell, db).await?;
-        let kept = records.ended(&self.cell, db).await?;
-        let (same_birth, audience, through) = match (&named, &kept) {
-            (Some(named), kept) => {
-                let admitted = !named.access.is_hidden() && named.access.admits(member);
-                let through = match self.read_through(&records, db, &named.birth).await? {
-                    None => kept.as_ref().and_then(|kept| kept.access.as_ref()).map(|access| ReadThrough::Route(access.pool.clone())),
-                    through => through,
-                };
-                (rtdb_log::feed_key::at_birth(&named.birth.feed_key, database) == birth_key,
-                    if admitted { AudienceRead::Admits } else { AudienceRead::Refuses }, through)
-            }
-            (None, Some(kept)) => {
-                let realm = rtdb_domain::names::CellName::try_from(self.cell.to_string())?;
-                (kept.was_born_with(db, birth_key), kept.audience(db, &realm, member),
-                    kept.access.as_ref().map(|access| ReadThrough::Route(access.pool.clone())))
-            }
-            (None, None) => return Ok(EndAnswer::Unknown),
+        let Some(AskedEnd { same_birth, audience, through, kept }) = self.asked_end(&records, db, member, birth_key).await? else {
+            return Ok(EndAnswer::Unknown);
         };
-        let Some(through) = through else { return Ok(EndAnswer::Unknown) };
+        let unrouted = matches!(through, ReadThrough::Domain(_));
         let covered = covers(through.pool(), birth_key)?;
         // The head of a database without a route is read before its pool is known. No other caller costs a read.
-        if !hears_end(same_birth, audience, covered || matches!(through, ReadThrough::Domain(_))) { return Ok(EndAnswer::Unknown); }
+        if !hears_end(same_birth, audience, ended_step::may_look(covered, unrouted)) { return Ok(EndAnswer::Unknown); }
 
-        let mut unread = None;
-        let settled = match self.own_head(db, through.pool()).await {
-            Ok(settled) => Some(settled),
-            Err(error) => { unread = Some(error); None }
+        let head = self.own_head(db, through.pool()).await;
+        let holder = match &head {
+            Ok(OwnHead::Settled(settled)) if unrouted => Some(covers(&settled.pool, birth_key)?),
+            _ => None,
         };
-        let covered = match (&through, &settled) {
-            (ReadThrough::Domain(_), Some(OwnHead::Settled(settled))) => covers(&settled.pool, birth_key)?,
-            _ => covered,
-        };
-        let heard = hears_end(same_birth, audience, covered);
+        let heard = hears_end(same_birth, audience, ended_step::covers_holder(covered, holder));
         let loss = records.loss_record(&self.cell, db).await?;
-        let mut stated = None;
-        let (look, pool) = match &settled {
-            None => (HeadLook::Unread, through.pool()),
-            Some(OwnHead::Absent) => (HeadLook::Absent, through.pool()),
-            Some(OwnHead::Unborn) => (HeadLook::Unborn, through.pool()),
-            Some(OwnHead::Settled(settled)) => {
-                let SettledHead { pool, head, .. } = &**settled;
-                let look = match rtdb_head_look::end_of(&head.value) {
-                    EndRead::Dropped => match selected_drop(settled).await {
-                        Ok(drop) => {
-                            stated = Some(StatedEnd::of(pool, DatabaseEnd::Dropped, head, drop.as_ref()));
-                            HeadLook::Read(EndRead::Dropped)
-                        }
-                        Err(error) => { unread = Some(error); HeadLook::Unread }
-                    },
-                    end => {
-                        stated = continued_end(&head.value, loss.as_ref()).map(|end| StatedEnd::of(pool, end, head, None));
-                        HeadLook::Read(end)
-                    }
-                };
-                (look, pool)
-            }
-        };
-        let recorded = kept_end(kept.as_ref(), loss.as_ref(), stated.as_ref());
-        Ok(match (state_end(heard, look, recorded), stated) {
-            (EndStatement::Unknown, _) => EndAnswer::Unknown,
-            (EndStatement::NotEnded, _) => EndAnswer::NotEnded { pool: pool.clone() },
-            (EndStatement::Unexplained, _) => EndAnswer::Unexplained,
-            (EndStatement::Disagreement, _) => EndAnswer::Disagreement(format!("The head reads {look:?} and the record says {recorded:?}")),
-            (EndStatement::Sign(_), Some(stated)) => EndAnswer::Ended(Box::new(StatedEnd {
-                recorded_at_millis: kept.and_then(|kept| kept.at).map(|at| at.recorded_at_millis), ..stated
-            })),
-            (EndStatement::AskAgain | EndStatement::Sign(_), _) => EndAnswer::AskAgain(unread),
-        })
+        let looked = LookedEnd::of(head, through.pool(), loss.as_ref()).await;
+        let recorded = kept_end(kept.as_ref(), loss.as_ref(), looked.stated.as_ref());
+        let statement = state_end(heard, looked.look, recorded);
+        Ok(looked.answer(statement, recorded, kept.and_then(|kept| kept.at).map(|at| at.recorded_at_millis)))
     }
 }
 
@@ -272,12 +329,10 @@ async fn selected_drop(settled: &SettledHead) -> Result<Option<SelectedDrop>> {
         DropEvidence::Named { record, .. } | DropEvidence::Unbound { record } => record,
         DropEvidence::ForkDiscard { .. } => return Ok(None),
     };
-    let ordered = match (&record.holds, rtdb_log::end_order::shown_order(&head.annex, &envelope).map_err(keeper_refusal)?) {
-        (DropHolds::Ordered(_), Some(order)) => DropOrdered::By(order),
-        (DropHolds::Unbound, None) => DropOrdered::ByNobody,
-        (DropHolds::Ordered(_), None) | (DropHolds::Unbound, Some(_)) => return Err(keeper_refusal(Refusal::Corrupted)),
-    };
-    Ok(Some(SelectedDrop { record, ordered }))
+    let shown = rtdb_log::end_order::shown_order(&head.annex, &envelope).map_err(keeper_refusal)?;
+    let ordered = match record.holds { DropHolds::Ordered(_) => true, DropHolds::Unbound => false };
+    if !ended_step::order_stands(ordered, shown.is_some()) { return Err(keeper_refusal(Refusal::Corrupted)); }
+    Ok(Some(SelectedDrop { record, ordered: shown.map_or(DropOrdered::ByNobody, DropOrdered::By) }))
 }
 
 #[cfg(test)]

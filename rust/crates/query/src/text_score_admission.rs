@@ -7,7 +7,7 @@ use rtdb_fold_persisted::{
     persisted::label_index_versions,
     read::{Partition, published_text_statistics_at_clock},
 };
-use rtdb_plan::{Expr, Relation, RelationNode, ScalarId, Scan, TemporalFilter};
+use rtdb_plan::{ColumnId, Expr, Relation, RelationNode, ScalarId, Scan, TemporalFilter};
 use rtdb_text::{
     Analyzer, query::Query,
     score::Scorer,
@@ -26,29 +26,30 @@ use rtdb_value::{
 
 use crate::{execution::Execution, scan_admission::ScanAdmission, text_scores::{TextBindings, TextStatisticsFootprint, requires_index}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod score_step;
+
 pub(crate) fn has_search_score(relation: &Relation) -> bool {
-    fn visit(relation: &Relation) -> bool {
-        let mut found = false;
-        relation.for_each_expression(|expr| {
-            if !found {
-                expr.visit(&mut |node| {
-                    if matches!(node, Expr::Call { dispatch, .. } if dispatch.scalar_id() == ScalarId::SearchScore) {
-                        found = true;
-                    }
-                });
-            }
-        });
-        if found {
-            return true;
+    let mut found = false;
+    relation.for_each_expression(|expr| {
+        if !found {
+            expr.visit(&mut |node| {
+                if matches!(node, Expr::Call { dispatch, .. } if dispatch.scalar_id() == ScalarId::SearchScore) {
+                    found = true;
+                }
+            });
         }
-        relation.for_each_child(|child| {
-            if !found && visit(child) {
-                found = true;
-            }
-        });
-        found
+    });
+    if found {
+        return true;
     }
-    visit(relation)
+    relation.for_each_child(|child| {
+        if !found && has_search_score(child) {
+            found = true;
+        }
+    });
+    found
 }
 
 #[cold]
@@ -60,81 +61,122 @@ pub(crate) fn open_boxed<'a>(
 }
 
 pub(crate) async fn open(relation: &Relation, execution: &Execution) -> Result<Option<TextBindings>> {
-    let mut pending = vec![relation];
-    let mut scores = Vec::new();
-    let mut scans = BTreeMap::new();
-    let mut aliases = BTreeMap::new();
-    while let Some(node) = pending.pop() {
+    let statement = ScoredStatement::of(relation);
+    if statement.scores.is_empty() { return Ok(None); }
+
+    let mut bindings = TextBindings {
+        scorers: BTreeMap::new(), footprint: TextStatisticsFootprint::default(), _memory: execution.context.memory.reserve(0)?,
+    };
+    for args in &statement.scores {
+        execution.context.check_cancelled()?;
+        let [Expr::Column { id, .. }, probe, ..] = *args else { return Err(requires_index()); };
+        let Some(probe) = probe_text(execution, probe)? else { continue; };
+        let analyzer = rtdb_plan::call_analyzer(ScalarId::SearchScore, args)?;
+        let origin = statement.origin(*id)?;
+        let (scan, column) = statement.scans.get(&origin).ok_or_else(requires_index)?;
+        let scorer = bindings.bound(execution, scan, column, (origin, analyzer), probe).await?;
+        if score_step::is_alias(id.0, origin.0) { bindings.share((*id, analyzer), probe, scorer)?; }
+    }
+    Ok(Some(bindings))
+}
+
+/// The scores that a statement asks for, and the columns that they can name.
+#[derive(Default)]
+struct ScoredStatement<'a> {
+    /// The arguments of each score.
+    scores: Vec<&'a [Expr]>,
+    scans: BTreeMap<ColumnId, (&'a Scan, &'a str)>,
+    /// Another name of a column, to the column.
+    aliases: BTreeMap<ColumnId, ColumnId>,
+}
+
+impl<'a> ScoredStatement<'a> {
+    fn of(relation: &'a Relation) -> Self {
+        let mut statement = Self::default();
+        let mut pending = vec![relation];
+        while let Some(node) = pending.pop() {
+            statement.add_columns(node);
+            statement.add_scores(node.expressions());
+            pending.extend(node.children().into_iter().map(Arc::as_ref));
+        }
+        statement
+    }
+
+    fn add_columns(&mut self, node: &'a Relation) {
         match node.node() {
             RelationNode::Scan(scan) => {
-                for column in &scan.columns {
-                    scans.insert(column.id, (scan, column.name.as_str()));
-                }
+                self.scans.extend(scan.columns.iter().map(|column| (column.id, (scan, column.name.as_str()))));
             }
             RelationNode::Project { expressions, .. } | RelationNode::Rename { expressions, .. }
             | RelationNode::Extend { expressions, .. } => {
                 for item in expressions {
-                    if let Expr::Column { id, .. } = &item.expr && item.field.id != *id {
-                        aliases.insert(item.field.id, *id);
+                    if let Expr::Column { id, .. } = &item.expr && score_step::is_alias(item.field.id.0, id.0) {
+                        self.aliases.insert(item.field.id, *id);
                     }
                 }
             }
             _ => {}
         }
-        let mut expressions = node.expressions();
+    }
+
+    fn add_scores(&mut self, mut expressions: Vec<&'a Expr>) {
         while let Some(expression) = expressions.pop() {
             if let Expr::Call { dispatch, args, .. } = expression
                 && dispatch.scalar_id() == ScalarId::SearchScore
             {
-                scores.push(args.as_slice());
+                self.scores.push(args.as_slice());
             }
             expressions.extend(expression.children());
         }
-        pending.extend(node.children().into_iter().map(Arc::as_ref));
     }
-    if scores.is_empty() { return Ok(None); }
 
-    let mut memory = execution.context.memory.reserve(0)?;
-    let mut scorers = BTreeMap::<_, BTreeMap<_, _>>::new();
-    let mut footprint = TextStatisticsFootprint::default();
-    for args in &scores {
-        execution.context.check_cancelled()?;
-        let [Expr::Column { id, .. }, probe, ..] = *args else { return Err(requires_index()); };
-        let probe = match probe {
-            Expr::Literal(value) => value,
-            Expr::Parameter { index, .. } => execution.parameters.as_parameters().get(*index)?.ok_or_else(requires_index)?,
-            _ => return Err(requires_index()),
-        };
-        let probe = match probe {
-            Value::Utf8(text) => text.as_str(),
-            Value::Null | Value::Undefined => continue,
-            _ => return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "SEARCH_SCORE query must be a string")),
-        };
-        let analyzer = rtdb_plan::call_analyzer(ScalarId::SearchScore, args)?;
-        let mut origin = *id;
-        let mut remaining = aliases.len();
-        while let Some(next) = aliases.get(&origin) {
-            remaining = remaining.checked_sub(1).ok_or_else(requires_index)?;
+    /// The column that `id` stands for. Aliases that come round name none.
+    fn origin(&self, id: ColumnId) -> Result<ColumnId> {
+        let mut origin = id;
+        let mut remaining = self.aliases.len();
+        while let Some(next) = self.aliases.get(&origin) {
+            remaining = score_step::aliases_left(remaining).ok_or_else(requires_index)?;
             origin = *next;
         }
-        let (scan, column) = scans.get(&origin).ok_or_else(requires_index)?;
-        let scorer = if let Some(scorer) = scorers.get(&(origin, analyzer)).and_then(|by_probe| by_probe.get(probe)) {
-            Arc::clone(scorer)
-        } else {
-            crate::owned_charge(&mut memory)?.extend(probe.len().saturating_mul(32).saturating_add(512))?;
-            let (scorer, used) = bind(execution, scan, column, analyzer, probe).await?;
-            footprint.exact_statistics |= used.exact_statistics;
-            footprint.text_statistics_partition_limit |= used.text_statistics_partition_limit;
-            let scorer = Arc::new(scorer);
-            scorers.entry((origin, analyzer)).or_default().insert(probe.into(), Arc::clone(&scorer));
-            scorer
-        };
-        if origin != *id {
-            crate::owned_charge(&mut memory)?.extend(probe.len().saturating_add(128))?;
-            scorers.entry((*id, analyzer)).or_default().insert(probe.into(), scorer);
-        }
+        Ok(origin)
     }
-    Ok(Some(TextBindings { scorers, footprint, _memory: memory }))
+}
+
+/// The text that a score asks for, or none for a null.
+fn probe_text<'a>(execution: &'a Execution, probe: &'a Expr) -> Result<Option<&'a str>> {
+    let probe = match probe {
+        Expr::Literal(value) => value,
+        Expr::Parameter { index, .. } => execution.parameters.as_parameters().get(*index)?.ok_or_else(requires_index)?,
+        _ => return Err(requires_index()),
+    };
+    match probe {
+        Value::Utf8(text) => Ok(Some(text.as_str())),
+        Value::Null | Value::Undefined => Ok(None),
+        _ => Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "SEARCH_SCORE query must be a string")),
+    }
+}
+
+impl TextBindings {
+    /// The scorer of `probe` over the column of a scan. The first call binds it, and later ones share it.
+    async fn bound(
+        &mut self, execution: &Execution, scan: &Scan, column: &str, of: (ColumnId, Analyzer), probe: &str,
+    ) -> Result<Arc<Scorer>> {
+        if let Some(scorer) = self.scorer(of.0, probe, of.1) { return Ok(Arc::clone(scorer)); }
+        crate::owned_charge(&mut self._memory)?.extend(score_step::scorer_bytes(probe.len()))?;
+        let (scorer, used) = bind(execution, scan, column, of.1, probe).await?;
+        self.footprint.exact_statistics |= used.exact_statistics;
+        self.footprint.text_statistics_partition_limit |= used.text_statistics_partition_limit;
+        let scorer = Arc::new(scorer);
+        self.scorers.entry(of).or_default().insert(probe.into(), Arc::clone(&scorer));
+        Ok(scorer)
+    }
+
+    /// Gives the scorer to another name of its column.
+    fn share(&mut self, of: (ColumnId, Analyzer), probe: &str, scorer: Arc<Scorer>) -> Result<()> {
+        crate::owned_charge(&mut self._memory)?.extend(score_step::entry_bytes(probe.len()))?;
+        self.scorers.entry(of).or_default().insert(probe.into(), scorer);
+        Ok(())
+    }
 }
 
 async fn bind(
@@ -183,14 +225,15 @@ async fn bind(
         let bounds = rtdb_query_scan::basis::bounds_at(scan, read.snapshot(), system_limit, execution).await?;
         // The corpus holds no document of an earlier table of the name, so it gives none a score.
         if !rtdb_query_scan::index_holds_shown_rows(read.snapshot(), scan, bounds, key.generation) { return Err(requires_index()); }
-        epoch_eligible &= owner.cut().recorded_time.is_some_and(|time| {
-            bounds.system_time.lower() == time && bounds.valid_time.lower() >= time
-        }) && !read.snapshot().has_overlays();
-        let held = if hidden || read.snapshot().placement(table).is_home() {
-            None
-        } else {
+        epoch_eligible &= score_step::reads_epoch(
+            owner.cut().recorded_time.map(|time| time.0), bounds.system_time.lower().0, bounds.valid_time.lower().0,
+            read.snapshot().has_overlays(),
+        );
+        let held = if score_step::reads_sections_first(hidden, read.snapshot().placement(table).is_home()) {
             Some(captured_sections(owner, &database.storage, &context.memory, &declaration, ordinal, &range)
                 .await.map_err(corpus_error)?)
+        } else {
+            None
         };
         sources.push(CorpusSource { owner, bounds, held, admitted: None });
     }
@@ -213,7 +256,7 @@ async fn bind(
                 source.held = Some(captured_sections(source.owner, &database.storage, &context.memory, &declaration, ordinal, &range)
                     .await.map_err(corpus_error)?);
             }
-            if access != RowAccess::All || may_expire {
+            if score_step::admits_each(access == RowAccess::All, may_expire) {
                 let held = source.held.as_ref().ok_or_else(|| section_missing(table))?;
                 let section = held.read();
                 let mut versions = BTreeSet::new();
@@ -235,8 +278,8 @@ async fn bind(
                     let key = key.strip_prefix(&[TEXT_TERM]).ok_or_else(|| section_missing(table))?;
                     let (term, _) = split_ordered_place(key).ok_or_else(|| section_missing(table))?;
                     let term = String::from_utf8(term).map_err(|_| section_missing(table))?;
-                    if query.pattern_match(&term).is_some_and(|scoring| scoring) && !terms.contains(&term) {
-                        allocation.extend(term.len().saturating_add(128)).map_err(corpus_error)?;
+                    if score_step::joins_query(query.pattern_match(&term), terms.contains(&term)) {
+                        allocation.extend(score_step::entry_bytes(term.len())).map_err(corpus_error)?;
                         terms.insert(term);
                     }
                 }
@@ -311,8 +354,7 @@ async fn bind(
 }
 
 fn bind_corpus(query: Query, terms: BTreeSet<String>, totals: &epochs::TextStatistics, table: &TableRef) -> Result<Scorer> {
-    let counts = [totals.documents, totals.length].into_iter().chain(totals.frequencies.iter().copied());
-    if counts.into_iter().any(|count| count < 0) { return Err(section_missing(table)); }
+    if !score_step::are_counts(totals.documents, totals.length, &totals.frequencies) { return Err(section_missing(table)); }
     Ok(Scorer::new(query, terms, totals))
 }
 

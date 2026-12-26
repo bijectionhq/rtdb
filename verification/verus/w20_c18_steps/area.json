@@ -1,0 +1,950 @@
+{
+  "summary": "Login headers, flat join chains, spatial arguments, query CPU windows, read-token widths and seed-tree partitioning.",
+  "caller_sources": [
+    "rust/crates/grpc/src/login.rs",
+    "rust/crates/query-operators/src/vectorized_join.rs",
+    "rust/crates/lang/src/functions/spatial.rs",
+    "rust/crates/query/src/query_cpu.rs",
+    "rust/crates/index/src/read_token.rs",
+    "rust/crates/keys/src/keyrings/ggm.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::login_step::header_count": "rust/crates/grpc/src/login_step.rs",
+    "proof::login_step::chain_fits": "rust/crates/grpc/src/login_step.rs",
+    "proof::login_step::has_identity": "rust/crates/grpc/src/login_step.rs",
+    "proof::login_step::pair_scheme": "rust/crates/grpc/src/login_step.rs",
+    "proof::login_step::accept_bearer": "rust/crates/grpc/src/login_step.rs",
+    "proof::login_step::source_network": "rust/crates/grpc/src/login_step.rs",
+    "proof::login_step::chain_only": "rust/crates/grpc/src/login_step.rs",
+    "proof::login_step::unmatched_basic": "rust/crates/grpc/src/login_step.rs",
+    "proof::vectorized_join_step::nonempty": "rust/crates/query-operators/src/vectorized_join_step.rs",
+    "proof::vectorized_join_step::build_rows": "rust/crates/query-operators/src/vectorized_join_step.rs",
+    "proof::vectorized_join_step::slot_width": "rust/crates/query-operators/src/vectorized_join_step.rs",
+    "proof::vectorized_join_step::array_bytes": "rust/crates/query-operators/src/vectorized_join_step.rs",
+    "proof::vectorized_join_step::index_bytes": "rust/crates/query-operators/src/vectorized_join_step.rs",
+    "proof::vectorized_join_step::row_link": "rust/crates/query-operators/src/vectorized_join_step.rs",
+    "proof::vectorized_join_step::next_count": "rust/crates/query-operators/src/vectorized_join_step.rs",
+    "proof::vectorized_join_step::boolean_word": "rust/crates/query-operators/src/vectorized_join_step.rs",
+    "proof::vectorized_join_step::probe_kind": "rust/crates/query-operators/src/vectorized_join_step.rs",
+    "proof::vectorized_join_step::word_matches": "rust/crates/query-operators/src/vectorized_join_step.rs",
+    "proof::spatial_step::max_arguments": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::valid_bounds": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::valid_bound": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::ordered": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::pair_null": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::spatial_null": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::reported_center": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::region_mode": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::past_lower_bound": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::query_cpu_step::window_elapsed": "rust/crates/query/src/query_cpu_step.rs",
+    "proof::query_cpu_step::allowance_nanos": "rust/crates/query/src/query_cpu_step.rs",
+    "proof::query_cpu_step::recent_millis": "rust/crates/query/src/query_cpu_step.rs",
+    "proof::query_cpu_step::exhausted": "rust/crates/query/src/query_cpu_step.rs",
+    "proof::query_cpu_step::charge": "rust/crates/query/src/query_cpu_step.rs",
+    "proof::query_cpu_step::sample_nanos": "rust/crates/query/src/query_cpu_step.rs",
+    "proof::query_cpu_step::delta": "rust/crates/query/src/query_cpu_step.rs",
+    "proof::query_cpu_step::elapsed": "rust/crates/query/src/query_cpu_step.rs",
+    "proof::read_token_step::locator_width": "rust/crates/index/src/read_token_step.rs",
+    "proof::read_token_step::record_overhead": "rust/crates/index/src/read_token_step.rs",
+    "proof::read_token_step::token_overhead": "rust/crates/index/src/read_token_step.rs",
+    "proof::read_token_step::sealed_limit": "rust/crates/index/src/read_token_step.rs",
+    "proof::read_token_step::witness_limit": "rust/crates/index/src/read_token_step.rs",
+    "proof::read_token_step::cursor_limit": "rust/crates/index/src/read_token_step.rs",
+    "proof::read_token_step::payload_fits": "rust/crates/index/src/read_token_step.rs",
+    "proof::read_token_step::handle_width": "rust/crates/index/src/read_token_step.rs",
+    "proof::ggm_step::partition": "rust/crates/keys/src/keyrings/ggm_step.rs",
+    "proof::ggm_step::children": "rust/crates/keys/src/keyrings/ggm_step.rs",
+    "proof::ggm_step::below": "rust/crates/keys/src/keyrings/ggm_step.rs",
+    "proof::ggm_step::direction": "rust/crates/keys/src/keyrings/ggm_step.rs",
+    "proof::ggm_step::cache_bucket": "rust/crates/keys/src/keyrings/ggm_step.rs",
+    "proof::ggm_step::cache_root": "rust/crates/keys/src/keyrings/ggm_step.rs",
+    "proof::ggm_step::sibling_bit": "rust/crates/keys/src/keyrings/ggm_step.rs",
+    "proof::ggm_step::cover_capacity": "rust/crates/keys/src/keyrings/ggm_step.rs",
+    "proof::laws::bearer_cannot_skip_listener": "verification/verus/w20_c18_steps/laws.rs",
+    "proof::laws::admitting_a_build_preserves_row_numbers": "verification/verus/w20_c18_steps/laws.rs",
+    "proof::laws::a_duplicate_extends_the_original_head": "verification/verus/w20_c18_steps/laws.rs",
+    "proof::laws::spatial_catalog_agrees_with_dispatch": "verification/verus/w20_c18_steps/laws.rs",
+    "proof::laws::the_lower_bound_is_exclusive": "verification/verus/w20_c18_steps/laws.rs",
+    "proof::laws::a_charge_never_reopens_a_spent_window": "verification/verus/w20_c18_steps/laws.rs",
+    "proof::laws::charging_measured_time_reaches_the_end": "verification/verus/w20_c18_steps/laws.rs",
+    "proof::laws::framing_preserves_the_payload_limit": "verification/verus/w20_c18_steps/laws.rs",
+    "proof::laws::puncturing_retains_the_other_child": "verification/verus/w20_c18_steps/laws.rs",
+    "proof::laws::cached_objects_have_a_bucket": "verification/verus/w20_c18_steps/laws.rs"
+  },
+  "controls": {
+    "w20_c18_login_header_count": {
+      "defect": "Accepts a repeated credential header.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "find": "    if !first { Header::Absent } else if second { Header::Repeated } else { Header::Single }\n",
+          "replace": "    if !first { Header::Absent } else { Header::Single }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "function": "header_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_login_chain_fits": {
+      "defect": "Refuses a chain at the exact byte limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "find": "    bytes <= limit\n",
+          "replace": "    bytes < limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "function": "chain_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_login_has_identity": {
+      "defect": "Admits an empty user or client identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "find": "    bytes != 0\n",
+          "replace": "    bytes == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "function": "has_identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_login_pair_scheme": {
+      "defect": "Reads a password as a client secret.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "find": "    if basic {\n        Some(Pair::Basic)\n    } else if client {\n        Some(Pair::Client)\n    } else {\n        None\n    }\n",
+          "replace": "    if basic {\n        Some(Pair::Client)\n    } else if client {\n        Some(Pair::Client)\n    } else {\n        None\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "function": "pair_scheme",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_login_accept_bearer": {
+      "defect": "Accepts a bearer without a token.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "find": "    bearer && bytes != 0\n",
+          "replace": "    bearer\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "function": "accept_bearer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_login_source_network": {
+      "defect": "Counts two hosts on the same IPv6 network separately.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "find": "    address & 0xffffffffffffffff0000000000000000u128\n",
+          "replace": "    address\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "function": "source_network",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_login_chain_only": {
+      "defect": "Skips the listener rule on an ordinary anonymous login.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "find": "    chain && !credentials\n",
+          "replace": "    !credentials\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "function": "chain_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_login_unmatched_basic": {
+      "defect": "Skips a configured password rule when a chain is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "find": "    !selected && chain\n",
+          "replace": "    chain\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/login_step.rs",
+          "function": "unmatched_basic",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_vectorized_join_nonempty": {
+      "defect": "Builds only from empty batches.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "find": "    rows != 0\n",
+          "replace": "    rows == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "function": "nonempty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_vectorized_join_build_rows": {
+      "defect": "Allows boolean build keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "find": "    if boolean || !uniform || rows > i32::MAX as usize { None } else { Some(rows as u32) }\n",
+          "replace": "    if !uniform || rows > i32::MAX as usize { None } else { Some(rows as u32) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "function": "build_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_vectorized_join_slot_width": {
+      "defect": "Swaps word and byte slot widths.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "find": "    if bytes { hashed } else { word }\n",
+          "replace": "    if bytes { word } else { hashed }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "function": "slot_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_vectorized_join_array_bytes": {
+      "defect": "Adds the width to the count instead of multiplying.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "find": "    count.checked_mul(width)\n",
+          "replace": "    count.checked_add(width)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "function": "array_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_vectorized_join_index_bytes": {
+      "defect": "Omits the fixed allocation from the index budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "find": "    match rows.checked_add(slots) {\n        Some(total) => total.checked_add(256),\n        None => None,\n    }\n",
+          "replace": "    match rows.checked_add(slots) {\n        Some(total) => Some(total),\n        None => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "function": "index_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_vectorized_join_row_link": {
+      "defect": "Counts a NULL row as a match.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "find": "    match first {\n        None => Link::Start(0),\n        Some(head) => if head == row { Link::Start(1) } else { Link::Extend(head) },\n    }\n",
+          "replace": "    match first {\n        None => Link::Start(1),\n        Some(head) => if head == row { Link::Start(1) } else { Link::Extend(head) },\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "function": "row_link",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_vectorized_join_next_count": {
+      "defect": "Loses a duplicate build row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "find": "    count + 1\n",
+          "replace": "    count\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "function": "next_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_vectorized_join_boolean_word": {
+      "defect": "Reverses the boolean key words.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "find": "    if value { 1 } else { 0 }\n",
+          "replace": "    if value { 0 } else { 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "function": "boolean_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_vectorized_join_probe_kind": {
+      "defect": "Refuses a null-only probe column.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "find": "    match same { None => true, Some(equal) => equal }\n",
+          "replace": "    match same { None => false, Some(equal) => equal }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "function": "probe_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_vectorized_join_word_matches": {
+      "defect": "Returns a different key on a slot collision.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "find": "    stored == probe\n",
+          "replace": "    stored != probe\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "function": "word_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_spatial_max_arguments": {
+      "defect": "Advertises the lower bound on the wrong overload.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "    if distance { 5 } else { 4 }\n",
+          "replace": "    if distance { 4 } else { 5 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "max_arguments",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_spatial_valid_bounds": {
+      "defect": "Allows a lower bound with SPATIAL_MATCH.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "    count <= 1 || (distance && count == 2)\n",
+          "replace": "    count <= 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "valid_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_spatial_valid_bound": {
+      "defect": "Accepts positive infinity.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "    finite && nonnegative\n",
+          "replace": "    nonnegative\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "valid_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_spatial_ordered": {
+      "defect": "Inverts the radius check for paired bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "    match exceeds { Some(greater) => !greater, None => true }\n",
+          "replace": "    match exceeds { Some(greater) => greater, None => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_spatial_pair_null": {
+      "defect": "Drops null propagation from just one argument.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "    left || right\n",
+          "replace": "    left && right\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "pair_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_spatial_spatial_null": {
+      "defect": "Tries to parse a null operation.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "    pair_null(value, region) || operation\n",
+          "replace": "    pair_null(value, region)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "spatial_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_spatial_reported_center": {
+      "defect": "Computes geometry distance from the reported center.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "    if geometry { Some(false) } else if center { Some(true) } else { None }\n",
+          "replace": "    if geometry { Some(true) } else if center { Some(true) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "reported_center",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_spatial_region_mode": {
+      "defect": "Silently ignores a region supplied for an unrestricted read.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "    if !all { Region::Decode } else if bytes == 0 { Region::Absent } else { Region::Invalid }\n",
+          "replace": "    if !all { Region::Decode } else { Region::Absent }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "region_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_spatial_past_lower_bound": {
+      "defect": "Discards every distance without a lower bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "    match greater { None => true, Some(past) => past }\n",
+          "replace": "    match greater { None => false, Some(past) => past }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "past_lower_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_query_cpu_window_elapsed": {
+      "defect": "Keeps a window open for an extra second.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/query_cpu_step.rs",
+          "find": "    seconds != 0\n",
+          "replace": "    seconds > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/query_cpu_step.rs",
+          "function": "window_elapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_query_cpu_allowance_nanos": {
+      "defect": "Treats milliseconds as nanoseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/query_cpu_step.rs",
+          "find": "    if millis == 0 || millis > u64::MAX / 1_000_000 { None } else { Some(millis * 1_000_000) }\n",
+          "replace": "    if millis == 0 || millis > u64::MAX / 1_000_000 { None } else { Some(millis) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/query_cpu_step.rs",
+          "function": "allowance_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_query_cpu_recent_millis": {
+      "defect": "Rounds a partial millisecond down.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/query_cpu_step.rs",
+          "find": "    if used == 0 { 0 } else { 1 + (used - 1) / 1_000_000 }\n",
+          "replace": "    used / 1_000_000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/query_cpu_step.rs",
+          "function": "recent_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_query_cpu_exhausted": {
+      "defect": "Grants one more poll at the allowance.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/query_cpu_step.rs",
+          "find": "    used >= limit\n",
+          "replace": "    used > limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/query_cpu_step.rs",
+          "function": "exhausted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_query_cpu_charge": {
+      "defect": "Drops an overflowing charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/query_cpu_step.rs",
+          "find": "    if elapsed > u64::MAX - used { u64::MAX } else { used + elapsed }\n",
+          "replace": "    if elapsed > u64::MAX - used { used } else { used + elapsed }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/query_cpu_step.rs",
+          "function": "charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_query_cpu_sample_nanos": {
+      "defect": "Rejects the largest measurable sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/query_cpu_step.rs",
+          "find": "    if nanos > u64::MAX as u128 { None } else { Some(nanos as u64) }\n",
+          "replace": "    if nanos >= u64::MAX as u128 { None } else { Some(nanos as u64) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/query_cpu_step.rs",
+          "function": "sample_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_query_cpu_delta": {
+      "defect": "Discards equal samples.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/query_cpu_step.rs",
+          "find": "    if end < start { None } else { Some(end - start) }\n",
+          "replace": "    if end <= start { None } else { Some(end - start) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/query_cpu_step.rs",
+          "function": "delta",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_query_cpu_elapsed": {
+      "defect": "Charges the samples in reverse order.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/query_cpu_step.rs",
+          "find": "    match (start, end) {\n        (Some(a), Some(b)) => delta(a, b),\n        _ => None,\n    }\n",
+          "replace": "    match (start, end) {\n        (Some(a), Some(b)) => delta(b, a),\n        _ => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/query_cpu_step.rs",
+          "function": "elapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_read_token_locator_width": {
+      "defect": "Sizes the purpose digest as two database identifiers.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/read_token_step.rs",
+          "find": "    database as usize + 8 + purpose as usize\n",
+          "replace": "    database as usize * 3 + 8\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/read_token_step.rs",
+          "function": "locator_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_read_token_record_overhead": {
+      "defect": "Ignores changes in the authentication tag width.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/read_token_step.rs",
+          "find": "    magic as usize + 2 + tag as usize\n",
+          "replace": "    magic as usize + 2 + 16\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/read_token_step.rs",
+          "function": "record_overhead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_read_token_token_overhead": {
+      "defect": "Omits the locator from token overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/read_token_step.rs",
+          "find": "    locator + record\n",
+          "replace": "    record\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/read_token_step.rs",
+          "function": "token_overhead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_read_token_sealed_limit": {
+      "defect": "Drops the wire overhead from the sealed limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/read_token_step.rs",
+          "find": "    payload + overhead\n",
+          "replace": "    payload\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/read_token_step.rs",
+          "function": "sealed_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_read_token_witness_limit": {
+      "defect": "Counts decimal kilobytes for derived witnesses.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/read_token_step.rs",
+          "find": "    16 * 1024\n",
+          "replace": "    16 * 1000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/read_token_step.rs",
+          "function": "witness_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_read_token_cursor_limit": {
+      "defect": "Reduces the cursor limit to kilobytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/read_token_step.rs",
+          "find": "    32 * 1024 * 1024\n",
+          "replace": "    32 * 1024\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/read_token_step.rs",
+          "function": "cursor_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_read_token_payload_fits": {
+      "defect": "Refuses a payload that exactly fills its envelope.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/read_token_step.rs",
+          "find": "    bytes <= limit\n",
+          "replace": "    bytes < limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/read_token_step.rs",
+          "function": "payload_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_read_token_handle_width": {
+      "defect": "Admits a truncated answer address to decoding.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/read_token_step.rs",
+          "find": "    bytes == width\n",
+          "replace": "    bytes <= width\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/read_token_step.rs",
+          "function": "handle_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_ggm_partition": {
+      "defect": "Drops an unnamed object at full depth.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm_step.rs",
+          "find": "    if names == 0 { Partition::Free } else if depth == width { Partition::Named } else { Partition::Split }\n",
+          "replace": "    if depth == width { Partition::Named } else if names == 0 { Partition::Free } else { Partition::Split }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm_step.rs",
+          "function": "partition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_ggm_children": {
+      "defect": "Reuses the left prefix on the right.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm_step.rs",
+          "find": "    (depth + 1, prefix * 2, prefix * 2 + 1)\n",
+          "replace": "    (depth + 1, prefix * 2, prefix * 2)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm_step.rs",
+          "function": "children",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_ggm_below": {
+      "defect": "Assigns the boundary object to the left child.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm_step.rs",
+          "find": "    ((object as u64) >> (width - depth)) < high\n",
+          "replace": "    ((object as u64) >> (width - depth)) <= high\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm_step.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_ggm_direction": {
+      "defect": "Reverses the two child labels.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm_step.rs",
+          "find": "    if bit == 1 { 1 } else { 0 }\n",
+          "replace": "    if bit == 1 { 0 } else { 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm_step.rs",
+          "function": "direction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_ggm_cache_bucket": {
+      "defect": "Uses only three low bits within a bucket.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm_step.rs",
+          "find": "    (object / 16) as usize\n",
+          "replace": "    (object / 8) as usize\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm_step.rs",
+          "function": "cache_bucket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_ggm_cache_root": {
+      "defect": "Uses the root cache for a single non-root node.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm_step.rs",
+          "find": "    nodes == 1 && depth == 0\n",
+          "replace": "    nodes == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm_step.rs",
+          "function": "cache_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_ggm_sibling_bit": {
+      "defect": "Retains the punctured side as its sibling.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm_step.rs",
+          "find": "    if bit == 0 { 1 } else { 0 }\n",
+          "replace": "    bit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm_step.rs",
+          "function": "sibling_bit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c18_ggm_cover_capacity": {
+      "defect": "Reserves no space for path siblings.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm_step.rs",
+          "find": "    nodes + depth as usize\n",
+          "replace": "    nodes\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm_step.rs",
+          "function": "cover_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

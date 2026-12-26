@@ -2,6 +2,10 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "fork_filter_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fork_filter_step;
+
 use std::cmp::Ordering;
 
 #[cfg(verus_keep_ghost)]
@@ -76,10 +80,10 @@ impl ForkIdRange {
         out matches Err(refusal) ==> refusal.raised_by(crate::errors::FORK_RANGE),
     ))]
     pub fn check(&self) -> Result<()> {
-        let holds_its_start = match &self.end {
-            Some(end) => matches!(compare(self.start.as_slice(), end.as_slice()), Ordering::Less),
-            None => true,
-        };
+        let holds_its_start = fork_filter_step::below_end(match &self.end {
+            Some(end) => Some(matches!(compare(self.start.as_slice(), end.as_slice()), Ordering::Less)),
+            None => None,
+        });
         #[cfg(verus_keep_ghost)]
         proof! {
             order(self.start@, self.start@);
@@ -98,11 +102,11 @@ impl ForkIdRange {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.holds(id@)))]
     pub fn contains(&self, id: &[u8]) -> bool {
-        let from_start = !matches!(compare(id, self.start.as_slice()), Ordering::Less);
-        from_start && match &self.end {
+        let from_start = fork_filter_step::at_or_above_start(matches!(compare(id, self.start.as_slice()), Ordering::Less));
+        fork_filter_step::in_range(from_start, from_start && match &self.end {
             Some(end) => matches!(compare(id, end.as_slice()), Ordering::Less),
             None => true,
-        }
+        })
     }
 
     /// Whether every id lies in the range.
@@ -260,9 +264,16 @@ impl ForkFilterEntry {
 }
 
 impl ForkFilterEntry {
+    fn selects_place(&self, table: &TableRef, place: &[u8]) -> bool {
+        let same = self.table == *table;
+        fork_filter_step::selects_place(same, same && self.selector.admits(place))
+    }
+
     /// Whether the row of `table` at place `place` with id `id` is selected.
     pub fn admits(&self, table: &TableRef, place: &[u8], id: &[u8]) -> bool {
-        self.table == *table && self.selector.admits(place) && self.ids.as_ref().is_none_or(|ids| ids.contains(id))
+        let selected = self.selects_place(table, place);
+        let test = if selected { self.ids.as_ref().map(|ids| ids.contains(id)) } else { None };
+        fork_filter_step::selects_row(selected, test)
     }
 }
 
@@ -289,7 +300,9 @@ fn are_disjoint(entries: &[ForkFilterEntry]) -> bool {
         ))]
         while later < entries.len() {
             let other = &entries[later];
-            if other.table == entry.table && !entry.leaves_room_for(other) {
+            let same_table = other.table == entry.table;
+            let separated = same_table && entry.leaves_room_for(other);
+            if fork_filter_step::conflicts(same_table, separated) {
                 return false;
             }
             #[cfg(verus_keep_ghost)]
@@ -445,10 +458,10 @@ impl ForkFilter {
     /// refused there. The refusal names the table alone, which the filter itself names: whoever may fork the parent need
     /// not be able to read its places and groups.
     pub fn admits_summary(&self, table: &TableRef, place: &[u8]) -> Result<bool> {
-        let mut selected = self.entries.iter().filter(|entry| entry.table == *table && entry.selector.admits(place)).peekable();
-        if selected.peek().is_none() { return Ok(false); }
-        if selected.any(ForkFilterEntry::selects_whole_places) { return Ok(true); }
-        Err(Anomaly::from_code(crate::errors::FORK_RANGE, format!(
+        let mut selected = self.entries.iter().filter(|entry| entry.selects_place(table, place)).peekable();
+        let any = selected.peek().is_some();
+        let whole = selected.any(ForkFilterEntry::selects_whole_places);
+        fork_filter_step::summary_answer(any, whole).ok_or_else(|| Anomaly::from_code(crate::errors::FORK_RANGE, format!(
             "An index of {table} retains counts of erased or expired rows, which a fork filter cannot split by row id. Select whole places")))
     }
 }

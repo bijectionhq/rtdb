@@ -1,0 +1,145 @@
+//! How the exact sums name their sign, their digits and their scale.
+//!
+//! `verification/verus/w20_c09_steps` mounts this file.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// What the text of a sum that is no real number says.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum SpecialText {
+    Nan,
+    Infinite,
+    NegativeInfinite,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+/// The highest limb of a number of two's complement says that it is below zero.
+pub open spec fn below_zero(top: u64) -> bool { top >= 0x8000_0000_0000_0000 }
+
+pub open spec fn joined(held: u64, more: u64) -> int {
+    if held + more > u64::MAX { u64::MAX as int } else { held + more }
+}
+
+pub open spec fn all_zero(limbs: Seq<u64>) -> bool {
+    forall|k: int| 0 <= k < limbs.len() ==> #[trigger] limbs[k] == 0
+}
+
+/// The zeros at the end of a number that its fraction of 38 digits can lose.
+pub open spec fn lost_zeros(trailing: usize) -> int { if trailing < 38 { trailing as int } else { 38 } }
+}
+
+/// The text of a sum that is no real number.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        nan <==> out is Nan,
+        !nan && positive <==> out is Infinite,
+        !nan && !positive <==> out is NegativeInfinite,
+))]
+pub(crate) fn special_text(nan: bool, positive: bool) -> SpecialText {
+    if nan { SpecialText::Nan } else if positive { SpecialText::Infinite } else { SpecialText::NegativeInfinite }
+}
+
+/// The exponent of a digit at the bit `low` of a number whose lowest bit weighs `2^-unit`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == low - unit,
+))]
+pub(crate) fn exponent_of(low: u32, unit: u32) -> i64 {
+    low as i64 - unit as i64
+}
+
+/// Whether a number of two's complement with the highest limb `top` is below zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> below_zero(top),
+))]
+pub(crate) fn is_negative(top: u64) -> bool {
+    top >= 0x8000_0000_0000_0000
+}
+
+/// The contributors of two sums. The count stops at the most that it holds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == joined(held, more), out >= held,
+))]
+pub(crate) fn contributors_of(held: u64, more: u64) -> u64 {
+    if more > u64::MAX - held { u64::MAX } else { held + more }
+}
+
+/// The digits by which a decimal of `scale` moves to the fixed scale 38.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires scale <= 38,
+    ensures out + scale == 38,
+))]
+pub(crate) fn scale_gap(scale: u8) -> u32 {
+    38 - scale as u32
+}
+
+/// Whether the two high limbs only repeat the sign of the limb below them, so that the low 128 bits hold the number.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        below_zero(high) ==> (out <==> third == u64::MAX && fourth == u64::MAX),
+        !below_zero(high) ==> (out <==> third == 0 && fourth == 0),
+))]
+pub(crate) fn fits_low_half(high: u64, third: u64, fourth: u64) -> bool {
+    let sign = if high >= 0x8000_0000_0000_0000 { u64::MAX } else { 0 };
+    third == sign && fourth == sign
+}
+
+/// Whether a size of six limbs is zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> all_zero(limbs@),
+))]
+pub(crate) fn is_zero(limbs: &[u64; 6]) -> bool {
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= 6,
+            limbs@.len() == 6,
+            forall|k: int| 0 <= k < i ==> #[trigger] limbs@[k] == 0,
+        decreases 6 - i,
+    ))]
+    while i < 6 {
+        if limbs[i] != 0 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The digits before the point of a number of `digits` digits, `scale` of them behind it. None where there is none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> digits <= scale,
+        out matches Some(whole) ==> whole > 0 && whole + scale == digits,
+))]
+pub(crate) fn whole_digits(digits: usize, scale: usize) -> Option<usize> {
+    if digits > scale { Some(digits - scale) } else { None }
+}
+
+/// The digits that stay without the zeros at the end of the fraction, and the scale that is left. None where more than 38 stay.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires trailing <= digits,
+    ensures
+        out is None <==> digits - lost_zeros(trailing) > 38,
+        out matches Some(kept) ==> kept.0 + lost_zeros(trailing) == digits && kept.1 + lost_zeros(trailing) == 38,
+))]
+pub(crate) fn narrowed_digits(digits: usize, trailing: usize) -> Option<(usize, u8)> {
+    let lost = if trailing < 38 { trailing } else { 38 };
+    if digits - lost > 38 { None } else { Some((digits - lost, 38 - lost as u8)) }
+}
+
+/// The signed number of a size, or nothing where 127 bits do not hold it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> size > i128::MAX,
+        out matches Some(number) ==> number == if negative { -(size as int) } else { size as int },
+))]
+pub(crate) fn signed_number(negative: bool, size: u128) -> Option<i128> {
+    if size > i128::MAX as u128 { None } else if negative { Some(0 - size as i128) } else { Some(size as i128) }
+}

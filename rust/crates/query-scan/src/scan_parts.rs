@@ -1,3 +1,8 @@
+#[path = "scan_parts_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod scan_parts_step;
+use scan_parts_step as step;
+
 use std::{collections::VecDeque, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
@@ -8,11 +13,7 @@ use crate::{FragmentDispatch, PartitionScan, ScanCounts, ScanEvaluator, ScanFrag
 use crate::fragment_source::{Refusal, Source, source};
 
 /// One source of a scan's rows: a partition this node reads, or a fragment of one that another node may read for it.
-pub enum ScanPart<W: ScanEvaluator> {
-    Local(PartitionScan<W>),
-    Fragment(Fragment<W>),
-    Resolved(Option<ColumnBatch>),
-}
+pub type ScanPart<W> = step::Part<PartitionScan<W>, Fragment<W>, ColumnBatch>;
 
 /// Only an undecided fragment owns both a remote attempt and the captured local scan.
 /// A committed reply, including an empty one, can never restart the partition.
@@ -85,8 +86,10 @@ impl<W: ScanEvaluator> Fragment<W> {
 /// What the error of a fragment's node says of the rows.
 fn refusal(error: &Anomaly) -> Refusal {
     Refusal {
-        definite: error.code.name == rtdb_blob::error::ERASED_UNDER_VIEW.name
-            || error.code.name == rtdb_fold_persisted::errors::BASIS_RETIRED.name,
+        definite: step::definite(
+            error.code.name == rtdb_blob::error::ERASED_UNDER_VIEW.name,
+            error.code.name == rtdb_fold_persisted::errors::BASIS_RETIRED.name,
+        ),
         unavailable: error.category() == AnomalyCategory::Unavailable,
         // A node of an earlier build cannot read an expression that it does not know.
         unread: error.code.name == rtdb_format::errors::FRAGMENT_DECODE.name,
@@ -95,11 +98,11 @@ fn refusal(error: &Anomaly) -> Refusal {
 
 impl<W: ScanEvaluator> ScanPart<W> {
     pub fn resolved(batch: ColumnBatch) -> Self {
-        Self::Resolved(Some(batch))
+        step::resolved(batch)
     }
 
     pub fn fragment(request: Arc<ScanFragment>, fallback: PartitionScan<W>) -> Self {
-        Self::Fragment(Fragment::Pending { request, fallback })
+        step::fragment(Fragment::Pending { request, fallback })
     }
 
     pub fn partition(&self) -> Option<&PartitionScan<W>> {
@@ -129,16 +132,24 @@ pub struct UnionParts<W: ScanEvaluator> {
     memory: Arc<MemoryBudget>,
 }
 
+impl<W: ScanEvaluator> UnionParts<W> {
+    // Start every fragment before awaiting the first so peers can read in parallel.
+    fn dispatch_fragments(&mut self) {
+        if let Some(fragmenter) = step::take_once(&mut self.fragmenter) {
+            for part in &mut self.parts {
+                if let ScanPart::Fragment(fragment) = part { fragment.dispatch(&fragmenter, &self.memory); }
+            }
+        }
+    }
+}
+
 /// Sealed scan route chosen once at open from the per-partition side-index answers (Pass K §2, K-15d).
 ///
 /// - `Union`: exact route over every partition (no ordered claim, or every partition declined);
 ///   `remaining()` is always `None`; the only variant that may hold remote fragments (`ScanPart::Fragment`).
 /// - `Ordered`: at least one partition answered ordered; runs [`crate::BoundMerge`] over ordered heads
 ///   and any declined partitions' exact reads; the only variant that can report `Some(OrderBound)`.
-pub enum ScanParts<W: ScanEvaluator> {
-    Union(UnionParts<W>),
-    Ordered(crate::BoundMerge<W>),
-}
+pub type ScanParts<W> = step::Route<UnionParts<W>, crate::BoundMerge<W>>;
 
 impl<W: ScanEvaluator> ScanParts<W> {
     pub fn new(
@@ -154,16 +165,13 @@ impl<W: ScanEvaluator> ScanParts<W> {
 
     pub fn is_empty(&self) -> bool {
         match self {
-            Self::Union(union) => union.parts.is_empty(),
+            Self::Union(union) => step::exhausted(union.parts.len()),
             Self::Ordered(merge) => merge.is_empty(),
         }
     }
 
     pub fn front(&self) -> Option<&ScanPart<W>> {
-        match self {
-            Self::Union(union) => union.parts.front(),
-            Self::Ordered(_) => None,
-        }
+        step::union(self).and_then(|union| union.parts.front())
     }
 
     pub fn front_mut(&mut self) -> Option<&mut ScanPart<W>> {
@@ -182,10 +190,7 @@ impl<W: ScanEvaluator> ScanParts<W> {
 
     /// The bound dominating every row not yet emitted by this scan (`None` for `Union`).
     pub fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
-        match self {
-            Self::Union(_) => None,
-            Self::Ordered(merge) => merge.remaining(),
-        }
+        step::ordered(self).and_then(|merge| merge.remaining())
     }
 
     pub fn try_filter(&mut self, make: impl FnOnce(&Arc<MemoryBudget>) -> Result<Option<W::Filter>>) -> Result<bool> {
@@ -206,20 +211,17 @@ impl<W: ScanEvaluator> ScanParts<W> {
     pub async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         match self {
             Self::Union(union) => {
-                // Dispatch every fragment before awaiting the first so peers can read in parallel.
-                if let Some(fragmenter) = union.fragmenter.take() {
-                    for part in &mut union.parts {
-                        if let ScanPart::Fragment(fragment) = part { fragment.dispatch(&fragmenter, &union.memory); }
-                    }
-                }
+                union.dispatch_fragments();
                 while let Some(part) = union.parts.front_mut() {
                     let batch = match part {
                         ScanPart::Local(partition) => partition.next_batch().await?,
                         ScanPart::Fragment(fragment) => fragment.next_batch(&union.memory, union.observation.as_ref()).await?,
-                        ScanPart::Resolved(batch) => batch.take(),
+                        ScanPart::Resolved(batch) => step::take_once(batch),
                     };
-                    if let Some(batch) = batch { return Ok(Some(batch)); }
-                    union.parts.pop_front();
+                    match step::advance(batch) {
+                        step::Advance::Emit(batch) => return Ok(Some(batch)),
+                        step::Advance::Retire => { union.parts.pop_front(); }
+                    }
                 }
                 Ok(None)
             }

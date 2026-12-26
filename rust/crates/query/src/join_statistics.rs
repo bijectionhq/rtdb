@@ -1,3 +1,8 @@
+#[path = "join_statistics_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod join_statistics_step;
+use join_statistics_step as step;
+
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::MemoryReservation;
@@ -37,7 +42,7 @@ pub(crate) struct JoinStatistics {
 
 impl JoinStatistics {
     pub(crate) fn into_recorded(self) -> Option<Arc<Self>> {
-        (!self.counts.is_empty() || !self.distinct.is_empty()).then(|| Arc::new(self))
+        step::recorded(self.counts.len(), self.distinct.len()).then(|| Arc::new(self))
     }
 
     pub(crate) fn matches(&self, catalog: &CatalogSnapshot) -> Result<bool> {
@@ -106,8 +111,8 @@ fn table_distinct_estimate(catalog: &CatalogSnapshot, table: &QualifiedTable, co
     };
     let mut combined: Option<Vec<u8>> = None;
     for partition in database.snapshots() {
-        let Some(meta) = partition.table_catalog().metadata(&table.table) else { continue };
-        if meta.row_count == 0 { continue; }
+        let flushed = partition.table_catalog().metadata(&table.table).map(|meta| meta.row_count);
+        if !step::needs_sketch(flushed) { continue; }
         let Some(sketch) = partition.column_sketches(&table.table).and_then(|sketches| sketches.get(column)) else {
             return Ok(Estimate::Unknown(UnknownEstimate::NoSketches));
         };
@@ -116,6 +121,10 @@ fn table_distinct_estimate(catalog: &CatalogSnapshot, table: &QualifiedTable, co
             None => sketch.to_vec(),
         });
     }
+    finish_distinct(catalog, table, combined)
+}
+
+fn finish_distinct(catalog: &CatalogSnapshot, table: &QualifiedTable, combined: Option<Vec<u8>>) -> Result<Estimate> {
     let Some(combined) = combined else {
         return Ok(Estimate::Unknown(UnknownEstimate::NoSketches));
     };
@@ -123,7 +132,7 @@ fn table_distinct_estimate(catalog: &CatalogSnapshot, table: &QualifiedTable, co
     let Estimate::Known(rows) = table_rows_estimate(catalog, table)? else {
         return Ok(Estimate::Unknown(UnknownEstimate::MissingTable));
     };
-    Ok(Estimate::Known((estimate.round() as u64).clamp(1, rows.max(1))))
+    Ok(Estimate::Known(step::distinct_count(estimate.round() as u64, rows)))
 }
 
 /// Each partition's flushed rows, from its table catalog, and its live rows; a partition that holds none of the table's
@@ -149,14 +158,12 @@ fn partition_rows(partitions: impl IntoIterator<Item = (Option<i64>, i64)>) -> R
     let mut known = false;
     let mut rows = 0u64;
     for (flushed, live) in partitions {
-        known |= flushed.is_some() || live != 0;
-        let flushed_u64 = u64::try_from(flushed.unwrap_or(0))
-            .map_err(|_| Anomaly::from_code(crate::errors::CORRUPT_STATISTICS, "Partition flushed row count is negative"))?;
-        let live_u64 = u64::try_from(live)
-            .map_err(|_| Anomaly::from_code(crate::errors::CORRUPT_STATISTICS, "Partition live row count is negative"))?;
-        rows = rows
-            .checked_add(flushed_u64)
-            .and_then(|total| total.checked_add(live_u64))
+        known = step::has_table(known, flushed, live);
+        let flushed = step::row_count(step::flushed_rows(flushed))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::CORRUPT_STATISTICS, "Partition flushed row count is negative"))?;
+        let live = step::row_count(live)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::CORRUPT_STATISTICS, "Partition live row count is negative"))?;
+        rows = step::add_partition(rows, flushed, live)
             .ok_or_else(|| Anomaly::from_code(crate::errors::CORRUPT_STATISTICS, "Partition row count overflow"))?;
     }
     Ok(if known { Estimate::Known(rows) } else { Estimate::Unknown(UnknownEstimate::MissingTable) })

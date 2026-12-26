@@ -1,4 +1,11 @@
 use super::{Arc, CancellationToken, CatalogSnapshot, MemoryBudget, Observation, QueryContext, QueryOptions, ReadSettings, Result, StatementSettings, cap_system_time, check_cancellation, invalid};
+
+#[path = "admission_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admission_step;
+
+use admission_step::InstantCheck;
+
 /// Catalog and resources that SQL preparation can use without starting execution.
 #[derive(Clone, Copy)]
 pub struct QueryBinding<'a> {
@@ -81,26 +88,14 @@ impl QueryAdmission {
         memory: Arc<MemoryBudget>, options: QueryOptions,
         cancellation: &CancellationToken, owner_cancellation: &CancellationToken,
     ) -> Result<Self> {
-        if options.batch_rows == 0 || options.list_batch_rows == 0 || options.sort_memory_bytes == 0 {
+        if !admission_step::options_have_room(options.batch_rows, options.list_batch_rows, options.sort_memory_bytes) {
             return Err(invalid(crate::errors::INVALID_OPTIONS, "Batch rows and sort bytes must be positive"));
         }
         let _ = catalog.database(&catalog.default_database)?;
         cap_system_time(&mut catalog, settings.system_time_cap)?;
         let ReadSettings { clock, pinned, timezone, asker, system_time_cap, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope, delivery_guard, traffic_lane, deadline } = settings;
-        if default_valid_time.is_some() && default_valid_time_range.is_some() {
-            return Err(invalid(
-                crate::errors::INVALID_OPTIONS,
-                "default_valid_time and default_valid_time_range are mutually exclusive",
-            ));
-        }
-        if let Some(valid_at) = default_valid_time {
-            rtdb_value::time::Interval::at(valid_at)?;
-        }
-        if let Some((start, end)) = scan_iid_range
-            && start > end
-        {
-            return Err(invalid(crate::errors::INVALID_OPTIONS, "Scan IID range start exceeds end"));
-        }
+        check_default_instant(default_valid_time, default_valid_time_range.is_some())?;
+        check_iid_range(scan_iid_range)?;
         let settings = ReadSettings { clock, pinned, timezone, asker, system_time_cap, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope: reader_scope.into(), delivery_guard, traffic_lane, deadline };
         catalog.restricts_schema = settings.reader_scope.restricts_table(true);
         Ok(Self {
@@ -116,11 +111,12 @@ impl QueryAdmission {
     }
 
     pub fn binding(&self) -> QueryBinding<'_> {
+        let tracer = self.observation.tracer.as_ref();
         QueryBinding {
             catalog: &self.catalog, memory: &self.memory, timezone: &self.settings.timezone,
             generate_series_end_exclusive: self.options.generate_series_end_exclusive,
             cancellation: &self.cancellation, owner_cancellation: &self.owner_cancellation,
-            tracer: self.observation.tracer.as_ref().filter(|tracer| tracer.query_enabled()),
+            tracer: admission_step::query_tracer(tracer, tracer.is_some_and(|tracer| tracer.query_enabled())),
             parent: self.observation.parent,
         }
     }
@@ -130,7 +126,7 @@ impl QueryAdmission {
     pub fn snapshot_token(&self) -> Option<&str> { self.settings.snapshot_token.as_deref() }
 
     pub fn under_trace_parent(mut self, parent: Option<rtdb_observe::SpanContext>) -> Self {
-        if parent.is_some() { self.observation.parent = parent; }
+        self.observation.parent = admission_step::trace_parent(self.observation.parent, parent);
         self
     }
 
@@ -148,25 +144,14 @@ impl QueryAdmission {
     }
 
     pub fn with_default_valid_time(mut self, valid_at: Option<rtdb_value::timestamp::Timestamp>) -> Result<Self> {
-        if let Some(ts) = valid_at {
-            if self.settings.default_valid_time_range.is_some() {
-                return Err(invalid(
-                    crate::errors::INVALID_OPTIONS,
-                    "default_valid_time and default_valid_time_range are mutually exclusive",
-                ));
-            }
-            rtdb_value::time::Interval::at(ts)?;
-        }
+        check_default_instant(valid_at, self.settings.default_valid_time_range.is_some())?;
         self.settings.default_valid_time = valid_at;
         Ok(self)
     }
 
     pub fn with_default_valid_time_range(mut self, range: Option<rtdb_value::time::Interval>) -> Result<Self> {
-        if range.is_some() && self.settings.default_valid_time.is_some() {
-            return Err(invalid(
-                crate::errors::INVALID_OPTIONS,
-                "default_valid_time and default_valid_time_range are mutually exclusive",
-            ));
+        if !admission_step::defaults_agree(self.settings.default_valid_time.is_some(), range.is_some()) {
+            return Err(two_defaults());
         }
         self.settings.default_valid_time_range = range;
         Ok(self)
@@ -196,11 +181,7 @@ impl QueryAdmission {
     }
 
     pub fn with_scan_iid_range(mut self, range: Option<(rtdb_value::id::Iid, rtdb_value::id::Iid)>) -> Result<Self> {
-        if let Some((start, end)) = range
-            && start > end
-        {
-            return Err(invalid(crate::errors::INVALID_OPTIONS, "Scan IID range start exceeds end"));
-        }
+        check_iid_range(range)?;
         self.settings.scan_iid_range = range;
         Ok(self)
     }
@@ -208,11 +189,29 @@ impl QueryAdmission {
     pub fn open(mut self, settings: StatementSettings) -> Result<Arc<QueryContext>> {
         let StatementSettings { clock, system_time_cap, clears_snapshot_token } = settings;
         cap_system_time(&mut self.catalog, system_time_cap)?;
-        if let Some((clock, pinned)) = clock {
-            self.settings.clock = clock;
-            self.settings.pinned = pinned;
-        }
-        if clears_snapshot_token { self.settings.snapshot_token = None; }
+        let held = (self.settings.clock, self.settings.pinned);
+        (self.settings.clock, self.settings.pinned) = admission_step::statement_clock(held, clock);
+        self.settings.snapshot_token = admission_step::token_after(self.settings.snapshot_token.take(), clears_snapshot_token);
         QueryContext::start(self)
     }
+}
+
+/// Refuses a default valid time beside a default range, and one that no later instant follows.
+fn check_default_instant(instant: Option<rtdb_value::timestamp::Timestamp>, ranged: bool) -> Result<()> {
+    match admission_step::instant_check(instant, ranged) {
+        InstantCheck::Conflict => Err(two_defaults()),
+        InstantCheck::Check(at) => rtdb_value::time::Interval::at(at).map(drop),
+        InstantCheck::Unset => Ok(()),
+    }
+}
+
+fn check_iid_range(range: Option<(rtdb_value::id::Iid, rtdb_value::id::Iid)>) -> Result<()> {
+    if admission_step::range_is_reversed(range.map(|(start, end)| (u128::from_be_bytes(start.0), u128::from_be_bytes(end.0)))) {
+        return Err(invalid(crate::errors::INVALID_OPTIONS, "Scan IID range start exceeds end"));
+    }
+    Ok(())
+}
+
+fn two_defaults() -> rtdb_value::error::Anomaly {
+    invalid(crate::errors::INVALID_OPTIONS, "default_valid_time and default_valid_time_range are mutually exclusive")
 }

@@ -5,6 +5,10 @@
 //! A row whose key is NULL has a number, so that an outer join can track it, but no link and no slot: a join key written
 //! `=` never matches NULL.
 
+#[path = "vectorized_join_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod vectorized_join_step;
+
 use std::sync::Arc;
 
 use arrow_array::cast::AsArray;
@@ -44,26 +48,54 @@ pub(crate) struct FlatJoinIndex {
     _reservation: Arc<MemoryReservation>,
 }
 
+fn build_layout(batches: &[ColumnBatch], key: usize, rows: usize) -> Option<(KeyKind, usize)> {
+    let mut kinds = batches.iter().filter(|batch| vectorized_join_step::nonempty(batch.len)).map(|batch| {
+        KeyColumn::bind(batch.columns.get(key)?, batch.len)?.0
+    });
+    let kind = kinds.next()??;
+    let boolean = kind == KeyKind::Bool;
+    let uniform = boolean || kinds.all(|other| other == Some(kind));
+    let count = vectorized_join_step::build_rows(boolean, uniform, rows)?;
+    Some((kind, size_for(count)?))
+}
+
+fn reservation_bytes(rows: usize, size: usize, is_bytes: bool) -> Option<usize> {
+    let slot = vectorized_join_step::slot_width(is_bytes, size_of::<Option<HashedPlace>>(), size_of::<Option<WordKey>>());
+    let row_bytes = vectorized_join_step::array_bytes(rows, size_of::<(u32, u32)>() + size_of::<Row<u32>>())?;
+    let slot_bytes = vectorized_join_step::array_bytes(size, slot)?;
+    vectorized_join_step::index_bytes(row_bytes, slot_bytes)
+}
+
+fn reserve_index(
+    work: &dyn BatchWork, rows: usize, size: usize, is_bytes: bool,
+) -> Option<(Arc<MemoryReservation>, Arc<MemoryReservation>)> {
+    let bytes = reservation_bytes(rows, size, is_bytes)?;
+    let memory = work.memory();
+    let index = memory.try_reserve(bytes)?;
+    let ends = memory.try_reserve(vectorized_join_step::array_bytes(rows, size_of::<u32>())?)?;
+    Some((index, ends))
+}
+
+fn append_row(runs: &mut Runs<u32>, first: Option<usize>, ordinal: usize) -> Result<()> {
+    let appended = match vectorized_join_step::row_link(first, ordinal) {
+        vectorized_join_step::Link::Start(count) => runs.start(count),
+        vectorized_join_step::Link::Extend(head) => {
+            let count = vectorized_join_step::next_count(runs.rows().item(head));
+            runs.keep(head, count);
+            runs.extend(head, 0)
+        }
+    };
+    appended.ok_or_else(crate::batch_join::size_error)?;
+    Ok(())
+}
+
 impl FlatJoinIndex {
     /// `None` when there is no build row, when the build key is not one flat column of one kind, or when the budget does
     /// not hold the index. The caller then takes the general one.
     pub(crate) fn try_build(batches: &[ColumnBatch], key: usize, rows: usize, work: &dyn BatchWork) -> Result<Option<Self>> {
-        let mut kinds = batches.iter().filter(|batch| batch.len > 0).map(|batch| {
-            KeyColumn::bind(batch.columns.get(key)?, batch.len)?.0
-        });
-        let Some(Some(kind)) = kinds.next() else { return Ok(None) };
-        if kind == KeyKind::Bool || !kinds.all(|other| other == Some(kind)) || rows > i32::MAX as usize { return Ok(None); }
-
-        let Some(size) = size_for(rows as u32) else { return Ok(None) };
+        let Some((kind, size)) = build_layout(batches, key, rows) else { return Ok(None) };
         let is_bytes = matches!(kind, KeyKind::Utf8 | KeyKind::Binary);
-        let slot = if is_bytes { size_of::<Option<HashedPlace>>() } else { size_of::<Option<WordKey>>() };
-        let Some(bytes) = rows.checked_mul(size_of::<(u32, u32)>() + size_of::<Row<u32>>())
-            .and_then(|bytes| bytes.checked_add(size.checked_mul(slot)?))
-            .and_then(|bytes| bytes.checked_add(256)) else { return Ok(None) };
-        let memory = work.memory();
-        let Some(reservation) = memory.try_reserve(bytes) else { return Ok(None) };
-        let Some(_ends) = rows.checked_mul(size_of::<u32>()).and_then(|bytes| memory.try_reserve(bytes)) else { return Ok(None) };
-
+        let Some((reservation, _ends)) = reserve_index(work, rows, size, is_bytes) else { return Ok(None) };
         let mut index = Self {
             kind,
             key,
@@ -72,32 +104,27 @@ impl FlatJoinIndex {
             firsts: if is_bytes { FirstRows::Bytes(SlotTable::sized(size)) } else { FirstRows::Words(SlotTable::sized(size)) },
             _reservation: reservation,
         };
+        let Some(chains) = index.populate(batches, rows, work)? else { return Ok(None) };
+        index.rows = chains;
+        Ok(Some(index))
+    }
+
+    fn populate(&mut self, batches: &[ColumnBatch], rows: usize, work: &dyn BatchWork) -> Result<Option<Chains<u32>>> {
         let mut runs = Runs::new();
         runs.reserve(rows);
-        for (page, batch) in batches.iter().enumerate().filter(|(_, batch)| batch.len > 0) {
-            let Some((_, column)) = batch.columns.get(key).and_then(|column| KeyColumn::bind(column, batch.len)) else {
+        for (page, batch) in batches.iter().enumerate().filter(|(_, batch)| vectorized_join_step::nonempty(batch.len)) {
+            let Some((_, column)) = batch.columns.get(self.key).and_then(|column| KeyColumn::bind(column, batch.len)) else {
                 return Ok(None);
             };
             for row in 0..batch.len {
-                let ordinal = index.positions.len();
+                let ordinal = self.positions.len();
                 work.check_cancelled_at(ordinal)?;
-                index.positions.push((page as u32, row as u32));
-                let cell = column.cell(row);
-                let first = index.first_of(batches, cell, ordinal)?;
-                let appended = match first {
-                    Some(first) if first != ordinal => {
-                        let count = runs.rows().item(first) + 1;
-                        runs.keep(first, count);
-                        runs.extend(first, 0)
-                    }
-                    Some(_) => runs.start(1),
-                    None => runs.start(0),
-                };
-                appended.ok_or_else(crate::batch_join::size_error)?;
+                self.positions.push((page as u32, row as u32));
+                let first = self.first_of(batches, column.cell(row), ordinal)?;
+                append_row(&mut runs, first, ordinal)?;
             }
         }
-        index.rows = runs.finish();
-        Ok(Some(index))
+        Ok(Some(runs.finish()))
     }
 
     /// The first build row with the key of build row `ordinal`, which may be that row. `None` for a NULL key.
@@ -106,16 +133,21 @@ impl FlatJoinIndex {
             KeyCell::Null => return Ok(None),
             KeyCell::Bytes(bytes) => self.find_bytes(batches, bytes),
             KeyCell::I64(value) => self.find_word(value as u64),
-            KeyCell::Bool(value) => self.find_word(u64::from(value)),
+            KeyCell::Bool(value) => self.find_word(vectorized_join_step::boolean_word(value)),
         };
         let vacancy = match found {
             Ok(first) => return Ok(Some(first.number())),
             Err(vacancy) => vacancy,
         };
+        self.insert_first(vacancy, cell, ordinal)?;
+        Ok(Some(ordinal))
+    }
+
+    fn insert_first(&mut self, vacancy: Vacancy, cell: KeyCell<'_>, ordinal: usize) -> Result<()> {
         let first = Place::new(ordinal).ok_or_else(crate::batch_join::size_error)?;
         let stored = match (&mut self.firsts, cell) {
             (FirstRows::Words(slots), KeyCell::I64(value)) => slots.store(vacancy, WordKey { word: value as u64, first }),
-            (FirstRows::Words(slots), KeyCell::Bool(value)) => slots.store(vacancy, WordKey { word: u64::from(value), first }),
+            (FirstRows::Words(slots), KeyCell::Bool(value)) => slots.store(vacancy, WordKey { word: vectorized_join_step::boolean_word(value), first }),
             (FirstRows::Bytes(slots), _) => {
                 let hash = vacancy.hash();
                 slots.store(vacancy, HashedPlace { hash, place: first })
@@ -123,14 +155,14 @@ impl FlatJoinIndex {
             (FirstRows::Words(_), _) => return Err(crate::broken("A build key has another kind than its index")),
         };
         if !stored { return Err(crate::broken("The slot of a new build key is taken")); }
-        Ok(Some(ordinal))
+        Ok(())
     }
 
     #[inline]
     #[allow(clippy::unreachable, reason = "The key kind of the index chooses its slots, and `bind` admits only probe columns of that kind.")]
     fn find_word(&self, word: u64) -> std::result::Result<Place, Vacancy> {
         let FirstRows::Words(slots) = &self.firsts else { unreachable!("verified build key") };
-        slots.find(slot_hash(word_hash(word)), |key| key.word == word).map(|key| key.first)
+        slots.find(slot_hash(word_hash(word)), |key| vectorized_join_step::word_matches(key.word, word)).map(|key| key.first)
     }
 
     #[inline]
@@ -160,7 +192,7 @@ impl FlatJoinIndex {
     /// Reads the keys of a probe batch, or `None` when its key column has another kind or layout.
     pub(crate) fn bind<'a>(&'a self, batches: &'a [ColumnBatch], probe: &'a ColumnBatch, key: usize) -> Option<BoundProbe<'a>> {
         let (kind, column) = KeyColumn::bind(probe.columns.get(key)?, probe.len)?;
-        kind.is_none_or(|kind| kind == self.kind).then_some(BoundProbe { index: self, batches, column })
+        vectorized_join_step::probe_kind(kind.map(|kind| kind == self.kind)).then_some(BoundProbe { index: self, batches, column })
     }
 }
 
@@ -195,7 +227,7 @@ impl<'a> BoundProbe<'a> {
         match self.column.cell(row) {
             KeyCell::Null => None,
             KeyCell::I64(value) => self.find_word(value as u64),
-            KeyCell::Bool(value) => self.find_word(u64::from(value)),
+            KeyCell::Bool(value) => self.find_word(vectorized_join_step::boolean_word(value)),
             KeyCell::Bytes(bytes) =>
                 Some(EqualRows { index: self.index, first: self.index.find_bytes(self.batches, bytes).ok()? }),
         }

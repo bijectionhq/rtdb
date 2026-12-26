@@ -1,3 +1,7 @@
+#[path = "candidates_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod candidates_step;
+
 use crate::invalid;
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -25,34 +29,45 @@ impl CandidateIids {
     }
 
     fn build(capacity: usize, iids: impl IntoIterator<Item = Iid>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let reservation = memory.reserve(256usize.saturating_add(capacity.saturating_mul(16)))?;
+        let reservation = memory.reserve(candidates_step::reservation_bytes(capacity))?;
         let mut values = FixedSizeBinaryBuilder::with_capacity(capacity, 16);
         for iid in iids { values.append_value(iid.0).map_err(|error| invalid(crate::errors::CANDIDATE_IID, error.to_string()))?; }
         Ok(Self { values: values.finish(), _reservation: reservation })
     }
 
     pub fn len(&self) -> usize { self.values.len() }
-    pub fn is_empty(&self) -> bool { self.values.is_empty() }
+    pub fn is_empty(&self) -> bool { candidates_step::empty(self.len()) }
     #[allow(clippy::expect_used, reason = "`build` makes the array 16 bytes wide.")]
+    fn iid_at(&self, row: usize) -> Iid {
+        Iid(self.values.value(row).try_into().expect("fixed width iid"))
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = Iid> + '_ {
-        (0..self.len()).map(|row| Iid(self.values.value(row).try_into().expect("fixed width iid")))
+        (0..self.len()).map(|row| self.iid_at(row))
+    }
+
+    fn candidate(&self, row: usize) -> Option<u128> {
+        candidates_step::row_at(row, self.len()).map(|at| u128::from_be_bytes(self.iid_at(at).0))
     }
 
     /// How many of the ids, which strictly increase, lie below `iid`.
     fn lower_bound(&self, iid: Iid) -> usize {
-        cut::partition_point(self.values.value_data().as_chunks::<16>().0, |held| *held < iid.0)
+        let lower = u128::from_be_bytes(iid.0);
+        cut::partition_point(self.values.value_data().as_chunks::<16>().0, |held| {
+            candidates_step::precedes(u128::from_be_bytes(*held), lower)
+        })
     }
 
     pub fn contains(&self, iid: Iid) -> bool { self.intersects(iid, iid) }
 
     pub fn intersects(&self, lower: Iid, upper: Iid) -> bool {
         let row = self.lower_bound(lower);
-        row < self.len() && self.values.value(row) <= upper.0.as_slice()
+        candidates_step::within_upper(self.candidate(row), u128::from_be_bytes(upper.0))
     }
 
     pub fn position(&self, iid: Iid) -> Option<usize> {
         let row = self.lower_bound(iid);
-        (row < self.len() && self.values.value(row) == iid.0.as_slice()).then_some(row)
+        candidates_step::position_of(row, self.candidate(row), u128::from_be_bytes(iid.0))
     }
 
     pub fn retain(self, keep: impl Fn(Iid) -> bool, memory: &Arc<MemoryBudget>) -> Result<Self> {
@@ -80,14 +95,14 @@ impl<'a> IidScope<'a> {
         match self { Self::Arrow(iids) => iids.len(), Self::Set(iids) => iids.len() }
     }
 
-    pub fn is_empty(self) -> bool { self.len() == 0 }
+    pub fn is_empty(self) -> bool { candidates_step::empty(self.len()) }
 
     pub fn contains(self, iid: &Iid) -> bool {
         match self { Self::Arrow(iids) => iids.contains(*iid), Self::Set(iids) => iids.contains(iid) }
     }
 
     pub fn intersects(self, lower: Iid, upper: Iid) -> bool {
-        if lower > upper { return true; }
+        if candidates_step::reversed(u128::from_be_bytes(lower.0), u128::from_be_bytes(upper.0)) { return true; }
         match self {
             Self::Arrow(iids) => iids.intersects(lower, upper),
             Self::Set(iids) => iids.range(lower..=upper).next().is_some(),
@@ -106,6 +121,18 @@ impl<'a> IidScope<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn candidate_bounds_follow_the_most_significant_byte_first() {
+        let low = Iid(255u128.to_be_bytes());
+        let high = Iid(256u128.to_be_bytes());
+        let scope = CandidateIids::from_sorted(&[low, high], &MemoryBudget::new(4096)).unwrap();
+        assert_eq!(scope.position(low), Some(0));
+        assert_eq!(scope.position(high), Some(1));
+        assert!(!scope.intersects(Iid(257u128.to_be_bytes()), Iid([255; 16])));
+        assert_eq!(candidates_step::reservation_bytes(usize::MAX), usize::MAX);
+        assert_eq!(candidates_step::reservation_bytes(usize::MAX / 16), usize::MAX);
+    }
 
     #[test]
     fn path_and_scan_need_the_same_candidate_at_a_closed_endpoint() {

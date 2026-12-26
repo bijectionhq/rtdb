@@ -1,3 +1,8 @@
+#[path = "authentication_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod authentication_step;
+use authentication_step as step;
+
 use std::{collections::{BTreeMap, BTreeSet}, time::Duration};
 use rtdb_auth::{AccountIncarnation, AddressBlock, AuthConfig, Grants, LocalAccount, Method, MethodRule, OidcConfig, PasswordHash, PolicyGrant, Secret};
 use super::yaml::{Yaml, YamlFields, scalar_string};
@@ -114,7 +119,11 @@ fn names_only_accounts(config: &AuthConfig) -> Result<()> {
     if let Some(name) = rules.iter().filter_map(|rule| rule.user.as_ref()).find(|name| !users.contains_key(*name)) {
         return Err(invalid(format!("An authentication rule names '{name}', which is no account in 'users'")));
     }
-    if rules.iter().any(|rule| matches!(rule.method, Method::DeviceAuth | Method::ClientCredentials)) {
+    check_local_methods(rules)
+}
+
+fn check_local_methods(rules: &[MethodRule]) -> Result<()> {
+    if rules.iter().any(|rule| !step::local_method(rule.method == Method::DeviceAuth, rule.method == Method::ClientCredentials)) {
         return Err(invalid("UserList has the methods PASSWORD and TRUST only"));
     }
     Ok(())
@@ -131,12 +140,10 @@ fn local_account(mut fields: YamlFields) -> Result<LocalAccount> {
         return Err(invalid("Password hashes require !Argon2id or !BCrypt tags"));
     };
     let encoded = scalar_string(&tagged.value, "password hash")?;
-    let password = if tagged.tag == "Argon2id" {
-        PasswordHash::Argon2id(encoded)
-    } else if tagged.tag == "BCrypt" {
-        PasswordHash::BCrypt(encoded)
-    } else {
-        return Err(invalid("Password hashes require !Argon2id or !BCrypt tags"));
+    let password = match step::password_kind(tagged.tag == "Argon2id", tagged.tag == "BCrypt") {
+        Some(step::PasswordKind::Argon2id) => PasswordHash::Argon2id(encoded),
+        Some(step::PasswordKind::BCrypt) => PasswordHash::BCrypt(encoded),
+        None => return Err(invalid("Password hashes require !Argon2id or !BCrypt tags")),
     };
     fields.finish()?;
     Ok(LocalAccount::new(password, incarnation))
@@ -144,7 +151,7 @@ fn local_account(mut fields: YamlFields) -> Result<LocalAccount> {
 
 /// Compile the operator's complete membership script before publishing any account policy.
 fn configured_roles(fields: &mut YamlFields, users: &BTreeMap<String, LocalAccount>) -> Result<Grants> {
-    use rtdb_sql_syntax::{ParseBudget, ast::Statement, parse_script};
+    use rtdb_sql_syntax::{ParseBudget, parse_script};
     let mut grants = decode_grants(fields.take("grants"))?;
     let roles = decode_grants(fields.take("roles"))?;
     let Some(script) = fields.string("memberships")? else { return Ok(grants); };
@@ -152,30 +159,43 @@ fn configured_roles(fields: &mut YamlFields, users: &BTreeMap<String, LocalAccou
     let statements = parse_script(&script, &mut budget).map_err(|_| invalid("Invalid role membership SQL"))?;
     let mut members = BTreeSet::new();
     for statement in statements {
-        let (names, user, add) = match statement.statement {
-            Statement::Grant(edit) if edit.target.is_none() => (edit.privileges, edit.grantee.normalized(), true),
-            Statement::Revoke(edit) if edit.target.is_none() => (edit.privileges, edit.grantee.normalized(), false),
-            _ => return Err(invalid("Expected GRANT role TO user or REVOKE role FROM user")),
-        };
-        if !users.contains_key(&user) { return Err(invalid("Unknown local role member")); }
-        for name in names {
-            let role = name.normalized();
-            if !roles.contains_key(&role) { return Err(invalid("Unknown configured role")); }
-            let membership = (user.clone(), role);
-            if add { members.insert(membership); } else { members.remove(&membership); }
-        }
+        edit_membership(statement.statement, users, &roles, &mut members)?;
     }
     for (user, role) in members {
         let policy = grants.entry(user).or_default();
         let Some(role) = roles.get(&role) else { return Err(invalid("Unknown configured role")); };
         for (database, grant) in role {
-            if policy.contains_key(database) || policy.contains_key("*") || database == "*" {
+            if !step::disjoint(policy.contains_key(database), policy.contains_key("*"), database == "*") {
                 return Err(invalid("Role grants require disjoint, explicit databases without wildcard grants"));
             }
             policy.insert(database.clone(), grant.clone());
         }
     }
     Ok(grants)
+}
+
+fn edit_membership(
+    statement: rtdb_sql_syntax::ast::Statement, users: &BTreeMap<String, LocalAccount>,
+    roles: &Grants, members: &mut BTreeSet<(String, String)>,
+) -> Result<()> {
+    use rtdb_sql_syntax::ast::Statement;
+    let (names, user, edit) = match statement {
+        Statement::Grant(edit) => (edit.privileges, edit.grantee.normalized(), step::role_edit(true, edit.target.is_some())),
+        Statement::Revoke(edit) => (edit.privileges, edit.grantee.normalized(), step::role_edit(false, edit.target.is_some())),
+        _ => return Err(invalid("Expected GRANT role TO user or REVOKE role FROM user")),
+    };
+    let edit = edit.ok_or_else(|| invalid("Expected GRANT role TO user or REVOKE role FROM user"))?;
+    if !users.contains_key(&user) { return Err(invalid("Unknown local role member")); }
+    for name in names {
+        let role = name.normalized();
+        if !roles.contains_key(&role) { return Err(invalid("Unknown configured role")); }
+        let membership = (user.clone(), role);
+        match edit {
+            step::Membership::Add => { members.insert(membership); }
+            step::Membership::Remove => { members.remove(&membership); }
+        }
+    }
+    Ok(())
 }
 
 fn decode_grants(value: Option<Yaml>) -> Result<Grants> {
@@ -190,32 +210,16 @@ fn decode_grants(value: Option<Yaml>) -> Result<Grants> {
 
 fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
     let mut grant = YamlFields::new(value, "database grant")?;
-    let access = match grant.required_string("access")?.as_str() {
-        "DENY" => Access::Deny,
-        "READ" => Access::Read,
-        "READ_AND_HANDOFF_WRITER" => Access::ReadAndHandoffWriter,
-        "READ_WRITE" => Access::ReadWrite,
-        _ => return Err(invalid("A grant's access is DENY, READ, READ_AND_HANDOFF_WRITER or READ_WRITE")),
-    };
+    let access = grant_access(&grant.required_string("access")?)?;
     let mut labels = YamlFields::new(grant.require("labels")?, "grant labels")?;
-    let all_labels = labels.boolean("all")? == Some(true);
-    let control = grant.boolean("control")? == Some(true);
-    let erase = grant.boolean("erase")? == Some(true);
+    let all_labels = step::enabled(labels.boolean("all")?);
+    let control = step::enabled(grant.boolean("control")?);
+    let erase = step::enabled(grant.boolean("erase")?);
     if grant.take("export").is_some() {
         return Err(invalid("A database grant has no 'export': a copy to a fresh audience asks for a capability, and a configured account has none"));
     }
     grant.finish()?;
-    // Beside `all`, a list of labels is a field that nobody asked for, and `finish` refuses it.
-    let scope = if all_labels { LabelScope::default() } else {
-        let mut decode_labels = |key| -> Result<_> {
-            labels.sequence(key)?.unwrap_or_default().into_iter().map(|value| match value {
-                Yaml::String(label) if !label.is_empty() => Ok(label.into_bytes()),
-                _ => Err(invalid("A grant label must be a nonempty string")),
-            }).collect()
-        };
-        LabelScope { read: decode_labels("read")?, write: decode_labels("write")? }
-    };
-    labels.finish()?;
+    let scope = grant_scope(labels, all_labels)?;
     let given = stated_grant::give(Stated {
         access, all_labels, read_labels: !scope.read.is_empty(), write_labels: !scope.write.is_empty(), control, erase,
     }).map_err(|why| invalid(why.reason()))?;
@@ -223,9 +227,34 @@ fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
         (given.read, Right::Read), (given.write, Right::Write), (given.handoff, Right::HandoffWriter),
         (given.footprint, Right::ReadFootprint), (given.protected, Right::ReadProtected),
         (given.erase, Right::Erase),
-    ].into_iter().filter_map(|(held, right)| held.then_some(right)).collect();
+    ].into_iter().filter_map(|(held, right)| step::held_right(held, right)).collect();
     let policy = if all_labels { PolicyGrant::rights(rights) } else { PolicyGrant::scoped(rights, scope) };
     if control { policy.with_control() } else { Ok(policy) }
+}
+
+fn grant_access(name: &str) -> Result<Access> {
+    match name {
+        "DENY" => Ok(Access::Deny),
+        "READ" => Ok(Access::Read),
+        "READ_AND_HANDOFF_WRITER" => Ok(Access::ReadAndHandoffWriter),
+        "READ_WRITE" => Ok(Access::ReadWrite),
+        _ => Err(invalid("A grant's access is DENY, READ, READ_AND_HANDOFF_WRITER or READ_WRITE")),
+    }
+}
+
+fn grant_scope(mut labels: YamlFields, all_labels: bool) -> Result<LabelScope> {
+    // Beside `all`, a list of labels is a field that nobody asked for, and `finish` refuses it.
+    let scope = if all_labels { LabelScope::default() } else {
+        let mut decode_labels = |key| -> Result<_> {
+            labels.sequence(key)?.unwrap_or_default().into_iter().map(|value| match value {
+                Yaml::String(label) if step::valid_label(label.len()) => Ok(label.into_bytes()),
+                _ => Err(invalid("A grant label must be a nonempty string")),
+            }).collect()
+        };
+        LabelScope { read: decode_labels("read")?, write: decode_labels("write")? }
+    };
+    labels.finish()?;
+    Ok(scope)
 }
 
 fn rules(values: Option<Vec<Yaml>>) -> Result<Vec<MethodRule>> {
@@ -280,7 +309,7 @@ pub(super) fn installation_administrators(
 ) -> Result<Option<std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority>>> {
     let administrators = installation_selectors("installationAdminPrincipals", administrators)?;
     let creators = installation_selectors("installationCreatePrincipals", creators)?;
-    Ok((!administrators.is_empty() || !creators.is_empty()).then(|| {
+    Ok(step::installation_enabled(administrators.len(), creators.len()).then(|| {
         std::sync::Arc::new(InstallationAdministrators { administrators, creators }) as std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority>
     }))
 }
@@ -289,30 +318,37 @@ pub(super) fn installation_administrators(
 fn installation_selectors(
     field: &str, values: Option<Vec<Yaml>>,
 ) -> Result<BTreeSet<rtdb_domain::tenant::TenantSelector>> {
-    use rtdb_domain::{names::CellName, tenant::{TenantSelector, TenantSelectors}};
+    use rtdb_domain::tenant::TenantSelectors;
 
     let mut principals = BTreeSet::new();
     for value in values.into_iter().flatten() {
-        let mut selector = YamlFields::new(value, field)?;
-        let mut text = |name| match selector.require(name)? {
-            Yaml::String(value) => Ok(value),
-            _ => Err(invalid(format!("'{name}' in {field} must be a string"))),
-        };
-        let subject = text("subject")?;
-        let principal = match text("kind")?.as_str() {
-            "local" => TenantSelector::Local {
-                realm: CellName::try_from(text("realm")?)?, subject,
-                incarnation: uuid::Uuid::parse_str(&text("incarnation")?).map(|id| AccountIncarnation::from_bytes(id.into_bytes()))
-                    .map_err(|_| invalid(format!("'incarnation' in {field} must be a UUID")))?,
-            },
-            "oidc" => TenantSelector::Oidc { issuer: text("issuer")?, subject },
-            _ => return Err(invalid(format!("{field} requires a local or oidc identity selector"))),
-        };
-        selector.finish()?;
-        principals.insert(principal);
+        principals.insert(installation_selector(field, value)?);
     }
     if principals.is_empty() { return Ok(principals); }
     TenantSelectors::try_from(principals).map(BTreeSet::from)
+}
+
+#[cfg(feature = "servers")]
+fn installation_selector(field: &str, value: Yaml) -> Result<rtdb_domain::tenant::TenantSelector> {
+    use rtdb_domain::{names::CellName, tenant::TenantSelector};
+
+    let mut selector = YamlFields::new(value, field)?;
+    let mut text = |name| match selector.require(name)? {
+        Yaml::String(value) => Ok(value),
+        _ => Err(invalid(format!("'{name}' in {field} must be a string"))),
+    };
+    let subject = text("subject")?;
+    let principal = match text("kind")?.as_str() {
+        "local" => TenantSelector::Local {
+            realm: CellName::try_from(text("realm")?)?, subject,
+            incarnation: uuid::Uuid::parse_str(&text("incarnation")?).map(|id| AccountIncarnation::from_bytes(id.into_bytes()))
+                .map_err(|_| invalid(format!("'incarnation' in {field} must be a UUID")))?,
+        },
+        "oidc" => TenantSelector::Oidc { issuer: text("issuer")?, subject },
+        _ => return Err(invalid(format!("{field} requires a local or oidc identity selector"))),
+    };
+    selector.finish()?;
+    Ok(principal)
 }
 
 #[cfg(all(test, feature = "servers"))]

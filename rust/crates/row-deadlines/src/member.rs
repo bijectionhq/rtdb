@@ -14,6 +14,11 @@ use uuid::Uuid;
 
 use super::{RowDeadlineIndex, TreeEdits, invalid, strictly_after};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod member_step;
+
+use member_step::GatedStart;
+
 const MEMBER_FORMAT: u32 = 1;
 
 /// A gated keyed edit's guarded, pending lane at the ordered predecessor.
@@ -36,12 +41,13 @@ impl RowDeadlineIndex<'_> {
             .ok_or_else(|| invalid("The lane edit names an invalid custody address"))?;
         let (entry, key, layout) = self.keyed_at(roots, &address, Some(principal), at).await?;
         let (guard, firing) = commit.firing();
-        if guard.layout_generation != layout.generation { return Err(rtdb_typed::changes::lanes::stale_layout()); }
+        if !member_step::guards_layout(guard.layout_generation.0, layout.generation.0) { return Err(rtdb_typed::changes::lanes::stale_layout()); }
         let slot = self.slots(roots, address.lane(layout.generation, guard.start).row()).await?.get(REACTION_PURPOSE);
-        let prior = match self.stored_reaction_progress(roots, &address, at).await? {
-            Some(progress) => progress,
-            None if slot.is_none() => self.initial_progress(roots, &entry).await?,
-            None => return Err(invalid("A keyed reaction wake has no place progress")),
+        let stored = self.stored_reaction_progress(roots, &address, at).await?;
+        let prior = match member_step::gated_start(stored, slot.is_some()) {
+            GatedStart::Stored(progress) => progress,
+            GatedStart::Enrollment => self.initial_progress(roots, &entry).await?,
+            GatedStart::Lost => return Err(invalid("A keyed reaction wake has no place progress")),
         };
         let lane = LanePublication::pending_lane(layout, &prior, guard, firing, slot)?;
         LaneProgress::require_unconsumed(&lane, commit.through(), at)?;
@@ -55,13 +61,14 @@ impl RowDeadlineIndex<'_> {
     ) -> Result<(ReactionAddress, AdmittedInterest, MemberProgress)> {
         let entry = self.reaction_enrollment(roots, interest).await?.ok_or_else(|| stale("The reaction enrollment is absent"))?;
         entry.require_principal(principal)?;
-        if entry.interest.keyed().is_some() || entry.interest.members.as_ref().is_some_and(|members| !members.admits(place)) {
+        let admitted = entry.interest.members.as_ref().map(|members| members.admits(place));
+        if !member_step::takes_member(entry.interest.keyed().is_some(), admitted) {
             return Err(invalid("The cursor is outside its reaction enrollment"));
         }
         let address = ReactionAddress::new(entry.interest.table.table_ref(), place, interest)
             .ok_or_else(|| invalid("The cursor names an invalid custody address"))?;
         let slot = self.slots(roots, address.row()).await?.get(REACTION_PURPOSE);
-        if !slot.is_some_and(|slot| slot.is_pending_event(event)) {
+        if !member_step::wakes(slot.map(|slot| slot.is_pending_event(event))) {
             return Err(stale("The pending reaction wake could not be consumed: StaleEvent"));
         }
         let progress = self.member_progress(roots, &address).await?
@@ -133,13 +140,13 @@ impl RowDeadlineIndex<'_> {
 
 fn member_prefix(id: Uuid) -> Vec<u8> {
     let mut key = KeyNamespace::ReactionMemberProgress.key();
-    key.extend_from_slice(id.as_bytes());
+    member_step::append_part(&mut key, id.as_bytes());
     key
 }
 
 fn member_key((id, place): (Uuid, Iid)) -> Vec<u8> {
     let mut key = member_prefix(id);
-    key.extend_from_slice(&place.0);
+    member_step::append_part(&mut key, &place.0);
     key
 }
 

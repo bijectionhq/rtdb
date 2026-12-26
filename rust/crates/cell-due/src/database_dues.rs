@@ -20,6 +20,11 @@ use crate::asked_dues::{AskedDues, AskedWork, WORKS_PER_REQUEST};
 use crate::due_queue::{ArmSchedule, DueKind, DueMarker, MarkerBody};
 use crate::due_store::DueStore;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod due_step;
+use due_step::PoolSource;
+
 /// How many placements one arm follows before its caller has to retry.
 const PLACEMENTS: usize = 4;
 
@@ -42,7 +47,7 @@ impl DatabaseDue {
     /// A due that is to wait for `delay` from `now`, the wall clock of this node. It carries the wait, so a reader whose clock is
     /// right does not let it wait longer where this one was far ahead ([`crate::wait_step`]).
     pub fn after(pool: &Pool, db: Db, kind: DueKind, now: Millis, delay: Millis, armed_by: &str) -> Self {
-        let due = Self::new(DueMarker::of_db(pool.clone(), now.saturating_add(delay), kind, db), armed_by);
+        let due = Self::new(DueMarker::of_db(pool.clone(), due_step::due_at(now, delay), kind, db), armed_by);
         Self { body: due.body.waiting_from(now), ..due }
     }
 
@@ -118,7 +123,12 @@ impl DueStore {
         if let Some(route) = self.control_records().read_route(cell, db).await? {
             return Ok(Placed { pool: route.value.pool.clone(), route: Some(route.value.stamp()) });
         }
-        let pool = self.placed_pool(cell, db).await?.or_else(|| unrouted.cloned()).ok_or_else(|| unsettled(db))?;
+        let held = self.placed_pool(cell, db).await?;
+        let pool = match due_step::pool_source(held.is_some(), unrouted.is_some()) {
+            PoolSource::Holder => held,
+            PoolSource::Caller => unrouted.cloned(),
+            PoolSource::Nobody => None,
+        }.ok_or_else(|| unsettled(db))?;
         Ok(Placed { pool, route: None })
     }
 }
@@ -140,12 +150,9 @@ fn asked_dues(database: Db, asker: Db, dues: &[DatabaseDue]) -> Result<Vec<Asked
 }
 
 fn one_database(dues: &[DatabaseDue]) -> Result<Db> {
-    let mut databases = dues.iter().map(|due| due.marker.moving_database());
-    let first = databases.next().flatten();
-    match first {
-        Some(db) if databases.all(|other| other == Some(db)) => Ok(db),
-        _ => Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The dues do not all follow one database")),
-    }
+    let followed: Vec<Option<u128>> = dues.iter().map(|due| due.marker.moving_database().map(|db| db.0.as_u128())).collect();
+    due_step::one_followed(&followed).map(|db| Db(uuid::Uuid::from_u128(db)))
+        .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The dues do not all follow one database"))
 }
 
 fn unsettled(db: Db) -> Anomaly {

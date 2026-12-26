@@ -4,6 +4,10 @@
 //! same rule's method; this module is that one owner. A capability chain is authority, not a credential: it is admitted
 //! by [`rtdb_auth::chain::ChainAdmission`], and the credentials beside it only decide its bearer.
 
+#[path = "login_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod login_step;
+
 use std::{future::Future, net::{IpAddr, Ipv6Addr, SocketAddr}, sync::Arc};
 
 use base64::{Engine, engine::general_purpose::{STANDARD, STANDARD_NO_PAD}};
@@ -20,15 +24,23 @@ use rtdb_auth::chain::ChainAdmission;
 use rtdb_crypto::ConnectionProof;
 use bijection_effects::WallTime;
 
+fn single_header<'a>(headers: &'a http::HeaderMap, name: &str, duplicate: &'static str) -> Result<Option<&'a http::HeaderValue>, Status> {
+    let mut values = headers.get_all(name).iter();
+    let first = values.next();
+    match login_step::header_count(first.is_some(), values.next().is_some()) {
+        login_step::Header::Absent => Ok(None),
+        login_step::Header::Single => Ok(first),
+        login_step::Header::Repeated => Err(unauthenticated(duplicate)),
+    }
+}
+
 /// The request's one capability chain header, bounded; `None` without one.
 pub fn capability_chain(headers: &http::HeaderMap) -> Result<Option<&[u8]>, Status> {
-    let mut values = headers.get_all(CAPABILITY_CHAIN_HEADER).iter();
-    let Some(value) = values.next() else { return Ok(None) };
-    if values.next().is_some() {
-        return Err(unauthenticated("more than one capability chain header"));
-    }
+    let Some(value) = single_header(headers, CAPABILITY_CHAIN_HEADER, "more than one capability chain header")? else {
+        return Ok(None);
+    };
     let bytes = value.as_bytes();
-    if bytes.len() > MAX_CAPABILITY_CHAIN_HEADER_BYTES {
+    if !login_step::chain_fits(bytes.len(), MAX_CAPABILITY_CHAIN_HEADER_BYTES) {
         return Err(rtdb_adapter_api::status::chain_too_long_status(MAX_CAPABILITY_CHAIN_HEADER_BYTES));
     }
     Ok(Some(bytes))
@@ -38,7 +50,7 @@ fn decode_pair(encoded: &str, scheme: &str) -> Result<(Zeroizing<String>, Zeroiz
     let malformed = || unauthenticated(format!("malformed {scheme} credentials"));
     let bytes = Zeroizing::new(STANDARD.decode(encoded).or_else(|_| STANDARD_NO_PAD.decode(encoded)).map_err(|_| malformed())?);
     let decoded = std::str::from_utf8(&bytes).map_err(|_| malformed())?;
-    let (user, secret) = decoded.split_once(':').filter(|(user, _)| !user.is_empty()).ok_or_else(malformed)?;
+    let (user, secret) = decoded.split_once(':').filter(|(user, _)| login_step::has_identity(user.len())).ok_or_else(malformed)?;
     Ok((Zeroizing::new(user.into()), Zeroizing::new(secret.into())))
 }
 
@@ -52,29 +64,31 @@ pub enum Credentials<'a> {
 
 impl<'a> Credentials<'a> {
     pub fn parse(headers: &'a http::HeaderMap) -> Result<Self, Status> {
-        let mut values = headers.get_all("authorization").iter();
-        let Some(value) = values.next() else { return Ok(Self::None) };
-        if values.next().is_some() {
-            return Err(unauthenticated("more than one authorization header"));
-        }
+        let Some(value) = single_header(headers, "authorization", "more than one authorization header")? else {
+            return Ok(Self::None);
+        };
         let raw = value.to_str().map_err(|_| unauthenticated("invalid authorization header"))?;
+        Self::from_header(raw)
+    }
+
+    fn from_header(raw: &'a str) -> Result<Self, Status> {
         let trimmed = raw.trim();
         let (scheme, encoded) = match trimmed.split_once(' ') {
             Some((scheme, value)) => (scheme, value.trim()),
             None => (trimmed, ""),
         };
-        if scheme.eq_ignore_ascii_case("basic") {
-            let (user, secret) = decode_pair(encoded, "Basic")?;
-            return Ok(Self::Basic { raw, user, secret });
+        match login_step::pair_scheme(scheme.eq_ignore_ascii_case("basic"), scheme.eq_ignore_ascii_case("client")) {
+            Some(login_step::Pair::Basic) => {
+                let (user, secret) = decode_pair(encoded, "Basic")?;
+                Ok(Self::Basic { raw, user, secret })
+            }
+            Some(login_step::Pair::Client) => {
+                let (id, secret) = decode_pair(encoded, "Client")?;
+                Ok(Self::Client { raw, id, secret })
+            }
+            None if login_step::accept_bearer(scheme.eq_ignore_ascii_case("bearer"), encoded.len()) => Ok(Self::Bearer(encoded)),
+            None => Err(unauthenticated("unsupported authorization scheme")),
         }
-        if scheme.eq_ignore_ascii_case("client") {
-            let (id, secret) = decode_pair(encoded, "Client")?;
-            return Ok(Self::Client { raw, id, secret });
-        }
-        if scheme.eq_ignore_ascii_case("bearer") && !encoded.is_empty() {
-            return Ok(Self::Bearer(encoded));
-        }
-        Err(unauthenticated("unsupported authorization scheme"))
     }
 
     /// The raw header of verifiable credentials (Basic or Client); `None` for none or a bearer token.
@@ -122,7 +136,7 @@ impl LoginPlaces {
 fn source(address: IpAddr) -> IpAddr {
     match address.to_canonical() {
         IpAddr::V4(address) => address.into(),
-        IpAddr::V6(address) => Ipv6Addr::from_bits(address.to_bits() & (u128::MAX << 64)).into(),
+        IpAddr::V6(address) => Ipv6Addr::from_bits(login_step::source_network(address.to_bits())).into(),
     }
 }
 
@@ -130,26 +144,40 @@ async fn outcome(
     authenticator: &Authenticator, listener: ListenerAuth, credentials: &Credentials<'_>,
     peer: Option<&str>, protocol: &str, with_chain: bool,
 ) -> Result<MethodOutcome, Status> {
+    if login_step::chain_only(with_chain, !matches!(credentials, Credentials::None)) {
+        return Ok(MethodOutcome::NoRule);
+    }
     match credentials {
-        Credentials::None if with_chain => Ok(MethodOutcome::NoRule),
         Credentials::None => match listener.select(authenticator, None, peer).map_err(auth_error)? {
             Some(Method::Trust) => authenticator.name_trusted(None, peer).map_err(auth_error),
             _ => Err(unauthenticated("authentication required")),
         },
         Credentials::Bearer(_) => Err(unauthenticated("unknown session")),
-        Credentials::Basic { user, secret, .. } => match listener.select(authenticator, Some(user), peer).map_err(auth_error)? {
-            Some(Method::Trust) => authenticator.name_trusted(Some(user), peer).map_err(auth_error),
-            Some(Method::Password) => authenticator.password_login(user, secret, peer).await.map_err(auth_error),
-            Some(Method::ClientCredentials) => {
-                Err(unauthenticated("send client credentials as `authorization: Client <base64(client-id:client-secret)>`"))
-            }
-            Some(Method::DeviceAuth) => Err(Status::unimplemented(format!("device authorisation isn't supported over {protocol}"))),
-            None if with_chain => Ok(MethodOutcome::NoRule),
-            None => Err(unauthenticated(format!("no authentication record found for user: {}", user.as_str()))),
-        },
+        Credentials::Basic { user, secret, .. } => {
+            let method = listener.select(authenticator, Some(user), peer).map_err(auth_error)?;
+            basic_login(authenticator, method, user, secret, peer, protocol, with_chain).await
+        }
         Credentials::Client { id, secret, .. } => {
             listener.client_credentials(authenticator, id, secret, peer).await.map_err(auth_error)
         }
+    }
+}
+
+async fn basic_login(
+    authenticator: &Authenticator, method: Option<Method>, user: &str, secret: &str,
+    peer: Option<&str>, protocol: &str, with_chain: bool,
+) -> Result<MethodOutcome, Status> {
+    if login_step::unmatched_basic(with_chain, method.is_some()) {
+        return Ok(MethodOutcome::NoRule);
+    }
+    match method {
+        Some(Method::Trust) => authenticator.name_trusted(Some(user), peer).map_err(auth_error),
+        Some(Method::Password) => authenticator.password_login(user, secret, peer).await.map_err(auth_error),
+        Some(Method::ClientCredentials) => {
+            Err(unauthenticated("send client credentials as `authorization: Client <base64(client-id:client-secret)>`"))
+        }
+        Some(Method::DeviceAuth) => Err(Status::unimplemented(format!("device authorisation isn't supported over {protocol}"))),
+        None => Err(unauthenticated(format!("no authentication record found for user: {user}"))),
     }
 }
 
@@ -180,14 +208,18 @@ pub fn auth_error(error: Anomaly) -> Status {
         AnomalyCategory::Unsupported => Status::unimplemented(error.message.unwrap_or_default()),
         AnomalyCategory::Busy | AnomalyCategory::Unavailable | AnomalyCategory::Interrupted => anomaly(error),
         AnomalyCategory::Incorrect | AnomalyCategory::NotFound | AnomalyCategory::Forbidden | AnomalyCategory::Conflict => {
-            let detail = error.rejected_grant_root().map(|_| rtdb_wire::error_codec::encode_error_bytes(&error));
-            let mut status = unauthenticated(error.message.unwrap_or_else(|| "authentication failed".into()));
-            if let Some(detail) = detail {
-                status.metadata_mut().insert_bin("rtdb-error-bin", tonic::metadata::MetadataValue::from_bytes(&detail));
-            }
-            status
+            rejected_login(error)
         },
     }
+}
+
+fn rejected_login(error: Anomaly) -> Status {
+    let detail = error.rejected_grant_root().map(|_| rtdb_wire::error_codec::encode_error_bytes(&error));
+    let mut status = unauthenticated(error.message.unwrap_or_else(|| "authentication failed".into()));
+    if let Some(detail) = detail {
+        status.metadata_mut().insert_bin("rtdb-error-bin", tonic::metadata::MetadataValue::from_bytes(&detail));
+    }
+    status
 }
 
 pub fn unauthenticated(message: impl Into<String>) -> Status {

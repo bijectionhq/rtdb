@@ -1,0 +1,836 @@
+{
+  "summary": "Pure steps for IPC spans, plaintext retries, decimal storage, rank fusion, geometry measurements and control operands.",
+  "caller_sources": [
+    "rust/crates/format/src/ipc/record_spans.rs",
+    "rust/crates/unit-store/src/passthrough.rs",
+    "rust/crates/format/src/parquet/decimals.rs",
+    "rust/crates/typed/src/query/fuse.rs",
+    "rust/crates/geometry/src/measure.rs",
+    "rust/crates/plan/src/control.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::record_spans_step::valid_alignment": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "proof::record_spans_step::descriptor_columns": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "proof::record_spans_step::bitmap_bytes": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "proof::record_spans_step::value_scratch": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "proof::record_spans_step::needs_validity": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "proof::record_spans_step::share_offsets": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "proof::record_spans_step::padding": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "proof::record_spans_step::padded": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "proof::record_spans_step::stream_alignment": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "proof::record_spans_step::inspect_tail": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "proof::record_spans_step::tail_index": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "proof::record_spans_step::all_valid": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "proof::passthrough_step::valid_segment": "rust/crates/unit-store/src/passthrough_step.rs",
+    "proof::passthrough_step::next_ceiling": "rust/crates/unit-store/src/passthrough_step.rs",
+    "proof::passthrough_step::needs_delay": "rust/crates/unit-store/src/passthrough_step.rs",
+    "proof::passthrough_step::advance_seed": "rust/crates/unit-store/src/passthrough_step.rs",
+    "proof::passthrough_step::mix_first": "rust/crates/unit-store/src/passthrough_step.rs",
+    "proof::passthrough_step::mix_second": "rust/crates/unit-store/src/passthrough_step.rs",
+    "proof::passthrough_step::mix_last": "rust/crates/unit-store/src/passthrough_step.rs",
+    "proof::passthrough_step::delay_ms": "rust/crates/unit-store/src/passthrough_step.rs",
+    "proof::decimals_step::precision_fits": "rust/crates/format/src/parquet/decimals_step.rs",
+    "proof::decimals_step::scale_fits": "rust/crates/format/src/parquet/decimals_step.rs",
+    "proof::decimals_step::binary_width": "rust/crates/format/src/parquet/decimals_step.rs",
+    "proof::decimals_step::small_width": "rust/crates/format/src/parquet/decimals_step.rs",
+    "proof::decimals_step::holds_digits": "rust/crates/format/src/parquet/decimals_step.rs",
+    "proof::decimals_step::visible": "rust/crates/format/src/parquet/decimals_step.rs",
+    "proof::decimals_step::needs_check": "rust/crates/format/src/parquet/decimals_step.rs",
+    "proof::decimals_step::extension": "rust/crates/format/src/parquet/decimals_step.rs",
+    "proof::decimals_step::discards_value": "rust/crates/format/src/parquet/decimals_step.rs",
+    "proof::fuse_step::report_bytes": "rust/crates/typed/src/query/fuse_step.rs",
+    "proof::fuse_step::weight_state": "rust/crates/typed/src/query/fuse_step.rs",
+    "proof::fuse_step::contributes": "rust/crates/typed/src/query/fuse_step.rs",
+    "proof::fuse_step::has_score": "rust/crates/typed/src/query/fuse_step.rs",
+    "proof::fuse_step::component_count": "rust/crates/typed/src/query/fuse_step.rs",
+    "proof::fuse_step::page_fits": "rust/crates/typed/src/query/fuse_step.rs",
+    "proof::fuse_step::outer_selection": "rust/crates/typed/src/query/fuse_step.rs",
+    "proof::fuse_step::cursor_allowed": "rust/crates/typed/src/query/fuse_step.rs",
+    "proof::fuse_step::same_selection": "rust/crates/typed/src/query/fuse_step.rs",
+    "proof::measure_step::pole_turn": "rust/crates/geometry/src/measure_step.rs",
+    "proof::measure_step::meridian": "rust/crates/geometry/src/measure_step.rs",
+    "proof::measure_step::closed_ring": "rust/crates/geometry/src/measure_step.rs",
+    "proof::measure_step::previous": "rust/crates/geometry/src/measure_step.rs",
+    "proof::measure_step::following": "rust/crates/geometry/src/measure_step.rs",
+    "proof::measure_step::isolated_pole": "rust/crates/geometry/src/measure_step.rs",
+    "proof::measure_step::inspect_seam": "rust/crates/geometry/src/measure_step.rs",
+    "proof::measure_step::seam_state": "rust/crates/geometry/src/measure_step.rs",
+    "proof::measure_step::use_boundary": "rust/crates/geometry/src/measure_step.rs",
+    "proof::measure_step::scratch_bytes": "rust/crates/geometry/src/measure_step.rs",
+    "proof::control_step::show_statement": "rust/crates/plan/src/control_step.rs",
+    "proof::control_step::transaction_setting": "rust/crates/plan/src/control_step.rs",
+    "proof::control_step::needs_read": "rust/crates/plan/src/control_step.rs",
+    "proof::control_step::parameter_bound": "rust/crates/plan/src/control_step.rs",
+    "proof::control_step::single": "rust/crates/plan/src/control_step.rs",
+    "proof::control_step::append": "rust/crates/plan/src/control_step.rs",
+    "proof::control_step::read_operands": "rust/crates/plan/src/control_step.rs",
+    "proof::control_step::write_operands": "rust/crates/plan/src/control_step.rs",
+    "proof::laws::boolean_scratch_pays_for_every_row": "verification/verus/w20_c10_steps/laws.rs",
+    "proof::laws::a_retry_after_the_initial_attempt_waits": "verification/verus/w20_c10_steps/laws.rs",
+    "proof::laws::annotated_coefficients_always_keep_their_width": "verification/verus/w20_c10_steps/laws.rs",
+    "proof::laws::sign_extension_does_not_change_the_value": "verification/verus/w20_c10_steps/laws.rs",
+    "proof::laws::zero_weight_cannot_enable_a_window": "verification/verus/w20_c10_steps/laws.rs",
+    "proof::laws::adding_terms_preserves_a_score": "verification/verus/w20_c10_steps/laws.rs",
+    "proof::laws::a_ring_step_can_be_reversed": "verification/verus/w20_c10_steps/laws.rs",
+    "proof::laws::a_seen_seam_still_requires_boundary_reduction": "verification/verus/w20_c10_steps/laws.rs",
+    "proof::laws::a_transaction_setting_needs_a_read": "verification/verus/w20_c10_steps/laws.rs",
+    "proof::laws::parameter_order_does_not_affect_the_bound": "verification/verus/w20_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w20_c10_passthrough_valid_segment": {
+      "defect": "Accepts a leading slash instead of a relative key.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough_step.rs",
+          "find": "    match first { Some(byte) => byte != 47, None => false }\n",
+          "replace": "    match first { Some(byte) => byte == 47, None => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough_step.rs",
+          "function": "valid_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_passthrough_next_ceiling": {
+      "defect": "Caps retries one millisecond early.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough_step.rs",
+          "find": "    if ms >= 32 { 64 } else if ms == 0 { 2 } else { ms * 2 }\n",
+          "replace": "    if ms >= 32 { 63 } else if ms == 0 { 2 } else { ms * 2 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough_step.rs",
+          "function": "next_ceiling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_passthrough_needs_delay": {
+      "defect": "Delays only the first attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough_step.rs",
+          "find": "    ms != 0\n",
+          "replace": "    ms == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough_step.rs",
+          "function": "needs_delay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_passthrough_advance_seed": {
+      "defect": "Advances the jitter stream by the wrong increment.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough_step.rs",
+          "find": "    seed.wrapping_add(0x9e3779b97f4a7c15)\n",
+          "replace": "    seed.wrapping_add(0x9e3779b97f4a7c14)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough_step.rs",
+          "function": "advance_seed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_passthrough_mix_first": {
+      "defect": "Shifts the jitter word one bit too little.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough_step.rs",
+          "find": "    sample ^ (sample >> 30)\n",
+          "replace": "    sample ^ (sample >> 29)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough_step.rs",
+          "function": "mix_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_passthrough_mix_second": {
+      "defect": "Shifts the jitter word one bit too little.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough_step.rs",
+          "find": "    sample ^ (sample >> 27)\n",
+          "replace": "    sample ^ (sample >> 26)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough_step.rs",
+          "function": "mix_second",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_passthrough_mix_last": {
+      "defect": "Shifts the jitter word one bit too little.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough_step.rs",
+          "find": "    sample ^ (sample >> 31)\n",
+          "replace": "    sample ^ (sample >> 30)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough_step.rs",
+          "function": "mix_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_passthrough_delay_ms": {
+      "defect": "Drops the lower half-window from every delay.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough_step.rs",
+          "find": "    let half = ceiling / 2;\n    half + sample % (half + 1)\n",
+          "replace": "    let half = ceiling / 2;\n    sample % (half + 1)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/passthrough_step.rs",
+          "function": "delay_ms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_decimals_precision_fits": {
+      "defect": "Excludes the least precision.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/decimals_step.rs",
+          "find": "    least <= precision && precision <= digits\n",
+          "replace": "    least < precision && precision <= digits\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/decimals_step.rs",
+          "function": "precision_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_decimals_scale_fits": {
+      "defect": "Rejects integral decimals.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/decimals_step.rs",
+          "find": "    scale >= 0 && (scale as u8) <= precision\n",
+          "replace": "    scale > 0 && (scale as u8) <= precision\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/decimals_step.rs",
+          "function": "scale_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_decimals_binary_width": {
+      "defect": "Ignores internal precision metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/decimals_step.rs",
+          "find": "    if annotated || !precision_ok || !scale_ok { Some(width) } else { None }\n",
+          "replace": "    if !precision_ok || !scale_ok { Some(width) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/decimals_step.rs",
+          "function": "binary_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_decimals_small_width": {
+      "defect": "Uses four bytes for precision one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/decimals_step.rs",
+          "find": "    if precision >= 2 && precision <= 9 { Some(4) } else if precision <= 18 { Some(8) } else { None }\n",
+          "replace": "    if precision <= 9 { Some(4) } else if precision <= 18 { Some(8) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/decimals_step.rs",
+          "function": "small_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_decimals_holds_digits": {
+      "defect": "Skips the exact digit boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/decimals_step.rs",
+          "find": "    (8 * bytes - 1) * 30_103 / 100_000 >= precision as usize\n",
+          "replace": "    (8 * bytes - 1) * 30_103 / 100_000 > precision as usize\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/decimals_step.rs",
+          "function": "holds_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_decimals_visible": {
+      "defect": "Hides rows without a null bitmap.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/decimals_step.rs",
+          "find": "    match hidden { Some(null) => !null, None => true }\n",
+          "replace": "    match hidden { Some(null) => !null, None => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/decimals_step.rs",
+          "function": "visible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_decimals_needs_check": {
+      "defect": "Checks even full-width coefficients.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/decimals_step.rs",
+          "find": "    native > width\n",
+          "replace": "    native >= width\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/decimals_step.rs",
+          "function": "needs_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_decimals_extension": {
+      "defect": "Misreads a retained sign bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/decimals_step.rs",
+          "find": "    match last { None => 0, Some(byte) => if byte < 128 { 0 } else { 255 } }\n",
+          "replace": "    match last { None => 0, Some(byte) => if byte <= 128 { 0 } else { 255 } }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/decimals_step.rs",
+          "function": "extension",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_decimals_discards_value": {
+      "defect": "Rejects matching sign extension.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/decimals_step.rs",
+          "find": "    byte != sign\n",
+          "replace": "    byte == sign\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/decimals_step.rs",
+          "function": "discards_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_fuse_report_bytes": {
+      "defect": "Omits truncation flags.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "find": "    if flags <= usize::MAX - served { Some(served + flags) } else { None }\n",
+          "replace": "    if flags <= usize::MAX - served { Some(served) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "function": "report_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_fuse_weight_state": {
+      "defect": "Forgets a previous positive weight.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "find": "    if !finite || negative { None } else { Some(positive || above_zero) }\n",
+          "replace": "    if !finite || negative { None } else { Some(above_zero) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "function": "weight_state",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_fuse_contributes": {
+      "defect": "Includes disabled components.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "find": "    !zero && ranked\n",
+          "replace": "    ranked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "function": "contributes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_fuse_has_score": {
+      "defect": "Scores only empty windows.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "find": "    terms != 0\n",
+          "replace": "    terms == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "function": "has_score",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_fuse_component_count": {
+      "defect": "Accepts a single component.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "find": "    count >= 2 && count <= maximum\n",
+          "replace": "    count >= 1 && count <= maximum\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "function": "component_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_fuse_page_fits": {
+      "defect": "Refuses a full window.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "find": "    limit <= depth\n",
+          "replace": "    limit < depth\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "function": "page_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_fuse_outer_selection": {
+      "defect": "Permits outer staging.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "find": "    representative && !(staged || section)\n",
+          "replace": "    representative && !section\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "function": "outer_selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_fuse_cursor_allowed": {
+      "defect": "Requires a continuation on the first page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "find": "    match member { Some(found) => found, None => true }\n",
+          "replace": "    match member { Some(found) => found, None => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "function": "cursor_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_fuse_same_selection": {
+      "defect": "Shares observations across different overlays.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "find": "    staged && predicate\n",
+          "replace": "    predicate\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "function": "same_selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_measure_pole_turn": {
+      "defect": "Turns along a pole even for a departing edge.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measure_step.rs",
+          "find": "    equal_latitude && at_pole\n",
+          "replace": "    at_pole\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measure_step.rs",
+          "function": "pole_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_measure_meridian": {
+      "defect": "Misses arcs with one polar endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measure_step.rs",
+          "find": "    end_pole || start_pole\n",
+          "replace": "    end_pole && start_pole\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measure_step.rs",
+          "function": "meridian",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_measure_closed_ring": {
+      "defect": "Omits triangles from pole correction.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measure_step.rs",
+          "find": "    joined && vertices >= 4\n",
+          "replace": "    joined && vertices > 4\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measure_step.rs",
+          "function": "closed_ring",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_measure_previous": {
+      "defect": "Loses the closing predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measure_step.rs",
+          "find": "    if index == 0 { count - 1 } else { index - 1 }\n",
+          "replace": "    if index == 0 { 0 } else { index - 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measure_step.rs",
+          "function": "previous",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_measure_following": {
+      "defect": "Loses the closing successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measure_step.rs",
+          "find": "    if index == count - 1 { 0 } else { index + 1 }\n",
+          "replace": "    if index == count - 1 { index } else { index + 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measure_step.rs",
+          "function": "following",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_measure_isolated_pole": {
+      "defect": "Counts the start of a polar run.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measure_step.rs",
+          "find": "    vertex && !(before || after)\n",
+          "replace": "    vertex && !before\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measure_step.rs",
+          "function": "isolated_pole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_measure_inspect_seam": {
+      "defect": "Charges a seam scan on planar perimeters.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measure_step.rs",
+          "find": "    perimeter && geographic\n",
+          "replace": "    perimeter\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measure_step.rs",
+          "function": "inspect_seam",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_measure_seam_state": {
+      "defect": "Forgets a previous western vertex.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measure_step.rs",
+          "find": "    (at_west || west, at_east || east)\n",
+          "replace": "    (at_west, at_east || east)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measure_step.rs",
+          "function": "seam_state",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_measure_use_boundary": {
+      "defect": "Treats an isolated eastern vertex as a seam.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measure_step.rs",
+          "find": "    length || collection || (east && west)\n",
+          "replace": "    length || collection || east\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measure_step.rs",
+          "function": "use_boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_measure_scratch_bytes": {
+      "defect": "Drops the allocation charge on overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measure_step.rs",
+          "find": "    let limit = usize::MAX / 16;\n    if positions > limit || components > limit - positions { usize::MAX } else { (positions + components) * 16 }\n",
+          "replace": "    let limit = usize::MAX / 16;\n    if positions > limit || components > limit - positions { 0 } else { (positions + components) * 16 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measure_step.rs",
+          "function": "scratch_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_control_show_statement": {
+      "defect": "Omits SHOW SESSION.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/control_step.rs",
+          "find": "    isolation || named || session\n",
+          "replace": "    isolation || named\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/control_step.rs",
+          "function": "show_statement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_control_transaction_setting": {
+      "defect": "Omits the transaction timezone.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/control_step.rs",
+          "find": "    clock || timezone || snapshot\n",
+          "replace": "    clock || snapshot\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/control_step.rs",
+          "function": "transaction_setting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_control_needs_read": {
+      "defect": "Requires two distinct SHOW variants at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/control_step.rs",
+          "find": "    setting || isolation\n",
+          "replace": "    setting && isolation\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/control_step.rs",
+          "function": "needs_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_control_parameter_bound": {
+      "defect": "Keeps the smaller parameter count.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/control_step.rs",
+          "find": "    if bound < next { next } else { bound }\n",
+          "replace": "    if bound < next { bound } else { next }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/control_step.rs",
+          "function": "parameter_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_control_single": {
+      "defect": "Drops the only expression.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/control_step.rs",
+          "find": "    let mut values = Vec::new();\n    values.push(expr);\n    values\n",
+          "replace": "    Vec::new()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/control_step.rs",
+          "function": "single",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_control_append": {
+      "defect": "Skips a present operand.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/control_step.rs",
+          "find": "    if let Some(value) = operand { values.push(value); }\n    values\n",
+          "replace": "    values\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/control_step.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_control_read_operands": {
+      "defect": "Exchanges snapshot token and time.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/control_step.rs",
+          "find": "    let snapshot = append(append(values, token), time);\n    append(append(snapshot, clock), await_token)\n",
+          "replace": "    let snapshot = append(append(values, time), token);\n    append(append(snapshot, clock), await_token)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/control_step.rs",
+          "function": "read_operands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c10_control_write_operands": {
+      "defect": "Exchanges metadata and commit mode.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/control_step.rs",
+          "find": "    let timed = append(values, system);\n    append(append(timed, metadata), asynchronous)\n",
+          "replace": "    let timed = append(values, system);\n    append(append(timed, asynchronous), metadata)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/control_step.rs",
+          "function": "write_operands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

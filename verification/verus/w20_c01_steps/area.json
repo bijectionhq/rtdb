@@ -1,0 +1,650 @@
+{
+  "summary": "Pure decisions for custody dependencies, lifecycle reads, declared losses, stated ends, recovery buckets and column types.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/evidence/edep.rs",
+    "rust/crates/cell/src/lifecycle/acts/reads.rs",
+    "rust/crates/cell/src/lifecycle/seats/loss.rs",
+    "rust/crates/cell/src/head_access/ended.rs",
+    "rust/crates/cell/src/lifecycle/region_recovery/buckets.rs",
+    "rust/crates/value/src/column_type.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::edep_opening_step::refused_cut": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
+    "proof::edep_opening_step::spans_databases": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
+    "proof::edep_opening_step::has_wire_form": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
+    "proof::edep_opening_step::stated": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
+    "proof::edep_opening_step::certificate_of": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
+    "proof::edep_opening_step::later": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
+    "proof::edep_opening_step::newest": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
+    "proof::reads_step::is_after": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
+    "proof::reads_step::looked_at": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
+    "proof::reads_step::listed": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
+    "proof::reads_step::last_listed": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
+    "proof::reads_step::end_can_be_forked": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
+    "proof::reads_step::next_trace": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
+    "proof::loss_step::holds_version": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+    "proof::loss_step::frontier": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+    "proof::loss_step::first_given_up": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+    "proof::loss_step::seal_refusal": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+    "proof::loss_step::terms_stand": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+    "proof::ended_step::time_agrees": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+    "proof::ended_step::order_agrees": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+    "proof::ended_step::end_agrees": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+    "proof::ended_step::facts_agree": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+    "proof::ended_step::names_heir": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+    "proof::ended_step::order_stands": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+    "proof::ended_step::after_look": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+    "proof::ended_step::is_admitted": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+    "proof::ended_step::may_look": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+    "proof::ended_step::covers_holder": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+    "proof::bucket_ledger_step::next_epoch": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+    "proof::bucket_ledger_step::is_settled_with": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+    "proof::bucket_ledger_step::older": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+    "proof::bucket_ledger_step::counted": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+    "proof::bucket_ledger_step::with_overdue": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+    "proof::column_type_step::size": "rust/crates/value/src/column_type/column_type_step.rs",
+    "proof::column_type_step::dictionary_keys": "rust/crates/value/src/column_type/column_type_step.rs",
+    "proof::column_type_step::run_ends": "rust/crates/value/src/column_type/column_type_step.rs",
+    "proof::column_type::TimeUnit::eq": "rust/crates/value/src/column_type.rs",
+    "proof::column_type::IntervalUnit::eq": "rust/crates/value/src/column_type.rs",
+    "proof::column_type::KeyWidth::eq": "rust/crates/value/src/column_type.rs",
+    "proof::column_type::EndWidth::eq": "rust/crates/value/src/column_type.rs",
+    "proof::column_type::ColumnKind::eq": "rust/crates/value/src/column_type.rs",
+    "proof::laws::what_a_server_states_opens_at_its_cut": "verification/verus/w20_c01_steps/laws.rs",
+    "proof::laws::a_stated_dependency_of_a_refusal_opens": "verification/verus/w20_c01_steps/laws.rs",
+    "proof::laws::the_newest_version_ignores_the_order": "verification/verus/w20_c01_steps/laws.rs",
+    "proof::laws::the_register_is_read_last": "verification/verus/w20_c01_steps/laws.rs",
+    "proof::laws::a_record_agrees_with_its_own_head": "verification/verus/w20_c01_steps/laws.rs",
+    "proof::laws::an_old_record_is_judged_by_its_place": "verification/verus/w20_c01_steps/laws.rs",
+    "proof::laws::overdue_buckets_are_told_in_any_order": "verification/verus/w20_c01_steps/laws.rs",
+    "proof::laws::a_type_names_one_width": "verification/verus/w20_c01_steps/laws.rs",
+    "proof::laws::run_ends_are_integers": "verification/verus/w20_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w20_c01_reads_is_after": {
+      "defect": "A page begins with the last fork of the page before.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
+          "find": "        Some(after) => child > after,",
+          "replace": "        Some(after) => child >= after,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
+          "function": "is_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_reads_looked_at": {
+      "defect": "No fork beyond the page is looked at, so every page looks like the last.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
+          "find": "    if limit < usize::MAX { limit + 1 } else { limit }",
+          "replace": "    limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
+          "function": "looked_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_reads_listed": {
+      "defect": "The fork that was only looked at is listed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
+          "find": "    if found > limit { limit } else { found }",
+          "replace": "    found"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
+          "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_reads_last_listed": {
+      "defect": "A page that is exactly full promises another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
+          "find": "    if found > limit && limit > 0 { Some(limit - 1) } else { None }",
+          "replace": "    if found >= limit && limit > 0 { Some(limit - 1) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
+          "function": "last_listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_reads_end_can_be_forked": {
+      "defect": "A lost database is forked at its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
+          "find": "        Ending::Sealed | Ending::Split => true,\n        Ending::Dropped | Ending::Lost => false,",
+          "replace": "        Ending::Sealed | Ending::Split | Ending::Lost => true,\n        Ending::Dropped => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
+          "function": "end_can_be_forked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_reads_next_trace": {
+      "defect": "The lineage register is never read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
+          "find": "                Trace::Disposition => Some(Trace::Register),",
+          "replace": "                Trace::Disposition => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
+          "function": "next_trace",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_loss_holds_version": {
+      "defect": "A head that moved on is still judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+          "find": "    found == expected",
+          "replace": "    found >= expected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+          "function": "holds_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_loss_frontier": {
+      "defect": "The base of the older segment is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+          "find": "        (Some(base), _) => base,",
+          "replace": "        (Some(_), _) => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+          "function": "frontier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_loss_first_given_up": {
+      "defect": "The last surviving position is given up.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+          "find": "    if surviving < u64::MAX { Some(surviving + 1) } else { None }",
+          "replace": "    if surviving < u64::MAX { Some(surviving) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+          "function": "first_given_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_loss_seal_refusal": {
+      "defect": "An answer from a named keeper is told as another failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+          "find": "    } else if unproven {\n        SealRefusal::Contradicted",
+          "replace": "    } else if unproven {\n        SealRefusal::Other"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+          "function": "seal_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_loss_terms_stand": {
+      "defect": "A birth root without terms passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+          "function": "terms_stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_ended_time_agrees": {
+      "defect": "A time that the head does not show is no contradiction.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "find": "fn time_agrees(kept: Option<i64>, read: Option<i64>) -> bool {\n    match (kept, read) {\n        (None, _) => true,\n        (Some(kept), Some(read)) => kept == read,\n        (Some(_), None) => false,",
+          "replace": "fn time_agrees(kept: Option<i64>, read: Option<i64>) -> bool {\n    match (kept, read) {\n        (None, _) => true,\n        (Some(kept), Some(read)) => kept == read,\n        (Some(_), None) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "function": "time_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_ended_order_agrees": {
+      "defect": "A recorded order agrees with a head that shows nobody ordered.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "find": "fn order_agrees(kept: Option<bool>, read: Option<bool>) -> bool {\n    match (kept, read) {\n        (None, _) => true,\n        (Some(kept), Some(read)) => kept == read,",
+          "replace": "fn order_agrees(kept: Option<bool>, read: Option<bool>) -> bool {\n    match (kept, read) {\n        (None, _) => true,\n        (Some(_), Some(_)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "function": "order_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_ended_end_agrees": {
+      "defect": "The last position of the database is not compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "find": "-> bool {\n    kept.head_version == read.head_version && kept.position == read.position\n        && time_agrees(",
+          "replace": "-> bool {\n    kept.head_version == read.head_version\n        && time_agrees("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "function": "end_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_ended_facts_agree": {
+      "defect": "The pool that the record names is not compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "find": "        Some(same) => pool_agrees && same,",
+          "replace": "        Some(same) => same,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "function": "facts_agree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_ended_names_heir": {
+      "defect": "The cut of another successor is told.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "find": "        Some(named) => named == recorded,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "function": "names_heir",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_ended_order_stands": {
+      "defect": "An order that no record has is told.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "find": "    if ordered { shown } else { !shown }",
+          "replace": "    if ordered { shown } else { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "function": "order_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_ended_after_look": {
+      "defect": "A head is looked for once more than allowed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "find": "    } else if left == 0 {\n        Look::Moved",
+          "replace": "    } else if left == 0 {\n        Look::Again(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "function": "after_look",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_ended_is_admitted": {
+      "defect": "A hidden database is told of.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "find": "    !hidden && admits\n",
+          "replace": "    admits\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "function": "is_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_ended_may_look": {
+      "defect": "A head is read for a grant that does not cover its pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "find": "    covered || unrouted\n",
+          "replace": "    covered || !unrouted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "function": "may_look",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_ended_covers_holder": {
+      "defect": "The grant is not judged against the pool that the head names.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "find": "        Some(own) => own,",
+          "replace": "        Some(_) => covered,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/ended/ended_step.rs",
+          "function": "covers_holder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_bucket_ledger_next_epoch": {
+      "defect": "The covering bucket takes the place of its successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+          "find": "    if epoch < u64::MAX { Some(epoch + 1) } else { None }",
+          "replace": "    if epoch < u64::MAX { Some(epoch) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+          "function": "next_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_bucket_ledger_is_settled_with": {
+      "defect": "A floor is raised in an expired bucket.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+          "find": "    same_database && !expired\n",
+          "replace": "    same_database\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+          "function": "is_settled_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_bucket_ledger_older": {
+      "defect": "The newest expiry is told as the oldest.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+          "find": "fn older(held: i64, found: i64) -> i64 {\n    if found < held { found } else { held }",
+          "replace": "fn older(held: i64, found: i64) -> i64 {\n    if found < held { held } else { found }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+          "function": "older",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_bucket_ledger_counted": {
+      "defect": "A second overdue bucket is not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+          "find": "fn counted(held: u64) -> u64 {\n    if held < u64::MAX { held + 1 } else { held }",
+          "replace": "fn counted(held: u64) -> u64 {\n    held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_bucket_ledger_with_overdue": {
+      "defect": "The first overdue bucket is not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+          "find": "        None => Overdue { oldest: expires_at, buckets: 1 },",
+          "replace": "        None => Overdue { oldest: expires_at, buckets: 0 },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
+          "function": "with_overdue",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_column_type_size": {
+      "defect": "A negative size is taken for an empty one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/column_type/column_type_step.rs",
+          "find": "    if stated < 0 { None } else { Some(stated as u32) }",
+          "replace": "    if stated < 0 { Some(0) } else { Some(stated as u32) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/column_type/column_type_step.rs",
+          "function": "size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_column_type_dictionary_keys": {
+      "defect": "Unsigned keys are taken for signed ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/column_type/column_type_step.rs",
+          "find": "        ColumnKind::UInt16 => Some(KeyWidth::UInt16),",
+          "replace": "        ColumnKind::UInt16 => Some(KeyWidth::Int16),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/column_type/column_type_step.rs",
+          "function": "dictionary_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_column_type_run_ends": {
+      "defect": "Wide run ends are read as narrow ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/column_type/column_type_step.rs",
+          "find": "        ColumnKind::Int64 => Some(EndWidth::Int64),",
+          "replace": "        ColumnKind::Int64 => Some(EndWidth::Int32),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/column_type/column_type_step.rs",
+          "function": "run_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_timeunit_eq": {
+      "defect": "Microseconds and nanoseconds are one unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/column_type.rs",
+          "find": "(Self::Nanosecond, Self::Nanosecond) => true,",
+          "replace": "(Self::Nanosecond, Self::Nanosecond) | (Self::Microsecond, Self::Nanosecond) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/column_type.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_intervalunit_eq": {
+      "defect": "Two units of intervals are one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/column_type.rs",
+          "find": "| (Self::MonthDayNano, Self::MonthDayNano) => true,",
+          "replace": "| (Self::MonthDayNano, Self::MonthDayNano) | (Self::DayTime, Self::MonthDayNano) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/column_type.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_keywidth_eq": {
+      "defect": "Signed and unsigned keys are one width.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/column_type.rs",
+          "find": "(Self::UInt64, Self::UInt64) => true,",
+          "replace": "(Self::UInt64, Self::UInt64) | (Self::Int64, Self::UInt64) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/column_type.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_endwidth_eq": {
+      "defect": "Run ends of two widths are one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/column_type.rs",
+          "find": "(Self::Int32, Self::Int32) | (Self::Int64, Self::Int64) => true,",
+          "replace": "(Self::Int32, Self::Int32) | (Self::Int64, Self::Int64) | (Self::Int32, Self::Int64) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/column_type.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c01_columnkind_eq": {
+      "defect": "Dictionaries are equal whatever their keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/column_type.rs",
+          "find": "(Self::Dictionary(a), Self::Dictionary(b)) => *a == *b,",
+          "replace": "(Self::Dictionary(_), Self::Dictionary(_)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/column_type.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

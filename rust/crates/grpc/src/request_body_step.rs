@@ -1,0 +1,115 @@
+//! Admission budgets, message boundaries and progress across gRPC data frames.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn charged(prior: usize, added: usize) -> int {
+    if prior + added > usize::MAX { usize::MAX as int } else { prior + added }
+}
+
+pub open spec fn complete(partial: usize, prefix: usize, remaining: usize) -> bool {
+    partial >= prefix && remaining == 0
+}
+
+pub open spec fn waiting(partial: usize, begun: bool) -> bool {
+    partial > 0 || !begun
+}
+
+pub open spec fn progress(size: usize, from: usize, quantum: usize) -> bool {
+    quantum == 0 || size >= from + quantum
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires small <= usize::MAX / 2,
+    ensures out == if limit / 16 > small * 2 { limit / 16 } else { small * 2 },
+))]
+pub(crate) fn small_budget(limit: usize, small: usize) -> usize {
+    let share = limit / 16;
+    let floor = small * 2;
+    if share > floor { share } else { floor }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if largest * 3 > usize::MAX { usize::MAX as int }
+        else if limit / 4 > largest * 3 { limit / 4 } else { largest * 3 },
+))]
+pub(crate) fn large_budget(limit: usize, largest: usize) -> usize {
+    let share = limit / 4;
+    let floor = if largest > usize::MAX / 3 { usize::MAX } else { largest * 3 };
+    if floor > share { floor } else { share }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (bytes > small),
+))]
+pub(crate) fn large_message(bytes: usize, small: usize) -> bool {
+    bytes > small
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <= available,
+        out == if partial < prefix {
+            if available < prefix - partial { available as int } else { prefix - partial }
+        } else if available < remaining { available as int } else { remaining as int },
+))]
+pub(crate) fn frame_take(partial: usize, prefix: usize, remaining: usize, available: usize) -> usize {
+    let wanted = if partial < prefix { prefix - partial } else { remaining };
+    if available < wanted { available } else { wanted }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires partial <= prefix, taken <= prefix - partial,
+    ensures out <==> (partial + taken == prefix),
+))]
+pub(crate) fn prefix_ready(partial: usize, taken: usize, prefix: usize) -> bool {
+    partial + taken == prefix
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires taken <= remaining,
+    ensures out + taken == remaining,
+))]
+pub(crate) fn body_left(remaining: usize, taken: usize) -> usize {
+    remaining - taken
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == charged(partial, received),
+))]
+pub(crate) fn with_frame(partial: usize, received: usize) -> usize {
+    if received > usize::MAX - partial { usize::MAX } else { partial + received }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> complete(partial, prefix, remaining),
+))]
+pub(crate) fn message_complete(partial: usize, prefix: usize, remaining: usize) -> bool {
+    partial >= prefix && remaining == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> waiting(size, begun),
+))]
+pub(crate) fn needs_timer(size: usize, begun: bool) -> bool {
+    size != 0 || !begun
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (first || completed || match from {
+        Some(start) => progress(size, start, quantum),
+        None => false,
+    }),
+))]
+pub(crate) fn reset_timer(first: bool, completed: bool, size: usize, from: Option<usize>, quantum: usize) -> bool {
+    let grew = match from {
+        Some(start) => quantum == 0 || (size >= start && size - start >= quantum),
+        None => false,
+    };
+    first || completed || grew
+}

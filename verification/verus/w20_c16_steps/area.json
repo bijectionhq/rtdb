@@ -1,0 +1,762 @@
+{
+  "summary": "Pure steps for ordered keys, scan sources, cache metrics, patch lowering, server shutdown and catalog lookup.",
+  "caller_sources": [
+    "rust/crates/format/src/ordered_index_key.rs",
+    "rust/crates/query-scan/src/scan_parts.rs",
+    "rust/crates/host/src/resources.rs",
+    "rust/crates/resolve/src/lower/dml.rs",
+    "rust/crates/host/src/runtime.rs",
+    "rust/crates/lang/src/pg_catalog.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::ordered_atom_step::parts": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::scalar": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::sql_scale": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::encode_scale": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::decode_scale": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::valid_precision": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::fits": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::is_bound": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::compatible": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::scan_parts_step::resolved": "rust/crates/query-scan/src/scan_parts_step.rs",
+    "proof::scan_parts_step::fragment": "rust/crates/query-scan/src/scan_parts_step.rs",
+    "proof::scan_parts_step::definite": "rust/crates/query-scan/src/scan_parts_step.rs",
+    "proof::scan_parts_step::exhausted": "rust/crates/query-scan/src/scan_parts_step.rs",
+    "proof::scan_parts_step::union": "rust/crates/query-scan/src/scan_parts_step.rs",
+    "proof::scan_parts_step::ordered": "rust/crates/query-scan/src/scan_parts_step.rs",
+    "proof::scan_parts_step::take_once": "rust/crates/query-scan/src/scan_parts_step.rs",
+    "proof::scan_parts_step::advance": "rust/crates/query-scan/src/scan_parts_step.rs",
+    "proof::resources_step::capacity": "rust/crates/host/src/resources_step.rs",
+    "proof::resources_step::reservation": "rust/crates/host/src/resources_step.rs",
+    "proof::resources_step::free_bytes": "rust/crates/host/src/resources_step.rs",
+    "proof::resources_step::gauge_values": "rust/crates/host/src/resources_step.rs",
+    "proof::resources_step::elapsed_ms": "rust/crates/host/src/resources_step.rs",
+    "proof::resources_step::traffic": "rust/crates/host/src/resources_step.rs",
+    "proof::resources_step::observations": "rust/crates/host/src/resources_step.rs",
+    "proof::resources_step::step_sample": "rust/crates/host/src/resources_step.rs",
+    "proof::dml_step::content_column": "rust/crates/resolve/src/lower/dml_step.rs",
+    "proof::dml_step::gap_document": "rust/crates/resolve/src/lower/dml_step.rs",
+    "proof::dml_step::gap_order": "rust/crates/resolve/src/lower/dml_step.rs",
+    "proof::dml_step::patch_arguments": "rust/crates/resolve/src/lower/dml_step.rs",
+    "proof::dml_step::unbounded": "rust/crates/resolve/src/lower/dml_step.rs",
+    "proof::dml_step::current_call": "rust/crates/resolve/src/lower/dml_step.rs",
+    "proof::dml_step::current_cast": "rust/crates/resolve/src/lower/dml_step.rs",
+    "proof::dml_step::selected": "rust/crates/resolve/src/lower/dml_step.rs",
+    "proof::runtime_step::has_slices": "rust/crates/host/src/runtime_step.rs",
+    "proof::runtime_step::include_endpoint": "rust/crates/host/src/runtime_step.rs",
+    "proof::runtime_step::include_static": "rust/crates/host/src/runtime_step.rs",
+    "proof::runtime_step::listen": "rust/crates/host/src/runtime_step.rs",
+    "proof::runtime_step::join_node": "rust/crates/host/src/runtime_step.rs",
+    "proof::runtime_step::keep_error": "rust/crates/host/src/runtime_step.rs",
+    "proof::runtime_step::finish": "rust/crates/host/src/runtime_step.rs",
+    "proof::runtime_step::task_result": "rust/crates/host/src/runtime_step.rs",
+    "proof::pg_catalog_step::same_oid": "rust/crates/lang/src/pg_catalog_step.rs",
+    "proof::pg_catalog_step::explicit_hit": "rust/crates/lang/src/pg_catalog_step.rs",
+    "proof::pg_catalog_step::implicit_hit": "rust/crates/lang/src/pg_catalog_step.rs",
+    "proof::pg_catalog_step::prefer": "rust/crates/lang/src/pg_catalog_step.rs",
+    "proof::pg_catalog_step::relation_bytes": "rust/crates/lang/src/pg_catalog_step.rs",
+    "proof::pg_catalog_step::needs_schema": "rust/crates/lang/src/pg_catalog_step.rs",
+    "proof::pg_catalog_step::procedure_known": "rust/crates/lang/src/pg_catalog_step.rs",
+    "proof::pg_catalog_step::path_hit": "rust/crates/lang/src/pg_catalog_step.rs",
+    "proof::laws::smaller_coefficients_keep_fitting": "verification/verus/w20_c16_steps/laws.rs",
+    "proof::laws::taking_a_resolved_batch_cannot_emit_twice": "verification/verus/w20_c16_steps/laws.rs",
+    "proof::laws::one_more_part_prevents_exhaustion": "verification/verus/w20_c16_steps/laws.rs",
+    "proof::laws::a_larger_cache_preserves_headroom": "verification/verus/w20_c16_steps/laws.rs",
+    "proof::laws::sampling_time_never_goes_back": "verification/verus/w20_c16_steps/laws.rs",
+    "proof::laws::an_unbounded_patch_is_not_empty": "verification/verus/w20_c16_steps/laws.rs",
+    "proof::laws::a_cast_cannot_hide_clock_arguments": "verification/verus/w20_c16_steps/laws.rs",
+    "proof::laws::a_live_endpoint_preempts_its_static_copy": "verification/verus/w20_c16_steps/laws.rs",
+    "proof::laws::a_recorded_failure_is_final": "verification/verus/w20_c16_steps/laws.rs",
+    "proof::laws::schema_search_can_group_fallbacks": "verification/verus/w20_c16_steps/laws.rs",
+    "proof::laws::a_visible_system_relation_wins": "verification/verus/w20_c16_steps/laws.rs"
+  },
+  "controls": {
+    "w20_c16_scan_parts_resolved": {
+      "defect": "Starts a resolved source already exhausted.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "find": "Part::Resolved(Some(batch))",
+          "replace": "Part::Resolved(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "function": "resolved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_scan_parts_fragment": {
+      "defect": "Drops the pending fragment.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "find": "Part::Fragment(pending)",
+          "replace": "Part::Resolved(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "function": "fragment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_scan_parts_definite": {
+      "defect": "Allows fallback after a single definitive refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "find": "retired || erased",
+          "replace": "retired && erased"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "function": "definite",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_scan_parts_exhausted": {
+      "defect": "Skips the final union part.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "find": "    parts == 0\n}",
+          "replace": "    parts <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "function": "exhausted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_scan_parts_union": {
+      "defect": "Hides the front of a union.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "find": "Route::Union(parts) => Some(parts),",
+          "replace": "Route::Union(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "function": "union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_scan_parts_ordered": {
+      "defect": "Loses the ordered scan bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "find": "Route::Ordered(merge) => Some(merge),",
+          "replace": "Route::Ordered(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "function": "ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_scan_parts_take_once": {
+      "defect": "Leaves a consumed source available for replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "find": "slot.take()",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "function": "take_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_scan_parts_advance": {
+      "defect": "Retires a part that still has rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "find": "Some(rows) => Advance::Emit(rows),",
+          "replace": "Some(_) => Advance::Retire,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/scan_parts_step.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_resources_capacity": {
+      "defect": "Ignores the volume ratio.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/resources_step.rs",
+          "find": "None => Capacity::VolumeRatio,",
+          "replace": "None => Capacity::Fixed(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/resources_step.rs",
+          "function": "capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_resources_reservation": {
+      "defect": "Undercharges a row sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/resources_step.rs",
+          "find": "Storage::Rows => 4096",
+          "replace": "Storage::Rows => 512"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/resources_step.rs",
+          "function": "reservation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_resources_free_bytes": {
+      "defect": "Reverses the sign of spare capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/resources_step.rs",
+          "find": "maximum as i128 - used as i128",
+          "replace": "used as i128 - maximum as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/resources_step.rs",
+          "function": "free_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_resources_gauge_values": {
+      "defect": "Swaps used and maximum capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/resources_step.rs",
+          "find": "(used, free_bytes(maximum, used), maximum)",
+          "replace": "(maximum, free_bytes(maximum, used), used)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/resources_step.rs",
+          "function": "gauge_values",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_resources_elapsed_ms": {
+      "defect": "Resets a saturated sample time.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/resources_step.rs",
+          "find": "{ i64::MAX } else",
+          "replace": "{ 0 } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/resources_step.rs",
+          "function": "elapsed_ms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_resources_traffic": {
+      "defect": "Attributes network reads to writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/resources_step.rs",
+          "find": "[misses, read, written, unkept]",
+          "replace": "[misses, written, read, unkept]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/resources_step.rs",
+          "function": "traffic",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_resources_observations": {
+      "defect": "Reports zeroes when the cache is gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/resources_step.rs",
+          "find": "None => [None; 4],",
+          "replace": "None => [Some(0); 4],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/resources_step.rs",
+          "function": "observations",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_resources_step_sample": {
+      "defect": "Swaps live and rolled samples.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/resources_step.rs",
+          "find": "matches!(sample, Sample::Step)",
+          "replace": "matches!(sample, Sample::Live)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/resources_step.rs",
+          "function": "step_sample",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_dml_content_column": {
+      "defect": "Drops user columns from patch content.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/lower/dml_step.rs",
+          "find": "None => true, Some(id)",
+          "replace": "None => false, Some(id)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/lower/dml_step.rs",
+          "function": "content_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_dml_gap_document": {
+      "defect": "Makes the gap key nullable instead of the document.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/lower/dml_step.rs",
+          "find": "    field == document",
+          "replace": "    field != document"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/lower/dml_step.rs",
+          "function": "gap_document",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_dml_gap_order": {
+      "defect": "Sorts gaps by time before identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/lower/dml_step.rs",
+          "find": "[iid, start]",
+          "replace": "[start, iid]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/lower/dml_step.rs",
+          "function": "gap_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_dml_patch_arguments": {
+      "defect": "Applies old values on top of the incoming patch.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/lower/dml_step.rs",
+          "find": "[prior, changes]",
+          "replace": "[changes, prior]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/lower/dml_step.rs",
+          "function": "patch_arguments",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_dml_unbounded": {
+      "defect": "Reverses the two unbounded endpoints.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/lower/dml_step.rs",
+          "find": "if !start { i64::MAX } else { i64::MIN }",
+          "replace": "if !start { i64::MIN } else { i64::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/lower/dml_step.rs",
+          "function": "unbounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_dml_current_call": {
+      "defect": "Requires arguments on the current timestamp call.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/lower/dml_step.rs",
+          "find": "arity == 0 && current",
+          "replace": "arity != 0 && current"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/lower/dml_step.rs",
+          "function": "current_call",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_dml_current_cast": {
+      "defect": "Accepts a precision-changing cast.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/lower/dml_step.rs",
+          "find": "clock && zoned && !precision",
+          "replace": "clock && zoned && precision"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/lower/dml_step.rs",
+          "function": "current_cast",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_dml_selected": {
+      "defect": "Selects a returning-only field.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/lower/dml_step.rs",
+          "find": "writable && named",
+          "replace": "writable || named"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/lower/dml_step.rs",
+          "function": "selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_runtime_has_slices": {
+      "defect": "Ignores nonempty slice requests.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/runtime_step.rs",
+          "find": "    count > 0",
+          "replace": "    count == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/runtime_step.rs",
+          "function": "has_slices",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_runtime_include_endpoint": {
+      "defect": "Counts an ineligible endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/runtime_step.rs",
+          "find": "    !seen && eligible",
+          "replace": "    !seen || eligible"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/runtime_step.rs",
+          "function": "include_endpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_runtime_include_static": {
+      "defect": "Retains duplicate static endpoints.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/runtime_step.rs",
+          "find": "    !seen\n",
+          "replace": "    seen\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/runtime_step.rs",
+          "function": "include_static",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_runtime_listen": {
+      "defect": "Waits on an empty listener set.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/runtime_step.rs",
+          "find": "    active != 0",
+          "replace": "    active == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/runtime_step.rs",
+          "function": "listen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_runtime_join_node": {
+      "defect": "Joins a node whose result was already consumed.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/runtime_step.rs",
+          "find": "!matches!(exit, Exit::Node(_))",
+          "replace": "matches!(exit, Exit::Node(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/runtime_step.rs",
+          "function": "join_node",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_runtime_keep_error": {
+      "defect": "Overwrites the first failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/runtime_step.rs",
+          "find": "    !interrupted && !failed",
+          "replace": "    !interrupted || !failed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/runtime_step.rs",
+          "function": "keep_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_runtime_finish": {
+      "defect": "Loses a shutdown error.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/runtime_step.rs",
+          "find": "Some(error) => Err(error),",
+          "replace": "Some(_) => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/runtime_step.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_runtime_task_result": {
+      "defect": "Discards the inner task failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/runtime_step.rs",
+          "find": "Ok(result) => result,",
+          "replace": "Ok(_) => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/runtime_step.rs",
+          "function": "task_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_pg_catalog_same_oid": {
+      "defect": "Selects a different object.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/pg_catalog_step.rs",
+          "find": "    candidate == requested",
+          "replace": "    candidate != requested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/pg_catalog_step.rs",
+          "function": "same_oid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_pg_catalog_explicit_hit": {
+      "defect": "Takes a relation from another schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/pg_catalog_step.rs",
+          "find": "matches!(schema_matches, Some(true))",
+          "replace": "matches!(schema_matches, Some(false))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/pg_catalog_step.rs",
+          "function": "explicit_hit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_pg_catalog_implicit_hit": {
+      "defect": "Lets a qualified lookup use the implicit path.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/pg_catalog_step.rs",
+          "find": "in_schema && !qualified",
+          "replace": "in_schema || !qualified"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/pg_catalog_step.rs",
+          "function": "implicit_hit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_pg_catalog_prefer": {
+      "defect": "Drops the lower priority match.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/pg_catalog_step.rs",
+          "find": "None => next,",
+          "replace": "None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/pg_catalog_step.rs",
+          "function": "prefer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_pg_catalog_relation_bytes": {
+      "defect": "Undercharges the name by a byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/pg_catalog_step.rs",
+          "find": "bytes.checked_add(256)",
+          "replace": "bytes.checked_add(255)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/pg_catalog_step.rs",
+          "function": "relation_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_pg_catalog_needs_schema": {
+      "defect": "Qualifies names visible by default.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/pg_catalog_step.rs",
+          "find": "!system && !public_schema",
+          "replace": "!system || !public_schema"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/pg_catalog_step.rs",
+          "function": "needs_schema",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_pg_catalog_procedure_known": {
+      "defect": "Accepts unlisted procedures in the system schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/pg_catalog_step.rs",
+          "find": "    system && listed",
+          "replace": "    system || listed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/pg_catalog_step.rs",
+          "function": "procedure_known",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c16_pg_catalog_path_hit": {
+      "defect": "Skips the first matching search path entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/pg_catalog_step.rs",
+          "find": "found.is_some()",
+          "replace": "found.is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/pg_catalog_step.rs",
+          "function": "path_hit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,5 +1,10 @@
 //! Relation-catalog lookup port (`PgCatalogLookup`) and adapter to [`crate::CatalogNamePort`].
 
+#[path = "pg_catalog_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pg_catalog_step;
+use pg_catalog_step as step;
+
 use rtdb_budget::allocation::AllocationScope;
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -36,7 +41,7 @@ pub trait PgCatalogLookup: Send + Sync {
     fn relation_name(&self, oid: i32, allocation: &AllocationScope) -> Result<Option<String>> {
         let mut name = None;
         self.relations(allocation, &mut |candidate, table| {
-            if candidate == oid {
+            if step::same_oid(candidate, oid) {
                 name = Some(format_relation_name(table, allocation)?);
             }
             Ok(())
@@ -55,16 +60,17 @@ pub trait PgCatalogLookup: Send + Sync {
         let mut system = None;
         self.relations(allocation, &mut |oid, relation| {
             if relation.table == table {
-                match schema {
-                    Some(schema) if schema == relation.schema => explicit = Some(oid),
-                    None if relation.schema == "pg_catalog" => system = Some(oid),
-                    None if relation.schema == "public" => public = Some(oid),
-                    _ => (),
+                if step::explicit_hit(schema.map(|name| name == relation.schema)) {
+                    explicit = Some(oid);
+                } else if step::implicit_hit(schema.is_some(), relation.schema == "pg_catalog") {
+                    system = Some(oid);
+                } else if step::implicit_hit(schema.is_some(), relation.schema == "public") {
+                    public = Some(oid);
                 }
             }
             Ok(())
         })?;
-        Ok(explicit.or(system).or(public))
+        Ok(step::prefer(explicit, step::prefer(system, public)))
     }
 
     /// Whether this connection may write the relation `oid`, or `None` where the catalog shows no such relation.
@@ -75,19 +81,15 @@ pub trait PgCatalogLookup: Send + Sync {
 }
 
 pub fn format_relation_name(table: &TableRef, allocation: &AllocationScope) -> Result<String> {
-    let bytes = table
-        .schema
-        .len()
-        .checked_add(table.table.len())
-        .and_then(|bytes| bytes.checked_add(256))
+    let bytes = step::relation_bytes(table.schema.len(), table.table.len())
         .ok_or_else(|| {
             Anomaly::from_code(OVERFLOW_ERROR, "Relation name size overflow")
         })?;
     allocation.reserve(bytes)?;
-    Ok(if matches!(table.schema.as_str(), "public" | "pg_catalog") {
-        table.table.clone()
-    } else {
+    Ok(if step::needs_schema(table.schema == "pg_catalog", table.schema == "public") {
         format!("{}.{}", table.schema, table.table)
+    } else {
+        table.table.clone()
     })
 }
 
@@ -106,8 +108,9 @@ impl CatalogNamePort for CatalogNamesAdapter<'_> {
             return catalog.relation_oid(Some(schema), table, self.scope);
         }
         for schema in search_path {
-            if let Some(oid) = catalog.relation_oid(Some(schema), name, self.scope)? {
-                return Ok(Some(oid));
+            let found = catalog.relation_oid(Some(schema), name, self.scope)?;
+            if step::path_hit(found) {
+                return Ok(found);
             }
         }
         catalog.relation_oid(None, name, self.scope)
@@ -115,7 +118,7 @@ impl CatalogNamePort for CatalogNamesAdapter<'_> {
 
     fn resolve_regproc(&self, name: &str, _search_path: &[String]) -> Result<Option<i32>> {
         let (schema, name) = name.split_once('.').unwrap_or(("pg_catalog", name));
-        Ok((schema == "pg_catalog" && PROCEDURES.contains(&name)).then(|| name_oid(name)))
+        Ok(step::procedure_known(schema == "pg_catalog", PROCEDURES.contains(&name)).then(|| name_oid(name)))
     }
 
     fn format_regclass(&self, oid: i32) -> Result<Option<String>> {
@@ -126,7 +129,7 @@ impl CatalogNamePort for CatalogNamesAdapter<'_> {
     }
 
     fn format_regproc(&self, oid: i32) -> Result<Option<String>> {
-        let name = PROCEDURES.iter().copied().find(|name| name_oid(name) == oid);
+        let name = PROCEDURES.iter().copied().find(|name| step::same_oid(name_oid(name), oid));
         if let Some(name) = name {
             self.scope.reserve(name.len())?;
         }

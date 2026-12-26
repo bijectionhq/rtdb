@@ -2,6 +2,10 @@
 //! Only a full page can become a predecessor, so racing rollovers publish
 //! identical bytes at the same ordinal, even if neither helper wins the CAS.
 
+#[path = "custody_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod custody_step;
+
 use std::collections::BTreeMap;
 
 use bytes::Bytes;
@@ -47,17 +51,15 @@ impl Page {
     fn open(parent: Uuid, bytes: &[u8]) -> Result<Self> {
         let body = unframed(bytes, FORMAT, crate::errors::LINEAGE_MANIFEST_FORMAT, "A historical edge page")?;
         let stored::Page { parent: origin, ordinal, previous, floor, children } = read_image(body).map_err(|_| malformed())?;
-        if origin != parent.into_bytes() || children.len() > CHILD_PAGE_SIZE
-            || (children.is_empty() && (ordinal != 0 || floor == 0))
-            || (ordinal == 0) != (previous == [0; 32])
-        {
+        let shape = custody_step::page_shape(ordinal, floor, children.len(), CHILD_PAGE_SIZE, previous == [0; 32]);
+        if !custody_step::accept_page(parent.as_u128(), u128::from_be_bytes(origin), shape) {
             return Err(malformed());
         }
         Ok(Self { floor, ordinal, previous, children: children.into_iter().map(Uuid::from_bytes).collect() })
     }
 
     fn require_cut(&self, version: u64) -> Result<()> {
-        if version < self.floor {
+        if !custody_step::allows_cut(version, self.floor) {
             return Err(Anomaly::from_code(Kind::Conflict(rtdb_value::error::ConflictKind::EraseRetired).code(),
                 "The fork cut is below the family's admission floor"));
         }

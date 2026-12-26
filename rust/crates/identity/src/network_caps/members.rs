@@ -1,3 +1,7 @@
+#[path = "members_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod members_step;
+
 use std::{future::Future, marker::PhantomData, pin::Pin, sync::Arc, task::{Context, Poll}, time::Duration};
 
 use rtdb_crypto::KeyDigest;
@@ -63,7 +67,7 @@ impl Role for JobClient {
 
 impl sealed::Role for JobClient {
     fn issue(self, network: &Arc<dyn Network>, context: &MemberContext) -> Result<MemberDialer<Job>> {
-        MemberDialer::bind(network, context, Duration::from_secs(10))
+        context.dialer(network, None)
     }
 }
 
@@ -86,7 +90,7 @@ impl Role for CachePeer {
 impl sealed::Role for CachePeer {
     fn issue(self, network: &Arc<dyn Network>, context: &MemberContext) -> Result<CachePorts> {
         Ok(CachePorts {
-            dialer: MemberDialer::bind(network, context, self.0)?,
+            dialer: context.dialer(network, Some(self.0))?,
             acceptor: MemberAcceptor::bind(context)?,
         })
     }
@@ -151,7 +155,7 @@ pub struct MemberAcceptor<P> {
 impl<P: MemberProtocol> MemberAcceptor<P> {
     fn bind(peer: &MemberContext) -> Result<Self> {
         let mut tls = peer.identity.server_config(peer.policy()?)?;
-        Arc::make_mut(&mut tls).alpn_protocols = vec![P::ALPN.to_vec()];
+        Arc::make_mut(&mut tls).alpn_protocols = members_step::server_protocols(P::ALPN);
         Ok(Self { tls, peer: peer.clone(), protocol: PhantomData })
     }
 
@@ -198,13 +202,13 @@ impl MemberRoute {
 
     /// The server configuration for a ClientHello offering this route's ALPN.
     pub fn chosen(routes: &[Self], hello: &Hello<'_>) -> Option<Arc<ServerConfig>> {
-        routes.iter().find(|route| hello.alpn.contains(&route.alpn)).map(|route| Arc::clone(&route.tls))
+        routes.iter().find(|route| members_step::offered(&hello.alpn, route.alpn)).map(|route| Arc::clone(&route.tls))
     }
 
     /// The route for a handshaken stream whose negotiated ALPN names one.
     pub fn negotiated<'a>(routes: &'a [Self], stream: &NetStream) -> Option<&'a Self> {
-        let alpn = stream.alpn_protocol()?;
-        routes.iter().find(|route| route.alpn == alpn)
+        let alpn = stream.alpn_protocol();
+        routes.iter().find(|route| members_step::negotiated(alpn, route.alpn))
     }
 
     /// Admits the handshaken stream as a pool member and serves it; a refused stream is closed.
@@ -248,6 +252,10 @@ pub async fn serve_member_routes(
 }
 
 impl MemberContext {
+    fn dialer<P: MemberProtocol>(&self, network: &Arc<dyn Network>, within: Option<Duration>) -> Result<MemberDialer<P>> {
+        MemberDialer::bind(network, self, members_step::dial_timeout(within, Duration::from_secs(10)))
+    }
+
     fn policy(&self) -> Result<PeerPolicy> {
         let scope = self.identity.scope();
         if !peer_step::is_pool_member(true, scope.is_data(), self.identity.role()) {

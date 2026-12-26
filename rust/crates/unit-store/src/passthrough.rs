@@ -3,6 +3,11 @@
 //! sealed family nor a key in no family. Every plaintext object is a publication: a write repeats over identical bytes and
 //! conflicts over any other.
 
+#[path = "passthrough_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod passthrough_step;
+use passthrough_step as step;
+
 use crate::unit_store::UnitStore;
 use bytes::Bytes;
 use uuid::Uuid;
@@ -115,7 +120,7 @@ pub fn unframed<'a>(bytes: &'a [u8], format: u8, unknown: Code, what: &str) -> r
 }
 
 fn segment(name: &str) -> Result<&str> {
-    if name.is_empty() || name.starts_with('/') {
+    if !step::valid_segment(name.as_bytes().first().copied()) {
         return Err(Error::InvalidKey(name.to_owned()));
     }
     Ok(name)
@@ -135,15 +140,13 @@ impl CasBackoff {
 
     pub async fn wait(&mut self) {
         let ceiling = self.ceiling_ms;
-        self.ceiling_ms = (ceiling * 2).clamp(2, 64);
-        if ceiling == 0 { return; }
-        self.jitter = self.jitter.wrapping_add(0x9e3779b97f4a7c15);
-        let mut sample = self.jitter;
-        sample = (sample ^ (sample >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-        sample = (sample ^ (sample >> 27)).wrapping_mul(0x94d049bb133111eb);
-        sample ^= sample >> 31;
-        let half = ceiling / 2;
-        self.clock.sleep(std::time::Duration::from_millis(half + sample % (half + 1))).await;
+        self.ceiling_ms = step::next_ceiling(ceiling);
+        if !step::needs_delay(ceiling) { return; }
+        self.jitter = step::advance_seed(self.jitter);
+        let first = step::mix_first(self.jitter).wrapping_mul(0xbf58476d1ce4e5b9);
+        let second = step::mix_second(first).wrapping_mul(0x94d049bb133111eb);
+        let delay = step::delay_ms(ceiling, step::mix_last(second));
+        self.clock.sleep(std::time::Duration::from_millis(delay)).await;
     }
 }
 
@@ -156,7 +159,7 @@ mod tests {
     fn each_passthrough_names_its_plaintext_family() {
         let database = Uuid::from_u128(7);
         let cases = [
-            (Passthrough::root_object(database, "00000000000000000001").unwrap(), KeyFamily::RootOfPositions),
+            (Passthrough::root_object(database, &RootName::Birth).unwrap(), KeyFamily::RootOfPositions),
             (Passthrough::register_entry(Register::Lineage, "a/0000000000000001").unwrap(), KeyFamily::ManifestOfIds),
             (Passthrough::birth_record(database).unwrap(), KeyFamily::ManifestOfIds),
             (Passthrough::wrapped_token_key("a/b").unwrap(), KeyFamily::WrappedTokenKey),
@@ -167,6 +170,18 @@ mod tests {
         }
         assert!(Passthrough::wrapped_token_key("").is_err());
         assert!(Passthrough::wrapped_token_key("/a").is_err());
+    }
+
+    #[test]
+    fn retries_keep_the_first_attempt_free_and_cap_the_delay() {
+        let mut ceiling = 0;
+        for next in [2, 4, 8, 16, 32, 64, 64] {
+            assert_eq!(step::needs_delay(ceiling), ceiling != 0);
+            ceiling = step::next_ceiling(ceiling);
+            assert_eq!(ceiling, next);
+            assert_eq!(step::delay_ms(ceiling, 0), ceiling / 2);
+            assert_eq!(step::delay_ms(ceiling, ceiling / 2), ceiling);
+        }
     }
 
     #[test]

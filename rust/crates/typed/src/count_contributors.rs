@@ -1,5 +1,10 @@
 //! Redeems the admitted occurrences of a held Count under the ordinary typed read capture.
 
+#[path = "count_contributors_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod count_contributors_step;
+use count_contributors_step as step;
+
 use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, num::NonZeroUsize};
 
 use rtdb_index::{projection::VersionId, read_token::{AnswerReadToken, TokenPayload}};
@@ -31,11 +36,11 @@ pub(crate) use value_bytes::{shown_columns, shown_value};
 
 /// A held count is redeemed alone at the exact cut of the observation.
 pub fn redemption(queries: &[Query], exact: bool) -> Result<Option<(&Query, &Request)>> {
-    match queries {
-        [query @ Query { shape: Shape::CountContributors(request), .. }] if exact => Ok(Some((query, request))),
-        _ if queries.iter().any(|q| matches!(q.shape, Shape::CountContributors(_))) => Err(AnswerReadToken::invalid()),
-        _ => Ok(None),
-    }
+    let request = queries.iter().find_map(|query| match &query.shape {
+        Shape::CountContributors(request) => Some((query, request)),
+        _ => None,
+    });
+    step::redemption(queries.len(), exact, request).map_err(|()| AnswerReadToken::invalid())
 }
 
 /// Redemption resumes after a delivered [`Position`]. The name changed with the cursor, so a
@@ -96,7 +101,7 @@ pub struct Page {
 type Selected = (Row, Option<Occurrence>);
 
 fn primary((row, _): &Selected) -> (usize, &[u8], &[u8], i64) {
-    (row.place.len(), &row.place, &row.id, row.valid.from)
+    step::primary_key(&row.place, &row.id, row.valid.from)
 }
 
 /// The occurrence of an admitted committed row, which the held observation's erasure custody must name.
@@ -142,11 +147,12 @@ pub fn rebind_cursor<S: SectionSource>(
     if query.section_after.is_none() { return Ok(()); }
     let table = query.predicate.table.table_ref();
     let visibility = source.visibility_column(&table);
-    let labels = match scope.for_table(visibility.is_some()) {
-        RowAccess::All => None,
-        RowAccess::Labels(labels) => Some((visibility.ok_or_else(AnswerReadToken::invalid)?, labels)),
-        RowAccess::Hidden => return Err(AnswerReadToken::invalid()),
+    let access = match scope.for_table(visibility.is_some()) {
+        RowAccess::All => step::Scope::All,
+        RowAccess::Labels(labels) => step::Scope::Labels(labels),
+        RowAccess::Hidden => step::Scope::Hidden,
     };
+    let labels = step::cursor_labels(visibility, access).map_err(|()| AnswerReadToken::invalid())?;
     let plan = seek::aggregate_index(&def.def, query, labels).ok_or_else(AnswerReadToken::invalid)?;
     let section = crate::index_projection::section_key(&def.def, plan.name, source.generation(&table))
         .ok_or_else(AnswerReadToken::invalid)?;
@@ -297,7 +303,7 @@ fn measure(
 
 /// The bytes of a page's frames, when both page limits admit all of them.
 fn framed<B: AsRef<[u8]>>(frames: &[B]) -> Option<u64> {
-    cursor::whole(frames, PAGE_BYTES as u64, |frame| Ok::<_, Infallible>(frame.as_ref().len() as u64))
+    cursor::whole(frames, PAGE_BYTES as u64, |frame| Ok::<_, Infallible>(step::frame_bytes(frame.as_ref())))
 }
 
 /// The page as it leaves the process, one frame for each contributor. A page whose frames are not
@@ -313,8 +319,7 @@ pub fn frames(page: &Page) -> Result<Vec<Vec<u8>>> {
 /// a page over either limit.
 pub fn open<B: AsRef<[u8]>>(frames: &[B], next: Option<Position>) -> Result<Page> {
     let charge = framed(frames).ok_or_else(AnswerReadToken::invalid)?;
-    let contributors = frames.iter().map(|frame| row::open(frame.as_ref()))
-        .collect::<Option<Vec<_>>>().ok_or_else(AnswerReadToken::invalid)?;
+    let contributors = step::decode_frames(frames, |frame| row::open(frame.as_ref())).ok_or_else(AnswerReadToken::invalid)?;
     Ok(Page { contributors, next, charge })
 }
 

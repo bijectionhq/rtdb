@@ -1,0 +1,625 @@
+{
+  "summary": "Series progression, fence authority, segment bitmap encoding, exact vector maintenance, geometry admission and statement constants.",
+  "caller_sources": [
+    "rust/crates/lang/src/series.rs",
+    "rust/crates/typed/src/fence/authority.rs",
+    "rust/crates/format/src/segment_bitmap.rs",
+    "rust/crates/typed/src/maintained/vector_top_k.rs",
+    "rust/crates/geometry/src/operations.rs",
+    "rust/crates/plan/src/constants.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::series_args_step::integer_series": "rust/crates/lang/src/series_args_step.rs",
+    "proof::series_args_step::null_series": "rust/crates/lang/src/series_args_step.rs",
+    "proof::series_args_step::matching_zones": "rust/crates/lang/src/series_args_step.rs",
+    "proof::series_args_step::finer": "rust/crates/lang/src/series_args_step.rs",
+    "proof::series_args_step::millis_to_nanos": "rust/crates/lang/src/series_args_step.rs",
+    "proof::series_args_step::calendar_move": "rust/crates/lang/src/series_args_step.rs",
+    "proof::series_args_step::check_cancellation": "rust/crates/lang/src/series_args_step.rs",
+    "proof::series_args_step::needs_capacity": "rust/crates/lang/src/series_args_step.rs",
+    "proof::series_args_step::scratch_total": "rust/crates/lang/src/series_args_step.rs",
+    "proof::authority_step::unissued_raise": "rust/crates/typed/src/fence/authority_step.rs",
+    "proof::authority_step::same_ledger": "rust/crates/typed/src/fence/authority_step.rs",
+    "proof::authority_step::same_lineage": "rust/crates/typed/src/fence/authority_step.rs",
+    "proof::authority_step::seal_within": "rust/crates/typed/src/fence/authority_step.rs",
+    "proof::authority_step::stamp_fits": "rust/crates/typed/src/fence/authority_step.rs",
+    "proof::authority_step::swap_stamps": "rust/crates/typed/src/fence/authority_step.rs",
+    "proof::authority_step::pick_left": "rust/crates/typed/src/fence/authority_step.rs",
+    "proof::authority_step::meets_floor": "rust/crates/typed/src/fence/authority_step.rs",
+    "proof::segment_bitmap_step::fill_size": "rust/crates/format/src/segment_bitmap_step.rs",
+    "proof::segment_bitmap_step::segment_id": "rust/crates/format/src/segment_bitmap_step.rs",
+    "proof::segment_bitmap_step::word_gap": "rust/crates/format/src/segment_bitmap_step.rs",
+    "proof::segment_bitmap_step::singleton": "rust/crates/format/src/segment_bitmap_step.rs",
+    "proof::segment_bitmap_step::single_header": "rust/crates/format/src/segment_bitmap_step.rs",
+    "proof::segment_bitmap_step::fill_header": "rust/crates/format/src/segment_bitmap_step.rs",
+    "proof::segment_bitmap_step::has_bit": "rust/crates/format/src/segment_bitmap_step.rs",
+    "proof::segment_bitmap_step::remove_first": "rust/crates/format/src/segment_bitmap_step.rs",
+    "proof::vector_top_k_step::router_free": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::valid_score": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::within_count": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::buffer_fits": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::same_index": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::resident_prior": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::needs_image": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::counter_change": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+    "proof::operations_step::pipeline_length": "rust/crates/geometry/src/operations_step.rs",
+    "proof::operations_step::resource_count": "rust/crates/geometry/src/operations_step.rs",
+    "proof::operations_step::resource_name": "rust/crates/geometry/src/operations_step.rs",
+    "proof::operations_step::name_byte": "rust/crates/geometry/src/operations_step.rs",
+    "proof::operations_step::digest_byte": "rust/crates/geometry/src/operations_step.rs",
+    "proof::operations_step::digest_length": "rust/crates/geometry/src/operations_step.rs",
+    "proof::operations_step::increasing_extent": "rust/crates/geometry/src/operations_step.rs",
+    "proof::operations_step::quadrants": "rust/crates/geometry/src/operations_step.rs",
+    "proof::operations_step::destination_distance": "rust/crates/geometry/src/operations_step.rs",
+    "proof::operations_step::kernel_dimension": "rust/crates/geometry/src/operations_step.rs",
+    "proof::constants_step::first_slot": "rust/crates/plan/src/constants_step.rs",
+    "proof::constants_step::advance": "rust/crates/plan/src/constants_step.rs",
+    "proof::constants_step::escaped": "rust/crates/plan/src/constants_step.rs",
+    "proof::constants_step::row_independent": "rust/crates/plan/src/constants_step.rs",
+    "proof::constants_step::inspect": "rust/crates/plan/src/constants_step.rs",
+    "proof::constants_step::allocated": "rust/crates/plan/src/constants_step.rs",
+    "proof::constants_step::rewrite_input": "rust/crates/plan/src/constants_step.rs",
+    "proof::constants_step::needs_restore": "rust/crates/plan/src/constants_step.rs",
+    "proof::laws::the_finest_unit_survives_both_comparisons": "verification/verus/w20_c11_steps/laws.rs",
+    "proof::laws::scratch_charges_are_independent_of_order": "verification/verus/w20_c11_steps/laws.rs",
+    "proof::laws::the_chosen_issuer_meets_the_floor": "verification/verus/w20_c11_steps/laws.rs",
+    "proof::laws::a_single_bit_exhausts_the_iterator": "verification/verus/w20_c11_steps/laws.rs",
+    "proof::laws::full_and_single_headers_are_distinct": "verification/verus/w20_c11_steps/laws.rs",
+    "proof::laws::a_complete_buffer_accounts_for_every_examined_row": "verification/verus/w20_c11_steps/laws.rs",
+    "proof::laws::every_digest_digit_is_a_resource_character": "verification/verus/w20_c11_steps/laws.rs",
+    "proof::laws::a_new_slot_cannot_alias_an_apply_binding": "verification/verus/w20_c11_steps/laws.rs"
+  },
+  "controls": {
+    "w20_c11_authority_unissued_raise": {
+      "defect": "Allows an unissued enrollment.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "find": "    raise && !enrolling\n",
+          "replace": "    raise\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "function": "unissued_raise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_authority_same_ledger": {
+      "defect": "Treats a foreign ledger as the issuer's own.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "find": "    left == right\n",
+          "replace": "    left != right\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "function": "same_ledger",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_authority_same_lineage": {
+      "defect": "Ignores an epoch change at the same marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "find": "    own && marker == current_marker && epoch == current_epoch\n",
+          "replace": "    own && marker == current_marker\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "function": "same_lineage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_authority_seal_within": {
+      "defect": "Excludes a seal ending exactly at the boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "find": "    matches!(upper, Some(Ordering::Less | Ordering::Equal))\n",
+          "replace": "    matches!(upper, Some(Ordering::Less))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "function": "seal_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_authority_stamp_fits": {
+      "defect": "Rejects a stamp below the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "find": "    matches!(order, Some(Ordering::Less | Ordering::Equal))\n",
+          "replace": "    matches!(order, Some(Ordering::Equal))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "function": "stamp_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_authority_swap_stamps": {
+      "defect": "Checks stamp history in reverse.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "find": "    matches!(order, Some(Ordering::Greater))\n",
+          "replace": "    matches!(order, Some(Ordering::Less))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "function": "swap_stamps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_authority_pick_left": {
+      "defect": "Keeps the older floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "find": "    match order {\n        None => None,\n        Some(Ordering::Less) => Some(false),\n        Some(Ordering::Equal | Ordering::Greater) => Some(true),\n    }\n",
+          "replace": "    match order {\n        None => None,\n        Some(Ordering::Less) => Some(true),\n        Some(Ordering::Equal | Ordering::Greater) => Some(true),\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "function": "pick_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_authority_meets_floor": {
+      "defect": "Admits a lineage conflict or an older floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "find": "    pick_left(order)\n",
+          "replace": "    Some(true)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "function": "meets_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_segment_bitmap_fill_size": {
+      "defect": "Undercounts full words.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap_step.rs",
+          "find": "    (words as u128) * 64\n",
+          "replace": "    (words as u128) * 63\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap_step.rs",
+          "function": "fill_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_segment_bitmap_segment_id": {
+      "defect": "Drops the bit offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap_step.rs",
+          "find": "    (word << 6) | (bit as u64)\n",
+          "replace": "    word << 6\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap_step.rs",
+          "function": "segment_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_segment_bitmap_word_gap": {
+      "defect": "Counts the gap from zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap_step.rs",
+          "find": "    start - end\n",
+          "replace": "    start\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap_step.rs",
+          "function": "word_gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_segment_bitmap_singleton": {
+      "defect": "Writes a pair of bits as a singleton.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap_step.rs",
+          "find": "    population == 1\n",
+          "replace": "    population == 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap_step.rs",
+          "function": "singleton",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_segment_bitmap_single_header": {
+      "defect": "Overlaps a bit position with the tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap_step.rs",
+          "find": "    ((bit as u64) << 2) | tag\n",
+          "replace": "    (bit as u64) | tag\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap_step.rs",
+          "function": "single_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_segment_bitmap_fill_header": {
+      "defect": "Drops the fill tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap_step.rs",
+          "find": "    (words << 2) | tag\n",
+          "replace": "    words << 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap_step.rs",
+          "function": "fill_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_segment_bitmap_has_bit": {
+      "defect": "Stops on a nonempty word.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap_step.rs",
+          "find": "    bits != 0\n",
+          "replace": "    bits == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap_step.rs",
+          "function": "has_bit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_segment_bitmap_remove_first": {
+      "defect": "Retains the emitted identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap_step.rs",
+          "find": "    bits & (bits - 1)\n",
+          "replace": "    bits\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap_step.rs",
+          "function": "remove_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_vector_top_k_router_free": {
+      "defect": "Binds an exact query to a router.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "find": "    match generation { None => true, Some(_) => false }\n",
+          "replace": "    match generation { None => false, Some(_) => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "function": "router_free",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_vector_top_k_valid_score": {
+      "defect": "Lets a NaN pass both comparisons.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "find": "    finite && !negative && !above_two\n",
+          "replace": "    !negative && !above_two\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "function": "valid_score",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_vector_top_k_within_count": {
+      "defect": "Counts distant rows as eligible.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "find": "    if same_ceiling && examined >= beyond {\n        Some(examined - beyond)\n    } else {\n        None\n    }\n",
+          "replace": "    if same_ceiling && examined >= beyond {\n        Some(examined)\n    } else {\n        None\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "function": "within_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_vector_top_k_buffer_fits": {
+      "defect": "Certifies an incomplete full snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "find": "    buffered <= count && (!complete || buffered == count)\n",
+          "replace": "    buffered <= count\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "function": "buffer_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_vector_top_k_same_index": {
+      "defect": "Ignores a table generation change.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "find": "    table == baseline && same_projection\n",
+          "replace": "    same_projection\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "function": "same_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_vector_top_k_resident_prior": {
+      "defect": "Rejects a resident with no supplied image.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "find": "    match known_match { None => true, Some(equal) => equal }\n",
+          "replace": "    match known_match { None => false, Some(equal) => equal }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "function": "resident_prior",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_vector_top_k_needs_image": {
+      "defect": "Demands an external image for a resident row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "find": "    tracks && !resident\n",
+          "replace": "    tracks\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "function": "needs_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_vector_top_k_counter_change": {
+      "defect": "Publishes counters even when untracked.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "find": "    tracks && !equal\n",
+          "replace": "    !equal\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "function": "counter_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_constants_first_slot": {
+      "defect": "Overlaps an apply binding.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/constants_step.rs",
+          "find": "    if parameters >= bound_end { parameters } else { bound_end }\n",
+          "replace": "    parameters\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/constants_step.rs",
+          "function": "first_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_constants_advance": {
+      "defect": "Reuses a parameter for the next constant.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/constants_step.rs",
+          "find": "    if index == usize::MAX { None } else { Some(index + 1) }\n",
+          "replace": "    if index == usize::MAX { None } else { Some(index) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/constants_step.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_constants_escaped": {
+      "defect": "Misses the first escaping slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/constants_step.rs",
+          "find": "    match last { Some(index) => index >= first, None => false }\n",
+          "replace": "    match last { Some(index) => index > first, None => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/constants_step.rs",
+          "function": "escaped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_constants_row_independent": {
+      "defect": "Treats an apply binding as constant.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/constants_step.rs",
+          "find": "    independent && !reads_row && !bound\n",
+          "replace": "    independent && !reads_row\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/constants_step.rs",
+          "function": "row_independent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_constants_inspect": {
+      "defect": "Visits bare parameters for replacement.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/constants_step.rs",
+          "find": "    !failed && !parameter\n",
+          "replace": "    !failed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/constants_step.rs",
+          "function": "inspect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_constants_allocated": {
+      "defect": "Skips restoration of the first allocated slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/constants_step.rs",
+          "find": "    index >= first && index < next\n",
+          "replace": "    index > first && index < next\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/constants_step.rs",
+          "function": "allocated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_constants_rewrite_input": {
+      "defect": "Holds values outside a mark's candidates.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/constants_step.rs",
+          "find": "    predicate || (values && candidates)\n",
+          "replace": "    predicate || values\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/constants_step.rs",
+          "function": "rewrite_input",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c11_constants_needs_restore": {
+      "defect": "Loses an earlier parameter when a later expression has none.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/constants_step.rs",
+          "find": "    found || held\n",
+          "replace": "    held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/constants_step.rs",
+          "function": "needs_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,705 @@
+{
+  "summary": "Pure decisions for submission times, read admission, Flight message charges, reply forms, stored census registers and join key layouts.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/submission_time.rs",
+    "rust/crates/query/src/context/admission.rs",
+    "rust/crates/flight-sql/src/messages.rs",
+    "rust/crates/adapter-api/src/evidence/reply.rs",
+    "rust/crates/fold-persisted/src/census/register.rs",
+    "rust/crates/query-operators/src/join_key.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::submission_time_step::dequeued": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+    "proof::submission_time_step::decided": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+    "proof::submission_time_step::queued_at": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+    "proof::submission_time_step::serving_since": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+    "proof::submission_time_step::ready_at": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+    "proof::submission_time_step::is_timed": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+    "proof::submission_time_step::is_covered": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+    "proof::submission_time_step::counted": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+    "proof::submission_time_step::deepest": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+    "proof::submission_time_step::told_micros": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+    "proof::submission_time_step::told_count": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+    "proof::admission_step::options_have_room": "rust/crates/query/src/context/admission_step.rs",
+    "proof::admission_step::instant_check": "rust/crates/query/src/context/admission_step.rs",
+    "proof::admission_step::defaults_agree": "rust/crates/query/src/context/admission_step.rs",
+    "proof::admission_step::range_is_reversed": "rust/crates/query/src/context/admission_step.rs",
+    "proof::admission_step::statement_clock": "rust/crates/query/src/context/admission_step.rs",
+    "proof::admission_step::trace_parent": "rust/crates/query/src/context/admission_step.rs",
+    "proof::admission_step::token_after": "rust/crates/query/src/context/admission_step.rs",
+    "proof::admission_step::query_tracer": "rust/crates/query/src/context/admission_step.rs",
+    "proof::messages_step::string_field": "rust/crates/flight-sql/src/messages_step.rs",
+    "proof::messages_step::entry_charge": "rust/crates/flight-sql/src/messages_step.rs",
+    "proof::messages_step::string_charge": "rust/crates/flight-sql/src/messages_step.rs",
+    "proof::messages_step::with_bytes": "rust/crates/flight-sql/src/messages_step.rs",
+    "proof::messages_step::is_string": "rust/crates/flight-sql/src/messages_step.rs",
+    "proof::messages_step::after_field": "rust/crates/flight-sql/src/messages_step.rs",
+    "proof::messages_step::field_span": "rust/crates/flight-sql/src/messages_step.rs",
+    "proof::messages_step::is_descriptor": "rust/crates/flight-sql/src/messages_step.rs",
+    "proof::messages_step::whole_field": "rust/crates/flight-sql/src/messages_step.rs",
+    "proof::reply_step::is_in_scope": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::class_matches": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::seal_is_whole": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::birth_form_matches": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::names_any": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::is_decided_at": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::erased_form": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::is_unrecorded": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::unrecorded_refusal": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::is_fence_answer": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::register_step::names_replaced": "rust/crates/fold-persisted/src/census/register_step.rs",
+    "proof::register_step::comes_after": "rust/crates/fold-persisted/src/census/register_step.rs",
+    "proof::register_step::forgets_any": "rust/crates/fold-persisted/src/census/register_step.rs",
+    "proof::register_step::entry_start": "rust/crates/fold-persisted/src/census/register_step.rs",
+    "proof::register_step::stored_totals": "rust/crates/fold-persisted/src/census/register_step.rs",
+    "proof::register_step::stored_counter": "rust/crates/fold-persisted/src/census/register_step.rs",
+    "proof::register_step::totals_due": "rust/crates/fold-persisted/src/census/register_step.rs",
+    "proof::register_step::has_every_total": "rust/crates/fold-persisted/src/census/register_step.rs",
+    "proof::join_key_step::copies_with": "rust/crates/query-operators/src/join_key_step.rs",
+    "proof::join_key_step::layout_bytes": "rust/crates/query-operators/src/join_key_step.rs",
+    "proof::join_key_step::with_condition": "rust/crates/query-operators/src/join_key_step.rs",
+    "proof::join_key_step::resolving_bytes": "rust/crates/query-operators/src/join_key_step.rs",
+    "proof::join_key_step::resolved_bytes": "rust/crates/query-operators/src/join_key_step.rs",
+    "proof::join_key_step::id_after": "rust/crates/query-operators/src/join_key_step.rs",
+    "proof::join_key_step::first_free_id": "rust/crates/query-operators/src/join_key_step.rs",
+    "proof::join_key_step::higher_id": "rust/crates/query-operators/src/join_key_step.rs",
+    "proof::join_key_step::cells": "rust/crates/query-operators/src/join_key_step.rs",
+    "proof::join_key_step::page_end": "rust/crates/query-operators/src/join_key_step.rs",
+    "proof::join_key_step::failure_width": "rust/crates/query-operators/src/join_key_step.rs",
+    "proof::laws::service_starts_once": "verification/verus/w20_c06_steps/laws.rs",
+    "proof::laws::a_queued_write_is_never_ready": "verification/verus/w20_c06_steps/laws.rs",
+    "proof::laws::the_peak_ignores_the_order_of_sends": "verification/verus/w20_c06_steps/laws.rs",
+    "proof::laws::a_checked_instant_stands_alone": "verification/verus/w20_c06_steps/laws.rs",
+    "proof::laws::the_last_statement_sets_the_clock": "verification/verus/w20_c06_steps/laws.rs",
+    "proof::laws::a_charge_never_falls": "verification/verus/w20_c06_steps/laws.rs",
+    "proof::laws::every_string_is_charged": "verification/verus/w20_c06_steps/laws.rs",
+    "proof::laws::holders_use_different_fields": "verification/verus/w20_c06_steps/laws.rs",
+    "proof::laws::an_unsigned_answer_claims_nothing": "verification/verus/w20_c06_steps/laws.rs",
+    "proof::laws::nothing_appended_is_no_denial": "verification/verus/w20_c06_steps/laws.rs",
+    "proof::laws::declarations_stand_in_one_order": "verification/verus/w20_c06_steps/laws.rs",
+    "proof::laws::a_refused_group_lacks_what_is_named": "verification/verus/w20_c06_steps/laws.rs",
+    "proof::laws::a_key_column_is_new": "verification/verus/w20_c06_steps/laws.rs",
+    "proof::laws::a_resolved_layout_keeps_its_charge": "verification/verus/w20_c06_steps/laws.rs"
+  },
+  "controls": {
+    "w20_c06_submission_dequeued": {
+      "defect": "Starts the service again at a second dequeue.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "find": "fn dequeued<T>(held: WriteStage<T>, now: T) -> WriteStage<T> {\n    match held {\n        WriteStage::Queued(_) => WriteStage::Serving(now),\n        WriteStage::Serving(since) => WriteStage::Serving(since)",
+          "replace": "fn dequeued<T>(held: WriteStage<T>, now: T) -> WriteStage<T> {\n    match held {\n        WriteStage::Queued(_) => WriteStage::Serving(now),\n        WriteStage::Serving(_) => WriteStage::Serving(now)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "function": "dequeued",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_submission_decided": {
+      "defect": "Keeps the time of the former decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "find": "fn decided<T>(held: WriteStage<T>, now: T) -> WriteStage<T> {\n    match held {\n        WriteStage::Queued(at) => WriteStage::Queued(at),\n        WriteStage::Serving(since) => WriteStage::Decided { since, ready: now },\n        WriteStage::Decided { since, ready: _ } => WriteStage::Decided { since, ready: now }",
+          "replace": "fn decided<T>(held: WriteStage<T>, now: T) -> WriteStage<T> {\n    match held {\n        WriteStage::Queued(at) => WriteStage::Queued(at),\n        WriteStage::Serving(since) => WriteStage::Decided { since, ready: now },\n        WriteStage::Decided { since, ready } => WriteStage::Decided { since, ready }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "function": "decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_submission_queued_at": {
+      "defect": "Takes a write in service for one in the queue.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "find": "fn queued_at<T>(held: WriteStage<T>) -> Option<T> {\n    match held {\n        WriteStage::Queued(at) => Some(at),\n        WriteStage::Serving(_) => None",
+          "replace": "fn queued_at<T>(held: WriteStage<T>) -> Option<T> {\n    match held {\n        WriteStage::Queued(at) => Some(at),\n        WriteStage::Serving(since) => Some(since)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "function": "queued_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_submission_serving_since": {
+      "defect": "Counts the service from the last decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "find": "fn serving_since<T>(held: WriteStage<T>) -> Option<T> {\n    match held {\n        WriteStage::Queued(_) => None,\n        WriteStage::Serving(since) => Some(since),\n        WriteStage::Decided { since, ready: _ } => Some(since)",
+          "replace": "fn serving_since<T>(held: WriteStage<T>) -> Option<T> {\n    match held {\n        WriteStage::Queued(_) => None,\n        WriteStage::Serving(since) => Some(since),\n        WriteStage::Decided { since: _, ready } => Some(ready)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "function": "serving_since",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_submission_ready_at": {
+      "defect": "Takes the start of the service for the decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "find": "fn ready_at<T>(held: WriteStage<T>) -> Option<T> {\n    match held {\n        WriteStage::Queued(_) => None,\n        WriteStage::Serving(_) => None,\n        WriteStage::Decided { since: _, ready } => Some(ready)",
+          "replace": "fn ready_at<T>(held: WriteStage<T>) -> Option<T> {\n    match held {\n        WriteStage::Queued(_) => None,\n        WriteStage::Serving(_) => None,\n        WriteStage::Decided { since, ready: _ } => Some(since)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "function": "ready_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_submission_is_timed": {
+      "defect": "Keeps no times for a trace of commits alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "find": "fn is_timed(commit: bool, burst: bool) -> bool {\n    commit || burst",
+          "replace": "fn is_timed(commit: bool, burst: bool) -> bool {\n    commit && burst"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "function": "is_timed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_submission_is_covered": {
+      "defect": "Leaves out the last position that was applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "find": "fn is_covered(at: u64, applied: u64) -> bool {\n    at <= applied",
+          "replace": "fn is_covered(at: u64, applied: u64) -> bool {\n    at < applied"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "function": "is_covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_submission_counted": {
+      "defect": "Leaves the new writes out of the count.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "find": "fn counted(held: usize, more: usize) -> usize {\n    if more > usize::MAX - held { usize::MAX } else { held + more }",
+          "replace": "fn counted(held: usize, more: usize) -> usize {\n    if more > usize::MAX - held { usize::MAX } else { held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_submission_deepest": {
+      "defect": "Keeps the lower of two depths.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "find": "if peak >= depth { peak }",
+          "replace": "if peak <= depth { peak }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "function": "deepest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_submission_told_micros": {
+      "defect": "Says that a time past the range took no time.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "find": "{ u64::MAX } else",
+          "replace": "{ 0 } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "function": "told_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_submission_told_count": {
+      "defect": "Says that every count is zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "find": "count as u64",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
+          "function": "told_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_admission_options_have_room": {
+      "defect": "Takes a sort without memory.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/context/admission_step.rs",
+          "find": "fn options_have_room(batch_rows: usize, list_batch_rows: usize, sort_bytes: usize) -> bool {\n    batch_rows > 0 && list_batch_rows > 0 && sort_bytes > 0",
+          "replace": "fn options_have_room(batch_rows: usize, list_batch_rows: usize, sort_bytes: usize) -> bool {\n    batch_rows > 0 && list_batch_rows > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/context/admission_step.rs",
+          "function": "options_have_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_admission_instant_check": {
+      "defect": "Takes a default instant beside a default range.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/context/admission_step.rs",
+          "find": "fn instant_check<T>(instant: Option<T>, ranged: bool) -> InstantCheck<T> {\n    match instant {\n        Some(at) => if ranged { InstantCheck::Conflict } else { InstantCheck::Check(at) }",
+          "replace": "fn instant_check<T>(instant: Option<T>, ranged: bool) -> InstantCheck<T> {\n    match instant {\n        Some(at) => InstantCheck::Check(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/context/admission_step.rs",
+          "function": "instant_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_admission_defaults_agree": {
+      "defect": "Refuses a range that stands alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/context/admission_step.rs",
+          "find": "!instant || !ranged",
+          "replace": "!instant && !ranged"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/context/admission_step.rs",
+          "function": "defaults_agree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_admission_range_is_reversed": {
+      "defect": "Refuses the range of one row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/context/admission_step.rs",
+          "find": "fn range_is_reversed(range: Option<(u128, u128)>) -> bool {\n    match range {\n        Some((start, end)) => start > end",
+          "replace": "fn range_is_reversed(range: Option<(u128, u128)>) -> bool {\n    match range {\n        Some((start, end)) => start >= end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/context/admission_step.rs",
+          "function": "range_is_reversed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_admission_statement_clock": {
+      "defect": "Reads on the clock of the session, whatever the statement says.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/context/admission_step.rs",
+          "find": "Some(clock) => clock",
+          "replace": "Some(_) => held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/context/admission_step.rs",
+          "function": "statement_clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_admission_trace_parent": {
+      "defect": "Drops the trace parent of a read that is given no other.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/context/admission_step.rs",
+          "find": "fn trace_parent<T>(held: Option<T>, later: Option<T>) -> Option<T> {\n    match later {\n        Some(parent) => Some(parent),\n        None => held",
+          "replace": "fn trace_parent<T>(held: Option<T>, later: Option<T>) -> Option<T> {\n    match later {\n        Some(parent) => Some(parent),\n        None => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/context/admission_step.rs",
+          "function": "trace_parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_admission_token_after": {
+      "defect": "Keeps a snapshot token that the statement clears.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/context/admission_step.rs",
+          "find": "if clears { None } else { held }",
+          "replace": "held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/context/admission_step.rs",
+          "function": "token_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_admission_query_tracer": {
+      "defect": "Traces a query with a tracer that traces none.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/context/admission_step.rs",
+          "find": "if traces_queries { held } else { None }",
+          "replace": "held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/context/admission_step.rs",
+          "function": "query_tracer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_messages_string_field": {
+      "defect": "Counts no path of a descriptor.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/messages_step.rs",
+          "find": "fn string_field(holder: StringHolder) -> u32 {\n    match holder {\n        StringHolder::Action => 1,\n        StringHolder::Descriptor => 3",
+          "replace": "fn string_field(holder: StringHolder) -> u32 {\n    match holder {\n        StringHolder::Action => 1,\n        StringHolder::Descriptor => 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/messages_step.rs",
+          "function": "string_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_messages_entry_charge": {
+      "defect": "Counts a list that moves for one copy of its entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/messages_step.rs",
+          "find": "{ 4 * string + 64 }",
+          "replace": "{ string }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/messages_step.rs",
+          "function": "entry_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_messages_string_charge": {
+      "defect": "Leaves out the bytes of the string.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/messages_step.rs",
+          "find": "{ each + 2 * span }",
+          "replace": "{ each }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/messages_step.rs",
+          "function": "string_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_messages_with_bytes": {
+      "defect": "Leaves out the later amount.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/messages_step.rs",
+          "find": "{ held + more }",
+          "replace": "{ held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/messages_step.rs",
+          "function": "with_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_messages_is_string": {
+      "defect": "Counts every field but the strings.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/messages_step.rs",
+          "find": "fn is_string(tag: u32, field: u32) -> bool {\n    tag == field",
+          "replace": "fn is_string(tag: u32, field: u32) -> bool {\n    tag != field"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/messages_step.rs",
+          "function": "is_string",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_messages_after_field": {
+      "defect": "Forgets the strings before a field of another kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/messages_step.rs",
+          "find": "    } else {\n        held\n    }",
+          "replace": "    } else {\n        0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/messages_step.rs",
+          "function": "after_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_messages_field_span": {
+      "defect": "Counts the rest of the frame for the field.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/messages_step.rs",
+          "find": "fn field_span(before: usize, after: usize) -> usize {\n    if before >= after { before - after }",
+          "replace": "fn field_span(before: usize, after: usize) -> usize {\n    if before >= after { before }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/messages_step.rs",
+          "function": "field_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_messages_is_descriptor": {
+      "defect": "Takes the body of the data for its descriptor.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/messages_step.rs",
+          "find": "fn is_descriptor(tag: u32, length_delimited: bool) -> bool {\n    tag == 1 && length_delimited",
+          "replace": "fn is_descriptor(tag: u32, length_delimited: bool) -> bool {\n    length_delimited"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/messages_step.rs",
+          "function": "is_descriptor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_messages_whole_field": {
+      "defect": "Takes the rest of the frame for the field.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/messages_step.rs",
+          "find": "{ Some(length as usize) }",
+          "replace": "{ Some(rest) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/messages_step.rs",
+          "function": "whole_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_register_names_replaced": {
+      "defect": "Takes an edit of a declaration that was replaced before.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
+          "find": "fn names_replaced(previous: u32, newest: u32) -> bool {\n    previous == newest",
+          "replace": "fn names_replaced(previous: u32, newest: u32) -> bool {\n    previous <= newest"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
+          "function": "names_replaced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_register_comes_after": {
+      "defect": "Takes two declarations at one position.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
+          "find": "fn comes_after(newest: u64, at: u64) -> bool {\n    newest < at",
+          "replace": "fn comes_after(newest: u64, at: u64) -> bool {\n    newest <= at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
+          "function": "comes_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_register_forgets_any": {
+      "defect": "Keeps the first declaration that no read needs.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
+          "find": "fn forgets_any(superseded: usize) -> bool {\n    superseded > 0",
+          "replace": "fn forgets_any(superseded: usize) -> bool {\n    superseded > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
+          "function": "forgets_any",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_register_entry_start": {
+      "defect": "Puts a time in the place of an absent one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
+          "find": "fn entry_start(position: Option<u64>, time: Option<i64>) -> EntryStart {\n    match position {\n        None => EntryStart::NoPosition,\n        Some(position) => match time {\n            None => EntryStart::NoTime",
+          "replace": "fn entry_start(position: Option<u64>, time: Option<i64>) -> EntryStart {\n    match position {\n        None => EntryStart::NoPosition,\n        Some(position) => match time {\n            None => EntryStart::At { position, time: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
+          "function": "entry_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_register_stored_totals": {
+      "defect": "Names a field that is there.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
+          "find": "return StoredTotals::NoIndexBytes",
+          "replace": "return StoredTotals::NoValueBytes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
+          "function": "stored_totals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_register_stored_counter": {
+      "defect": "Says that a counter lacks the value which it states.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
+          "find": "fn stored_counter<M>(value: Option<i64>, moment: Option<M>) -> StoredCounter<M> {\n    match value {\n        None => StoredCounter::NoValue,\n        Some(value) => match moment {\n            None => StoredCounter::NoMoment",
+          "replace": "fn stored_counter<M>(value: Option<i64>, moment: Option<M>) -> StoredCounter<M> {\n    match value {\n        None => StoredCounter::NoValue,\n        Some(value) => match moment {\n            None => StoredCounter::NoValue"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
+          "function": "stored_counter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_register_totals_due": {
+      "defect": "Asks for no total of the rows outside every group.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
+          "find": "Some(groups + 1)",
+          "replace": "Some(groups)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
+          "function": "totals_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c06_register_has_every_total": {
+      "defect": "Takes an aggregate that lacks a counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
+          "find": "totals == due && counters == declared",
+          "replace": "totals == due"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
+          "function": "has_every_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

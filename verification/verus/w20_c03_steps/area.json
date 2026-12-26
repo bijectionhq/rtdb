@@ -1,0 +1,465 @@
+{
+  "summary": "Pure decisions for backfilled columns, lifecycle receipts, entity ids, dues of one database, query arguments and ranked replays.",
+  "caller_sources": [
+    "rust/crates/plan/src/backfill.rs",
+    "rust/crates/adapter-server/src/verbs/lifecycle.rs",
+    "rust/crates/columnar/src/entity_id.rs",
+    "rust/crates/cell-due/src/database_dues.rs",
+    "rust/crates/columnar/src/arguments.rs",
+    "rust/crates/tx/src/transact/answer_replay/ranked.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::shown_step::operand": "rust/crates/plan/src/backfill/shown_step.rs",
+    "proof::shown_step::compares_column": "rust/crates/plan/src/backfill/shown_step.rs",
+    "proof::shown_step::lists_constants": "rust/crates/plan/src/backfill/shown_step.rs",
+    "proof::shown_step::single_column": "rust/crates/plan/src/backfill/shown_step.rs",
+    "proof::shown_step::never_fails": "rust/crates/plan/src/backfill/shown_step.rs",
+    "proof::shown_step::reads_alike": "rust/crates/plan/src/backfill/shown_step.rs",
+    "proof::shown_step::needs_order": "rust/crates/plan/src/backfill/shown_step.rs",
+    "proof::shown_step::plus": "rust/crates/plan/src/backfill/shown_step.rs",
+    "proof::shown_step::with_retyped": "rust/crates/plan/src/backfill/shown_step.rs",
+    "proof::shown_step::with_column": "rust/crates/plan/src/backfill/shown_step.rs",
+    "proof::receipt_step::epoch_serves": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::names_birth": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::same_time": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::cut_matches": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::names_child": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::key_answers": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::fence_stands": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::anchor_fits": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::succeeds": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::reaches_fence": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::proof_fits": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::id_step::cell_stands": "rust/crates/columnar/src/entity_id/id_step.rs",
+    "proof::id_step::cell_turn": "rust/crates/columnar/src/entity_id/id_step.rs",
+    "proof::id_step::text_leg": "rust/crates/columnar/src/entity_id/id_step.rs",
+    "proof::id_step::is_integral": "rust/crates/columnar/src/entity_id/id_step.rs",
+    "proof::id_step::is_uuid": "rust/crates/columnar/src/entity_id/id_step.rs",
+    "proof::id_step::is_binary": "rust/crates/columnar/src/entity_id/id_step.rs",
+    "proof::id_step::leg": "rust/crates/columnar/src/entity_id/id_step.rs",
+    "proof::due_step::due_at": "rust/crates/cell-due/src/database_dues/due_step.rs",
+    "proof::due_step::follows": "rust/crates/cell-due/src/database_dues/due_step.rs",
+    "proof::due_step::one_followed": "rust/crates/cell-due/src/database_dues/due_step.rs",
+    "proof::due_step::pool_source": "rust/crates/cell-due/src/database_dues/due_step.rs",
+    "proof::row_step::plus": "rust/crates/columnar/src/arguments/row_step.rs",
+    "proof::row_step::eightfold": "rust/crates/columnar/src/arguments/row_step.rs",
+    "proof::row_step::with_entry": "rust/crates/columnar/src/arguments/row_step.rs",
+    "proof::row_step::with_field": "rust/crates/columnar/src/arguments/row_step.rs",
+    "proof::row_step::spare_places": "rust/crates/columnar/src/arguments/row_step.rs",
+    "proof::row_step::row_bytes": "rust/crates/columnar/src/arguments/row_step.rs",
+    "proof::row_step::list_bytes": "rust/crates/columnar/src/arguments/row_step.rs",
+    "proof::row_step::has_first_row": "rust/crates/columnar/src/arguments/row_step.rs",
+    "proof::replay_step::generation_of": "rust/crates/tx/src/transact/answer_replay/ranked/replay_step.rs",
+    "proof::laws::a_comparison_has_no_first_side": "verification/verus/w20_c03_steps/laws.rs",
+    "proof::laws::a_capped_sum_may_be_taken_in_parts": "verification/verus/w20_c03_steps/laws.rs",
+    "proof::laws::both_counts_agree_on_what_has_an_address": "verification/verus/w20_c03_steps/laws.rs",
+    "proof::laws::a_refused_charge_stays_refused": "verification/verus/w20_c03_steps/laws.rs",
+    "proof::laws::evidence_tells_zero_from_every_other_version": "verification/verus/w20_c03_steps/laws.rs",
+    "proof::laws::a_resumption_is_past_earlier_fences": "verification/verus/w20_c03_steps/laws.rs",
+    "proof::laws::no_stored_id_is_unsigned": "verification/verus/w20_c03_steps/laws.rs",
+    "proof::laws::owning_reads_no_id_otherwise": "verification/verus/w20_c03_steps/laws.rs",
+    "proof::laws::dues_follow_no_second_database": "verification/verus/w20_c03_steps/laws.rs",
+    "proof::laws::a_wait_never_ends_before_it_began": "verification/verus/w20_c03_steps/laws.rs",
+    "proof::laws::an_unheld_table_hides_no_version": "verification/verus/w20_c03_steps/laws.rs"
+  },
+  "controls": {
+    "w20_c03_receipt_epoch_serves": {
+      "defect": "Takes a birth of an epoch that the scope has not reached.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "find": "born > 0 && born <= serving",
+          "replace": "born > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "function": "epoch_serves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_receipt_names_birth": {
+      "defect": "Takes the birth of another feed key.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "find": "&& same_place && same_key\n}",
+          "replace": "&& same_place\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "function": "names_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_receipt_same_time": {
+      "defect": "Takes a missing time for the one that was named.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "find": "        (None, None) => true,\n        _ => false,",
+          "replace": "        (None, None) => true,\n        _ => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "function": "same_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_receipt_cut_matches": {
+      "defect": "Takes a position that is missing on both sides.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "find": "        _ => false,\n    };",
+          "replace": "        _ => true,\n    };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "function": "cut_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_receipt_names_child": {
+      "defect": "Takes a birth that branched from nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "find": "same_child && branched && same_cell\n}",
+          "replace": "same_child && same_cell\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "function": "names_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_receipt_key_answers": {
+      "defect": "Refuses a receipt where no key was asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "find": "        Some(same) => same,\n        None => true,",
+          "replace": "        Some(same) => same,\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "function": "key_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_receipt_fence_stands": {
+      "defect": "Takes a fence below the suspended epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "find": "        Some(epoch) => epoch <= head,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "function": "fence_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_receipt_anchor_fits": {
+      "defect": "Takes the genesis for a frame that the fence opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "find": "if opened { same_frame } else { genesis }",
+          "replace": "if opened { genesis } else { genesis }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "function": "anchor_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_receipt_succeeds": {
+      "defect": "Resumes under the epoch that was suspended.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "find": "successor > suspended\n",
+          "replace": "successor >= suspended\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "function": "succeeds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_receipt_reaches_fence": {
+      "defect": "Refuses a resumption at the fence itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "find": "at >= fence,",
+          "replace": "at > fence,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "function": "reaches_fence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_receipt_proof_fits": {
+      "defect": "Takes a version above zero without its frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "find": "if version > 0 { sealed && framed }",
+          "replace": "if version > 0 { sealed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "function": "proof_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_id_cell_stands": {
+      "defect": "Reads the row behind the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/entity_id/id_step.rs",
+          "find": "row < rows && same_type\n}",
+          "replace": "row <= rows && same_type\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/entity_id/id_step.rs",
+          "function": "cell_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_id_cell_turn": {
+      "defect": "Takes a null for an id.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/entity_id/id_step.rs",
+          "find": "else if null { CellTurn::Refuse }",
+          "replace": "else if null { CellTurn::Take }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/entity_id/id_step.rs",
+          "function": "cell_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_id_text_leg": {
+      "defect": "Reads a keyword as a string.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/entity_id/id_step.rs",
+          "find": "        IdType::Keyword => Some(Leg::Keyword),",
+          "replace": "        IdType::Keyword => Some(Leg::String),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/entity_id/id_step.rs",
+          "function": "text_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_id_is_integral": {
+      "defect": "Reads an unsigned id outside a query.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/entity_id/id_step.rs",
+          "find": "IdType::Unsigned => execution,",
+          "replace": "IdType::Unsigned => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/entity_id/id_step.rs",
+          "function": "is_integral",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_id_is_uuid": {
+      "defect": "Takes bytes of any length for a UUID.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/entity_id/id_step.rs",
+          "find": "IdType::Uuid => length == 16,",
+          "replace": "IdType::Uuid => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/entity_id/id_step.rs",
+          "function": "is_uuid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_id_is_binary": {
+      "defect": "Lends plain bytes as an id.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/entity_id/id_step.rs",
+          "find": "IdType::Binary => owned,",
+          "replace": "IdType::Binary => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/entity_id/id_step.rs",
+          "function": "is_binary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_id_leg": {
+      "defect": "Tells a UUID as plain bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/entity_id/id_step.rs",
+          "find": "if is_uuid(ty, length) { Some(Leg::Uuid) }",
+          "replace": "if is_uuid(ty, length) { Some(Leg::Binary) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/entity_id/id_step.rs",
+          "function": "leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_due_due_at": {
+      "defect": "Lets a due that waits too long to say come now.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/database_dues/due_step.rs",
+          "find": "{ i64::MAX } else if at <",
+          "replace": "{ now } else if at <"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/database_dues/due_step.rs",
+          "function": "due_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_due_follows": {
+      "defect": "Lets a due without a database follow each one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/database_dues/due_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/database_dues/due_step.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_due_one_followed": {
+      "defect": "Refuses the dues of one database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/database_dues/due_step.rs",
+          "find": "    Some(database)\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/database_dues/due_step.rs",
+          "function": "one_followed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_due_pool_source": {
+      "defect": "Passes over the pool that the caller gave.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/database_dues/due_step.rs",
+          "find": "else if given { PoolSource::Caller }",
+          "replace": "else if given { PoolSource::Nobody }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/database_dues/due_step.rs",
+          "function": "pool_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c03_replay_generation_of": {
+      "defect": "Lets a table that is not held hide its first version.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_replay/ranked/replay_step.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_replay/ranked/replay_step.rs",
+          "function": "generation_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

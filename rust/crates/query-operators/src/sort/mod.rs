@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sort_step;
+
 use crate::invalid;
 use std::{cmp::Ordering, sync::Arc};
 use rtdb_budget::memory::MemoryReservation;
@@ -32,7 +35,7 @@ const MERGE_FAN_IN: usize = 4;
 struct SortPlan { schema: Arc<Schema>, order: Vec<SortExpr>, limit: u64, work: Arc<dyn SortWork> }
 
 pub(crate) fn sort_scratch_bytes(len: usize) -> Result<usize> {
-    len.checked_mul(std::mem::size_of::<usize>()).ok_or_else(sort_size_error)
+    sort_step::array_bytes(len, std::mem::size_of::<usize>()).ok_or_else(sort_size_error)
 }
 
 /// Rows `0..len` in a stable order. The first refused comparison ends the sort.
@@ -47,7 +50,7 @@ impl<F: FnMut(usize, usize) -> Result<Ordering>> stable::Ranks<rtdb_value::error
 pub struct Indices { pub values: Vec<usize>, _reservation: Arc<MemoryReservation> }
 pub fn sort_ordinals(len: usize, context: &dyn BatchWork, mut compare: impl FnMut(usize, usize) -> Result<Ordering>) -> Result<Indices> {
     let scratch = sort_scratch_bytes(len)?;
-    let bytes = len.checked_mul(std::mem::size_of::<usize>()).and_then(|size|size.checked_add(scratch)).and_then(|size|size.checked_add(256)).ok_or_else(sort_size_error)?;
+    let bytes = sort_step::ordinal_bytes(scratch).ok_or_else(sort_size_error)?;
     let reservation = context.memory().reserve(bytes)?;
     let compare = |left: usize,right: usize| {
         context.check_cancelled()?;
@@ -73,7 +76,7 @@ impl KeyObservation {
 
     fn retained_bytes(&self) -> Result<usize> {
         match self {
-            Self::Utf8(len) | Self::Binary(len) => len.checked_add(std::mem::size_of::<Value>()).ok_or_else(sort_size_error),
+            Self::Utf8(len) | Self::Binary(len) => sort_step::retained_bytes(std::mem::size_of::<Value>(), *len).ok_or_else(sort_size_error),
             Self::Decoded(value) => value.retained_bytes(),
         }
     }
@@ -87,19 +90,19 @@ impl KeyTypes {
         Self::new(values, plan)
     }
     fn new(values: Vec<LogicalType>, plan: &SortPlan) -> Result<Self> {
-        let reservation = plan.work.memory().reserve(type_bytes(&values)?.saturating_mul(17))?;
+        let reservation = plan.work.memory().reserve(sort_step::type_reservation(type_bytes(&values)?))?;
         Ok(Self { values, seen: Vec::new(), _reservation: reservation })
     }
     fn observe(&mut self, values: &[KeyObservation], plan: &SortPlan) -> Result<()> {
-        if values.len() != self.values.len() { return Err(invalid(crate::errors::SORT_STATE, "Sort key metadata width changed")); }
+        if !sort_step::same_width(values.len(), self.values.len()) { return Err(invalid(crate::errors::SORT_STATE, "Sort key metadata width changed")); }
         let types: Vec<LogicalType> = values.iter().map(KeyObservation::logical_type).collect();
         if self.seen.contains(&types) { return Ok(()); }
-        let bound = values.iter().try_fold(type_bytes(&self.values)?, |sum, value| sum.checked_add(value.retained_bytes()?).ok_or_else(sort_size_error))?;
-        let _temporary = plan.work.memory().reserve(bound.checked_mul(16).and_then(|n| n.checked_add(4096)).ok_or_else(sort_size_error)?)?;
+        let bound = values.iter().try_fold(type_bytes(&self.values)?, |sum, value| sort_step::retained_bytes(sum, value.retained_bytes()?).ok_or_else(sort_size_error))?;
+        let _temporary = plan.work.memory().reserve(sort_step::join_bytes(bound).ok_or_else(sort_size_error)?)?;
         let values = self.values.iter().zip(&types).map(|(ty, value)| ty.join(value)).collect();
         let mut seen = std::mem::take(&mut self.seen);
         *self = Self::new(values, plan)?;
-        if seen.len() == 16 { seen.remove(0); }
+        if sort_step::evict_oldest(seen.len()) { seen.remove(0); }
         seen.push(types);
         self.seen = seen;
         Ok(())
@@ -120,12 +123,12 @@ fn orders_consistently(types: &[LogicalType]) -> bool {
         let may_refuse = legs.iter().any(|leg| matches!(leg, LogicalType::Scalar(S::Interval(_) | S::IntervalMonthDayMicro | S::Uri)));
         let exact = legs.iter().any(|leg| matches!(leg, LogicalType::Scalar(S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64)));
         let inexact = legs.iter().any(|leg| matches!(leg, LogicalType::Scalar(S::F16 | S::F32 | S::F64 | S::Decimal { .. })));
-        !may_refuse && !(exact && inexact)
+        sort_step::consistent(may_refuse, exact, inexact)
     })
 }
 fn type_bytes(types: &Vec<LogicalType>) -> Result<usize> {
-    let base = types.capacity().checked_mul(std::mem::size_of::<LogicalType>()).and_then(|n| n.checked_add(256)).ok_or_else(sort_size_error)?;
-    types.iter().try_fold(base, |sum, ty| sum.checked_add(ty.retained_bytes()?).ok_or_else(sort_size_error))
+    let base = sort_step::type_array_bytes(types.capacity(), std::mem::size_of::<LogicalType>()).ok_or_else(sort_size_error)?;
+    types.iter().try_fold(base, |sum, ty| sort_step::retained_bytes(sum, ty.retained_bytes()?).ok_or_else(sort_size_error))
 }
 
 pub fn sort_size_error() -> rtdb_value::error::Anomaly {

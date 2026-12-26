@@ -2,6 +2,12 @@
 use super::{FrameCoordinates, Lsn, Tick, Version, WriterCore, WriterEpoch};
 use std::time::Duration;
 
+#[path = "submission_time_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod submission_time_step;
+
+use submission_time_step::WriteStage;
+
 /// Only the ordered landing can lead publication. A failed drain either releases
 /// every claim or retains the original submitted extent pending recovery.
 #[derive(Clone, Copy)]
@@ -32,16 +38,27 @@ struct Materialization {
 }
 
 impl Materialization {
-    fn sample(stream: FrameCoordinates, applied: Lsn, cut: Option<Version>, root: Option<Lsn>, floor: Lsn) -> Self {
+    fn within(stream: FrameCoordinates, applied: Lsn, cut: Option<Version>, root: Option<Lsn>, floor: Lsn) -> Self {
         Self {
-            frozen: cut.and_then(|version| stream.lsn(version)).filter(|lsn| *lsn <= applied),
-            published: root.filter(|lsn| *lsn <= applied),
+            frozen: cut.and_then(|version| stream.lsn(version)).filter(|lsn| submission_time_step::is_covered(lsn.0, applied.0)),
+            published: root.filter(|lsn| submission_time_step::is_covered(lsn.0, applied.0)),
             retained_from: floor,
         }
     }
 }
 
 impl FrontierEvent {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Decided => "decided",
+            Self::Submitted => "submitted",
+            Self::QuorumConfirmed(..) => "quorum_confirmed",
+            Self::Applied(_) => "applied",
+            Self::Rewound => "rewound",
+            Self::Unknown => "unknown",
+        }
+    }
+
     fn sample(
         self, epoch: WriterEpoch, stream: FrameCoordinates, decided: Version, applied: Lsn,
         tail: Option<(WriterEpoch, Lsn)>,
@@ -70,18 +87,11 @@ impl FrontierEvent {
         let Some(sample) = self.sample(
             epoch, state.stream, Version(writer.pipeline.decided_through()), writer.acknowledged, tail,
         ) else { return };
-        let storage = Materialization::sample(
+        let storage = Materialization::within(
             state.stream, sample.applied, state.cut.as_ref().map(|cut| Version(cut.through())),
             state.newest_root().map(|root| Lsn(root.root_publish.through.0)), state.floor,
         );
-        let frontier = match self {
-            Self::Decided => "decided",
-            Self::Submitted => "submitted",
-            Self::QuorumConfirmed(..) => "quorum_confirmed",
-            Self::Applied(_) => "applied",
-            Self::Rewound => "rewound",
-            Self::Unknown => "unknown",
-        };
+        let frontier = self.name();
         tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
             writer_epoch = epoch.0, frontier, decided_lsn = sample.decided.0, submitted_lsn = sample.submitted.0,
             quorum_confirmed_lsn = sample.quorum_confirmed.0, applied_lsn = sample.applied.0,
@@ -92,43 +102,33 @@ impl FrontierEvent {
 
 /// The first dequeue starts service. Rebuilding a decision invalidates its
 /// old send timestamp, but never restarts the customer's service interval.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum WriteTime {
-    Queued(Tick),
-    Serving(Tick),
-    Decided { since: Tick, ready: Tick },
-}
+pub(super) type WriteTime = WriteStage<Tick>;
 
 impl WriteTime {
     pub(super) fn offered(at: Tick) -> Option<Self> {
-        (tracing::event_enabled!(target: "rtdb::writer::commit", tracing::Level::DEBUG)
-            || tracing::event_enabled!(target: "rtdb::writer::burst", tracing::Level::DEBUG))
-            .then_some(Self::Queued(at))
+        submission_time_step::is_timed(
+            tracing::event_enabled!(target: "rtdb::writer::commit", tracing::Level::DEBUG),
+            tracing::event_enabled!(target: "rtdb::writer::burst", tracing::Level::DEBUG),
+        ).then_some(Self::Queued(at))
     }
 
     pub(super) fn dequeue(&mut self, now: Tick) {
-        if let Self::Queued(offered) = *self {
+        if let Some(offered) = submission_time_step::queued_at(*self) {
             tracing::debug!(target: "rtdb::writer::commit", queue_us = micros(now.saturating_duration_since(offered)));
-            *self = Self::Serving(now);
         }
+        *self = submission_time_step::dequeued(*self, now);
     }
 
     pub(super) fn decide(&mut self, now: Tick) {
-        match *self {
-            Self::Serving(since) | Self::Decided { since, .. } => *self = Self::Decided { since, ready: now },
-            Self::Queued(_) => {}
-        }
+        *self = submission_time_step::decided(*self, now);
     }
 
     pub(super) fn ready(self) -> Option<Tick> {
-        match self {
-            Self::Decided { ready, .. } => Some(ready),
-            Self::Queued(_) | Self::Serving(_) => None,
-        }
+        submission_time_step::ready_at(self)
     }
 
     pub(super) fn report(self, now: Tick) {
-        if let Self::Serving(since) | Self::Decided { since, .. } = self {
+        if let Some(since) = submission_time_step::serving_since(self) {
             tracing::debug!(target: "rtdb::writer::commit", service_us = micros(now.saturating_duration_since(since)));
         }
     }
@@ -148,20 +148,20 @@ pub(super) struct BurstTime {
 }
 
 fn micros(duration: Duration) -> u64 {
-    u64::try_from(duration.as_micros()).unwrap_or(u64::MAX)
+    submission_time_step::told_micros(duration.as_micros())
 }
 
 impl BurstTime {
     pub(super) fn stage(&mut self, elapsed: Duration, admitted: usize) {
         self.staging += elapsed;
         self.longest = self.longest.max(elapsed);
-        self.admitted += admitted;
+        self.admitted = submission_time_step::counted(self.admitted, admitted);
     }
 
     pub(super) fn sent(&mut self, writes: usize, depth: usize) {
-        self.peak = self.peak.max(depth);
-        self.groups += 1;
-        self.writes += writes;
+        self.peak = submission_time_step::deepest(self.peak, depth);
+        self.groups = submission_time_step::counted(self.groups, 1);
+        self.writes = submission_time_step::counted(self.writes, writes);
     }
 
     pub(super) fn settled(&mut self, sent: Tick, observed: Tick) {
@@ -172,9 +172,9 @@ impl BurstTime {
         tracing::debug!(target: "rtdb::writer::burst", database = %database,
             burst_us = micros(elapsed), staging_us = micros(self.staging), blocked_us = micros(self.longest),
             quorum_wait_us = micros(self.quorum), capacity_wait_us = micros(self.capacity),
-            groups_sent = self.groups as u64, writes_sent = self.writes as u64,
-            flight_us = micros(self.flight), peak_in_flight = self.peak as u64,
-            pipeline_depth = pipeline_depth as u64, admitted = self.admitted as u64);
+            groups_sent = submission_time_step::told_count(self.groups), writes_sent = submission_time_step::told_count(self.writes),
+            flight_us = micros(self.flight), peak_in_flight = submission_time_step::told_count(self.peak),
+            pipeline_depth = submission_time_step::told_count(pipeline_depth), admitted = submission_time_step::told_count(self.admitted));
     }
 }
 
@@ -184,7 +184,7 @@ mod tests {
 
     #[test]
     fn materialization_maps_only_the_cut_and_omits_uncovered_positions() {
-        let sample = |cut, root| Materialization::sample(
+        let sample = |cut, root| Materialization::within(
             FrameCoordinates::aligned(100), Lsn(20), Some(Version(cut)), Some(Lsn(root)), Lsn(4),
         );
         assert_eq!(sample(119, 12), Materialization {

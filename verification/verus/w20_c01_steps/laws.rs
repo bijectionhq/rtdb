@@ -1,0 +1,74 @@
+//! Composition laws for the decisions used by the six production callers.
+
+use crate::{
+    bucket_ledger_step, column_type::{EndWidth, KeyWidth}, column_type_step,
+    custody_observation::{Sent, covers},
+    edep_opening_step::{self, Observed}, ended_step::{self, EndFacts}, reads_step::{self, Trace},
+};
+use vstd::prelude::*;
+
+verus! {
+
+/// The form in which a reader gets what a server states.
+spec fn sent_as(observed: Observed) -> Sent {
+    match observed {
+        Observed::Base(version) => Sent::Version(version),
+        Observed::NoneThrough(looked) => Sent::NoneThrough(looked),
+    }
+}
+
+
+/// A dependency that is stated beside a refusal is never refused for the cut that such an answer owes.
+proof fn a_stated_dependency_of_a_refusal_opens(observed: Observed)
+    ensures covers(sent_as(observed), 0),
+{
+}
+
+
+/// The register is read only after both of the places that a disposal clears.
+proof fn the_register_is_read_last(last: Option<Trace>)
+    ensures reads_step::traces_read(last) <= reads_step::traces_read(Some(Trace::Register)),
+        reads_step::traces_read(last) == reads_step::traces_read(Some(Trace::Register)) ==> last == Some(Trace::Register),
+{
+}
+
+/// The record that a disposal writes of an end agrees with every later look at the same head.
+proof fn a_record_agrees_with_its_own_head(facts: EndFacts)
+    ensures ended_step::same_end(facts, facts),
+{
+}
+
+/// A record from before the times and the order were kept is judged by its place alone.
+proof fn an_old_record_is_judged_by_its_place(kept: EndFacts, read: EndFacts)
+    requires kept.unreadable_by is None, kept.dropped_at is None, kept.ordered is None,
+    ensures ended_step::same_end(kept, read) <==> kept.head_version == read.head_version && kept.position == read.position,
+{
+}
+
+/// Which bucket is looked at first changes neither the oldest expiry nor the count.
+proof fn overdue_buckets_are_told_in_any_order(oldest: i64, buckets: u64, one: i64, other: i64)
+    ensures
+        bucket_ledger_step::older_of(bucket_ledger_step::older_of(oldest, one), other)
+            == bucket_ledger_step::older_of(bucket_ledger_step::older_of(oldest, other), one),
+        bucket_ledger_step::one_more(buckets) >= buckets,
+        bucket_ledger_step::one_more(buckets) > 0,
+{
+}
+
+/// The width of the keys of a dictionary is told by their type alone, and so is that of run ends.
+proof fn a_type_names_one_width(one: KeyWidth, other: KeyWidth, first: EndWidth, second: EndWidth)
+    ensures
+        column_type_step::kind_of_key(one) == column_type_step::kind_of_key(other) ==> one == other,
+        column_type_step::kind_of_end(first) == column_type_step::kind_of_end(second) ==> first == second,
+{
+}
+
+/// Whatever can say where a run ends can also be the key of a dictionary.
+proof fn run_ends_are_integers(width: EndWidth, key: KeyWidth)
+    ensures
+        column_type_step::is_integer(column_type_step::kind_of_end(width)),
+        column_type_step::is_integer(column_type_step::kind_of_key(key)),
+{
+}
+
+}

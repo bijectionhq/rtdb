@@ -4,6 +4,10 @@ use std::collections::BTreeMap;
 
 use rtdb_identity::CONTROL_POOL;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod control_members_step;
+use control_members_step::{EndAnswer, StandingPlace, Withdrawal, WriteRoute, end_answer, held_seat, names_instance, record_expectation, roster_changed, standing_place, withdrawal, write_route};
+
 use super::{*, member_end_step::{EndRefused, HeldMember, ending}, roster_step::{HeldSeat, seating, stays}};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -11,6 +15,16 @@ use super::{*, member_end_step::{EndRefused, HeldMember, ending}, roster_step::{
 struct ControlMembers(
     #[serde(deserialize_with = "decode_control_members")] BTreeMap<NodeId, ControlLease>,
 );
+
+impl ControlMembers {
+    /// Gives the seat of `node` to `lease`, or takes it away.
+    fn seat(&mut self, node: &NodeId, lease: Option<&ControlLease>) {
+        match lease {
+            Some(lease) => drop(self.0.insert(node.clone(), lease.clone())),
+            None => drop(self.0.remove(node)),
+        }
+    }
+}
 
 /// The random name of one write of a seat in the control roster. The provider's tag is of the whole roster, which another
 /// seat's renewal changes too, so each write names itself inside its lease.
@@ -25,6 +39,15 @@ pub struct SeatRegistration(String);
 pub enum MemberTag {
     Record(Tag),
     Seat(SeatRegistration),
+}
+
+impl MemberTag {
+    fn record(&self) -> Option<&Tag> {
+        match self {
+            Self::Record(tag) => Some(tag),
+            Self::Seat(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -172,10 +195,22 @@ impl MemberStanding<'_> {
         &self,
         wall: &dyn bijection_effects::WallClock,
     ) -> Result<Option<Tagged<MemberRecord, MemberTag>>> {
-        if self.pool.as_str() != CONTROL_POOL {
-            let held = self.records.read_member(self.pool, self.node).await?;
-            return Ok(held.map(|held| Tagged { value: held.value, tag: MemberTag::Record(held.tag) }));
+        match standing_place(self.in_control_pool()) {
+            StandingPlace::Record => self.read_record().await,
+            StandingPlace::Roster => self.read_seat(wall).await,
         }
+    }
+
+    fn in_control_pool(&self) -> bool {
+        self.pool.as_str() == CONTROL_POOL
+    }
+
+    async fn read_record(&self) -> Result<Option<Tagged<MemberRecord, MemberTag>>> {
+        let held = self.records.read_member(self.pool, self.node).await?;
+        Ok(held.map(|held| Tagged { value: held.value, tag: MemberTag::Record(held.tag) }))
+    }
+
+    async fn read_seat(&self, wall: &dyn bijection_effects::WallClock) -> Result<Option<Tagged<MemberRecord, MemberTag>>> {
         let (register, key) = self.records.control_roster()?;
         let current = register.read(&key).await?;
         let now = crate::timing::wall_millis(wall);
@@ -194,60 +229,65 @@ impl MemberStanding<'_> {
         member: &MemberRecord,
         now: Millis,
     ) -> Result<CasOutcome<MemberTag>> {
-        if member.node != *self.node {
-            return Err(Anomaly::from_code(
+        let endpoint = match &member.role {
+            MemberRole::Control { addr } => Some(addr.as_str()),
+            _ => None,
+        };
+        match write_route(member.node == *self.node, self.in_control_pool(), endpoint) {
+            WriteRoute::OtherNode => Err(Anomaly::from_code(
                 crate::errors::MEMBERSHIP_LOG,
                 "The member advertisement does not match its node key",
-            ));
-        }
-        if self.pool.as_str() != CONTROL_POOL {
-            member.role.require_data_advertisement()?;
-            let key = self.records.member_key(self.pool, self.node)?;
-            let expected = match expected {
-                None => None,
-                Some(MemberTag::Record(tag)) => Some(tag),
-                // No record of a data pool was ever written at a seat.
-                Some(MemberTag::Seat(_)) => return Ok(CasOutcome::Conflict),
-            };
-            return Ok(match self.records.members().cas(Expected::at(&key, expected)?, member).await? {
-                CasOutcome::Applied(tag) => CasOutcome::Applied(MemberTag::Record(tag)),
-                CasOutcome::Conflict => CasOutcome::Conflict,
-            });
-        }
-        let MemberRole::Control { addr } = &member.role else {
-            return Err(Anomaly::from_code(
+            )),
+            WriteRoute::Record => self.write_record(expected, member).await,
+            WriteRoute::NoEndpoint => Err(Anomaly::from_code(
                 crate::errors::CONTROL_POOL,
                 "The control roster requires a control advertisement",
-            ));
+            )),
+            WriteRoute::Seat(addr) => self.write_seat(expected, member, addr, now).await,
+        }
+    }
+
+    async fn write_record(&self, expected: Option<&MemberTag>, member: &MemberRecord) -> Result<CasOutcome<MemberTag>> {
+        member.role.require_data_advertisement()?;
+        let key = self.records.member_key(self.pool, self.node)?;
+        let Some(expected) = record_expectation(expected.is_some(), expected.and_then(MemberTag::record)) else {
+            return Ok(CasOutcome::Conflict);
         };
+        Ok(match self.records.members().cas(Expected::at(&key, expected)?, member).await? {
+            CasOutcome::Applied(tag) => CasOutcome::Applied(MemberTag::Record(tag)),
+            CasOutcome::Conflict => CasOutcome::Conflict,
+        })
+    }
+
+    async fn write_seat(
+        &self, expected: Option<&MemberTag>, member: &MemberRecord, addr: &str, now: Millis,
+    ) -> Result<CasOutcome<MemberTag>> {
         rtdb_net::check_member_endpoint(addr)?;
         let registration = SeatRegistration(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).simple().to_string());
         let lease = ControlLease {
             registration: registration.clone(),
             instance: member.instance,
             revision: member.revision.clone(),
-            addr: addr.clone(),
+            addr: addr.to_owned(),
             zone: member.zone.clone(),
             expires_at_millis: member.expires_at_millis,
         };
-        self.update_control(expected, Some(lease), now)
-            .await
-            .map(|applied| {
-                if applied {
-                    CasOutcome::Applied(MemberTag::Seat(registration))
-                } else {
-                    CasOutcome::Conflict
-                }
-            })
+        let written = self.update_control(expected, Some(lease), now).await?;
+        Ok(match held_seat(written, registration) {
+            Some(registration) => CasOutcome::Applied(MemberTag::Seat(registration)),
+            None => CasOutcome::Conflict,
+        })
     }
 
     pub async fn withdraw(&self, expected: &MemberTag, now: Millis) -> Result<bool> {
-        if self.pool.as_str() != CONTROL_POOL {
-            let MemberTag::Record(tag) = expected else { return Ok(false) };
-            let key = self.records.member_key(self.pool, self.node)?;
-            return Ok(self.records.members().delete_tagged(tag.at(&key)?).await?.is_absent());
+        match withdrawal(self.in_control_pool(), expected.record()) {
+            Withdrawal::Seat => self.update_control(Some(expected), None, now).await,
+            Withdrawal::Record(tag) => {
+                let key = self.records.member_key(self.pool, self.node)?;
+                Ok(self.records.members().delete_tagged(tag.at(&key)?).await?.is_absent())
+            }
+            Withdrawal::Nothing => Ok(false),
         }
-        self.update_control(Some(expected), None, now).await
     }
 
     /// Settles this data member as ended, on an operator's statement about exactly `instance`.
@@ -262,28 +302,39 @@ impl MemberStanding<'_> {
         &self, instance: Uuid, evidence: EndEvidence, wall: &dyn bijection_effects::WallClock,
     ) -> Result<MemberRecord> {
         let key = self.records.member_key(self.pool, self.node)?;
-        let unnamed = || Anomaly::from_code(
-            crate::errors::MEMBER_INSTANCE, "The pool holds no record of this instance, which does not show that it ended",
-        );
         let outcome = self.records.members().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |observed| {
-            let judged = observed.map(|held| HeldMember {
-                named_instance: held.node == *self.node && held.instance == instance, ended: held.evidence.is_some(),
-                expires_at_millis: held.expires_at_millis,
-            });
-            match (ending(judged, crate::timing::wall_millis(wall)), observed) {
-                (Ruling::Write(()), Some(held)) => Ruling::Write(MemberRecord { evidence: Some(evidence.clone()), ..held.clone() }),
-                (Ruling::Keep, _) => Ruling::Keep,
-                (Ruling::Write(()), None) | (Ruling::Refuse(EndRefused::Unnamed), _) => Ruling::Refuse(unnamed()),
-                (Ruling::Refuse(EndRefused::Current), _) => Ruling::Refuse(Anomaly::from_code(
-                    crate::errors::MEMBER_CURRENT, "The member renewed its lease and may still run; drain it instead",
-                )),
-            }
+            self.judge_end(observed, instance, &evidence, crate::timing::wall_millis(wall))
         }).await?.into_update(&key)?;
-        match outcome {
-            UpdateOutcome::Applied(settled) | UpdateOutcome::Unchanged(Some(settled)) => Ok(settled.value),
-            UpdateOutcome::Unchanged(None) => Err(unnamed()),
-            UpdateOutcome::Contended => Err(Anomaly::from_code(
+        let contended = matches!(outcome, UpdateOutcome::Contended);
+        let held = match outcome {
+            UpdateOutcome::Applied(settled) => Some(settled),
+            UpdateOutcome::Unchanged(held) => held,
+            UpdateOutcome::Contended => None,
+        };
+        match end_answer(contended, held) {
+            EndAnswer::Settled(settled) => Ok(settled.value),
+            EndAnswer::Unnamed => Err(unnamed_instance()),
+            EndAnswer::Contended => Err(Anomaly::from_code(
                 crate::errors::MEMBERSHIP_LOG, "The member record kept changing while its end was stated",
+            )),
+        }
+    }
+
+    /// What a statement that `instance` ended makes of the record that stands at `now`.
+    fn judge_end(
+        &self, observed: Option<&MemberRecord>, instance: Uuid, evidence: &EndEvidence, now: Millis,
+    ) -> Ruling<MemberRecord, Anomaly> {
+        let judged = observed.map(|held| HeldMember {
+            named_instance: names_instance(held.node == *self.node, held.instance.as_u128(), instance.as_u128()),
+            ended: held.evidence.is_some(),
+            expires_at_millis: held.expires_at_millis,
+        });
+        match (ending(judged, now), observed) {
+            (Ruling::Write(()), Some(held)) => Ruling::Write(MemberRecord { evidence: Some(evidence.clone()), ..held.clone() }),
+            (Ruling::Keep, _) => Ruling::Keep,
+            (Ruling::Write(()), None) | (Ruling::Refuse(EndRefused::Unnamed), _) => Ruling::Refuse(unnamed_instance()),
+            (Ruling::Refuse(EndRefused::Current), _) => Ruling::Refuse(Anomaly::from_code(
+                crate::errors::MEMBER_CURRENT, "The member renewed its lease and may still run; drain it instead",
             )),
         }
     }
@@ -303,25 +354,23 @@ impl MemberStanding<'_> {
                 seating(seat, expected.is_some(), now).map(|()| {
                     let mut roster = observed.cloned().unwrap_or_default();
                     roster.0.retain(|_, lease| stays(lease.expires_at_millis, now));
-                    if let Some(lease) = &next {
-                        roster.0.insert(self.node.clone(), lease.clone());
-                    } else {
-                        roster.0.remove(self.node);
-                    }
+                    roster.seat(self.node, next.as_ref());
                     roster
                 })
             })
             .await?
             .into_update(&key)?;
-        match outcome {
-            UpdateOutcome::Applied(_) => Ok(true),
-            UpdateOutcome::Unchanged(_) => Ok(false),
-            UpdateOutcome::Contended => Err(Anomaly::from_code(
-                crate::errors::MEMBERSHIP_LOG,
-                "The control roster changed during admission",
-            )),
-        }
+        let written = matches!(outcome, UpdateOutcome::Applied(_));
+        roster_changed(written, matches!(outcome, UpdateOutcome::Contended)).ok_or_else(|| Anomaly::from_code(
+            crate::errors::MEMBERSHIP_LOG, "The control roster changed during admission",
+        ))
     }
+}
+
+fn unnamed_instance() -> Anomaly {
+    Anomaly::from_code(
+        crate::errors::MEMBER_INSTANCE, "The pool holds no record of this instance, which does not show that it ended",
+    )
 }
 
 #[cfg(test)]

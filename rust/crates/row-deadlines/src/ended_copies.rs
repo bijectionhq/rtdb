@@ -17,6 +17,10 @@
 //! every pool. So an object that was listed before the head moved, and that the moved head does not reach, was
 //! staged for a version that can no longer be published (Lean `RTDB.Erase.DeadlineSweep`).
 
+#[path = "ended_copies_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ended_copies_step;
+
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use futures::{StreamExt, TryStreamExt};
@@ -84,22 +88,26 @@ impl RowDeadlineIndex<'_> {
         let (prefix, secret) = (format!("{}/", self.pages.prefix), self.pages.secret_key());
         let (mut objects, mut unknown) = (Vec::new(), BTreeSet::new());
         let mut walk = register::resume(from.cloned())?;
-        while objects.len() < ROUND && let Some(after) = walk.asks() {
+        while ended_copies_step::list_more(objects.len(), ROUND) && let Some(after) = walk.asks() {
             let (page, more) = self.pages.objects.scan_page(&prefix, after, LIST_PAGE).await?;
             register::advance(&mut walk, more, &prefix)?;
             for tag in page {
-                let key = tag.key();
-                match self.pages.stored(key) {
-                    Some(object) if named.names(object) => {}
-                    Some(object) => objects.push((object, tag)),
-                    None if key == secret => {}
-                    None => { unknown.insert(key.to_owned()); }
-                }
+                self.record_tag(tag, &secret, &named, &mut objects, &mut unknown);
             }
         }
         let next = walk.asks().flatten().cloned();
-        let held = self.memory.reserve(objects.len().saturating_mul(LISTED_BYTES).saturating_add(4_096))?;
+        let held = self.memory.reserve(ended_copies_step::listing_bytes(objects.len(), LISTED_BYTES))?;
         Ok(StoredIndex { objects, unknown, next, of: (live, retained), named, _held: held })
+    }
+
+    fn record_tag(&self, tag: Tag, secret: &str, named: &Named, objects: &mut Vec<(Stored, Tag)>, unknown: &mut BTreeSet<String>) {
+        let key = tag.key();
+        match self.pages.stored(key) {
+            Some(object) if named.names(object) => {}
+            Some(object) => objects.push((object, tag)),
+            None if key == secret => {}
+            None => { unknown.insert(key.to_owned()); }
+        }
     }
 
     /// Takes the application rows out of every reaction checkpoint at or below `through`. Only reaction state is read
@@ -151,7 +159,8 @@ impl RowDeadlineIndex<'_> {
             let slots = RowRange { table: Some(table), start: &[], end: None }.fired_keys();
             rtdb_cow_tree::visit(&self.pages, &root, slots, self.memory, |row| {
                 let (address, _): (RowAddress, Slots) = decode_value(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
-                found = ReactionAddress::parts(&address.row_key).is_none() && erased.names(&address.table, &address.row_key);
+                let reaction = ReactionAddress::parts(&address.row_key).is_some();
+                found = ended_copies_step::deadline_matches(reaction, erased.names(&address.table, &address.row_key));
                 Ok(!found)
             }).await?;
             if found { return Ok(true); }
@@ -171,8 +180,9 @@ impl RowDeadlineIndex<'_> {
         for prefix in prefixes {
             rtdb_cow_tree::visit_prefix(&self.pages, &root, prefix, self.memory, |row| {
                 let deadline: ExpiryDeadline = decode_value(EXPIRY_DEADLINE_FORMAT, &row.value)?;
-                if erased.is_none_or(|erased| erased.names(&deadline.row.table, &deadline.row.row_key)) { found.insert(deadline); }
-                Ok(erased.is_some() || found.is_empty())
+                let named = erased.map(|rows| rows.names(&deadline.row.table, &deadline.row.row_key));
+                if ended_copies_step::include_expiry(named) { found.insert(deadline); }
+                Ok(ended_copies_step::visit_expiries(erased.is_some(), !found.is_empty()))
             }).await?;
         }
         Ok(found)
@@ -199,11 +209,11 @@ impl RowDeadlineIndex<'_> {
         for table in tables {
             let slots = RowRange { table: Some(table), start: &[], end: None }.fired_keys();
             rtdb_cow_tree::visit(&self.pages, &root, slots, self.memory, |row| {
-                if left == 0 || found.enrollments.len() == most {
+                let Some(remaining) = ended_copies_step::take_slot(left, found.enrollments.len(), most) else {
                     found.whole = false;
                     return Ok(false);
-                }
-                left -= 1;
+                };
+                left = remaining;
                 found.enrollments.extend(wake_on(&row, erased, places)?);
                 Ok(true)
             }).await?;
@@ -228,12 +238,12 @@ impl RowDeadlineIndex<'_> {
         let rows = RowRange { table: None, start: &[], end: None }.fired_keys();
         rtdb_cow_tree::visit(&self.pages, &base, rows, self.memory, |row| {
             let (address, _): (RowAddress, Slots) = decode_value(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
-            if ReactionAddress::parts(&address.row_key).is_none() { edits.insert(row.key, None); }
+            if ended_copies_step::application_row(ReactionAddress::parts(&address.row_key).is_some()) { edits.insert(row.key, None); }
             Ok(true)
         }).await?;
         rtdb_cow_tree::visit_prefix(&self.pages, &base, KeyNamespace::NamedSlot.key(), self.memory, |row| {
             let (address, _): (RowAddress, String) = decode_value(NAMED_SLOT_FORMAT, &row.value)?;
-            if ReactionAddress::parts(&address.row_key).is_none() { edits.insert(row.key, None); }
+            if ended_copies_step::application_row(ReactionAddress::parts(&address.row_key).is_some()) { edits.insert(row.key, None); }
             Ok(true)
         }).await?;
         for namespace in [KeyNamespace::AutomaticByTime, KeyNamespace::AutomaticByRow] {
@@ -253,7 +263,11 @@ impl RowDeadlineIndex<'_> {
         &self, stored: StoredIndex, live: RowDeadlineRoots, retained: Option<[u8; 32]>,
     ) -> Result<Unreached> {
         let StoredIndex { objects, unknown, next, of, named, _held } = stored;
-        let named = if of == (live, retained) { named } else { self.named_by(live, retained).await? };
+        let named = if ended_copies_step::reuse_listing(of.0 == live, of.1 == retained) {
+            named
+        } else {
+            self.named_by(live, retained).await?
+        };
         let mut damaged = self.delete_stored(objects, &|object| named.names(object)).await?;
         damaged.extend(unknown);
         Ok(Unreached { damaged, next })

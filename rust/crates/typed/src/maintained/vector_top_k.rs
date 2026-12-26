@@ -18,6 +18,10 @@
 //! * Binds [`RankedIndexVersion`] (with `router_generation == None`); any index version change
 //!   or router activation poisons immediately.
 
+#[path = "vector_top_k_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod vector_top_k_step;
+
 use std::collections::BTreeMap;
 
 use rtdb_index::router::cosine_distance;
@@ -108,6 +112,66 @@ pub enum ExactVectorStep<R> {
     NeedsRefill(RefillReason),
 }
 
+fn validate_candidate(score: F64, within: Option<F64>) -> Result<(), RefillReason> {
+    if !vector_top_k_step::valid_score(score.0.is_finite(), score.0 < 0.0, score.0 > 2.0)
+        || crate::query::beyond_ceiling(score, within)
+    {
+        return Err(RefillReason::InvalidSeed);
+    }
+    Ok(())
+}
+
+fn examined_distance(state: VectorRowState) -> Option<F64> {
+    match state {
+        VectorRowState::Excluded => None,
+        VectorRowState::Beyond(distance) | VectorRowState::Candidate(distance) => Some(distance),
+    }
+}
+
+fn prior_state(
+    resident: Option<F64>,
+    before: PriorRowState<VectorRowState>,
+    tracks: bool,
+) -> Result<VectorRowState, RefillReason> {
+    if matches!(before, PriorRowState::Unknown) && vector_top_k_step::needs_image(tracks, resident.is_some()) {
+        return Err(RefillReason::MissingPriorImage);
+    }
+    if let Some(score) = resident {
+        return vector_top_k_step::resident_prior(prior_match(before, score))
+            .then_some(VectorRowState::Candidate(score))
+            .ok_or(RefillReason::MissingPriorImage);
+    }
+    Ok(match before {
+        PriorRowState::Known(state) => state,
+        PriorRowState::Unknown | PriorRowState::Absent => VectorRowState::Excluded,
+    })
+}
+
+fn prior_match(before: PriorRowState<VectorRowState>, score: F64) -> Option<bool> {
+    match before {
+        PriorRowState::Unknown => None,
+        PriorRowState::Absent => Some(false),
+        PriorRowState::Known(state) => Some(state == VectorRowState::Candidate(score)),
+    }
+}
+
+type RowImages<R> = (PriorRowState<VectorRowState>, Option<(VectorRowState, R)>);
+
+/// Retain the earliest prior image and the final post-commit image in commit order.
+fn consolidate<R>(
+    changes: impl IntoIterator<Item = RankedRowChange<VectorRowState, R>>,
+) -> BTreeMap<RankedRowKey, RowImages<R>> {
+    let mut consolidated = BTreeMap::new();
+    for change in changes {
+        let (key, before, after) = match change {
+            RankedRowChange::Upsert { id, place, before, after, row } => ((id, place), before, Some((after, row))),
+            RankedRowChange::Delete { id, place, before } => ((id, place), before, None),
+        };
+        consolidated.entry(key).or_insert((before, None)).1 = after;
+    }
+    consolidated
+}
+
 /// Passive bounded top-k operator for explicitly exact vector queries.
 pub struct MaintainedExactVectorTopK<R> {
     index_version: RankedIndexVersion,
@@ -142,23 +206,16 @@ impl<R: Clone + PartialEq> MaintainedExactVectorTopK<R> {
     where
         F: Fn(&RankedRowKey, &F64, &R) -> u64,
     {
-        if index_version.router_generation.is_some() {
+        if !vector_top_k_step::router_free(index_version.router_generation) {
             return Err(RefillReason::RouterCalibrated);
         }
         crate::query::check_probe(query.iter().copied()).map_err(|_| RefillReason::InvalidSeed)?;
         crate::query::checked_within(within.map(|d| d.0)).map_err(|_| RefillReason::InvalidSeed)?;
-        if counter.within != within || counter.examined < counter.beyond {
-            return Err(RefillReason::InvalidSeed);
-        }
-
+        let within_count = vector_top_k_step::within_count(counter.within == within, counter.examined, counter.beyond)
+            .ok_or(RefillReason::InvalidSeed)?;
         let mut validated = Vec::new();
         for (key, score, row) in items {
-            if !score.0.is_finite() || score.0 < 0.0 || score.0 > 2.0 {
-                return Err(RefillReason::InvalidSeed);
-            }
-            if crate::query::beyond_ceiling(score, within) {
-                return Err(RefillReason::InvalidSeed);
-            }
+            validate_candidate(score, within)?;
             validated.push((key, score, row));
         }
         let operator = MaintainedTopK::seed(
@@ -171,11 +228,7 @@ impl<R: Clone + PartialEq> MaintainedExactVectorTopK<R> {
             unseen_cutoff,
             measure_bytes,
         )?;
-        let within_count = counter.examined.saturating_sub(counter.beyond);
-        if within_count < operator.buffered_len() as u64 {
-            return Err(RefillReason::InvalidSeed);
-        }
-        if operator.is_complete() && within_count != operator.buffered_len() as u64 {
+        if !vector_top_k_step::buffer_fits(within_count, operator.buffered_len() as u64, operator.is_complete()) {
             return Err(RefillReason::InvalidSeed);
         }
 
@@ -244,11 +297,14 @@ impl<R: Clone + PartialEq> MaintainedExactVectorTopK<R> {
         if self.operator.is_poisoned() {
             return Err(RefillReason::Poisoned);
         }
-        if current.router_generation.is_some() {
+        if !vector_top_k_step::router_free(current.router_generation) {
             self.invalidate_with(RefillReason::RouterCalibrated);
             return Err(RefillReason::RouterCalibrated);
         }
-        if *current != self.index_version {
+        if !vector_top_k_step::same_index(
+            current.table_generation, self.index_version.table_generation,
+            current.projection_identity == self.index_version.projection_identity,
+        ) {
             self.invalidate_with(RefillReason::IndexVersionChanged);
             return Err(RefillReason::IndexVersionChanged);
         }
@@ -274,34 +330,7 @@ impl<R: Clone + PartialEq> MaintainedExactVectorTopK<R> {
             return ExactVectorStep::NeedsRefill(RefillReason::Poisoned);
         }
 
-        // Consolidate per-key changes in commit order: preserve the earliest prior state
-        // before this batch and the final post-commit state.
-        let mut consolidated: BTreeMap<
-            RankedRowKey,
-            (PriorRowState<VectorRowState>, Option<(VectorRowState, R)>),
-        > = BTreeMap::new();
-        for change in changes {
-            match change {
-                RankedRowChange::Upsert { id, place, before, after, row } => {
-                    let key = (id, place);
-                    match consolidated.get_mut(&key) {
-                        Some((_, final_after)) => *final_after = Some((after, row)),
-                        None => {
-                            consolidated.insert(key, (before, Some((after, row))));
-                        }
-                    }
-                }
-                RankedRowChange::Delete { id, place, before } => {
-                    let key = (id, place);
-                    match consolidated.get_mut(&key) {
-                        Some((_, final_after)) => *final_after = None,
-                        None => {
-                            consolidated.insert(key, (before, None));
-                        }
-                    }
-                }
-            }
-        }
+        let consolidated = consolidate(changes);
         if consolidated.is_empty() {
             return ExactVectorStep::Quiet;
         }
@@ -311,76 +340,50 @@ impl<R: Clone + PartialEq> MaintainedExactVectorTopK<R> {
         let mut top_k_changes = Vec::with_capacity(consolidated.len());
 
         for (key, (before, after)) in consolidated {
-            let prior = match self.operator.score_of(&key) {
-                Some(resident_score) => match before {
-                    PriorRowState::Absent => {
-                        self.invalidate_with(RefillReason::MissingPriorImage);
-                        return ExactVectorStep::NeedsRefill(RefillReason::MissingPriorImage);
-                    }
-                    PriorRowState::Known(VectorRowState::Candidate(score)) if score == resident_score => {
-                        VectorRowState::Candidate(resident_score)
-                    }
-                    PriorRowState::Known(_) => {
-                        self.invalidate_with(RefillReason::MissingPriorImage);
-                        return ExactVectorStep::NeedsRefill(RefillReason::MissingPriorImage);
-                    }
-                    PriorRowState::Unknown => VectorRowState::Candidate(resident_score),
-                },
-                None => match before {
-                    PriorRowState::Absent => VectorRowState::Excluded,
-                    PriorRowState::Known(state) => state,
-                    PriorRowState::Unknown => {
-                        if self.tracks_counters {
-                            self.invalidate_with(RefillReason::MissingPriorImage);
-                            return ExactVectorStep::NeedsRefill(RefillReason::MissingPriorImage);
-                        }
-                        VectorRowState::Excluded
-                    }
-                },
-            };
-
-            if self.tracks_counters {
-                match prior {
-                    VectorRowState::Excluded => {}
-                    VectorRowState::Beyond(d) | VectorRowState::Candidate(d) => {
-                        if let Err(reason) = next_counter.record_delete(d) {
-                            self.invalidate_with(reason);
-                            return ExactVectorStep::NeedsRefill(reason);
-                        }
-                    }
-                }
-                if let Some((after_state, _)) = &after {
-                    match *after_state {
-                        VectorRowState::Excluded => {}
-                        VectorRowState::Beyond(d) | VectorRowState::Candidate(d) => {
-                            if let Err(reason) = next_counter.record_insert(d) {
-                                self.invalidate_with(reason);
-                                return ExactVectorStep::NeedsRefill(reason);
-                            }
-                        }
-                    }
-                }
-            }
-
-            match after {
-                Some((VectorRowState::Candidate(distance), row)) => {
-                    if !distance.0.is_finite()
-                        || distance.0 < 0.0
-                        || distance.0 > 2.0
-                        || crate::query::beyond_ceiling(distance, self.within)
-                    {
-                        self.invalidate_with(RefillReason::InvalidSeed);
-                        return ExactVectorStep::NeedsRefill(RefillReason::InvalidSeed);
-                    }
-                    top_k_changes.push(TopKChange::Upsert { key, score: distance, row });
-                }
-                Some((VectorRowState::Excluded | VectorRowState::Beyond(_), _)) | None => {
-                    top_k_changes.push(TopKChange::Delete { key });
+            match self.row_change(key, before, after, &mut next_counter) {
+                Ok(change) => top_k_changes.push(change),
+                Err(reason) => {
+                    self.invalidate_with(reason);
+                    return ExactVectorStep::NeedsRefill(reason);
                 }
             }
         }
+        let step = self.operator.apply_batch(top_k_changes, measure_bytes);
+        self.finish_batch(step, prev_counter, next_counter)
+    }
 
-        match self.operator.apply_batch(top_k_changes, measure_bytes) {
+    fn row_change(
+        &self,
+        key: RankedRowKey,
+        before: PriorRowState<VectorRowState>,
+        after: Option<(VectorRowState, R)>,
+        counter: &mut ExactVectorCounter,
+    ) -> Result<TopKChange<F64, RankedRowKey, R>, RefillReason> {
+        let prior = prior_state(self.operator.score_of(&key), before, self.tracks_counters)?;
+        if self.tracks_counters {
+            if let Some(distance) = examined_distance(prior) {
+                counter.record_delete(distance)?;
+            }
+            if let Some(distance) = after.as_ref().and_then(|(state, _)| examined_distance(*state)) {
+                counter.record_insert(distance)?;
+            }
+        }
+        match after {
+            Some((VectorRowState::Candidate(score), row)) => {
+                validate_candidate(score, self.within)?;
+                Ok(TopKChange::Upsert { key, score, row })
+            }
+            Some((VectorRowState::Excluded | VectorRowState::Beyond(_), _)) | None => Ok(TopKChange::Delete { key }),
+        }
+    }
+
+    fn finish_batch(
+        &mut self,
+        step: TopKStep<F64, RankedRowKey, R>,
+        prev_counter: ExactVectorCounter,
+        next_counter: ExactVectorCounter,
+    ) -> ExactVectorStep<R> {
+        match step {
             TopKStep::NeedsRefill(reason) => {
                 self.counter = ExactVectorCounter::new(0, 0, self.within);
                 ExactVectorStep::NeedsRefill(reason)
@@ -391,7 +394,7 @@ impl<R: Clone + PartialEq> MaintainedExactVectorTopK<R> {
             }
             TopKStep::Quiet => {
                 self.counter = next_counter;
-                if self.tracks_counters && self.counter != prev_counter {
+                if vector_top_k_step::counter_change(self.tracks_counters, self.counter == prev_counter) {
                     ExactVectorStep::Changed {
                         deltas: Vec::new(),
                         top: self.operator.snapshot(),

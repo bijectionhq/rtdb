@@ -1,6 +1,10 @@
 //! The node's one HTTP/2 gRPC listener: streams accepted from its own socket, a pool member's relay or the cell
 //! ingress, served through the assembled [`GrpcPathRouter`], which fences each call's answer egress.
 
+#[path = "server_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod server_step;
+
 use std::{
     future::Future, io, net::SocketAddr, pin::Pin, sync::{Arc, Mutex, PoisonError},
     task::{Context, Poll},
@@ -156,7 +160,7 @@ where
     S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
 {
     fn channel(cancellation: CancellationToken) -> (ConnectionIngress<S>, Self) {
-        let capacity = if rtdb_effects::buggify!("grpc::single_pending_connection") { 1 } else { 32 };
+        let capacity = server_step::queue_capacity(rtdb_effects::buggify!("grpc::single_pending_connection"));
         let (send, receive) = mpsc::channel(capacity);
         (
             ConnectionIngress { connections: send, cancellation: cancellation.clone() },
@@ -199,7 +203,7 @@ impl<S> Connected for ConnectionIo<S> {
 
 impl<S> ConnectionIo<S> {
     fn check(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
-        if self.ended.as_mut().poll(cx).is_ready() {
+        if !server_step::can_transfer(self.ended.as_mut().poll(cx).is_ready()) {
             return Err(io::Error::new(io::ErrorKind::ConnectionAborted, "The gRPC connection ended"));
         }
         Ok(())
@@ -211,12 +215,14 @@ impl<S: AsyncRead + Unpin> AsyncRead for ConnectionIo<S> {
         self.check(cx)?;
         let before = buffer.filled().len();
         let polled = Pin::new(&mut self.stream).poll_read(cx, buffer);
-        let arrived = buffer.filled().len() - before;
+        let arrived = server_step::received(before, buffer.filled().len());
         if let Some((deadline, remaining)) = &mut self.opening {
-            *remaining = remaining.saturating_sub(arrived);
-            if *remaining == 0 {
+            let (left, watch) = server_step::advance(*remaining, arrived, polled.is_pending());
+            *remaining = left;
+            let timer = watch.then(|| deadline.as_mut().poll(cx).is_ready());
+            if server_step::complete(left) {
                 self.opening = None;
-            } else if polled.is_pending() && deadline.as_mut().poll(cx).is_ready() {
+            } else if server_step::timed_out(timer) {
                 return Poll::Ready(Err(io::Error::new(io::ErrorKind::TimedOut, "The client sent no HTTP/2 preface")));
             }
         }

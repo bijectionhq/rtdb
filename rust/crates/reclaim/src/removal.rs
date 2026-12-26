@@ -1,5 +1,9 @@
 //! Pure removal decisions and root-object ranking (Pass D §2, §3.3, §3.5, N8, N16).
 
+#[path = "removal_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod removal_step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_blob::{Dated, Listing, ReadSince, key::ObjectKey};
@@ -99,18 +103,19 @@ pub fn decide_object_removal_from_reach(
     claims: &Listing<Claims>,
     ended: bool,
 ) -> RemovalDecision {
-    let unsettled = match retirement_at {
-        Some(at) => roots.holds_before(database, at),
-        None => false,
-    };
-    let coverage_known = coverage == Coverage::Known && (unsettled || reached.is_some());
+    let unsettled = removal_step::retirement_pending(retirement_at.map(|at| roots.holds_before(database, at)));
+    let coverage_known = removal_step::walk_coverage(coverage == Coverage::Known, unsettled, reached.is_some());
     let unrooted_tail = claims.unrooted_tail.contains(key);
-    // A claim is released only once a root holds its object. Roots read first could miss both.
-    let live_claim = !roots.since().follows(claims.answered()) || claims.by_object.get(key)
-        .is_some_and(|object_claims| object_claims.iter().any(|claim| !claim_collectable(claim, roots, claims, ended)));
+    // Only roots read after the listing can witness the transfer of a claim to a root.
+    let ordered_release = roots.since().follows(claims.answered()).then(|| {
+        removal_step::claims_released(claims.by_object.get(key).map(|object_claims| {
+            object_claims.iter().all(|claim| claim_collectable(claim, roots, claims, ended))
+        }))
+    });
+    let live_claim = removal_step::live_claim(ordered_release);
     let since = roots.since().earliest(claims.since());
     match Unneeded::decide(
-        database.into(), key.clone(), coverage_known, unsettled, reached.and_then(|walk| **walk), unrooted_tail, live_claim,
+        database.into(), key.clone(), coverage_known, unsettled, removal_step::walk_reader(reached.map(|walk| **walk)), unrooted_tail, live_claim,
         reached.map_or(since, |walk| since.earliest(walk.since())),
     ) {
         Ok(unneeded) => RemovalDecision::Delete(unneeded),
@@ -123,7 +128,7 @@ pub fn decide_object_removal_from_reach(
 pub fn decide_swap_discard(
     issuer: Uuid, key: &ObjectKey, alone: &Listing<bool>, absent: ReadSince,
 ) -> Option<Unneeded> {
-    let claimed = !***alone;
+    let claimed = removal_step::swap_claimed(***alone);
     Unneeded::decide(
         issuer.into(), key.clone(), true, false, None::<Uuid>, false, claimed, alone.since().earliest(absent),
     ).ok()
@@ -134,7 +139,7 @@ pub fn decide_swap_discard(
 /// evidence. That `object` is a unit of that erase is for the caller, which derives the name from the erase's position.
 pub fn decide_retired_erase(issuer: Uuid, object: &ObjectKey, retired: &Dated<bool>) -> Option<Unneeded> {
     Unneeded::decide(
-        issuer.into(), object.clone(), true, !**retired, None::<Uuid>, false, false, retired.since(),
+        issuer.into(), object.clone(), true, removal_step::erase_unsettled(**retired), None::<Uuid>, false, false, retired.since(),
     ).ok()
 }
 
@@ -143,7 +148,7 @@ pub fn decide_retired_erase(issuer: Uuid, object: &ObjectKey, retired: &Dated<bo
 /// reader of the database, so it is the whole evidence. That `object` is such a name is for the caller.
 pub fn decide_late_birth(database: Uuid, object: &ObjectKey, completed: &Dated<bool>) -> Option<Unneeded> {
     Unneeded::decide(
-        database.into(), object.clone(), true, !**completed, None::<Uuid>, false, false, completed.since(),
+        database.into(), object.clone(), true, removal_step::birth_unsettled(**completed), None::<Uuid>, false, false, completed.since(),
     ).ok()
 }
 
@@ -371,6 +376,15 @@ mod tests {
     }
 
     /// A damaged object at 8 goes once a readable published root past it is under the floor, and takes no place of the others.
+    #[test]
+    fn an_absent_walk_and_an_unordered_claim_listing_cannot_release_an_object() {
+        assert!(!removal_step::walk_coverage(true, false, false));
+        assert!(removal_step::walk_coverage(true, true, false));
+        assert!(removal_step::live_claim(None));
+        assert!(!removal_step::live_claim(Some(removal_step::claims_released(None))));
+        assert!(removal_step::live_claim(Some(removal_step::claims_released(Some(false)))));
+    }
+
     #[test]
     fn a_damaged_root_object_goes_only_under_a_later_root_that_opens() {
         let input = |floor| RootRankingInput {

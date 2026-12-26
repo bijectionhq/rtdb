@@ -1,3 +1,8 @@
+#[path = "runtime_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod runtime_step;
+use runtime_step as step;
+
 use std::sync::Arc;
 
 use rtdb_auth::Authenticator;
@@ -66,7 +71,7 @@ impl LiveAnalyticalRouter {
 #[cfg(feature = "servers")]
 impl rtdb_flight_sql::AnalyticalEndpointRouter for LiveAnalyticalRouter {
     fn assign_slice_uris(&self, database_id: rtdb_value::coord::DatabaseId, slice_count: u32) -> Vec<String> {
-        if slice_count == 0 {
+        if !step::has_slices(slice_count) {
             return Vec::new();
         }
         let snapshot = self.directory.snapshot();
@@ -76,7 +81,7 @@ impl rtdb_flight_sql::AnalyticalEndpointRouter for LiveAnalyticalRouter {
             .map(|endpoint| endpoint.uri)
             .collect();
         for uri in &self.static_endpoints {
-            if !uris.contains(uri) {
+            if step::include_static(uris.contains(uri)) {
                 uris.push(uri.clone());
             }
         }
@@ -87,12 +92,12 @@ impl rtdb_flight_sql::AnalyticalEndpointRouter for LiveAnalyticalRouter {
         let snapshot = self.directory.snapshot();
         let mut seen: Vec<&str> = Vec::new();
         for endpoint in &snapshot.endpoints {
-            if endpoint.is_eligible() && !seen.contains(&endpoint.uri.as_str()) {
+            if step::include_endpoint(endpoint.is_eligible(), seen.contains(&endpoint.uri.as_str())) {
                 seen.push(endpoint.uri.as_str());
             }
         }
         for uri in &self.static_endpoints {
-            if !seen.contains(&uri.as_str()) {
+            if step::include_static(seen.contains(&uri.as_str())) {
                 seen.push(uri.as_str());
             }
         }
@@ -555,14 +560,14 @@ impl ServerDriver {
         let grpc = self.grpc.map(|(handle, driver, router)| { listeners.spawn(driver.run(router)); handle });
         #[cfg(feature = "servers")]
         let flight = self.flight.map(|(handle, driver)| { listeners.spawn(driver.run()); handle });
-        enum Exit { Requested, Node(std::result::Result<Result<()>, JoinError>), Listener(Option<std::result::Result<Result<()>, JoinError>>) }
+        use step::Exit;
         let exit = tokio::select! {
             biased;
             _ = self.handle.cancellation.cancelled() => Exit::Requested,
             result = &mut node => Exit::Node(result),
-            result = listeners.join_next(), if !listeners.is_empty() => Exit::Listener(result),
+            result = listeners.join_next(), if step::listen(listeners.len()) => Exit::Listener(result),
         };
-        let node_finished = matches!(&exit, Exit::Node(_));
+        let join_node = step::join_node(&exit);
         let mut failure = match exit {
             Exit::Requested => None,
             Exit::Node(result) => joined(result).err().or_else(|| Some(unexpected("node"))),
@@ -576,21 +581,29 @@ impl ServerDriver {
         }
         while let Some(result) = listeners.join_next().await { remember(&mut failure, joined(result)); }
         self.handle.node.shutdown();
-        if !node_finished { remember(&mut failure, joined(node.await)); }
+        if join_node { remember(&mut failure, joined(node.await)); }
         self.exports.close();
         self.exports.ended.cancelled().await;
         if let Some(cache) = &self.handle.disk_cache { cache.close_and_wait().await; }
         drop(guard);
-        failure.map_or(Ok(()), Err)
+        step::finish(failure)
     }
 }
 
 struct ShutdownGuard { node: Node, cancellation: CancellationToken }
 impl Drop for ShutdownGuard { fn drop(&mut self) { self.cancellation.cancel(); self.node.shutdown(); } }
 
-fn joined(result: std::result::Result<Result<()>, JoinError>) -> Result<()> { result.map_err(|error| Anomaly::from_code(crate::errors::SERVER_TASK, rtdb_effects::task_stopped(&error)))? }
+fn joined(result: std::result::Result<Result<()>, JoinError>) -> Result<()> {
+    step::task_result(result.map_err(|error| Anomaly::from_code(crate::errors::SERVER_TASK, rtdb_effects::task_stopped(&error))))
+}
 fn unexpected(component: &str) -> Anomaly { Anomaly::from_code(crate::errors::COMPONENT_STOPPED, format!("Server {component} stopped before shutdown was requested")) }
-fn remember(first: &mut Option<Anomaly>, result: Result<()>) { if let Err(error) = result { if first.is_none() && error.category() != AnomalyCategory::Interrupted { *first = Some(error); } } }
+fn remember(first: &mut Option<Anomaly>, result: Result<()>) {
+    if let Err(error) = result {
+        if step::keep_error(first.is_some(), error.category() == AnomalyCategory::Interrupted) {
+            *first = Some(error);
+        }
+    }
+}
 
 #[cfg(all(test, feature = "servers"))]
 mod tests {

@@ -1,0 +1,624 @@
+{
+  "summary": "Decimal IPC parameters, join estimates, meter charges, count redemption, authentication grants and regex transitions.",
+  "caller_sources": [
+    "rust/crates/format/src/ipc_decimal.rs",
+    "rust/crates/query/src/join_statistics.rs",
+    "rust/crates/host/src/metrics/meter.rs",
+    "rust/crates/typed/src/count_contributors.rs",
+    "rust/crates/host/src/config/authentication.rs",
+    "rust/crates/lang/src/regex.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::ipc_decimal_step::child_depth": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::ipc_decimal_step::supported_width": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::ipc_decimal_step::patch_precision": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::ipc_decimal_step::patch_scale": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::ipc_decimal_step::carrier_matches": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::ipc_decimal_step::slot_position": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::ipc_decimal_step::parameter_end": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::ipc_decimal_step::reserved_key": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::join_statistics_step::recorded": "rust/crates/query/src/join_statistics_step.rs",
+    "proof::join_statistics_step::needs_sketch": "rust/crates/query/src/join_statistics_step.rs",
+    "proof::join_statistics_step::has_table": "rust/crates/query/src/join_statistics_step.rs",
+    "proof::join_statistics_step::flushed_rows": "rust/crates/query/src/join_statistics_step.rs",
+    "proof::join_statistics_step::row_count": "rust/crates/query/src/join_statistics_step.rs",
+    "proof::join_statistics_step::add_partition": "rust/crates/query/src/join_statistics_step.rs",
+    "proof::join_statistics_step::at_least_one": "rust/crates/query/src/join_statistics_step.rs",
+    "proof::join_statistics_step::distinct_count": "rust/crates/query/src/join_statistics_step.rs",
+    "proof::meter_step::label_bytes": "rust/crates/host/src/metrics/meter_step.rs",
+    "proof::meter_step::with_label": "rust/crates/host/src/metrics/meter_step.rs",
+    "proof::meter_step::scrape_bytes": "rust/crates/host/src/metrics/meter_step.rs",
+    "proof::meter_step::descriptor_copies": "rust/crates/host/src/metrics/meter_step.rs",
+    "proof::meter_step::retained_bytes": "rust/crates/host/src/metrics/meter_step.rs",
+    "proof::meter_step::registration_bytes": "rust/crates/host/src/metrics/meter_step.rs",
+    "proof::meter_step::next_registration": "rust/crates/host/src/metrics/meter_step.rs",
+    "proof::meter_step::timer_ms": "rust/crates/host/src/metrics/meter_step.rs",
+    "proof::count_contributors_step::sole_exact": "rust/crates/typed/src/count_contributors_step.rs",
+    "proof::count_contributors_step::redemption": "rust/crates/typed/src/count_contributors_step.rs",
+    "proof::count_contributors_step::primary_key": "rust/crates/typed/src/count_contributors_step.rs",
+    "proof::count_contributors_step::bind_labels": "rust/crates/typed/src/count_contributors_step.rs",
+    "proof::count_contributors_step::cursor_labels": "rust/crates/typed/src/count_contributors_step.rs",
+    "proof::count_contributors_step::frame_bytes": "rust/crates/typed/src/count_contributors_step.rs",
+    "proof::count_contributors_step::push_frame": "rust/crates/typed/src/count_contributors_step.rs",
+    "proof::count_contributors_step::decode_frames": "rust/crates/typed/src/count_contributors_step.rs",
+    "proof::authentication_step::local_method": "rust/crates/host/src/config/authentication_step.rs",
+    "proof::authentication_step::password_kind": "rust/crates/host/src/config/authentication_step.rs",
+    "proof::authentication_step::role_edit": "rust/crates/host/src/config/authentication_step.rs",
+    "proof::authentication_step::disjoint": "rust/crates/host/src/config/authentication_step.rs",
+    "proof::authentication_step::enabled": "rust/crates/host/src/config/authentication_step.rs",
+    "proof::authentication_step::valid_label": "rust/crates/host/src/config/authentication_step.rs",
+    "proof::authentication_step::held_right": "rust/crates/host/src/config/authentication_step.rs",
+    "proof::authentication_step::installation_enabled": "rust/crates/host/src/config/authentication_step.rs",
+    "proof::regex_step::percent": "rust/crates/lang/src/regex_step.rs",
+    "proof::regex_step::consumes": "rust/crates/lang/src/regex_step.rs",
+    "proof::regex_step::like_transition": "rust/crates/lang/src/regex_step.rs",
+    "proof::regex_step::extend_percent": "rust/crates/lang/src/regex_step.rs",
+    "proof::regex_step::pattern_fits": "rust/crates/lang/src/regex_step.rs",
+    "proof::regex_step::ascii_digit": "rust/crates/lang/src/regex_step.rs",
+    "proof::regex_step::capture_digit": "rust/crates/lang/src/regex_step.rs",
+    "proof::regex_step::capture_fits": "rust/crates/lang/src/regex_step.rs",
+    "proof::regex_step::unmatched_start": "rust/crates/lang/src/regex_step.rs",
+    "proof::regex_step::growth": "rust/crates/lang/src/regex_step.rs",
+    "proof::laws::slot_and_parameter_compose": "verification/verus/w20_c15_steps/laws.rs",
+    "proof::laws::empty_partition_preserves_evidence": "verification/verus/w20_c15_steps/laws.rs",
+    "proof::laws::stable_distinct_count": "verification/verus/w20_c15_steps/laws.rs",
+    "proof::laws::smaller_registration_fits": "verification/verus/w20_c15_steps/laws.rs",
+    "proof::laws::redemption_is_exclusive": "verification/verus/w20_c15_steps/laws.rs",
+    "proof::laws::merging_consumes_the_database": "verification/verus/w20_c15_steps/laws.rs",
+    "proof::laws::like_actions_are_disjoint": "verification/verus/w20_c15_steps/laws.rs",
+    "proof::laws::retry_advances": "verification/verus/w20_c15_steps/laws.rs"
+  },
+  "controls": {
+    "w20_c15_join_statistics_recorded": {
+      "defect": "Drops a recording with only distinct estimates.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/join_statistics_step.rs",
+          "find": "    counts != 0 || distinct != 0\n",
+          "replace": "    counts != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/join_statistics_step.rs",
+          "function": "recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_join_statistics_needs_sketch": {
+      "defect": "Skips the sketch check for a negative catalog count.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/join_statistics_step.rs",
+          "find": "        Some(rows) => rows != 0,\n",
+          "replace": "        Some(rows) => rows > 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/join_statistics_step.rs",
+          "function": "needs_sketch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_join_statistics_has_table": {
+      "defect": "Loses previous evidence at an empty partition.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/join_statistics_step.rs",
+          "find": "    known || flushed.is_some() || live != 0\n",
+          "replace": "    flushed.is_some() || live != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/join_statistics_step.rs",
+          "function": "has_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_join_statistics_flushed_rows": {
+      "defect": "Adds a row for an absent catalog entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/join_statistics_step.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/join_statistics_step.rs",
+          "function": "flushed_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_join_statistics_row_count": {
+      "defect": "Refuses an empty partition.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/join_statistics_step.rs",
+          "find": "    if rows < 0 { None } else { Some(rows as u64) }\n",
+          "replace": "    if rows <= 0 { None } else { Some(rows as u64) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/join_statistics_step.rs",
+          "function": "row_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_join_statistics_add_partition": {
+      "defect": "Omits live rows from the checked sum.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/join_statistics_step.rs",
+          "find": "        Some(total) => total.checked_add(live),\n",
+          "replace": "        Some(total) => Some(total),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/join_statistics_step.rs",
+          "function": "add_partition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_join_statistics_at_least_one": {
+      "defect": "Loses the lower bound for empty estimates.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/join_statistics_step.rs",
+          "find": "    if rows == 0 { 1 } else { rows }\n",
+          "replace": "    if rows == 0 { 0 } else { rows }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/join_statistics_step.rs",
+          "function": "at_least_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_join_statistics_distinct_count": {
+      "defect": "Returns an estimate larger than the row bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/join_statistics_step.rs",
+          "find": "    if value > limit { limit } else { value }\n",
+          "replace": "    if value > limit { value } else { value }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/join_statistics_step.rs",
+          "function": "distinct_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_meter_label_bytes": {
+      "defect": "Omits the label value from its size.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "find": "    key.checked_add(value)\n",
+          "replace": "    Some(key)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "function": "label_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_meter_with_label": {
+      "defect": "Forgets the accumulated descriptor size.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "find": "        Some(pair) => bytes.checked_add(pair),\n",
+          "replace": "        Some(pair) => Some(pair),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "function": "with_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_meter_scrape_bytes": {
+      "defect": "Skips the next instrument's label charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "find": "        Some(size) => bytes.checked_add(size),\n",
+          "replace": "        Some(size) => Some(bytes),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "function": "scrape_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_meter_descriptor_copies": {
+      "defect": "Charges only one copy of the descriptor.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "find": "    labels.checked_add(labels)\n",
+          "replace": "    Some(labels)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "function": "descriptor_copies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_meter_retained_bytes": {
+      "defect": "Drops the retained instrument state.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "find": "    copies.checked_add(retained)\n",
+          "replace": "    Some(copies)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "function": "retained_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_meter_registration_bytes": {
+      "defect": "Undercharges the fixed registry overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "find": "        Some(bytes) => bytes.checked_add(512),\n",
+          "replace": "        Some(bytes) => bytes.checked_add(511),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "function": "registration_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_meter_next_registration": {
+      "defect": "Reuses the current registration identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "find": "    id.checked_add(1)\n",
+          "replace": "    id.checked_add(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "function": "next_registration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_meter_timer_ms": {
+      "defect": "Resets a timer that reaches the signed clock ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "find": "    if elapsed <= i64::MAX as u128 { elapsed as i64 } else { i64::MAX }\n",
+          "replace": "    if elapsed <= i64::MAX as u128 { elapsed as i64 } else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "function": "timer_ms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_count_contributors_sole_exact": {
+      "defect": "Admits redemption at an inexact cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "find": "    count == 1 && exact\n",
+          "replace": "    count == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "function": "sole_exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_count_contributors_redemption": {
+      "defect": "Silently skips a contributor request in a mixed batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "find": "        Err(())\n",
+          "replace": "        Ok(None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "function": "redemption",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_count_contributors_primary_key": {
+      "defect": "Uses identifier length in the place ordering prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "find": "    (place.len(), place, id, start)\n",
+          "replace": "    (id.len(), place, id, start)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "function": "primary_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_count_contributors_bind_labels": {
+      "defect": "Rejects a scoped reader with a valid visibility column.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "find": "        Some(c) => Some((c, labels)),\n",
+          "replace": "        Some(c) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "function": "bind_labels",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_count_contributors_cursor_labels": {
+      "defect": "Drops the visibility restriction on a scoped cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "find": "            Some(pair) => Ok(Some(pair)),\n",
+          "replace": "            Some(pair) => Ok(None),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "function": "cursor_labels",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_count_contributors_frame_bytes": {
+      "defect": "Charges a nonempty frame as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "find": "    frame.len() as u64\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "function": "frame_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_count_contributors_push_frame": {
+      "defect": "Rejects a decoded contributor after appending it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "find": "            true\n",
+          "replace": "            false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "function": "push_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_count_contributors_decode_frames": {
+      "defect": "Drops the successful page even for an empty frame list.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "find": "    Some(rows)\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "function": "decode_frames",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_authentication_local_method": {
+      "defect": "Accepts client credentials without an issuer.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "find": "    !device && !client\n",
+          "replace": "    !device\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "function": "local_method",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_authentication_password_kind": {
+      "defect": "Selects bcrypt for an unknown password tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "find": "    if argon { Some(PasswordKind::Argon2id) } else if bcrypt { Some(PasswordKind::BCrypt) } else { None }\n",
+          "replace": "    if argon { Some(PasswordKind::Argon2id) } else if !bcrypt { Some(PasswordKind::BCrypt) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "function": "password_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_authentication_role_edit": {
+      "defect": "Treats an object privilege as a membership edit.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "find": "    if targeted { None } else if grant { Some(Membership::Add) } else { Some(Membership::Remove) }\n",
+          "replace": "    if !targeted { None } else if grant { Some(Membership::Add) } else { Some(Membership::Remove) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "function": "role_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_authentication_disjoint": {
+      "defect": "Merges a role with an existing wildcard grant.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "find": "    !named && !blanket && !wildcard\n",
+          "replace": "    !named && !wildcard\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "function": "disjoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_authentication_enabled": {
+      "defect": "Enables an omitted grant flag.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "function": "enabled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_authentication_valid_label": {
+      "defect": "Rejects a single-byte label.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "find": "    bytes != 0\n",
+          "replace": "    bytes > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "function": "valid_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_authentication_held_right": {
+      "defect": "Includes rights the grant did not confer.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "find": "    if held { Some(right) } else { None }\n",
+          "replace": "    if !held { Some(right) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "function": "held_right",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c15_authentication_installation_enabled": {
+      "defect": "Disables an installation with only creator grants.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "find": "    administrators != 0 || creators != 0\n",
+          "replace": "    administrators != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "function": "installation_enabled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

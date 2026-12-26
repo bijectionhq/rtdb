@@ -4,14 +4,16 @@
 //! membership, DML admissibility, logical type, and canonical spelling all derive from the class
 //! by exhaustive `match` with no wildcard arm.
 
+#[path = "system_column_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod system_column_step;
+use system_column_step as step;
+
 use rtdb_value::logical::{LogicalType, ScalarType, TimeUnit};
 
-/// Bitemporal period axis with its pseudo-column spelling and bound columns.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Period {
-    Valid,
-    System,
-}
+pub use system_column_step::{
+    Addressability, Bound, DmlAdmissibility, EventKind, IdentityKind, Period, ProtectedKind, SystemColumn, SystemColumnClass,
+};
 
 impl Period {
     pub const ALL: &'static [Self] = &[Self::Valid, Self::System];
@@ -25,94 +27,18 @@ impl Period {
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "_valid_time" => Some(Self::Valid),
-            "_system_time" => Some(Self::System),
-            _ => None,
-        }
+        Self::ALL.iter().copied().find(|column| column.name() == name)
     }
 
     /// Returns `(from, to)` bound columns for this period.
     pub const fn bounds(self) -> (SystemColumn, SystemColumn) {
-        match self {
-            Self::Valid => (SystemColumn::ValidFrom, SystemColumn::ValidTo),
-            Self::System => (SystemColumn::SystemFrom, SystemColumn::SystemTo),
-        }
+        step::bounds(self)
     }
 
     /// Alias of [`Period::bounds`].
     pub const fn columns(self) -> (SystemColumn, SystemColumn) {
         self.bounds()
     }
-}
-
-/// Lower (`From`) or upper (`To`) endpoint of a temporal interval.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Bound {
-    From,
-    To,
-}
-
-/// Row-identity column kind.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum IdentityKind {
-    Id,
-    Iid,
-}
-
-/// Protected row metadata column kind (cross-pass X13: custody columns leave RTDB, leaving only
-/// [`ProtectedKind::WrittenBasis`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum ProtectedKind {
-    WrittenBasis,
-}
-
-/// Event-header / evidence column kind.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum EventKind {
-    RangeEventPosition,
-}
-
-/// The sole stored attribute of a [`SystemColumn`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum SystemColumnClass {
-    Identity(IdentityKind),
-    Temporal { axis: Period, bound: Bound },
-    Protected(ProtectedKind),
-    Event(EventKind),
-}
-
-/// Query-surface addressability derived from [`SystemColumnClass`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Addressability {
-    /// Included in wildcard expansion (`SELECT *`) and addressable by name (`_id`).
-    Wildcard,
-    /// Excluded from wildcard expansion; addressable explicitly by name (`_iid`, `_valid_*`, `_system_*`).
-    Named,
-    /// Internal storage/evidence metadata; never bindable from SQL or XTQL.
-    Internal,
-}
-
-/// DML admissibility derived from [`SystemColumnClass`].
-/// No system column is a writable document column; keys and valid-time bounds arrive through typed op fields.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum DmlAdmissibility {
-    KeyField,
-    ValidTimeBound,
-    Forbidden,
-}
-
-/// Closed vocabulary of RTDB system columns.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum SystemColumn {
-    Id,
-    Iid,
-    ValidFrom,
-    ValidTo,
-    SystemFrom,
-    SystemTo,
-    WrittenBasis,
-    RangeEventPosition,
 }
 
 impl SystemColumn {
@@ -138,16 +64,7 @@ impl SystemColumn {
 
     /// The sole stored attribute of each system column.
     pub const fn class(self) -> SystemColumnClass {
-        match self {
-            Self::Id => SystemColumnClass::Identity(IdentityKind::Id),
-            Self::Iid => SystemColumnClass::Identity(IdentityKind::Iid),
-            Self::ValidFrom => SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::From },
-            Self::ValidTo => SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::To },
-            Self::SystemFrom => SystemColumnClass::Temporal { axis: Period::System, bound: Bound::From },
-            Self::SystemTo => SystemColumnClass::Temporal { axis: Period::System, bound: Bound::To },
-            Self::WrittenBasis => SystemColumnClass::Protected(ProtectedKind::WrittenBasis),
-            Self::RangeEventPosition => SystemColumnClass::Event(EventKind::RangeEventPosition),
-        }
+        step::class(self)
     }
 
     /// Canonical column spelling, derived from [`SystemColumn::class`].
@@ -166,59 +83,32 @@ impl SystemColumn {
 
     /// Resolves a canonical system column spelling.
     pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "_id" => Some(Self::Id),
-            "_iid" => Some(Self::Iid),
-            "_valid_from" => Some(Self::ValidFrom),
-            "_valid_to" => Some(Self::ValidTo),
-            "_system_from" => Some(Self::SystemFrom),
-            "_system_to" => Some(Self::SystemTo),
-            "_rtdb_written_basis" => Some(Self::WrittenBasis),
-            "_rtdb_range_event_position" => Some(Self::RangeEventPosition),
-            _ => None,
-        }
+        Self::ALL.iter().copied().find(|column| column.name() == name)
     }
 
     /// Returns `true` if `name` is any system column or period pseudo-column spelling.
     pub fn is_reserved_name(name: &str) -> bool {
-        Self::from_name(name).is_some() || Period::from_name(name).is_some()
+        step::reserved(Self::from_name(name).is_some(), Period::from_name(name).is_some())
     }
 
     /// Read-surface addressability derived exhaustively from [`SystemColumn::class`].
     pub const fn addressability(self) -> Addressability {
-        match self.class() {
-            SystemColumnClass::Identity(IdentityKind::Id) => Addressability::Wildcard,
-            SystemColumnClass::Identity(IdentityKind::Iid)
-            | SystemColumnClass::Temporal { .. } => Addressability::Named,
-            SystemColumnClass::Protected(_) | SystemColumnClass::Event(_) => Addressability::Internal,
-        }
+        step::addressability(self.class())
     }
 
     /// Event metadata cannot bound a resolved cell that clipping or a newer event can change.
     pub const fn requires_resolution(self) -> bool {
-        matches!(self, Self::ValidFrom | Self::ValidTo | Self::SystemTo | Self::RangeEventPosition)
+        step::requires_resolution(self)
     }
 
     /// Owning temporal period, derived exhaustively from [`SystemColumn::class`].
     pub const fn period(self) -> Option<Period> {
-        match self.class() {
-            SystemColumnClass::Temporal { axis, .. } => Some(axis),
-            SystemColumnClass::Identity(_)
-            | SystemColumnClass::Protected(_)
-            | SystemColumnClass::Event(_) => None,
-        }
+        step::period(self.class())
     }
 
     /// DML admissibility derived exhaustively from [`SystemColumn::class`].
     pub const fn dml_admissibility(self) -> DmlAdmissibility {
-        match self.class() {
-            SystemColumnClass::Identity(IdentityKind::Id) => DmlAdmissibility::KeyField,
-            SystemColumnClass::Temporal { axis: Period::Valid, .. } => DmlAdmissibility::ValidTimeBound,
-            SystemColumnClass::Identity(IdentityKind::Iid)
-            | SystemColumnClass::Temporal { axis: Period::System, .. }
-            | SystemColumnClass::Protected(_)
-            | SystemColumnClass::Event(_) => DmlAdmissibility::Forbidden,
-        }
+        step::dml_admissibility(self.class())
     }
 
     /// Fixed logical type of this system column, or `None` for `_id` (whose type is per-table).
@@ -229,20 +119,15 @@ impl SystemColumn {
                 timezone: Some("UTC".into()),
             })
         };
-        match self.class() {
-            SystemColumnClass::Identity(IdentityKind::Id) => None,
-            SystemColumnClass::Identity(IdentityKind::Iid) => {
-                Some(LogicalType::Scalar(ScalarType::FixedSizeBinary(16)))
-            }
-            SystemColumnClass::Temporal { bound: Bound::From, .. } => Some(utc_micros()),
-            SystemColumnClass::Temporal { bound: Bound::To, .. } => Some(utc_micros().maybe()),
-            SystemColumnClass::Protected(ProtectedKind::WrittenBasis) => {
-                Some(LogicalType::Scalar(ScalarType::Binary))
-            }
-            SystemColumnClass::Event(EventKind::RangeEventPosition) => {
-                Some(LogicalType::Scalar(ScalarType::Binary).maybe())
-            }
-        }
+        let class = self.class();
+        let ty = match class {
+            SystemColumnClass::Identity(IdentityKind::Id) => return None,
+            SystemColumnClass::Identity(IdentityKind::Iid) => LogicalType::Scalar(ScalarType::FixedSizeBinary(16)),
+            SystemColumnClass::Temporal { .. } => utc_micros(),
+            SystemColumnClass::Protected(ProtectedKind::WrittenBasis)
+            | SystemColumnClass::Event(EventKind::RangeEventPosition) => LogicalType::Scalar(ScalarType::Binary),
+        };
+        Some(if step::nullable(class) { ty.maybe() } else { ty })
     }
 }
 

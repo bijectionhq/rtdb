@@ -20,6 +20,20 @@ use crate::protocol::{
 };
 use crate::protocol::fields::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod receipt_step;
+
+fn birth_refused(refused: seal_evidence::SealRefused) -> Status {
+    match refused {
+        seal_evidence::SealRefused::OtherReplication => status_from_anomaly(
+            Anomaly::from_code(rtdb_log::errors::REPLICATION_DIFFERS, "Another replication policy than this one wrote the birth evidence"),
+            // The pool answered that it created the database.
+            RefusalEffect::MayHaveApplied,
+        ),
+        _ => internal("adapter create has invalid birth evidence"),
+    }
+}
+
 pub(crate) fn created(
     created: &proto::Created, database_id: &[u8], expected_feed_key: &[u8], class: rtdb_history::lineage::DatabaseClass,
     replication: logkeeper_contract::Replication,
@@ -34,23 +48,12 @@ pub(crate) fn created(
         return Err(internal("adapter create omitted the sealed birth evidence"));
     };
     let (birth, genesis) = seal_evidence::verify_created_birth_with_replication(evidence, replication)
-        .map_err(|refused| match refused {
-            seal_evidence::SealRefused::OtherReplication => status_from_anomaly(
-                Anomaly::from_code(rtdb_log::errors::REPLICATION_DIFFERS, "Another replication policy than this one wrote the birth evidence"),
-                // The pool answered that it created the database.
-                RefusalEffect::MayHaveApplied,
-            ),
-            _ => internal("adapter create has invalid birth evidence"),
-        })?;
+        .map_err(birth_refused)?;
     let (database, writer_epoch) = birth.created().ok_or_else(|| internal("adapter create has invalid birth evidence"))?;
-    if database.0.as_slice() != database_id
-        || birth.class() != class
-        || writer_epoch.0 == 0
-        || writer_epoch.0 > scope_ref.writer_epoch
-        || genesis.db.cell.as_str() != scope.cell.as_str()
-        || genesis.db.pool.name.as_str() != scope.pool.as_str()
-        || genesis.feed_key.as_bytes() != expected_feed_key
-    {
+    let same_subject = database.0.as_slice() == database_id && birth.class() == class;
+    let same_place = genesis.db.cell.as_str() == scope.cell.as_str() && genesis.db.pool.name.as_str() == scope.pool.as_str();
+    let same_key = genesis.feed_key.as_bytes() == expected_feed_key;
+    if !receipt_step::names_birth(same_subject, writer_epoch.0, scope_ref.writer_epoch, same_place, same_key) {
         return Err(internal("adapter create birth evidence names another decision"));
     }
     Ok(())
@@ -59,8 +62,9 @@ pub(crate) fn created(
 /// Whether `told` is the cut that the order named, with its time. An order that names none is answered by none.
 fn names_cut(asked: Option<&proto::NamedCut>, told: Option<&proto::Cut>) -> bool {
     match (asked, told) {
-        (Some(asked), Some(told)) =>
-            asked.database_id == told.database_id && asked.position.is_some() && asked.position == told.position && asked.time_micros == told.time_micros,
+        (Some(asked), Some(told)) => receipt_step::cut_matches(
+            asked.database_id == told.database_id, asked.position, told.position, asked.time_micros, told.time_micros,
+        ),
         _ => false,
     }
 }
@@ -120,9 +124,8 @@ pub(crate) fn attached(attached: &proto::Created, child_id: &[u8]) -> Result<(),
     };
     let (birth, genesis) = seal_evidence::verify_fork_birth_with_genesis(evidence)
         .map_err(|_| internal("adapter attach has invalid birth evidence"))?;
-    if birth.child().0.as_slice() != child_id || birth.branch().is_none()
-        || genesis.db.cell.as_str() != scope.cell.as_str()
-    {
+    let (same_child, same_cell) = (birth.child().0.as_slice() == child_id, genesis.db.cell.as_str() == scope.cell.as_str());
+    if !receipt_step::names_child(same_child, birth.branch().is_some(), same_cell) {
         return Err(internal("adapter attach birth evidence names another decision"));
     }
     Ok(())
@@ -135,28 +138,34 @@ pub(crate) fn matching_scope(answer: Option<&proto::ServingScope>, asked: Option
     Ok(())
 }
 
+/// Whether `anchor` names the frame that a fence opened, or the genesis where it opened none.
+fn is_anchored(anchor: Option<&proto::read_cut_evidence::Anchor>, opened: Option<&rtdb_history::frame_facts::VerifiedOpening>) -> bool {
+    use proto::read_cut_evidence::Anchor;
+
+    let (genesis, same_frame) = match (anchor, opened) {
+        (Some(Anchor::Genesis(_)), _) => (true, false),
+        (Some(Anchor::Record(record)), Some(opened)) => (false, record.frame_digest.as_ref() == opened.opening().header.digest().as_slice()),
+        _ => (false, false),
+    };
+    receipt_step::anchor_fits(opened.is_some(), genesis, same_frame)
+}
+
 /// A receipt answers the scope asked, under the retry key asked when one was, and fixes its fence cut in the scope's
 /// database with an exact seal that verifies with nothing else ([`sealed_version`]).
 pub(crate) fn suspension_receipt(
     receipt: &proto::SuspensionReceipt, asked: Option<&proto::ScopeRef>, retry_key: Option<&[u8]>, facts: &dyn FrameFacts,
 ) -> Result<Version, Status> {
     matching_scope(receipt.scope.as_ref(), asked)?;
-    if retry_key.is_some_and(|key| key != &receipt.retry_key[..]) {
+    if !receipt_step::key_answers(retry_key.map(|key| key == &receipt.retry_key[..])) {
         return Err(internal("adapter suspend answered another scope or retry key"));
     }
     let database: &[u8] = asked.map_or(&[], |scope| &scope.database_id[..]);
-    if receipt.fence_head_version == 0 || asked.is_some_and(|scope| receipt.fence_head_version < scope.writer_epoch) {
+    if !receipt_step::fence_stands(receipt.fence_head_version, asked.map(|scope| scope.writer_epoch)) {
         return Err(internal("adapter suspension receipt has no matching fence head version"));
     }
     let evidence = receipt.cut_evidence.as_ref().ok_or_else(|| internal("adapter suspension receipt has no cut evidence"))?;
     let fence = sealed_version(receipt.fence_cut.as_ref(), receipt.sealed.as_ref(), evidence.frame.as_ref(), database, facts)?;
-    let anchored = match (&evidence.anchor, &fence.opened) {
-        (Some(proto::read_cut_evidence::Anchor::Genesis(_)), None) => true,
-        (Some(proto::read_cut_evidence::Anchor::Record(record)), Some(opened)) =>
-            record.frame_digest.as_ref() == opened.opening().header.digest().as_slice(),
-        _ => false,
-    };
-    if !anchored { return Err(internal("adapter suspension receipt names another frame than its fence")); }
+    if !is_anchored(evidence.anchor.as_ref(), fence.opened.as_ref()) { return Err(internal("adapter suspension receipt names another frame than its fence")); }
     Ok(fence.version)
 }
 
@@ -170,8 +179,9 @@ pub(crate) fn resumption_receipt(
     let scope = asked.scope.as_ref().ok_or_else(|| internal("adapter resume names no scope"))?;
     let successor = serving_scope_reply(receipt.successor.as_ref(), &scope.database_id)?;
     let expected = asked.expected_head.as_ref().ok_or_else(|| internal("adapter resume names no expected head"))?;
-    if receipt.retry_key != asked.retry_key || successor.writer_epoch <= scope.writer_epoch
-        || receipt.resumed_cut.as_ref().and_then(|cut| cut.position).is_none_or(|at| Version(at) < fence) || !names_cut(Some(expected), receipt.resumed_cut.as_ref())
+    let resumed = receipt.resumed_cut.as_ref();
+    if receipt.retry_key != asked.retry_key || !receipt_step::succeeds(successor.writer_epoch, scope.writer_epoch)
+        || !receipt_step::reaches_fence(resumed.and_then(|cut| cut.position), fence.0) || !names_cut(Some(expected), resumed)
     {
         return Err(internal("adapter resume answered another scope, key or cut"));
     }
@@ -195,13 +205,13 @@ fn sealed_version(
     let unproved = || internal("adapter receipt has no exact seal and frame of its cut");
     let version = cut.and_then(|cut| cut.told().ok()).filter(|cut| cut.database.as_slice() == database)
         .map(|cut| Version(cut.position)).ok_or_else(unproved)?;
-    let opened = match (sealed, frame) {
-        (None, None) if version == Version(0) => None,
-        (Some(sealed), Some(frame)) if version > Version(0) => {
+    if !receipt_step::proof_fits(version.0, sealed.is_some(), frame.is_some()) { return Err(unproved()); }
+    let opened = match sealed.zip(frame) {
+        None => None,
+        Some((sealed, frame)) => {
             verified_exact_seal(sealed)?;
             Some(seal_evidence::exact_version_frame(database, version, sealed, frame, facts).map_err(|_| unproved())?)
         }
-        _ => return Err(unproved()),
     };
     Ok(SealedVersion { version, opened })
 }

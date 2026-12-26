@@ -6,6 +6,9 @@ use rtdb_value::errors::OVERFLOW_ERROR;
 
 use super::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod array_step;
+
 struct ArrayInput<'a> {
     len: usize,
     contents: ArrayContents<'a>,
@@ -38,13 +41,16 @@ fn trim_access(dispatch: &rtdb_lang::ComputeDispatch) -> Option<ArrayAccess> {
     }
 }
 
+fn is_range_bins(dispatch: &rtdb_lang::ComputeDispatch) -> bool {
+    dispatch.scalar_id() == rtdb_lang::ScalarId::RangeBins
+}
+
 fn deferred_array(node: &ProgramNode) -> bool {
     match unwrap_run_const(node) {
         ProgramNode::Lowered(LoweredNode::List { .. }) => true,
         ProgramNode::Lowered(LoweredNode::Call { dispatch, .. })
         | ProgramNode::RowOnly(RowOnlyNode::Call { dispatch, .. }) => {
-            dispatch.scalar_id() == rtdb_lang::ScalarId::RangeBins
-                || trim_access(dispatch).is_some()
+            array_step::defers_call(is_range_bins(dispatch), trim_access(dispatch).is_some())
         }
         ProgramNode::Lowered(LoweredNode::Cast { input, plan }) => list_cast(input, plan),
         _ => false,
@@ -52,7 +58,7 @@ fn deferred_array(node: &ProgramNode) -> bool {
 }
 
 fn checked_length(len: usize) -> Result<i32> {
-    i32::try_from(len).map_err(|_| {
+    array_step::signed_length(len).ok_or_else(|| {
         Anomaly::from_code(
             OVERFLOW_ERROR,
             "data exception - overflow error",
@@ -67,6 +73,84 @@ fn not_a_list() -> Anomaly {
     )
 }
 
+fn invalid_arity() -> Anomaly {
+    Anomaly::from_code(rtdb_lang::errors::ARITY, "Invalid array call arity")
+}
+
+/// The list that an evaluated operand is, or none for a null.
+fn list_operand<'a>(value: Value) -> Result<Option<ArrayInput<'a>>> {
+    let list = match value {
+        Value::List(list) | Value::FixedSizeList(list) => list,
+        Value::Set(values) => ListValue::from(values),
+        Value::Null | Value::Undefined => return Ok(None),
+        _ => {
+            return Err(Anomaly::from_code(
+                rtdb_lang::errors::FUNCTION_TYPE_MISMATCH,
+                "Expected an array operand",
+            ));
+        }
+    };
+    Ok(Some(ArrayInput {
+        len: list.len(),
+        contents: ArrayContents::Materialized(list),
+    }))
+}
+
+/// The place that an NTH index names, or none for a null and for an index that no array has.
+fn element_place(index: &Value) -> Result<Option<usize>> {
+    if is_null(index) {
+        return Ok(None);
+    }
+    integer(index).map(array_step::place_of).ok_or_else(|| {
+        Anomaly::from_code(
+            rtdb_lang::errors::FUNCTION_TYPE_MISMATCH,
+            "NTH index must be integer",
+        )
+    })
+}
+
+/// The cast of one element, as the only one of its list.
+fn cast_element(plan: &CastPlan, value: Value, ctx: &EvalContext<'_>) -> Result<Value> {
+    let singleton = Value::list(vec![value]);
+    let cast = plan.apply_value(&singleton, ctx)?;
+    let Value::List(cast) = cast else {
+        return Err(not_a_list());
+    };
+    cast.get(0).map(Cow::into_owned).ok_or_else(row_missing)
+}
+
+/// Charges the memory of `len` values.
+fn reserve_values(len: usize, ctx: &EvalContext<'_>) -> Result<()> {
+    ctx.allocation
+        .reserve(rtdb_budget::allocation::checked_mul(
+            len,
+            std::mem::size_of::<Value>(),
+        )?)
+}
+
+/// The first `len` elements of a list, without a copy where the list is taken whole or can be sliced.
+fn list_prefix(list: ListValue, len: usize, ctx: &EvalContext<'_>) -> Result<Value> {
+    if array_step::takes_all(len, list.len()) {
+        return Ok(Value::List(list));
+    }
+    if let Some(list) = list.slice_packed(0, len) {
+        return Ok(Value::List(list));
+    }
+    reserve_values(len, ctx)?;
+    Ok(Value::list(list.iter().take(len).map(Cow::into_owned).collect()))
+}
+
+/// A list with nulls after its elements, up to `len`.
+fn padded_list(value: Value, len: usize, ctx: &EvalContext<'_>) -> Result<Value> {
+    reserve_values(len, ctx)?;
+    let Value::List(list) = value else {
+        return Err(not_a_list());
+    };
+    let mut items = list.into_values();
+    items.resize(len, Value::Null);
+    Ok(Value::list(items))
+}
+
 impl ProgramRun<'_> {
     pub(super) fn eval_array_call(
         &mut self,
@@ -76,78 +160,101 @@ impl ProgramRun<'_> {
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Option<Result<Vec<Value>>> {
-        use ArrayAccess as A;
         let [array, rest @ ..] = args else {
             return None;
         };
-        if !matches!(access, A::Trim | A::SqlTrim) && !deferred_array(array) {
+        let trims = matches!(access, ArrayAccess::Trim | ArrayAccess::SqlTrim);
+        if !array_step::reads_shape(trims, deferred_array(array)) {
             return None;
         }
         Some(
             mask.iter()
                 .map(|row| {
                     ctx.check_cancelled()?;
-                    let row = RowMask::One(row);
-                    match (access, rest) {
-                        (A::Trim | A::SqlTrim, [count]) => {
-                            match self.prepare_trim(access, array, count, input, &row, ctx, true)? {
-                                Some(array) => {
-                                    let len = array.len;
-                                    self.materialize_array(array, len, input, &row, ctx)
-                                }
-                                None => Ok(Value::Null),
-                            }
-                        }
-                        (A::Cardinality, []) => self
-                            .prepare_array(array, input, &row, ctx)?
-                            .map_or(Ok(Value::Null), |array| {
-                                checked_length(array.len).map(Value::I32)
-                            }),
-                        (A::Length | A::Lower | A::Upper, [dimension]) => {
-                            let array = self.prepare_array(array, input, &row, ctx)?;
-                            let dimension = self.array_operand(dimension, input, &row, ctx)?;
-                            array_bound_value(
-                                array.map(|array| array.len),
-                                &dimension,
-                                access == A::Lower,
-                            )
-                        }
-                        (A::SqlLower | A::SqlUpper, [dimension]) => {
-                            let array = self.prepare_array(array, input, &row, ctx)?;
-                            let dimension = self.array_operand(dimension, input, &row, ctx)?;
-                            sql_array_bound_value(
-                                array.map(|array| array.len),
-                                &dimension,
-                                access == A::SqlLower,
-                            )
-                        }
-                        (A::Element, [index]) => {
-                            let index = self.array_operand(index, input, &row, ctx)?;
-                            if is_null(&index) {
-                                return Ok(Value::Null);
-                            }
-                            let index = integer(&index).ok_or_else(|| {
-                                Anomaly::from_code(
-                                    rtdb_lang::errors::FUNCTION_TYPE_MISMATCH,
-                                    "NTH index must be integer",
-                                )
-                            })?;
-                            let Ok(index) = usize::try_from(index) else {
-                                return Ok(Value::Null);
-                            };
-                            match self.prepare_array(array, input, &row, ctx)? {
-                                Some(array) => self.array_element(array, index, input, &row, ctx),
-                                None => Ok(Value::Null),
-                            }
-                        }
-                        _ => Err(Anomaly::from_code(
-                            rtdb_lang::errors::ARITY,
-                            "Invalid array call arity",
-                        )),
-                    }
+                    self.array_row(access, array, rest, input, &RowMask::One(row), ctx)
                 })
                 .collect(),
         )
+    }
+
+    /// One row of an array call, whose further operands are `rest`.
+    fn array_row(
+        &mut self,
+        access: ArrayAccess,
+        array: &ProgramNode,
+        rest: &[ProgramNode],
+        input: EvalInput<'_>,
+        row: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
+        use ArrayAccess as A;
+        match (access, rest) {
+            (A::Trim | A::SqlTrim, [count]) => self.trimmed_row(access, array, count, input, row, ctx),
+            (A::Cardinality, []) => self
+                .prepare_array(array, input, row, ctx)?
+                .map_or(Ok(Value::Null), |array| {
+                    checked_length(array.len).map(Value::I32)
+                }),
+            (A::Length | A::Lower | A::Upper, [dimension]) => {
+                let (len, dimension) = self.bound_operands(array, dimension, input, row, ctx)?;
+                array_bound_value(len, &dimension, access == A::Lower)
+            }
+            (A::SqlLower | A::SqlUpper, [dimension]) => {
+                let (len, dimension) = self.bound_operands(array, dimension, input, row, ctx)?;
+                sql_array_bound_value(len, &dimension, access == A::SqlLower)
+            }
+            (A::Element, [index]) => self.element_row(array, index, input, row, ctx),
+            _ => Err(invalid_arity()),
+        }
+    }
+
+    fn trimmed_row(
+        &mut self,
+        trim: ArrayAccess,
+        array: &ProgramNode,
+        count: &ProgramNode,
+        input: EvalInput<'_>,
+        row: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
+        match self.prepare_trim(trim, array, count, input, row, ctx, true)? {
+            Some(array) => {
+                let len = array.len;
+                self.materialize_array(array, len, input, row, ctx)
+            }
+            None => Ok(Value::Null),
+        }
+    }
+
+    /// The length of an array, none for a null, and then the dimension that is asked for.
+    fn bound_operands(
+        &mut self,
+        array: &ProgramNode,
+        dimension: &ProgramNode,
+        input: EvalInput<'_>,
+        row: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<(Option<usize>, Value)> {
+        let len = self.prepare_array(array, input, row, ctx)?.map(|array| array.len);
+        Ok((len, self.array_operand(dimension, input, row, ctx)?))
+    }
+
+    fn element_row(
+        &mut self,
+        array: &ProgramNode,
+        index: &ProgramNode,
+        input: EvalInput<'_>,
+        row: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
+        let index = self.array_operand(index, input, row, ctx)?;
+        let Some(place) = element_place(&index)? else {
+            return Ok(Value::Null);
+        };
+        match self.prepare_array(array, input, row, ctx)? {
+            Some(array) => self.array_element(array, place, input, row, ctx),
+            None => Ok(Value::Null),
+        }
     }
 
     fn array_operand(
@@ -170,66 +277,52 @@ impl ProgramRun<'_> {
         ctx: &EvalContext<'_>,
     ) -> Result<Option<ArrayInput<'a>>> {
         match unwrap_run_const(node) {
-            ProgramNode::Lowered(LoweredNode::List { items, .. }) => {
-                return Ok(Some(ArrayInput {
-                    len: items.len(),
-                    contents: ArrayContents::Constructed(items),
-                }));
-            }
+            ProgramNode::Lowered(LoweredNode::List { items, .. }) => Ok(Some(ArrayInput {
+                len: items.len(),
+                contents: ArrayContents::Constructed(items),
+            })),
             ProgramNode::Lowered(LoweredNode::Cast {
                 input: source,
                 plan,
-            }) if list_cast(source, plan) => {
-                return Ok(self
-                    .prepare_array(source, input, row, ctx)?
-                    .map(|source| ArrayInput {
-                        len: source.len,
-                        contents: ArrayContents::Cast {
-                            source: Box::new(source),
-                            plan,
-                        },
-                    }));
-            }
-            ProgramNode::Lowered(LoweredNode::Call { dispatch, args, .. })
-            | ProgramNode::RowOnly(RowOnlyNode::Call { dispatch, args, .. })
-                if trim_access(dispatch).is_some() =>
-            {
-                let (Some(trim), [array, count]) = (trim_access(dispatch), args.as_slice()) else {
-                    return Err(Anomaly::from_code(
-                        rtdb_lang::errors::ARITY,
-                        "Invalid array call arity",
-                    ));
-                };
-                return self.prepare_trim(trim, array, count, input, row, ctx, false);
-            }
-            _ => {}
-        }
-        let value = match unwrap_run_const(node) {
+            }) if list_cast(source, plan) => Ok(self
+                .prepare_array(source, input, row, ctx)?
+                .map(|source| ArrayInput {
+                    len: source.len,
+                    contents: ArrayContents::Cast {
+                        source: Box::new(source),
+                        plan,
+                    },
+                })),
             ProgramNode::Lowered(LoweredNode::Call { dispatch, args, result_type })
-            | ProgramNode::RowOnly(RowOnlyNode::Call { dispatch, args, result_type })
-                if dispatch.scalar_id() == rtdb_lang::ScalarId::RangeBins =>
-            {
-                // Keep the compact time-bin list until the array consumer asks for its contents.
-                self.eval_call(dispatch, args, result_type, input, row, ctx)?
-                    .pop().ok_or_else(row_missing)?
+            | ProgramNode::RowOnly(RowOnlyNode::Call { dispatch, args, result_type }) => {
+                self.prepare_call(node, (dispatch, args.as_slice(), result_type), input, row, ctx)
             }
-            _ => self.array_operand(node, input, row, ctx)?,
-        };
-        let list = match value {
-            Value::List(list) | Value::FixedSizeList(list) => list,
-            Value::Set(values) => ListValue::from(values),
-            Value::Null | Value::Undefined => return Ok(None),
-            _ => {
-                return Err(Anomaly::from_code(
-                    rtdb_lang::errors::FUNCTION_TYPE_MISMATCH,
-                    "Expected an array operand",
-                ));
-            }
-        };
-        Ok(Some(ArrayInput {
-            len: list.len(),
-            contents: ArrayContents::Materialized(list),
-        }))
+            _ => list_operand(self.array_operand(node, input, row, ctx)?),
+        }
+    }
+
+    /// The array that the call at `node` gives. A trim keeps the shape of its operand.
+    fn prepare_call<'a>(
+        &mut self,
+        node: &'a ProgramNode,
+        (dispatch, args, result_type): (&'a rtdb_lang::ComputeDispatch, &'a [ProgramNode], &'a LogicalType),
+        input: EvalInput<'_>,
+        row: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Option<ArrayInput<'a>>> {
+        if let Some(trim) = trim_access(dispatch) {
+            let [array, count] = args else {
+                return Err(invalid_arity());
+            };
+            return self.prepare_trim(trim, array, count, input, row, ctx, false);
+        }
+        if is_range_bins(dispatch) {
+            // Keep the compact time-bin list until the array consumer asks for its contents.
+            let bins = self.eval_call(dispatch, args, result_type, input, row, ctx)?
+                .pop().ok_or_else(row_missing)?;
+            return list_operand(bins);
+        }
+        list_operand(self.array_operand(node, input, row, ctx)?)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -285,36 +378,50 @@ impl ProgramRun<'_> {
                 if !count.data_type().nullable() {
                     return self.trim_count_before_overflow(branch, input, row, ctx, overflow);
                 }
-                let value = self.array_operand(branch, input, row, ctx)?;
-                if is_null(&value) {
-                    Ok(Value::Null)
-                } else {
-                    Err(overflow)
-                }
+                self.null_count(branch, input, row, ctx, overflow)
             }
             ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::Coalesce {
                 items, ..
-            })) => {
-                let Some((last, candidates)) = items.split_last() else {
-                    return Ok(Value::Null);
-                };
-                for candidate in candidates {
-                    if !is_null(&self.array_operand(candidate, input, row, ctx)?) {
-                        return Err(overflow);
-                    }
-                }
-                self.trim_count_before_overflow(last, input, row, ctx, overflow)
-            }
-            _ if count.data_type().nullable() => {
-                let value = self.array_operand(count, input, row, ctx)?;
-                if is_null(&value) {
-                    Ok(Value::Null)
-                } else {
-                    Err(overflow)
-                }
-            }
+            })) => self.coalesced_count(items, input, row, ctx, overflow),
+            _ if count.data_type().nullable() => self.null_count(count, input, row, ctx, overflow),
             _ => Err(overflow),
         }
+    }
+
+    /// A count that is not null needs the source, which overflows.
+    fn null_count(
+        &mut self,
+        count: &ProgramNode,
+        input: EvalInput<'_>,
+        row: &RowMask,
+        ctx: &EvalContext<'_>,
+        overflow: Anomaly,
+    ) -> Result<Value> {
+        let value = self.array_operand(count, input, row, ctx)?;
+        if is_null(&value) {
+            Ok(Value::Null)
+        } else {
+            Err(overflow)
+        }
+    }
+
+    fn coalesced_count(
+        &mut self,
+        items: &[ProgramNode],
+        input: EvalInput<'_>,
+        row: &RowMask,
+        ctx: &EvalContext<'_>,
+        overflow: Anomaly,
+    ) -> Result<Value> {
+        let Some((last, candidates)) = items.split_last() else {
+            return Ok(Value::Null);
+        };
+        for candidate in candidates {
+            if !is_null(&self.array_operand(candidate, input, row, ctx)?) {
+                return Err(overflow);
+            }
+        }
+        self.trim_count_before_overflow(last, input, row, ctx, overflow)
     }
 
     fn materialize_array(
@@ -325,57 +432,33 @@ impl ProgramRun<'_> {
         row: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Value> {
-        let len = limit.min(array.len);
+        let len = array_step::taken_length(limit, array.len);
         checked_length(len)?;
-        let items = match array.contents {
-            ArrayContents::Materialized(list) if len == list.len() => return Ok(Value::List(list)),
-            ArrayContents::Materialized(list) => {
-                if let Some(list) = list.slice_packed(0, len) {
-                    return Ok(Value::List(list));
-                }
-                ctx.allocation
-                    .reserve(rtdb_budget::allocation::checked_mul(
-                        len,
-                        std::mem::size_of::<Value>(),
-                    )?)?;
-                list.iter().take(len).map(Cow::into_owned).collect()
-            }
+        match array.contents {
+            ArrayContents::Materialized(list) => list_prefix(list, len, ctx),
             ArrayContents::Constructed(items) => {
-                ctx.allocation
-                    .reserve(rtdb_budget::allocation::checked_mul(
-                        len,
-                        std::mem::size_of::<Value>(),
-                    )?)?;
-                items
+                reserve_values(len, ctx)?;
+                let items = items
                     .iter()
                     .take(len)
                     .map(|item| self.array_operand(item, input, row, ctx))
-                    .collect::<Result<Vec<_>>>()?
+                    .collect::<Result<Vec<_>>>()?;
+                Ok(Value::list(items))
             }
             ArrayContents::Cast { source, plan } => {
                 let prefix = self.materialize_array(*source, len, input, row, ctx)?;
-                return plan.apply_value(&prefix, ctx);
+                plan.apply_value(&prefix, ctx)
             }
             ArrayContents::Trimmed(source) => {
                 let source_len = source.len;
                 let value = self.materialize_array(*source, len, input, row, ctx)?;
-                if len <= source_len {
-                    return Ok(value);
+                if array_step::is_padded(len, source_len) {
+                    padded_list(value, len, ctx)
+                } else {
+                    Ok(value)
                 }
-                ctx.allocation
-                    .reserve(rtdb_budget::allocation::checked_mul(
-                        len,
-                        std::mem::size_of::<Value>(),
-                    )?)?;
-                let Value::List(list) = value else {
-                    return Err(not_a_list());
-                };
-                let mut items = list.into_values();
-                items.resize(len, Value::Null);
-                items
             }
-        };
-        Ok(Value::list(items))
+        }
     }
 
     fn array_element(
@@ -386,7 +469,7 @@ impl ProgramRun<'_> {
         row: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Value> {
-        if index >= array.len {
+        if !array_step::has_place(index, array.len) {
             return Ok(Value::Null);
         }
         match array.contents {
@@ -400,12 +483,7 @@ impl ProgramRun<'_> {
             ArrayContents::Trimmed(source) => self.array_element(*source, index, input, row, ctx),
             ArrayContents::Cast { source, plan } => {
                 let value = self.array_element(*source, index, input, row, ctx)?;
-                let singleton = Value::list(vec![value]);
-                let cast = plan.apply_value(&singleton, ctx)?;
-                let Value::List(cast) = cast else {
-                    return Err(not_a_list());
-                };
-                cast.get(0).map(Cow::into_owned).ok_or_else(row_missing)
+                cast_element(plan, value, ctx)
             }
         }
     }

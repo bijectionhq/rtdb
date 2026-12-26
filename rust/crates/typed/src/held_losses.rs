@@ -4,6 +4,10 @@
 //! The numbers are fixed at the erase's own decision and stored with it. Only the erase's status answers them, for the
 //! service that erases. A hold's id is never for the caller of a commit nor for an app, so no commit answer carries it.
 
+#[path = "held_losses_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod held_losses_step;
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod loss_bounds;
 
@@ -34,9 +38,11 @@ pub enum LossKind {
 impl LossKind {
     pub const ALL: [Self; 2] = [Self::NotCopied, Self::Removed];
 
-    pub fn number(self) -> u32 { self as u32 }
+    pub fn number(self) -> u32 { held_losses_step::loss_number(self == Self::Removed) }
 
-    fn of(number: u32) -> Option<Self> { Self::ALL.into_iter().find(|kind| kind.number() == number) }
+    fn of(number: u32) -> Option<Self> {
+        held_losses_step::removed_kind(number).map(|removed| if removed { Self::Removed } else { Self::NotCopied })
+    }
 }
 
 /// A hold's id as its erase named it. Its `Debug` hides it, so that no log or trace prints it.
@@ -78,7 +84,7 @@ pub struct HeldLosses {
 
 /// How many copies all operations of one erase made for the holds.
 pub fn copies_of(losses: &BTreeMap<u32, HeldLosses>) -> u64 {
-    losses.values().map(HeldLosses::copies).fold(0, u64::saturating_add)
+    losses.values().map(HeldLosses::copies).fold(0, held_losses_step::add_versions)
 }
 
 /// The stored fields of [`HeldLosses`]: a line is its hold, its kind and its versions.
@@ -136,15 +142,19 @@ impl HeldLosses {
 
     /// Whether an erase under `hold` can have counted this. One without a hold copies nothing and misses nothing.
     pub fn fits(&self, hold: Option<&Hold>) -> bool {
-        let copied_or_not = self.lines.iter().filter(|line| line.kind == LossKind::NotCopied);
         match hold {
-            None => loss_bounds::without_hold(copied_or_not.count(), self.copies, self.outside, self.unfound.len()),
+            None => {
+                let missing = self.lines.iter().filter(|line| line.kind == LossKind::NotCopied).count();
+                loss_bounds::without_hold(missing, self.copies, self.outside, self.unfound.len())
+            }
             Some(hold) => {
                 // Both run ascending. An erase that did not find a unit which has to stand was refused.
                 let mut may_be_gone = hold.on.values().zip(0_u32..).filter(|(unit, _)| **unit == HeldUnit::MayBeGone).map(|(_, place)| place);
-                copied_or_not.map(|line| &line.hold.0).all(|id| *id == hold.id)
-                    && self.unfound.iter().all(|unfound| may_be_gone.any(|place| place == *unfound))
-                    && loss_bounds::room_for_omissions(self.unfound_omitted, may_be_gone.count() as u64)
+                if !self.lines.iter().all(|line| held_losses_step::hold_matches(line.kind.number(), line.hold.0 == hold.id)) {
+                    return false;
+                }
+                let matched = self.unfound.iter().all(|unfound| may_be_gone.any(|place| place == *unfound));
+                held_losses_step::places_fit(matched, loss_bounds::room_for_omissions(self.unfound_omitted, may_be_gone.count() as u64))
             }
         }
     }
@@ -161,6 +171,18 @@ impl From<HeldLosses> for LossRecord {
     }
 }
 
+fn canonical_lines(counted: &[LossKind], lines: &[HeldLoss], digested: bool) -> bool {
+    if !counted.is_sorted_by(|a, b| held_losses_step::ascending(a.number(), b.number())) { return false; }
+    if !lines.is_sorted_by(|a, b| held_losses_step::ordered_pair(a.kind.number(), b.kind.number(), a.hold < b.hold)) {
+        return false;
+    }
+    if !lines.iter().all(|line| loss_bounds::valid_line(line.versions, counted.contains(&line.kind), line.hold.0.len(), MAX_KEY_BYTES, digested)) {
+        return false;
+    }
+    let bytes = lines.iter().take(MAX_LINES).map(|line| line.hold.0.len()).sum();
+    held_losses_step::report_fits(lines.len(), bytes, MAX_LINES, MAX_HOLD_BYTES)
+}
+
 impl TryFrom<LossRecord> for HeldLosses {
     type Error = &'static str;
 
@@ -170,15 +192,12 @@ impl TryFrom<LossRecord> for HeldLosses {
         let lines = record.lines.into_iter()
             .map(|(hold, kind, versions)| Some(HeldLoss { hold: HoldName(hold), kind: LossKind::of(kind)?, versions }))
             .collect::<Option<Vec<_>>>().ok_or(INVALID)?;
-        let valid = counted.is_sorted_by(|a, b| a < b)
-            && lines.is_sorted_by(|a, b| (a.kind, &a.hold) < (b.kind, &b.hold))
-            && lines.iter().all(|line| {
-                loss_bounds::valid_line(line.versions, counted.contains(&line.kind), line.hold.0.len(), MAX_KEY_BYTES, record.digested)
-            })
-            && lines.len() <= MAX_LINES && lines.iter().map(|line| line.hold.0.len()).sum::<usize>() <= MAX_HOLD_BYTES
-            && record.unfound.is_sorted_by(|a, b| a < b)
-            && loss_bounds::valid_unfound(record.unfound.len(), record.unfound_omitted, MAX_UNFOUND);
-        if !valid { return Err(INVALID); }
+        if !canonical_lines(&counted, &lines, record.digested)
+            || !record.unfound.is_sorted_by(|a, b| held_losses_step::ascending(*a, *b))
+            || !loss_bounds::valid_unfound(record.unfound.len(), record.unfound_omitted, MAX_UNFOUND)
+        {
+            return Err(INVALID);
+        }
         Ok(Self {
             counted: counted.into_iter().collect(), lines, omitted: record.omitted, copies: record.copies,
             outside: record.outside, unfound: record.unfound, unfound_omitted: record.unfound_omitted, digested: record.digested,
@@ -201,9 +220,9 @@ impl LossTally {
         rtdb_value::counter::count(versions);
     }
 
-    pub(crate) fn copied(&mut self, copies: u64) { self.copies = self.copies.saturating_add(copies); }
+    pub(crate) fn copied(&mut self, copies: u64) { self.copies = held_losses_step::add_versions(self.copies, copies); }
 
-    pub(crate) fn outside(&mut self, versions: u64) { self.outside = self.outside.saturating_add(versions); }
+    pub(crate) fn outside(&mut self, versions: u64) { self.outside = held_losses_step::add_versions(self.outside, versions); }
 
     /// Every unit met nowhere, by its place, ascending.
     pub(crate) fn unfound(&mut self, places: Vec<u32>) { self.unfound = places; }

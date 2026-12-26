@@ -1,0 +1,60 @@
+//! Composition laws for the decisions used by the six production callers.
+
+use vstd::prelude::*;
+
+verus! {
+
+
+
+
+
+/// No receipt proves version zero and another one with the same evidence.
+proof fn evidence_tells_zero_from_every_other_version(version: u64, sealed: bool, framed: bool)
+    requires version > 0, receipt_step::proved(version, sealed, framed),
+    ensures !receipt_step::proved(0, sealed, framed),
+{
+}
+
+/// A resumption past a fence is past every earlier one.
+proof fn a_resumption_is_past_earlier_fences(at: Option<u64>, earlier: u64, fence: u64)
+    requires earlier <= fence, receipt_step::past(at, fence),
+    ensures receipt_step::past(at, earlier),
+{
+}
+
+/// A stored id is no unsigned integer. Only the values of a running query are.
+proof fn no_stored_id_is_unsigned(cell: id_step::CellForm, same_width: bool, owned: bool)
+    ensures id_step::kind(id_step::IdType::Unsigned, cell, same_width, false, owned) is None,
+{
+}
+
+/// A caller that may own bytes reads each id that another one reads, and as the same kind.
+proof fn owning_reads_no_id_otherwise(ty: id_step::IdType, cell: id_step::CellForm, same_width: bool, execution: bool)
+    ensures
+        id_step::kind(ty, cell, same_width, execution, false) is Some
+            ==> id_step::kind(ty, cell, same_width, execution, true) == id_step::kind(ty, cell, same_width, execution, false),
+{
+}
+
+/// The dues of a request follow at most one database.
+proof fn dues_follow_no_second_database(followed: Seq<Option<u128>>, one: u128, other: u128)
+    requires due_step::all_follow(followed, one), due_step::all_follow(followed, other),
+    ensures one == other,
+{
+    assert(followed[0] == Some(one));
+}
+
+/// A due that waits never comes before the time from which it waits, however long the wait.
+proof fn a_wait_never_ends_before_it_began(now: i64, delay: i64)
+    requires delay >= 0,
+    ensures due_step::stated(now + delay) >= now,
+{
+}
+
+/// No version of a table that the head does not hold is hidden by its generation.
+proof fn an_unheld_table_hides_no_version(version: u64)
+    ensures replay_step::first_position(None) <= version,
+{
+}
+
+}

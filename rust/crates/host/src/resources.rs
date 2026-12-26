@@ -1,3 +1,8 @@
+#[path = "resources_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod resources_step;
+use resources_step as step;
+
 use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 use crate::metrics::Registry;
@@ -12,9 +17,9 @@ pub(crate) fn open_disk_cache(
 ) -> Result<(Option<Arc<DiskCache>>, Vec<crate::metrics::MetricRegistration>)> {
     let Some(settings) = &config.disk_cache else { return Ok((None, Vec::new())) };
     std::fs::create_dir_all(&settings.path).map_err(disk_error)?;
-    let capacity = match settings.maximum_bytes {
-        Some(bytes) => bytes,
-        None => (fs2::total_space(&settings.path).map_err(disk_error)? as f64 * settings.maximum_ratio) as u64,
+    let capacity = match step::capacity(settings.maximum_bytes) {
+        step::Capacity::Fixed(bytes) => bytes,
+        step::Capacity::VolumeRatio => (fs2::total_space(&settings.path).map_err(disk_error)? as f64 * settings.maximum_ratio) as u64,
     };
     let cache = DiskCache::open(&settings.path, capacity, Arc::clone(memory), monotonic)?;
     let registration = register_disk_cache(metrics, Arc::clone(&cache))?;
@@ -29,7 +34,7 @@ const DISK_CACHE_TRAFFIC: [&str; 4] = [
 ];
 
 fn disk_cache_traffic_totals(traffic: rtdb_read_tiers::disk_cache::DiskCacheTraffic) -> [u64; 4] {
-    [traffic.misses, traffic.network_read_bytes, traffic.network_write_bytes, traffic.unkept_bytes]
+    step::traffic(traffic.misses, traffic.network_read_bytes, traffic.network_write_bytes, traffic.unkept_bytes)
 }
 
 struct DiskCacheMetrics {
@@ -42,7 +47,7 @@ struct DiskCacheMetrics {
 }
 
 pub(crate) fn register_disk_cache(registry: &Registry, cache: Arc<DiskCache>) -> Result<crate::metrics::MetricRegistration> {
-    let reservation = registry.memory().reserve(512)?;
+    let reservation = registry.memory().reserve(step::reservation(step::Storage::Provider))?;
     let now = registry.now_ms();
     registry.register_provider(Arc::new(DiskCacheMetrics {
         cache: Arc::downgrade(&cache),
@@ -55,17 +60,17 @@ pub(crate) fn register_disk_cache(registry: &Registry, cache: Arc<DiskCache>) ->
 }
 
 impl DiskCacheMetrics {
-    fn rows(&self, step: bool) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> {
-        let reservation = self.memory.reserve(4096)?;
+    fn rows(&self, sample: step::Sample) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> {
+        let reservation = self.memory.reserve(step::reservation(step::Storage::Rows))?;
         let Some(cache) = self.cache.upgrade() else {
             return Ok(rtdb_observe::CatalogRows::new(Vec::new(), reservation));
         };
         let stats = cache.stats();
-        let free = i128::from(stats.maximum_bytes) - i128::from(stats.used_bytes);
+        let (used, free, maximum) = step::gauge_values(stats.maximum_bytes, stats.used_bytes);
         let mut rows: Vec<_> = [
-            ("disk-cache.usedBytes", stats.used_bytes as f64),
+            ("disk-cache.usedBytes", used as f64),
             ("disk-cache.freeBytes", free as f64),
-            ("disk-cache.maxSizeBytes", stats.maximum_bytes as f64),
+            ("disk-cache.maxSizeBytes", maximum as f64),
         ]
         .into_iter()
         .map(|(name, value)| rtdb_observe::CatalogMetric::Gauge {
@@ -75,7 +80,8 @@ impl DiskCacheMetrics {
             value,
         })
         .collect();
-        let now = self.monotonic.now().saturating_duration_since(self.origin).as_millis().min(i64::MAX as u128) as i64;
+        let now = step::elapsed_ms(self.monotonic.now().saturating_duration_since(self.origin).as_millis());
+        let step = step::step_sample(sample);
         let mut traffic = self.traffic.lock();
         for ((name, counter), total) in DISK_CACHE_TRAFFIC.into_iter().zip(traffic.iter_mut()).zip(disk_cache_traffic_totals(cache.traffic())) {
             counter.observe(total);
@@ -91,18 +97,18 @@ impl DiskCacheMetrics {
 
 #[async_trait::async_trait]
 impl rtdb_observe::CatalogMetrics for DiskCacheMetrics {
-    fn metrics(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> { self.rows(false) }
+    fn metrics(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> { self.rows(step::Sample::Live) }
 
     fn roll_step(&self, now_ms: i64, closing: bool) {
         let totals = self.cache.upgrade().map(|cache| disk_cache_traffic_totals(cache.traffic()));
-        let totals = totals.map_or([None; 4], |totals| totals.map(Some));
+        let totals = step::observations(totals);
         for (counter, total) in self.traffic.lock().iter_mut().zip(totals) {
             if let Some(total) = total { counter.observe(total); }
             counter.poll(now_ms, closing);
         }
     }
 
-    async fn sample_step(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> { self.rows(true) }
+    async fn sample_step(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> { self.rows(step::Sample::Step) }
 }
 
 pub(crate) fn reclaim_incidents(registry: &Registry) -> Result<Arc<dyn rtdb_observe::IncidentSink>> {

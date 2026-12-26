@@ -14,6 +14,11 @@ use zeroize::Zeroizing;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod envelope;
+#[allow(clippy::indexing_slicing, reason = "The name scan proves every byte access in bounds.")]
+#[path = "pool_lineage_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pool_lineage_step;
+
 use envelope::Envelope;
 
 /// Locally wraps a family's independently destroyable key under its birth pool's KEK.
@@ -50,50 +55,64 @@ struct KekPort<'a> {
 }
 
 impl KekPort<'_> {
+    fn lease(&mut self) -> Told<Error> {
+        self.until = self.kms.keks.now().saturating_add(L_KEY);
+        let Some((held, deadline)) = self.slot.live() else { return Told::Leased(Leased::Nothing) };
+        self.until = deadline;
+        let (key, leased) = match held {
+            HeldKek::Read(key) => (key, Leased::Read),
+            HeldKek::Settled(key) => (key, Leased::Settled),
+        };
+        self.key = Some(key);
+        Told::Leased(leased)
+    }
+
+    async fn offer(&mut self) -> Result<Told<Error>> {
+        let PoolLineageKms { home, kms, .. } = self.kms;
+        let key = Key32::draw(home.runtime().entropy.as_ref())?;
+        let wrapped = kms.wrap(&self.context, &key).await?;
+        let settled = home.commit(&self.path, Change::Create(&wrapped)).await?;
+        let (slot, own) = (held_state(&settled.held), settled.won);
+        if let Held::Live(stored) = settled.held { self.stored = Some(stored); }
+        self.key = pool_lineage_step::offered_key(own, key);
+        Ok(Told::Offered { slot, own })
+    }
+
+    async fn open_key(&mut self) -> Result<Told<Error>> {
+        if self.key.is_none() {
+            let Some(stored) = self.stored.take() else { return Ok(Told::Slot(KeyState::Absent)) };
+            self.key = Some(self.kms.kms.unwrap(&self.context, stored.payload()).await?);
+        }
+        Ok(Told::Done)
+    }
+
+    fn keep(&self, settled: bool) -> Told<Error> {
+        Told::Kept(self.key.clone().is_some_and(|key| {
+            self.slot.store(if settled { HeldKek::Settled(key) } else { HeldKek::Read(key) }, self.until)
+        }))
+    }
+
+    async fn read(&mut self) -> Result<Told<Error>> {
+        self.stored = self.kms.home.read(&self.path).await?;
+        Ok(Told::Slot(if self.stored.is_some() { KeyState::Live } else { KeyState::Absent }))
+    }
+
+    async fn settle(&mut self) -> Result<Told<Error>> {
+        let held = self.kms.home.commit(&self.path, Change::Keep).await?.held;
+        let slot = held_state(&held);
+        if let Held::Live(stored) = held { self.stored = Some(stored); }
+        Ok(Told::Slot(slot))
+    }
+
     async fn answer(&mut self, ask: Ask) -> Result<Told<Error>> {
-        let PoolLineageKms { home, kms, keks, .. } = self.kms;
-        Ok(match ask {
-            Ask::Lease => {
-                self.until = keks.now().saturating_add(L_KEY);
-                let Some((held, deadline)) = self.slot.live() else { return Ok(Told::Leased(Leased::Nothing)) };
-                self.until = deadline;
-                let (key, leased) = match held {
-                    HeldKek::Read(key) => (key, Leased::Read),
-                    HeldKek::Settled(key) => (key, Leased::Settled),
-                };
-                self.key = Some(key);
-                Told::Leased(leased)
-            }
-            Ask::Read => {
-                self.stored = home.read(&self.path).await?;
-                Told::Slot(if self.stored.is_some() { KeyState::Live } else { KeyState::Absent })
-            }
-            Ask::Settle => {
-                let held = home.commit(&self.path, Change::Keep).await?.held;
-                let slot = held_state(&held);
-                if let Held::Live(stored) = held { self.stored = Some(stored); }
-                Told::Slot(slot)
-            }
-            Ask::Offer => {
-                let key = Key32::draw(home.runtime().entropy.as_ref())?;
-                let wrapped = kms.wrap(&self.context, &key).await?;
-                let settled = home.commit(&self.path, Change::Create(&wrapped)).await?;
-                let (slot, own) = (held_state(&settled.held), settled.won);
-                if let Held::Live(stored) = settled.held { self.stored = Some(stored); }
-                self.key = own.then_some(key);
-                Told::Offered { slot, own }
-            }
-            Ask::Open => {
-                if self.key.is_none() {
-                    let Some(stored) = self.stored.take() else { return Ok(Told::Slot(KeyState::Absent)) };
-                    self.key = Some(kms.unwrap(&self.context, stored.payload()).await?);
-                }
-                Told::Done
-            }
-            Ask::Keep { settled } => Told::Kept(self.key.clone().is_some_and(|key| {
-                self.slot.store(if settled { HeldKek::Settled(key) } else { HeldKek::Read(key) }, self.until)
-            })),
-        })
+        match ask {
+            Ask::Lease => Ok(self.lease()),
+            Ask::Read => self.read().await,
+            Ask::Settle => self.settle().await,
+            Ask::Offer => self.offer().await,
+            Ask::Open => self.open_key().await,
+            Ask::Keep { settled } => Ok(self.keep(settled)),
+        }
     }
 }
 
@@ -140,9 +159,10 @@ impl PoolLineageKms {
 }
 
 fn valid_pool(pool: &str) -> bool {
-    pool.split_once('/').is_some_and(|(cell, pool)| [cell, pool].into_iter().all(|name| {
-        (1..=63).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-    }))
+    if !pool_lineage_step::pool_length(pool.len()) { return false; }
+    pool.split_once('/').is_some_and(|(cell, name)| {
+        pool_lineage_step::valid_pair(cell.as_bytes(), name.as_bytes())
+    })
 }
 
 fn unordered() -> Error { Error::Invalid("a step on a pool's lineage key got the answer of another step".into()) }
@@ -200,6 +220,17 @@ mod tests {
     use crate::names::LineageId;
 
     use super::*;
+
+    #[test]
+    fn a_pool_path_has_exactly_two_bounded_ascii_components() {
+        let longest = "z".repeat(63);
+        assert!(valid_pool(&format!("{longest}/{longest}")));
+        assert!(valid_pool("a/0-9"));
+        assert!(!valid_pool(&format!("{longest}z/a")));
+        for invalid in ["/ab", "ab/", "a/b/c", "A/b", "a/é", "a/b_c"] {
+            assert!(!valid_pool(invalid));
+        }
+    }
 
     struct CountedKms {
         inner: MemoryKms,

@@ -1,0 +1,682 @@
+{
+  "summary": "Definition cuts, tally changes, system column policies, ranked framing, geometry normalization and job renewal.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/typed_columns.rs",
+    "rust/crates/tx/src/transact/candidate/tally.rs",
+    "rust/crates/format/src/system_column.rs",
+    "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "rust/crates/geometry/src/standardize.rs",
+    "rust/crates/maintenance/src/jobs/renewal.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::typed_columns_step::can_define": "rust/crates/fold-persisted/src/typed_columns_step.rs",
+    "proof::typed_columns_step::reaches": "rust/crates/fold-persisted/src/typed_columns_step.rs",
+    "proof::typed_columns_step::replace_history": "rust/crates/fold-persisted/src/typed_columns_step.rs",
+    "proof::typed_columns_step::lower": "rust/crates/fold-persisted/src/typed_columns_step.rs",
+    "proof::typed_columns_step::visible": "rust/crates/fold-persisted/src/typed_columns_step.rs",
+    "proof::typed_columns_step::prior_generation": "rust/crates/fold-persisted/src/typed_columns_step.rs",
+    "proof::typed_columns_step::may_lack": "rust/crates/fold-persisted/src/typed_columns_step.rs",
+    "proof::typed_columns_step::required": "rust/crates/fold-persisted/src/typed_columns_step.rs",
+    "proof::typed_columns_step::needed_version": "rust/crates/fold-persisted/src/typed_columns_step.rs",
+    "proof::typed_columns_step::drop_applies": "rust/crates/fold-persisted/src/typed_columns_step.rs",
+    "proof::system_column_step::bounds": "rust/crates/format/src/system_column_step.rs",
+    "proof::system_column_step::class": "rust/crates/format/src/system_column_step.rs",
+    "proof::system_column_step::addressability": "rust/crates/format/src/system_column_step.rs",
+    "proof::system_column_step::requires_resolution": "rust/crates/format/src/system_column_step.rs",
+    "proof::system_column_step::period": "rust/crates/format/src/system_column_step.rs",
+    "proof::system_column_step::dml_admissibility": "rust/crates/format/src/system_column_step.rs",
+    "proof::system_column_step::reserved": "rust/crates/format/src/system_column_step.rs",
+    "proof::system_column_step::nullable": "rust/crates/format/src/system_column_step.rs",
+    "proof::standardize_step::reverse_line": "rust/crates/geometry/src/standardize_step.rs",
+    "proof::standardize_step::reverse_ring": "rust/crates/geometry/src/standardize_step.rs",
+    "proof::standardize_step::orient": "rust/crates/geometry/src/standardize_step.rs",
+    "proof::standardize_step::log_input": "rust/crates/geometry/src/standardize_step.rs",
+    "proof::standardize_step::scan_factor": "rust/crates/geometry/src/standardize_step.rs",
+    "proof::standardize_step::combine": "rust/crates/geometry/src/standardize_step.rs",
+    "proof::standardize_step::retained_bytes": "rust/crates/geometry/src/standardize_step.rs",
+    "proof::standardize_step::position_bytes": "rust/crates/geometry/src/standardize_step.rs",
+    "proof::standardize_step::component_bytes": "rust/crates/geometry/src/standardize_step.rs",
+    "proof::renewal_step::renewal_seconds": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+    "proof::renewal_step::retry_seconds": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+    "proof::renewal_step::publishable_seconds": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+    "proof::renewal_step::active": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+    "proof::renewal_step::in_time": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+    "proof::renewal_step::stops": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+    "proof::renewal_step::confirmable": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+    "proof::renewal_step::held_or": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+    "proof::tally_step::tallied": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "proof::tally_step::remember": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "proof::tally_step::own_prefix": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "proof::tally_step::keep_version": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "proof::tally_step::moves_count": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "proof::tally_step::count_declared": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "proof::tally_step::current_epoch": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "proof::tally_step::indexes_unchanged": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "proof::tally_step::has_future": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "proof::tally_step::earliest": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "proof::ranked_layout_step::flag": "rust/crates/typed/src/maintained/ranked_answer/ranked_layout_step.rs",
+    "proof::ranked_layout_step::index_word": "rust/crates/typed/src/maintained/ranked_answer/ranked_layout_step.rs",
+    "proof::ranked_layout_step::high_word": "rust/crates/typed/src/maintained/ranked_answer/ranked_layout_step.rs",
+    "proof::ranked_layout_step::low_word": "rust/crates/typed/src/maintained/ranked_answer/ranked_layout_step.rs",
+    "proof::ranked_layout_step::presence": "rust/crates/typed/src/maintained/ranked_answer/ranked_layout_step.rs",
+    "proof::ranked_layout_step::origin_tag": "rust/crates/typed/src/maintained/ranked_answer/ranked_layout_step.rs",
+    "proof::ranked_layout_step::distance_tag": "rust/crates/typed/src/maintained/ranked_answer/ranked_layout_step.rs",
+    "proof::ranked_layout_step::ranking_tag": "rust/crates/typed/src/maintained/ranked_answer/ranked_layout_step.rs",
+    "proof::laws::lower_cuts_reuse_the_same_history": "verification/verus/w20_c12_steps/laws.rs",
+    "proof::laws::no_later_cap_hides_a_definition": "verification/verus/w20_c12_steps/laws.rs",
+    "proof::laws::one_current_epoch_per_constraint": "verification/verus/w20_c12_steps/laws.rs",
+    "proof::laws::reintroduced_tables_recount": "verification/verus/w20_c12_steps/laws.rs",
+    "proof::laws::bounds_belong_to_their_period": "verification/verus/w20_c12_steps/laws.rs",
+    "proof::laws::writable_columns_are_addressable": "verification/verus/w20_c12_steps/laws.rs",
+    "proof::laws::ranked_and_distance_tags_are_disjoint": "verification/verus/w20_c12_steps/laws.rs",
+    "proof::laws::origin_is_one_based": "verification/verus/w20_c12_steps/laws.rs",
+    "proof::laws::orientation_is_stable": "verification/verus/w20_c12_steps/laws.rs",
+    "proof::laws::incremental_charges_saturate_once": "verification/verus/w20_c12_steps/laws.rs",
+    "proof::laws::a_retry_fits_inside_the_publication_window": "verification/verus/w20_c12_steps/laws.rs",
+    "proof::laws::failed_renewals_cannot_advance_the_end": "verification/verus/w20_c12_steps/laws.rs"
+  },
+  "controls": {
+    "w20_c12_system_column_bounds": {
+      "defect": "Reverses the valid period.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/system_column_step.rs",
+          "find": "    match axis {\n        Period::Valid => (SystemColumn::ValidFrom, SystemColumn::ValidTo),\n        Period::System => (SystemColumn::SystemFrom, SystemColumn::SystemTo),\n    }\n}\n",
+          "replace": "    match axis {\n        Period::Valid => (SystemColumn::ValidTo, SystemColumn::ValidFrom),\n        Period::System => (SystemColumn::SystemFrom, SystemColumn::SystemTo),\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/system_column_step.rs",
+          "function": "bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_system_column_class": {
+      "defect": "Misclassifies the document key.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/system_column_step.rs",
+          "find": "    match column {\n        SystemColumn::Id => SystemColumnClass::Identity(IdentityKind::Id),\n        SystemColumn::Iid => SystemColumnClass::Identity(IdentityKind::Iid),\n        SystemColumn::ValidFrom => SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::From },\n        SystemColumn::ValidTo => SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::To },\n        SystemColumn::SystemFrom => SystemColumnClass::Temporal { axis: Period::System, bound: Bound::From },\n        SystemColumn::SystemTo => SystemColumnClass::Temporal { axis: Period::System, bound: Bound::To },\n        SystemColumn::WrittenBasis => SystemColumnClass::Protected(ProtectedKind::WrittenBasis),\n        SystemColumn::RangeEventPosition => SystemColumnClass::Event(EventKind::RangeEventPosition),\n    }\n}\n",
+          "replace": "    match column {\n        SystemColumn::Id => SystemColumnClass::Identity(IdentityKind::Iid),\n        SystemColumn::Iid => SystemColumnClass::Identity(IdentityKind::Iid),\n        SystemColumn::ValidFrom => SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::From },\n        SystemColumn::ValidTo => SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::To },\n        SystemColumn::SystemFrom => SystemColumnClass::Temporal { axis: Period::System, bound: Bound::From },\n        SystemColumn::SystemTo => SystemColumnClass::Temporal { axis: Period::System, bound: Bound::To },\n        SystemColumn::WrittenBasis => SystemColumnClass::Protected(ProtectedKind::WrittenBasis),\n        SystemColumn::RangeEventPosition => SystemColumnClass::Event(EventKind::RangeEventPosition),\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/system_column_step.rs",
+          "function": "class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_system_column_addressability": {
+      "defect": "Exposes named columns in star expansion.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/system_column_step.rs",
+          "find": "    match class {\n        SystemColumnClass::Identity(IdentityKind::Id) => Addressability::Wildcard,\n        SystemColumnClass::Identity(IdentityKind::Iid)\n        | SystemColumnClass::Temporal { .. } => Addressability::Named,\n        SystemColumnClass::Protected(_) | SystemColumnClass::Event(_) => Addressability::Internal,\n    }\n}\n",
+          "replace": "    match class {\n        SystemColumnClass::Identity(IdentityKind::Id) => Addressability::Wildcard,\n        SystemColumnClass::Identity(IdentityKind::Iid)\n        | SystemColumnClass::Temporal { .. } => Addressability::Wildcard,\n        SystemColumnClass::Protected(_) | SystemColumnClass::Event(_) => Addressability::Internal,\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/system_column_step.rs",
+          "function": "addressability",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_system_column_requires_resolution": {
+      "defect": "Skips clipping the upper system bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/system_column_step.rs",
+          "find": "    matches!(column, SystemColumn::ValidFrom | SystemColumn::ValidTo | SystemColumn::SystemTo | SystemColumn::RangeEventPosition)\n}\n",
+          "replace": "    matches!(column, SystemColumn::ValidFrom | SystemColumn::ValidTo | SystemColumn::RangeEventPosition)\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/system_column_step.rs",
+          "function": "requires_resolution",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_system_column_period": {
+      "defect": "Drops the period of a temporal column.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/system_column_step.rs",
+          "find": "    match class {\n        SystemColumnClass::Temporal { axis, .. } => Some(axis),\n        SystemColumnClass::Identity(_)\n        | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Event(_) => None,\n    }\n}\n",
+          "replace": "    match class {\n        SystemColumnClass::Temporal { axis, .. } => None,\n        SystemColumnClass::Identity(_)\n        | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Event(_) => None,\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/system_column_step.rs",
+          "function": "period",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_system_column_dml_admissibility": {
+      "defect": "Forbids the document key.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/system_column_step.rs",
+          "find": "    match class {\n        SystemColumnClass::Identity(IdentityKind::Id) => DmlAdmissibility::KeyField,\n        SystemColumnClass::Temporal { axis: Period::Valid, .. } => DmlAdmissibility::ValidTimeBound,\n        SystemColumnClass::Identity(IdentityKind::Iid)\n        | SystemColumnClass::Temporal { axis: Period::System, .. }\n        | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Event(_) => DmlAdmissibility::Forbidden,\n    }\n}\n",
+          "replace": "    match class {\n        SystemColumnClass::Identity(IdentityKind::Id) => DmlAdmissibility::Forbidden,\n        SystemColumnClass::Temporal { axis: Period::Valid, .. } => DmlAdmissibility::ValidTimeBound,\n        SystemColumnClass::Identity(IdentityKind::Iid)\n        | SystemColumnClass::Temporal { axis: Period::System, .. }\n        | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Event(_) => DmlAdmissibility::Forbidden,\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/system_column_step.rs",
+          "function": "dml_admissibility",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_system_column_reserved": {
+      "defect": "Allows period names in documents.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/system_column_step.rs",
+          "find": "    column || period\n}\n",
+          "replace": "    column\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/system_column_step.rs",
+          "function": "reserved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_system_column_nullable": {
+      "defect": "Requires an upper bound on open periods.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/system_column_step.rs",
+          "find": "    match class {\n        SystemColumnClass::Temporal { bound: Bound::To, .. } | SystemColumnClass::Event(_) => true,\n        SystemColumnClass::Identity(_) | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Temporal { bound: Bound::From, .. } => false,\n    }\n}\n",
+          "replace": "    matches!(class, SystemColumnClass::Event(_))\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/system_column_step.rs",
+          "function": "nullable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_standardize_reverse_line": {
+      "defect": "Places the smaller endpoint first.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "find": "    match order { Some(d) => d < 0, None => false }\n}\n",
+          "replace": "    match order { Some(d) => d > 0, None => false }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "function": "reverse_line",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_standardize_reverse_ring": {
+      "defect": "Reverses rings of the correct orientation.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "find": "    ccw != (index == 0)\n}\n",
+          "replace": "    ccw == (index == 0)\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "function": "reverse_ring",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_standardize_orient": {
+      "defect": "Changes the interior of a geographic polygon.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "find": "    planar && positions != 0\n}\n",
+          "replace": "    positions != 0\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "function": "orient",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_standardize_log_input": {
+      "defect": "Passes zero to the logarithm.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "find": "    if slots == 0 { 1 } else { slots }\n}\n",
+          "replace": "    slots\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "function": "log_input",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_standardize_scan_factor": {
+      "defect": "Undercharges a comparison pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "find": "    log + 3\n}\n",
+          "replace": "    log + 2\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "function": "scan_factor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_standardize_combine": {
+      "defect": "Drops the extra charge on overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "find": "    if added > usize::MAX - base { usize::MAX } else { base + added }\n}\n",
+          "replace": "    if added > usize::MAX - base { base } else { base + added }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "function": "combine",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_standardize_retained_bytes": {
+      "defect": "Halves the retained charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "find": "    if count > usize::MAX / 8 { usize::MAX } else { count * 8 }\n}\n",
+          "replace": "    if count > usize::MAX / 8 { usize::MAX } else { count * 4 }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "function": "retained_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_standardize_position_bytes": {
+      "defect": "Halves the position charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "find": "    if count > usize::MAX / 32 { usize::MAX } else { count * 32 }\n}\n",
+          "replace": "    if count > usize::MAX / 32 { usize::MAX } else { count * 16 }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "function": "position_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_standardize_component_bytes": {
+      "defect": "Halves the component charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "find": "    if count > usize::MAX / 256 { usize::MAX } else { count * 256 }\n}\n",
+          "replace": "    if count > usize::MAX / 256 { usize::MAX } else { count * 128 }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/standardize_step.rs",
+          "function": "component_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_renewal_renewal_seconds": {
+      "defect": "Waits out the publication margin.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+          "find": "    5 * 60\n}\n",
+          "replace": "    10 * 60\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+          "function": "renewal_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_renewal_retry_seconds": {
+      "defect": "Delays a retry for an entire renewal period.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+          "find": "    30\n}\n",
+          "replace": "    300\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+          "function": "retry_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_renewal_publishable_seconds": {
+      "defect": "Consumes the final five minutes.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+          "find": "    10 * 60\n}\n",
+          "replace": "    15 * 60\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+          "function": "publishable_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_renewal_active": {
+      "defect": "Disables renewal during a build.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+          "find": "    match (writer, held) {\n        (Some(w), Some(h)) => Some((w, h)),\n        _ => None,\n    }\n}\n",
+          "replace": "    None\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+          "function": "active",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_renewal_in_time": {
+      "defect": "Rejects the last nanosecond of margin.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+          "find": "    remaining_nanos != 0\n}\n",
+          "replace": "    remaining_nanos > 1\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+          "function": "in_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_renewal_stops": {
+      "defect": "Retries after an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+          "find": "    overtaken || late\n}\n",
+          "replace": "    late\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+          "function": "stops",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_renewal_confirmable": {
+      "defect": "Confirms an unsuccessful renewal.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+          "find": "    if renewed { Some(end) } else { None }\n}\n",
+          "replace": "    Some(end)\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+          "function": "confirmable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_renewal_held_or": {
+      "defect": "Publishes under the original request after confirmation.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+          "find": "    match held {\n        Some(current) => current,\n        None => request,\n    }\n}\n",
+          "replace": "    request\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/renewal_step.rs",
+          "function": "held_or",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_tally_tallied": {
+      "defect": "Counts tables without grouped constraints.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "find": "    match constraints { Some(n) => n != 0, None => false }\n}\n",
+          "replace": "    match constraints { Some(_) => true, None => false }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "function": "tallied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_tally_remember": {
+      "defect": "Overwrites the first image.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "find": "    tallied && !saved\n}\n",
+          "replace": "    tallied\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "function": "remember",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_tally_own_prefix": {
+      "defect": "Treats prior versions as candidate writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "find": "    if prior <= versions { versions - prior } else { 0 }\n}\n",
+          "replace": "    versions\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "function": "own_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_tally_keep_version": {
+      "defect": "Drops rows with an unreadable basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "find": "    missing_basis || current\n}\n",
+          "replace": "    current\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "function": "keep_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_tally_moves_count": {
+      "defect": "Ignores negative moves.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "find": "    delta != 0\n}\n",
+          "replace": "    delta > 0\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "function": "moves_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_tally_count_declared": {
+      "defect": "Counts dropped tables.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "find": "    count != 0 && !dropped\n}\n",
+          "replace": "    count != 0\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "function": "count_declared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_tally_current_epoch": {
+      "defect": "Accepts a superseded epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "find": "    match current { Some(v) => v == epoch, None => false }\n}\n",
+          "replace": "    match current { Some(v) => v >= epoch, None => false }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "function": "current_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_tally_indexes_unchanged": {
+      "defect": "Treats a prior drop as continuous.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "find": "    ordered && ranked && !dropped\n}\n",
+          "replace": "    ordered && ranked\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "function": "indexes_unchanged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_tally_has_future": {
+      "defect": "Opens an empty valid-time interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "find": "    now < last\n}\n",
+          "replace": "    now <= last\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "function": "has_future",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_tally_earliest": {
+      "defect": "Omits an earlier rule time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "find": "    if held < valid { held } else { valid }\n}\n",
+          "replace": "    held\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "function": "earliest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

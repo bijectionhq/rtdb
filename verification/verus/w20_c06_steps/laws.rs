@@ -1,0 +1,95 @@
+//! Composition laws for the decisions used by the six production callers.
+
+use crate::submission_time_step::WriteStage;
+use vstd::prelude::*;
+
+verus! {
+
+/// A write that is dequeued again and decided again keeps the start of its service, and has the time of the last decision.
+proof fn service_starts_once<T>(offered: T, first: T, second: T, third: T, last: T)
+    ensures ({
+        let decided = submission_time_step::after_decision(
+            submission_time_step::after_dequeue(WriteStage::Queued(offered), first), second);
+        let again = submission_time_step::after_decision(submission_time_step::after_dequeue(decided, third), last);
+        &&& submission_time_step::service_start(again) == Some(first)
+        &&& submission_time_step::decision_time(again) == Some(last)
+        &&& submission_time_step::queue_entry(again) is None
+    }),
+{
+}
+
+/// A write in the queue has nothing to send, whatever is decided about it.
+proof fn a_queued_write_is_never_ready<T>(offered: T, now: T)
+    ensures submission_time_step::decision_time(submission_time_step::after_decision(WriteStage::Queued(offered), now)) is None,
+{
+}
+
+/// The deepest pipeline of a burst does not depend on the order of its sends.
+proof fn the_peak_ignores_the_order_of_sends(peak: usize, one: usize, other: usize)
+    ensures
+        submission_time_step::higher(submission_time_step::higher(peak, one), other)
+            == submission_time_step::higher(submission_time_step::higher(peak, other), one),
+{
+}
+
+/// An instant that is left to be checked has no range beside it.
+proof fn a_checked_instant_stands_alone<T>(instant: Option<T>, ranged: bool)
+    ensures
+        admission_step::instant_asks(instant, ranged) is Conflict <==> !admission_step::exclusive(instant is Some, ranged),
+        admission_step::instant_asks(instant, ranged) is Unset <==> instant is None,
+{
+}
+
+/// The later of two statements sets the clock, as if the former had not been there.
+proof fn the_last_statement_sets_the_clock<T>(held: T, one: Option<T>, other: T)
+    ensures admission_step::stated(Some(other), admission_step::stated(one, held)) == other,
+{
+}
+
+/// No field takes back what an earlier one was charged.
+proof fn a_charge_never_falls(held: usize, counts: bool, each: usize, span: usize)
+    ensures messages_step::with_field(held as int, counts, each as int, span as int) >= held,
+{
+}
+
+/// A string is charged for however short it is, and for all of its bytes unless the charge has reached its end.
+proof fn every_string_is_charged(string: usize, span: usize)
+    ensures
+        messages_step::string_bytes(messages_step::entry(string as int), span as int) >= 64,
+        messages_step::string_bytes(messages_step::entry(string as int), span as int) < usize::MAX
+            ==> messages_step::string_bytes(messages_step::entry(string as int), span as int) == 4 * string + 64 + 2 * span,
+{
+}
+
+/// The paths of a descriptor are not in the field that names an action.
+proof fn holders_use_different_fields()
+    ensures
+        messages_step::holds_strings_in(messages_step::StringHolder::Action)
+            != messages_step::holds_strings_in(messages_step::StringHolder::Descriptor),
+{
+}
+
+
+
+/// Stored declarations that each come after the one before stand in one order, and no two at one position.
+proof fn declarations_stand_in_one_order(one: u64, middle: u64, last: u64)
+    requires register_step::follows(one, middle), register_step::follows(middle, last),
+    ensures register_step::follows(one, last), !register_step::follows(last, one), one != last,
+{
+}
+
+/// The refusal of a stored group names a field that is absent.
+proof fn a_refused_group_lacks_what_is_named(live: Option<u64>, key: Option<u64>, value: Option<u64>, index: Option<u64>)
+    ensures
+        register_step::totals_stated(live, key, value, index) is NoLiveKeys ==> live is None,
+        register_step::totals_stated(live, key, value, index) is NoKeyBytes ==> key is None,
+        register_step::totals_stated(live, key, value, index) is NoValueBytes ==> value is None,
+        register_step::totals_stated(live, key, value, index) is NoIndexBytes ==> index is None,
+{
+}
+
+{
+}
+
+
+}

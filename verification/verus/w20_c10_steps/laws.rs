@@ -1,0 +1,70 @@
+//! Composition properties of the production decisions.
+
+use vstd::prelude::*;
+
+verus! {
+
+
+proof fn a_retry_after_the_initial_attempt_waits(ms: u64)
+    ensures
+        passthrough_step::needs_delay_rule(passthrough_step::next_ceiling_rule(ms)),
+        2 <= passthrough_step::next_ceiling_rule(ms) <= 64,
+{
+}
+
+proof fn annotated_coefficients_always_keep_their_width(p: u8, scale: i8, least: u8, digits: u8, width: i32)
+    ensures decimals_step::binary_width_rule(
+        decimals_step::precision_fits_rule(p, least, digits),
+        decimals_step::scale_fits_rule(p, scale), true, width,
+    ) == Some(width),
+{
+}
+
+proof fn sign_extension_does_not_change_the_value(last: Option<u8>)
+    ensures !decimals_step::discards_value_rule(
+        decimals_step::extension_rule(last), decimals_step::extension_rule(last),
+    ),
+{
+}
+
+proof fn zero_weight_cannot_enable_a_window(ranked: bool)
+    ensures
+        !fuse_step::contributes_rule(true, ranked),
+        fuse_step::weight_state_rule(false, true, false, false) == Some(false),
+{
+}
+
+proof fn adding_terms_preserves_a_score(terms: usize, more: usize)
+    requires fuse_step::has_score_rule(terms), more >= terms,
+    ensures fuse_step::has_score_rule(more),
+{
+}
+
+proof fn a_ring_step_can_be_reversed(i: usize, count: usize)
+    requires i < count,
+    ensures
+        measure_step::previous_rule(measure_step::following_rule(i, count), count) == i,
+        measure_step::following_rule(measure_step::previous_rule(i, count), count) == i,
+{
+}
+
+proof fn a_seen_seam_still_requires_boundary_reduction(west: bool, east: bool)
+    ensures measure_step::use_boundary_rule(false, false,
+        measure_step::seam_state_rule(true, true, west, east).0,
+        measure_step::seam_state_rule(true, true, west, east).1),
+{
+}
+
+proof fn a_transaction_setting_needs_a_read(snapshot: bool, clock: bool, timezone: bool)
+    requires snapshot || clock || timezone,
+    ensures control_step::needs_read_rule(false, control_step::transaction_setting_rule(snapshot, clock, timezone)),
+{
+}
+
+proof fn parameter_order_does_not_affect_the_bound(bound: usize, a: usize, b: usize)
+    ensures control_step::parameter_bound_rule(control_step::parameter_bound_rule(bound, a), b)
+        == control_step::parameter_bound_rule(control_step::parameter_bound_rule(bound, b), a),
+{
+}
+
+}

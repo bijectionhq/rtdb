@@ -18,6 +18,10 @@ mod path;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tiles;
 
+#[path = "ggm_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ggm_step;
+
 use std::{collections::BTreeSet, sync::{Arc, OnceLock}};
 
 use keyhome::{Error, Key32, Result};
@@ -68,16 +72,13 @@ impl Subtree {
     /// key of a named object.
     pub(crate) fn without(named: &[u32]) -> Result<Vec<Self>> {
         fn split(at: Subtree, named: &[u32], free: &mut Vec<Subtree>) {
-            if named.is_empty() {
-                free.push(at);
-                return;
+            match ggm_step::partition(named.len(), at.depth, OBJECT_BITS) {
+                ggm_step::Partition::Free => return free.push(at),
+                ggm_step::Partition::Named => return,
+                ggm_step::Partition::Split => {}
             }
-            if at.depth == OBJECT_BITS {
-                return;
-            }
-            let depth = at.depth + 1;
-            let (low, high) = (at.prefix << 1, at.prefix << 1 | 1);
-            let below = named.partition_point(|object| (u64::from(*object) >> (OBJECT_BITS - depth)) < high);
+            let (depth, low, high) = ggm_step::children(at.depth, at.prefix);
+            let below = named.partition_point(|object| ggm_step::below(*object, OBJECT_BITS, depth, high));
             let (left, right) = named.split_at(below);
             split(Subtree { depth, prefix: low }, left, free);
             split(Subtree { depth, prefix: high }, right, free);
@@ -113,7 +114,15 @@ pub(crate) struct Node {
 }
 
 fn child(seed: &Key32, bit: u64) -> Key32 {
-    Key32::new(HmacSha256::new(seed.as_bytes()).sign(&[b'g', b'g', b'm', u8::from(bit == 1)]))
+    Key32::new(HmacSha256::new(seed.as_bytes()).sign(&[b'g', b'g', b'm', ggm_step::direction(bit)]))
+}
+
+fn descend(from: &Key32, start: u8, prefix: u64) -> Key32 {
+    let mut seed = from.clone();
+    for depth in start..DEPTH {
+        seed = child(&seed, turn(prefix, DEPTH, depth).bit);
+    }
+    seed
 }
 
 /// Lock-free prefix cache for unpunctured root covers: caches depth-12 seeds for object ordinals `0..4096`
@@ -191,26 +200,19 @@ impl Cover {
     /// The seed of `leaf`, or [`Error::Punctured`] where no node covers it.
     pub(crate) fn leaf(&self, leaf: Leaf) -> Result<Key32> {
         let target = Subtree::page(leaf)?;
-        if let [root] = self.nodes.as_slice()
-            && root.at.depth == 0
-            && let Some(cached) = self.cache.seed_at_depth12(&root.seed, (leaf.object >> 4) as usize)
-        {
-            let mut seed = cached.clone();
-            for depth in 12..DEPTH {
-                seed = child(&seed, turn(target.prefix, DEPTH, depth).bit);
-            }
-            return Ok(seed);
+        if let Some(cached) = self.cached_prefix(leaf.object) {
+            return Ok(descend(cached, 12, target.prefix));
         }
-        let node = self
-            .nodes
-            .iter()
-            .find(|node| node.at.contains(target))
-            .ok_or(Error::Punctured)?;
-        let mut seed = node.seed.clone();
-        for depth in node.at.depth..DEPTH {
-            seed = child(&seed, turn(target.prefix, DEPTH, depth).bit);
+        let node = self.nodes.iter().find(|node| node.at.contains(target)).ok_or(Error::Punctured)?;
+        Ok(descend(&node.seed, node.at.depth, target.prefix))
+    }
+
+    fn cached_prefix(&self, object: u32) -> Option<&Key32> {
+        let root = self.nodes.first()?;
+        if !ggm_step::cache_root(self.nodes.len(), root.at.depth) {
+            return None;
         }
-        Ok(seed)
+        self.cache.seed_at_depth12(&root.seed, ggm_step::cache_bucket(object))
     }
 
     /// Whether the nodes are disjoint and derive no leaf of `punctures`.
@@ -227,7 +229,7 @@ impl Cover {
     pub(crate) fn puncture(&mut self, gone: Subtree) {
         self.cache = Arc::new(PrefixCache::new());
         let places: Vec<Subtree> = self.nodes.iter().map(|node| node.at).collect();
-        let mut nodes = Vec::with_capacity(places.len() + usize::from(gone.depth));
+        let mut nodes = Vec::with_capacity(ggm_step::cover_capacity(places.len(), gone.depth));
         for part in cut(&places, gone) {
             match part {
                 Part::Whole(node) => nodes.extend(self.nodes.get(node).cloned()),
@@ -235,7 +237,7 @@ impl Cover {
                     let Some(node) = self.nodes.get(node) else { continue };
                     let mut seed = node.seed.clone();
                     for Step { left, bit } in steps {
-                        nodes.push(Node { at: left, seed: child(&seed, bit ^ 1) });
+                        nodes.push(Node { at: left, seed: child(&seed, ggm_step::sibling_bit(bit)) });
                         seed = child(&seed, bit);
                     }
                 }

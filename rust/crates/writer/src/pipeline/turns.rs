@@ -9,6 +9,9 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lapses;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod turns_step;
+use turns_step::{ConflictOrigin, TicketCheck, asks_keepers, below_floor, conflict_origin, disables_turns, ended_by_restore, stores_turn, submitted_turn, ticket_check};
 
 /// The deployment's live reservation policy for one database (SHARD-v2 R40): the holder and tier stocks and the attempt lease,
 /// fixed by the opener or read from the cell's Control record before each fresh grant. An already issued grant keeps its
@@ -47,6 +50,13 @@ impl super::WriterCore {
         Err(rtdb_tx::transact::reservation_refused(Refusal::Disabled))
     }
 
+    fn turns_disabled(&self) -> bool {
+        match &self.options.reservation_policy {
+            crate::ReservationPolicy::Fixed(limits) => disables_turns(true, limits.is_some()),
+            crate::ReservationPolicy::Controlled(_) => disables_turns(false, false),
+        }
+    }
+
     /// Judges one hosted conflict at the current, durable single-log authority.
     pub(super) async fn redeem_local_conflict(
         &mut self, epoch: u64, conflict: AfterConflict, deadline: Timestamp,
@@ -64,24 +74,23 @@ impl super::WriterCore {
         let head = self.applied_head()?;
         let basis = head.cut().basis;
         let incarnation = head.incarnation();
-        if conflict.database() != basis.database_id()
-            && let Some(succession) = succession(&head.meta, conflict.database())
-        {
-            return Err(rtdb_tx::transact::reservation_succeeded(succession));
-        }
-        if conflict.database() != basis.database_id() || deciding.predecessor > head.ordering_position() {
-            return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket));
+        let same_database = conflict.database() == basis.database_id();
+        let succeeded = if same_database { None } else { succession(&head.meta, conflict.database()) };
+        match conflict_origin(same_database, succeeded, deciding.predecessor, head.ordering_position()) {
+            ConflictOrigin::Succeeded(succession) => return Err(rtdb_tx::transact::reservation_succeeded(succession)),
+            ConflictOrigin::Unknown => return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket)),
+            ConflictOrigin::Here => {}
         }
         // SHARD-v2 R60 §3: a conflict of an incarnation a restore ended is refused naming the restore's marker, before any
         // receipt is replayed; one of no incarnation this head knows is refused as before.
         if conflict.incarnation() != incarnation || head.meta.incarnation_at(deciding.predecessor) != incarnation {
             return Err(match head.meta.restore_coverage(head.ordering_position()) {
-                RestoreCoverage::Last(mark) if conflict.incarnation() < incarnation || head.meta.incarnation_at(deciding.predecessor) < incarnation =>
+                RestoreCoverage::Last(mark) if ended_by_restore(conflict.incarnation(), head.meta.incarnation_at(deciding.predecessor), incarnation) =>
                     rtdb_tx::transact::reservation_restored(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)),
                 _ => rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket),
             });
         }
-        if deciding.predecessor < head.meta.floor_version().0 {
+        if below_floor(deciding.predecessor, head.meta.floor_version().0) {
             return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket));
         }
         let reservations = head.meta.reservation_register();
@@ -147,7 +156,7 @@ impl super::WriterCore {
     /// Whether the applied head still stores a turn that ended.
     pub(super) fn holds_lapsed_turn(&self) -> Result<bool> {
         let head = self.applied_head()?;
-        Ok(head.meta.reservation_register().lapsed_turns(self.reservation_now(), head.incarnation()).next().is_some())
+        Ok(stores_turn(head.meta.reservation_register().lapsed_turns(self.reservation_now(), head.incarnation()).next()))
     }
 
     /// Whether the newest root still stores a turn that ended, also where its lapse was recorded and no root followed.
@@ -156,7 +165,7 @@ impl super::WriterCore {
         let Some(root) = self.require_prefix()?.delta_base() else { return Ok(false) };
         let Some(image) = root.head_image_with(codec, &codec.inventory()?)? else { return Ok(false) };
         let incarnation = self.applied_head()?.incarnation();
-        Ok(image.reservation_register().lapsed_turns(self.reservation_now(), incarnation).next().is_some())
+        Ok(stores_turn(image.reservation_register().lapsed_turns(self.reservation_now(), incarnation).next()))
     }
 
     /// Records the end of every stored turn that lapsed, so that the root cut next holds no footprint of one. A footprint names
@@ -191,8 +200,8 @@ impl super::WriterCore {
     }
 
     pub(super) fn check_local_turn(&self, request: &rtdb_tx::transact::GuardedWrite, now: Timestamp) -> Result<Option<Check>> {
-        let (Some(turn), Some((principal, _))) = (request.turn(), request.adapter_submit()) else { return Ok(None); };
-        if matches!(self.options.reservation_policy, crate::ReservationPolicy::Fixed(None)) {
+        let Some((turn, (principal, _))) = submitted_turn(request.turn(), request.adapter_submit()) else { return Ok(None); };
+        if self.turns_disabled() {
             self.require_current_turn(turn)?;
             return Ok(None);
         }
@@ -222,10 +231,11 @@ impl super::WriterCore {
     /// Each is refused [`rtdb_tx::errors::RESERVATION_RESTORED`] naming the restore's marker, or
     /// [`rtdb_tx::errors::RESERVATION_SUCCEEDED`] naming this database and the cut.
     pub(crate) fn require_current_turn(&self, turn: &Turn) -> Result<()> {
-        let Some(ticket) = turn.attempt.as_ref() else { return Ok(()); };
-        if matches!(self.options.reservation_policy, crate::ReservationPolicy::Fixed(None)) {
-            return Err(rtdb_tx::transact::reservation_refused(Refusal::Disabled));
-        }
+        let ticket = match ticket_check(turn.attempt.as_ref(), self.turns_disabled()) {
+            TicketCheck::Absent => return Ok(()),
+            TicketCheck::Disabled => return Err(rtdb_tx::transact::reservation_refused(Refusal::Disabled)),
+            TicketCheck::Judge(ticket) => ticket,
+        };
         let head = self.applied_head()?;
         let basis = head.cut().basis;
         if ticket.database() != basis.database_id() {
@@ -250,8 +260,8 @@ impl super::WriterCore {
     /// The same for a writer that looks for turns that ended, if it stores any. Without an answer no turn ends that the last
     /// known time leaves live, and a later look finds it.
     pub(super) async fn ask_for_turn_time(&self) {
-        let stored = self.applied_head().is_ok_and(|head| head.meta.reservation_register().reservations().next().is_some());
-        if stored && let Err(error) = self.vouch_for_wall().await {
+        let stored = self.applied_head().is_ok_and(|head| stores_turn(head.meta.reservation_register().reservations().next()));
+        if asks_keepers(stored, self.db_log.seat().is_some()) && let Err(error) = self.vouch_for_wall().await {
             tracing::debug!(database = %self.options.database, code = %error.code.name, "No keeper time to end turns by");
         }
     }

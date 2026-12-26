@@ -4,6 +4,10 @@ use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Handle, Iid, Keyword}
 
 use crate::{from_field, raw_cell::{self, Raw}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod id_step;
+use id_step::{CellForm, CellTurn, IdType, Leg};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EntityIdRef<'a> {
     String(&'a str),
@@ -89,28 +93,63 @@ fn read_id<'a>(field: &Field, array: &'a dyn Array, row: usize, owned: bool) -> 
 }
 
 fn id_cell<'f, 'a>(field: &'f Field, array: &'a dyn Array, row: usize) -> Result<(&'f Field, &'a dyn Array, usize)> {
-    if row >= array.len() || field.data_type() != array.data_type() { return Err(invalid()); }
-    if let Some(held) = crate::parts::held(field, array, row).map_err(|_| invalid())? { return id_cell(held.field, held.array, held.row); }
-    if array.is_null(row) { return Err(invalid()); }
-    Ok((field, array, row))
+    if !id_step::cell_stands(row, array.len(), field.data_type() == array.data_type()) { return Err(invalid()); }
+    let held = crate::parts::held(field, array, row).map_err(|_| invalid())?;
+    match (id_step::cell_turn(held.is_some(), array.is_null(row)), held) {
+        (CellTurn::Descend, Some(held)) => id_cell(held.field, held.array, held.row),
+        (CellTurn::Take, None) => Ok((field, array, row)),
+        _ => Err(invalid()),
+    }
+}
+
+fn id_type(scalar: &ScalarType) -> IdType {
+    use ScalarType::*;
+    match scalar {
+        Utf8 => IdType::Utf8,
+        Keyword => IdType::Keyword,
+        I8 | I16 | I32 | I64 => IdType::Signed,
+        U8 | U16 | U32 | U64 => IdType::Unsigned,
+        Binary => IdType::Binary,
+        Uuid => IdType::Uuid,
+        _ => IdType::Other,
+    }
+}
+
+fn cell_form(raw: Raw<'_>) -> CellForm {
+    match raw {
+        Raw::Text(_) => CellForm::Text,
+        Raw::I8(_) | Raw::I16(_) | Raw::I32(_) | Raw::I64(_) | Raw::U8(_) | Raw::U16(_) | Raw::U32(_) | Raw::U64(_) => CellForm::Integer,
+        Raw::Bytes(_) => CellForm::Bytes,
+        Raw::Fixed(bytes) => CellForm::Fixed(bytes.len()),
+        _ => CellForm::Other,
+    }
+}
+
+/// Whether the integer in a cell has the width and the sign of its type.
+fn is_same_integer(scalar: &ScalarType, raw: Raw<'_>) -> bool {
+    use ScalarType::*;
+    matches!((scalar, raw), (I8, Raw::I8(_)) | (I16, Raw::I16(_)) | (I32, Raw::I32(_)) | (I64, Raw::I64(_))
+        | (U8, Raw::U8(_)) | (U16, Raw::U16(_)) | (U32, Raw::U32(_)) | (U64, Raw::U64(_)))
+}
+
+fn borrow_leg(leg: Leg, raw: Raw<'_>) -> Option<EntityIdRef<'_>> {
+    match (leg, raw) {
+        (Leg::String, Raw::Text(text)) => Some(EntityIdRef::String(text)),
+        (Leg::Keyword, Raw::Text(text)) => Some(EntityIdRef::Keyword(text)),
+        (Leg::Integer, raw) => raw.signed().map(EntityIdRef::Integer),
+        (Leg::Binary, Raw::Bytes(bytes)) => Some(EntityIdRef::Binary(bytes)),
+        (Leg::Uuid, Raw::Fixed(bytes)) => Some(EntityIdRef::Uuid(bytes.try_into().ok()?)),
+        _ => None,
+    }
 }
 
 pub(crate) fn borrow_id_scalar<'a>(
     logical: &LogicalType, array: &'a dyn Array, row: usize, execution: bool, owned: bool,
 ) -> Option<EntityIdRef<'a>> {
-    use ScalarType::*;
     let logical = match logical { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
     let LogicalType::Scalar(scalar) = logical else { return None; };
     let (_, raw) = raw_cell::read(array, row).ok()??;
-    Some(match (scalar, raw) {
-        (Utf8, Raw::Text(text)) => EntityIdRef::String(text),
-        (Keyword, Raw::Text(text)) => EntityIdRef::Keyword(text),
-        (I8, Raw::I8(_)) | (I16, Raw::I16(_)) | (I32, Raw::I32(_)) | (I64, Raw::I64(_)) => EntityIdRef::Integer(raw.signed()?),
-        (U8, Raw::U8(_)) | (U16, Raw::U16(_)) | (U32, Raw::U32(_)) | (U64, Raw::U64(_)) if execution => EntityIdRef::Integer(raw.signed()?),
-        (Binary, Raw::Bytes(bytes)) if owned => EntityIdRef::Binary(bytes),
-        (Uuid, Raw::Fixed(bytes)) => EntityIdRef::Uuid(bytes.try_into().ok()?),
-        _ => return None,
-    })
+    borrow_leg(id_step::leg(id_type(scalar), cell_form(raw), is_same_integer(scalar, raw), execution, owned)?, raw)
 }
 
 pub(crate) fn invalid() -> Anomaly {

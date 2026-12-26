@@ -35,6 +35,9 @@ mod ratio;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod state;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sum_step;
 mod wide;
 
 pub use coefficients::CoefficientSum;
@@ -44,6 +47,7 @@ pub use state::{Tally, a_state_counts_its_rows};
 use answer::Chosen;
 use magnitude::negated;
 use state::{LIMBS, UNIT};
+use sum_step::SpecialText;
 
 use std::borrow::Cow;
 
@@ -81,7 +85,7 @@ impl ExactSum {
     pub fn text(&self) -> String {
         if let Some(bits) = self.special() {
             let special = f64::from_bits(bits);
-            return if special.is_nan() { "nan" } else if special > 0.0 { "inf" } else { "-inf" }.to_owned();
+            return special_name(special).to_owned();
         }
         let (negative, size) = magnitude::magnitude(self.limbs);
         let Some((digits, low)) = digits::odd_part(&size) else { return "0@0".to_owned(); };
@@ -90,8 +94,16 @@ impl ExactSum {
             text.push_str(&format!("{first:x}"));
             for digit in rest { text.push_str(&format!("{digit:016x}")); }
         }
-        text.push_str(&format!("@{}", i64::from(low) - i64::from(UNIT)));
+        text.push_str(&format!("@{}", sum_step::exponent_of(low, UNIT)));
         text
+    }
+}
+
+fn special_name(special: f64) -> &'static str {
+    match sum_step::special_text(special.is_nan(), special > 0.0) {
+        SpecialText::Nan => "nan",
+        SpecialText::Infinite => "inf",
+        SpecialText::NegativeInfinite => "-inf",
     }
 }
 
@@ -162,8 +174,7 @@ impl CoefficientSum {
     pub fn integer(&self) -> Option<i128> {
         let [low, high, third, fourth] = self.narrowed()?;
         let value = (u128::from(high) << 64 | u128::from(low)) as i128;
-        let sign = (value >> 127) as u64;
-        (third == sign && fourth == sign).then_some(value)
+        sum_step::fits_low_half(high, third, fourth).then_some(value)
     }
 }
 
@@ -184,9 +195,9 @@ impl DecimalSum {
     /// Add one 38-digit decimal (`scale <= 38`).
     pub fn add_decimal(&mut self, unscaled: i128, scale: u8) {
         debug_assert!(scale <= DEC_SCALE);
-        self.contributors = self.contributors.saturating_add(1);
+        self.contributors = sum_step::contributors_of(self.contributors, 1);
         if unscaled == 0 { return; }
-        let factor = 10_u128.pow(u32::from(DEC_SCALE - scale));
+        let factor = 10_u128.pow(sum_step::scale_gap(scale));
         let prod = product::product(unscaled.unsigned_abs(), factor);
         let mut addend = [prod[0], prod[1], prod[2], prod[3], 0, 0];
         if unscaled < 0 {
@@ -197,7 +208,7 @@ impl DecimalSum {
 
     /// Merge another decimal sum.
     pub fn merge(&mut self, other: &Self) {
-        self.contributors = self.contributors.saturating_add(other.contributors);
+        self.contributors = sum_step::contributors_of(self.contributors, other.contributors);
         state::add_limbs(&mut self.limbs, &other.limbs);
     }
 
@@ -209,17 +220,13 @@ impl DecimalSum {
     /// `"d:-0.005"`), `None` when empty. Unbounded by 38 digits so panes compose
     /// before narrowing; at most 120 bytes (`<= EXACT_TEXT_BYTES`).
     pub fn exact_text(&self) -> Option<String> {
-        if self.contributors == 0 { return None; }
-        let negative = self.limbs[DEC_LIMBS - 1] >> 63 == 1;
-        let magnitude = if negative { negated(self.limbs) } else { self.limbs };
-        if magnitude.iter().all(|&limb| limb == 0) {
-            return Some("d:0".to_owned());
-        }
-        let digits = ratio::of_limbs(&magnitude).to_str_radix(10);
+        if self.is_empty() { return None; }
+        let Some((negative, size)) = signed_size(self.limbs) else { return Some("d:0".to_owned()); };
+        let digits = ratio::of_limbs(&size).to_str_radix(10);
         let scale = usize::from(DEC_SCALE);
-        let (whole, frac) = match digits.len().checked_sub(scale).and_then(|split| digits.split_at_checked(split)) {
-            Some((whole, frac)) if !whole.is_empty() => (whole, Cow::Borrowed(frac)),
-            _ => ("0", Cow::Owned(format!("{digits:0>scale$}"))),
+        let (whole, frac) = match sum_step::whole_digits(digits.len(), scale).and_then(|split| digits.split_at_checked(split)) {
+            Some((whole, frac)) => (whole, Cow::Borrowed(frac)),
+            None => ("0", Cow::Owned(format!("{digits:0>scale$}"))),
         };
         let frac = frac.trim_end_matches('0');
         let sign = if negative { "-" } else { "" };
@@ -234,24 +241,21 @@ impl DecimalSum {
     /// with trailing fractional zeros removed. Returns `None` when empty or
     /// outside 38 digits.
     pub fn to_decimal_128(&self) -> Option<(i128, u8)> {
-        if self.contributors == 0 { return None; }
-        let negative = self.limbs[DEC_LIMBS - 1] >> 63 == 1;
-        let magnitude = if negative { negated(self.limbs) } else { self.limbs };
-        if magnitude.iter().all(|&limb| limb == 0) {
-            return Some((0, 0));
-        }
-        let mut digits = ratio::of_limbs(&magnitude).to_str_radix(10);
+        if self.is_empty() { return None; }
+        let Some((negative, size)) = signed_size(self.limbs) else { return Some((0, 0)); };
+        let digits = ratio::of_limbs(&size).to_str_radix(10);
         let trailing = digits.len() - digits.trim_end_matches('0').len();
-        let removable = trailing.min(usize::from(DEC_SCALE));
-        digits.truncate(digits.len() - removable);
-        if digits.len() > usize::from(DEC_SCALE) {
-            return None;
-        }
-        let abs = digits.parse::<u128>().ok()?;
-        let coeff = i128::try_from(abs).ok()?;
-        let signed = if negative { -coeff } else { coeff };
-        Some((signed, DEC_SCALE - removable as u8))
+        let (kept, scale) = sum_step::narrowed_digits(digits.len(), trailing)?;
+        let size = digits.get(..kept)?.parse::<u128>().ok()?;
+        Some((sum_step::signed_number(negative, size)?, scale))
     }
+}
+
+/// Whether a total of two's complement is below zero, and its size. None where it is zero.
+fn signed_size(limbs: [u64; DEC_LIMBS]) -> Option<(bool, [u64; DEC_LIMBS])> {
+    let negative = sum_step::is_negative(limbs[DEC_LIMBS - 1]);
+    let size = if negative { negated(limbs) } else { limbs };
+    (!sum_step::is_zero(&size)).then_some((negative, size))
 }
 
 /// The mean of `count` decimals whose exact sum is the two's-complement integer `sum` in units of `10^-scale`,
@@ -259,13 +263,9 @@ impl DecimalSum {
 pub fn decimal_mean(sum: [u64; DEC_LIMBS], scale: u8, count: u64) -> Option<f64> {
     debug_assert!(scale <= DEC_SCALE);
     if count == 0 { return None; }
-    let negative = sum[DEC_LIMBS - 1] >> 63 == 1;
-    let magnitude = if negative { negated(sum) } else { sum };
-    if magnitude.iter().all(|&limb| limb == 0) {
-        return Some(0.0);
-    }
+    let Some((negative, size)) = signed_size(sum) else { return Some(0.0); };
     let denominator = BigUint::from(count) * BigUint::from(10_u128.pow(u32::from(scale)));
-    let near = ratio::rounded_ratio(&ratio::of_limbs(&magnitude), &denominator, UNIT);
+    let near = ratio::rounded_ratio(&ratio::of_limbs(&size), &denominator, UNIT);
     Some(f64::from_bits(answer::with_sign(negative, near)))
 }
 

@@ -11,16 +11,20 @@ use zeroize::Zeroizing;
 
 use rtdb_value::{codec::{image, read_image}, error::{Anomaly, IncorrectKind, Kind, Result}};
 
+#[path = "read_token_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_token_step;
+
 mod stored;
 
-const LOCATOR_BYTES: usize = 16 + 8 + 32;
+const LOCATOR_BYTES: usize = read_token_step::locator_width(16, 32);
 #[cfg(any(test, feature = "token-sealing"))]
 const _: () = assert!(LOCATOR_BYTES == crate::token_place::PLACE_BYTES);
 /// Fixed derived-mode `Record` overhead: 5-byte magic + format + mode + 16-byte SIV tag.
-const RECORD_DERIVED_OVERHEAD: usize = 23;
+const RECORD_DERIVED_OVERHEAD: usize = read_token_step::record_overhead(5, 16);
 #[cfg(any(test, feature = "token-sealing"))]
 const _: () = assert!(RECORD_DERIVED_OVERHEAD == Record::sealed_size(false, 0).unwrap());
-const TOKEN_OVERHEAD: usize = LOCATOR_BYTES + RECORD_DERIVED_OVERHEAD;
+const TOKEN_OVERHEAD: usize = read_token_step::token_overhead(LOCATOR_BYTES, RECORD_DERIVED_OVERHEAD);
 
 #[cfg(any(test, feature = "token-sealing"))]
 struct ReadTokenKey;
@@ -37,7 +41,7 @@ pub trait TokenPayload {
     const PURPOSE: &'static str;
     const MAX_BYTES: usize;
     /// The largest token including its wire envelope.
-    const MAX_SEALED_BYTES: usize = Self::MAX_BYTES + TOKEN_OVERHEAD;
+    const MAX_SEALED_BYTES: usize = read_token_step::sealed_limit(Self::MAX_BYTES, TOKEN_OVERHEAD);
 
     fn invalid() -> Anomaly;
 }
@@ -47,7 +51,7 @@ pub struct DerivedReadToken;
 
 impl TokenPayload for DerivedReadToken {
     const PURPOSE: &'static str = "rtdb.read/derived-witness/v1";
-    const MAX_BYTES: usize = 16 * 1024;
+    const MAX_BYTES: usize = read_token_step::witness_limit();
 
     fn invalid() -> Anomaly {
         let kind = Kind::Incorrect(IncorrectKind::InvalidReadWitness);
@@ -95,6 +99,9 @@ impl AnswerHandle {
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        if !read_token_step::handle_width(bytes.len(), Self::WIDTH) {
+            return Err(AnswerReadToken::invalid());
+        }
         let stored::Handle { position, digest } = read_image(bytes).map_err(|_| AnswerReadToken::invalid())?;
         Ok(Self { position, digest })
     }
@@ -105,7 +112,7 @@ pub struct SectionCursorToken;
 
 impl TokenPayload for SectionCursorToken {
     const PURPOSE: &'static str = "rtdb.read/section-cursor/v1";
-    const MAX_BYTES: usize = 32 * 1024 * 1024;
+    const MAX_BYTES: usize = read_token_step::cursor_limit();
 
     fn invalid() -> Anomaly {
         let kind = Kind::Incorrect(IncorrectKind::InvalidPredicate);
@@ -141,7 +148,7 @@ impl TokenSealer {
     }
 
     pub fn seal<P: TokenPayload>(&self, generation: u64, key: &[u8; 32], payload: &[u8]) -> Result<Sealed<P>> {
-        if payload.len() > P::MAX_BYTES {
+        if !read_token_step::payload_fits(payload.len(), P::MAX_BYTES) {
             return Err(P::invalid());
         }
         let binding = self.binding::<P>(generation);

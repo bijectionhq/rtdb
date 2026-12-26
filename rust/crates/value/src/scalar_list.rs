@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use arrow_array::{Array, ArrayRef, cast::AsArray, types::{Date32Type, Date64Type, DurationMicrosecondType, DurationMillisecondType, DurationNanosecondType, DurationSecondType, Time32MillisecondType, Time32SecondType, Time64MicrosecondType, Time64NanosecondType, TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType}};
+use arrow_array::{Array, ArrayRef, ArrowPrimitiveType, cast::AsArray, types::{Date32Type, Date64Type, DurationMicrosecondType, DurationMillisecondType, DurationNanosecondType, DurationSecondType, Time32MillisecondType, Time32SecondType, Time64MicrosecondType, Time64NanosecondType, TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType}};
 use arrow_schema::{DataType, Field, TimeUnit as Unit, UnionMode};
 
 use crate::{
@@ -14,6 +14,10 @@ use crate::{
     value::Value,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod scalar_list_step;
+use scalar_list_step::{JudgedRows, Leaf, Observed, day_number, judged_rows, judges_row, leaf_storage, lends_cell, observed, plain_mixture, row_end, takes_storage};
+
 #[derive(Clone, Debug)]
 pub struct ScalarList {
     field: Arc<Field>,
@@ -24,18 +28,17 @@ pub struct ScalarList {
 impl ScalarList {
     /// The list, or nothing where another storage has to hold it. A local time outside the calendar is refused.
     pub(crate) fn new(field: Arc<Field>, array: ArrayRef) -> Result<Option<Self>> {
-        if field.data_type() != array.data_type() {
-            return Ok(None);
-        }
         let scalar = Self::supported_type(&field);
-        if scalar.is_none() && !matches!(field.data_type(), DataType::Union(fields, UnionMode::Dense)
-            if !field.metadata().contains_key(EXTENSION_NAME_KEY)
-                && fields.iter().all(|(_, leg)| Self::leaf_type(leg).is_some()))
-        {
+        if !takes_storage(field.data_type() == array.data_type(), scalar.is_some(), Self::is_mixture(&field)) {
             return Ok(None);
         }
         judge_local_times(array.as_ref())?;
         Ok(Some(Self { field, array, scalar }))
+    }
+
+    fn is_mixture(field: &Field) -> bool {
+        let DataType::Union(fields, UnionMode::Dense) = field.data_type() else { return false };
+        plain_mixture(field.metadata().contains_key(EXTENSION_NAME_KEY), fields.iter().all(|(_, leg)| Self::leaf_type(leg).is_some()))
     }
 
     /// The type of a list that this storage holds. Numbers have a storage of their own, and the types without a reader here
@@ -57,12 +60,12 @@ impl ScalarList {
     }
 
     pub fn leaf_type(field: &Field) -> Option<LogicalType> {
-        if let Some(scalar) = Self::supported_type(field) {
-            return Some(LogicalType::Scalar(scalar));
+        let nested = matches!(field.data_type(), DataType::Union(..) | DataType::RunEndEncoded(..));
+        match leaf_storage(Self::supported_type(field), nested, numeric_list::numeric_input(field)) {
+            Leaf::Scalar(scalar) => Some(LogicalType::Scalar(scalar)),
+            Leaf::Number => Some(numeric_list::scalar_type(field)),
+            Leaf::Other => None,
         }
-        (!matches!(field.data_type(), DataType::Union(..) | DataType::RunEndEncoded(..))
-            && numeric_list::numeric_input(field))
-        .then(|| numeric_list::scalar_type(field))
     }
 
     pub(crate) fn admit_signed(&mut self) {
@@ -90,13 +93,12 @@ impl ScalarList {
                 Self::leaf_type(field).expect("validated mixed list leaf")
             });
         }
-        if self.array.is_empty() {
-            LogicalType::Nothing
-        } else if self.array.null_count() == self.array.len() {
-            LogicalType::Null
-        } else {
-            let ty = LogicalType::Scalar(self.scalar.clone().expect("plain scalar list"));
-            if self.array.null_count() == 0 { ty } else { ty.maybe() }
+        let scalar = || LogicalType::Scalar(self.scalar.clone().expect("plain scalar list"));
+        match observed(self.array.len(), self.array.null_count()) {
+            Observed::Empty => LogicalType::Nothing,
+            Observed::AllNull => LogicalType::Null,
+            Observed::SomeNull => scalar().maybe(),
+            Observed::NoNull => scalar(),
         }
     }
 
@@ -115,14 +117,14 @@ impl ScalarList {
 
     pub(crate) fn utf8(&self, index: usize) -> Option<&str> {
         let (field, array, row) = self.active_cell(index);
-        (field.data_type() == &DataType::Utf8 && !field.metadata().contains_key(EXTENSION_NAME_KEY)
-            && array.is_valid(row)).then(|| array.as_string::<i32>().value(row))
+        lends_cell(field.data_type() == &DataType::Utf8, field.metadata().contains_key(EXTENSION_NAME_KEY), array.is_valid(row))
+            .then(|| array.as_string::<i32>().value(row))
     }
 
     pub(crate) fn binary(&self, index: usize) -> Option<&[u8]> {
         let (field, array, row) = self.active_cell(index);
-        (field.data_type() == &DataType::Binary && !field.metadata().contains_key(EXTENSION_NAME_KEY)
-            && array.is_valid(row)).then(|| array.as_binary::<i32>().value(row))
+        lends_cell(field.data_type() == &DataType::Binary, field.metadata().contains_key(EXTENSION_NAME_KEY), array.is_valid(row))
+            .then(|| array.as_binary::<i32>().value(row))
     }
 
     #[allow(clippy::expect_used, clippy::unwrap_used, reason = "`new` took a leg that is no scalar as a numeric input, and the span holds one row.")]
@@ -134,76 +136,117 @@ impl ScalarList {
         if let Some(scalar) = Self::supported_type(field) {
             Self::scalar_value(&scalar, array, row)
         } else {
-            NumericSpan::new(field, array, row..row + 1).expect("validated mixed list leaf")
+            NumericSpan::new(field, array, row..row_end(row)).expect("validated mixed list leaf")
                 .get(0).unwrap().into_value()
         }
     }
 
-    #[allow(clippy::expect_used, clippy::unreachable, reason = "`supported_type` made the scalar type from the type of the array, and `new` judged its local times.")]
     fn scalar_value(scalar: &ScalarType, array: &dyn Array, index: usize) -> Value {
         if array.is_null(index) { return Value::Null; }
-        let temporal = || Self::temporal_raw(array, index).expect("validated temporal storage");
         match scalar {
             ScalarType::Bool => Value::Bool(array.as_boolean().value(index)),
             ScalarType::Utf8 => Value::Utf8(array.as_string::<i32>().value(index).to_owned()),
             ScalarType::Keyword => Value::Keyword(Keyword::from_name(array.as_string::<i32>().value(index))),
+            ScalarType::Oid => Value::Oid(array.as_primitive::<arrow_array::types::Int32Type>().value(index)),
+            ScalarType::RegProc => Value::RegProc(array.as_primitive::<arrow_array::types::Int32Type>().value(index)),
+            _ => Self::bytes_value(scalar, array, index),
+        }
+    }
+
+    #[allow(clippy::expect_used, reason = "`supported_type` made the scalar type from the type of the array.")]
+    fn bytes_value(scalar: &ScalarType, array: &dyn Array, index: usize) -> Value {
+        match scalar {
             ScalarType::Binary => Value::Binary(array.as_binary::<i32>().value(index).to_vec()),
             ScalarType::FixedSizeBinary(_) => Value::FixedSizeBinary(array.as_fixed_size_binary().value(index).to_vec()),
             ScalarType::Uuid => Value::Uuid(array.as_fixed_size_binary().value(index).try_into().expect("uuid width")),
-            ScalarType::Oid => Value::Oid(array.as_primitive::<arrow_array::types::Int32Type>().value(index)),
-            ScalarType::RegProc => Value::RegProc(array.as_primitive::<arrow_array::types::Int32Type>().value(index)),
-            ScalarType::DateDay => Value::DateDay(temporal() as i32),
-            ScalarType::DateMilli => Value::DateMilli(temporal()),
-            ScalarType::Time { unit, bit_width } => Value::Time { value: temporal(), unit: *unit, bit_width: *bit_width },
+            _ => Self::temporal_value(scalar, array, index),
+        }
+    }
+
+    #[allow(clippy::expect_used, clippy::unreachable, reason = "`supported_type` made the scalar type from the type of the array, and `new` judged its local times.")]
+    fn temporal_value(scalar: &ScalarType, array: &dyn Array, index: usize) -> Value {
+        let ticks = Self::temporal_raw(array, index).expect("validated temporal storage");
+        match scalar {
+            ScalarType::DateDay => Value::DateDay(day_number(ticks).expect("a date of 32 bits")),
+            ScalarType::DateMilli => Value::DateMilli(ticks),
+            ScalarType::Time { unit, bit_width } => Value::Time { value: ticks, unit: *unit, bit_width: *bit_width },
             ScalarType::Timestamp { unit, timezone } => {
-                Value::timestamp(temporal(), *unit, timezone.clone()).expect("judged local time")
+                Value::timestamp(ticks, *unit, timezone.clone()).expect("judged local time")
             }
-            ScalarType::Duration(unit) => Value::Duration { value: temporal(), unit: *unit },
+            ScalarType::Duration(unit) => Value::Duration { value: ticks, unit: *unit },
             _ => unreachable!("validated scalar storage"),
         }
     }
+
     pub fn temporal_raw(array: &dyn Array, index: usize) -> Option<i64> {
-        macro_rules! raw {
-            ($ty:ty) => {
-                i64::from(array.as_primitive::<$ty>().value(index))
-            };
+        match array.data_type() {
+            DataType::Timestamp(unit, _) => Some(timestamp_ticks(array, index, unit)),
+            DataType::Duration(unit) => Some(duration_ticks(array, index, unit)),
+            _ => clock_ticks(array, index),
         }
-        Some(match array.data_type() {
-            DataType::Date32 => raw!(Date32Type),
-            DataType::Date64 => raw!(Date64Type),
-            DataType::Time32(Unit::Second) => raw!(Time32SecondType),
-            DataType::Time32(Unit::Millisecond) => raw!(Time32MillisecondType),
-            DataType::Time64(Unit::Microsecond) => raw!(Time64MicrosecondType),
-            DataType::Time64(Unit::Nanosecond) => raw!(Time64NanosecondType),
-            DataType::Timestamp(Unit::Second, _) => raw!(TimestampSecondType),
-            DataType::Timestamp(Unit::Millisecond, _) => raw!(TimestampMillisecondType),
-            DataType::Timestamp(Unit::Microsecond, _) => raw!(TimestampMicrosecondType),
-            DataType::Timestamp(Unit::Nanosecond, _) => raw!(TimestampNanosecondType),
-            DataType::Duration(Unit::Second) => raw!(DurationSecondType),
-            DataType::Duration(Unit::Millisecond) => raw!(DurationMillisecondType),
-            DataType::Duration(Unit::Microsecond) => raw!(DurationMicrosecondType),
-            DataType::Duration(Unit::Nanosecond) => raw!(DurationNanosecondType),
-            _ => return None,
-        })
+    }
+}
+
+fn ticks<T: ArrowPrimitiveType>(array: &dyn Array, index: usize) -> i64
+where
+    i64: From<T::Native>,
+{
+    i64::from(array.as_primitive::<T>().value(index))
+}
+
+fn timestamp_ticks(array: &dyn Array, index: usize, unit: &Unit) -> i64 {
+    match unit {
+        Unit::Second => ticks::<TimestampSecondType>(array, index),
+        Unit::Millisecond => ticks::<TimestampMillisecondType>(array, index),
+        Unit::Microsecond => ticks::<TimestampMicrosecondType>(array, index),
+        Unit::Nanosecond => ticks::<TimestampNanosecondType>(array, index),
+    }
+}
+
+fn duration_ticks(array: &dyn Array, index: usize, unit: &Unit) -> i64 {
+    match unit {
+        Unit::Second => ticks::<DurationSecondType>(array, index),
+        Unit::Millisecond => ticks::<DurationMillisecondType>(array, index),
+        Unit::Microsecond => ticks::<DurationMicrosecondType>(array, index),
+        Unit::Nanosecond => ticks::<DurationNanosecondType>(array, index),
+    }
+}
+
+/// The ticks of a date or of a time of day.
+fn clock_ticks(array: &dyn Array, index: usize) -> Option<i64> {
+    match array.data_type() {
+        DataType::Date32 => Some(ticks::<Date32Type>(array, index)),
+        DataType::Date64 => Some(ticks::<Date64Type>(array, index)),
+        DataType::Time32(Unit::Second) => Some(ticks::<Time32SecondType>(array, index)),
+        DataType::Time32(Unit::Millisecond) => Some(ticks::<Time32MillisecondType>(array, index)),
+        DataType::Time64(Unit::Microsecond) => Some(ticks::<Time64MicrosecondType>(array, index)),
+        DataType::Time64(Unit::Nanosecond) => Some(ticks::<Time64NanosecondType>(array, index)),
+        _ => None,
     }
 }
 
 /// Refuses a local time outside the calendar in an array of a list. Only a count of seconds can leave the calendar.
 fn judge_local_times(array: &dyn Array) -> Result<()> {
-    let judge = |array: &dyn Array, index: usize| match array.data_type() {
-        DataType::Timestamp(Unit::Second, None) if array.is_valid(index) => {
-            let ticks = array.as_primitive::<TimestampSecondType>().value(index);
-            refusal(Entering::LocalTime { ticks, unit: TimeUnit::Second }).map_or(Ok(()), |refused| Err(refused.into()))
-        }
-        _ => Ok(()),
-    };
-    match array.data_type() {
-        DataType::Timestamp(Unit::Second, None) => (0..array.len()).try_for_each(|index| judge(array, index)),
-        DataType::Union(fields, UnionMode::Dense)
-            if fields.iter().any(|(_, leg)| matches!(leg.data_type(), DataType::Timestamp(Unit::Second, None))) => {
+    match judged_rows(counts_local_seconds(array.data_type()), has_local_leg(array.data_type())) {
+        JudgedRows::Own => (0..array.len()).try_for_each(|index| judge_local_time(array, index)),
+        JudgedRows::Legs => {
             let union = array.as_union();
-            (0..union.len()).try_for_each(|index| judge(union.child(union.type_id(index)).as_ref(), union.value_offset(index)))
+            (0..union.len()).try_for_each(|index| judge_local_time(union.child(union.type_id(index)).as_ref(), union.value_offset(index)))
         }
-        _ => Ok(()),
+        JudgedRows::Nothing => Ok(()),
     }
+}
+
+fn counts_local_seconds(data_type: &DataType) -> bool {
+    matches!(data_type, DataType::Timestamp(Unit::Second, None))
+}
+
+fn has_local_leg(data_type: &DataType) -> bool {
+    matches!(data_type, DataType::Union(fields, UnionMode::Dense) if fields.iter().any(|(_, leg)| counts_local_seconds(leg.data_type())))
+}
+
+fn judge_local_time(array: &dyn Array, index: usize) -> Result<()> {
+    if !judges_row(counts_local_seconds(array.data_type()), array.is_valid(index)) { return Ok(()); }
+    let ticks = array.as_primitive::<TimestampSecondType>().value(index);
+    refusal(Entering::LocalTime { ticks, unit: TimeUnit::Second }).map_or(Ok(()), |refused| Err(refused.into()))
 }

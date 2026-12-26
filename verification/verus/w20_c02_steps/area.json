@@ -1,0 +1,180 @@
+{
+  "summary": "Pure decisions for readable erase units, allocation scope debts, decimal coefficients and pool pressure samples.",
+  "caller_sources": [
+    "rust/crates/budget/src/allocation.rs",
+    "rust/crates/cell/src/control/balancer/pressure.rs",
+    "rust/crates/columnar/src/decimal.rs",
+    "rust/crates/fold-persisted/src/erasure.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::units_step::known_units": "rust/crates/fold-persisted/src/erasure/units_step.rs",
+    "proof::allocation_step::owed_with": "rust/crates/budget/src/allocation/allocation_step.rs",
+    "proof::allocation_step::handed_over": "rust/crates/budget/src/allocation/allocation_step.rs",
+    "proof::allocation_step::owes_release": "rust/crates/budget/src/allocation/allocation_step.rs",
+    "proof::decimal_step::whole_bytes": "rust/crates/columnar/src/decimal/decimal_step.rs",
+    "proof::decimal_step::start_of": "rust/crates/columnar/src/decimal/decimal_step.rs",
+    "proof::decimal_step::is_negative": "rust/crates/columnar/src/decimal/decimal_step.rs",
+    "proof::decimal_step::sign_extended": "rust/crates/columnar/src/decimal/decimal_step.rs",
+    "proof::decimal_step::bound_of": "rust/crates/columnar/src/decimal/decimal_step.rs",
+    "proof::pressure_step::elapsed": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+    "proof::pressure_step::is_settled": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+    "proof::pressure_step::added": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+    "proof::pressure_step::times": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+    "proof::pressure_step::larger": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+    "proof::pressure_step::lower_target": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+    "proof::pressure_step::known": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+    "proof::pressure_step::counted": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+    "proof::pressure_step::reads_are_bounded": "rust/crates/cell/src/control/balancer/pressure/pressure_step.rs",
+    "proof::laws::demand_ignores_the_order_of_members": "verification/verus/w20_c02_steps/laws.rs",
+    "proof::laws::a_missed_writer_stays_missed": "verification/verus/w20_c02_steps/laws.rs",
+    "proof::laws::an_admitted_window_is_the_true_time": "verification/verus/w20_c02_steps/laws.rs",
+    "proof::laws::a_later_clock_tells_no_shorter_time": "verification/verus/w20_c02_steps/laws.rs",
+    "proof::laws::a_filled_coefficient_keeps_its_sign": "verification/verus/w20_c02_steps/laws.rs",
+    "proof::laws::a_filled_coefficient_keeps_its_digits": "verification/verus/w20_c02_steps/laws.rs"
+  },
+  "controls": {
+    "w20_c02_scope_owed_with": {
+      "defect": "Forgets the new bytes in what a scope owes.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/allocation/allocation_step.rs",
+          "find": "Some(owed + bytes)",
+          "replace": "Some(owed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/allocation/allocation_step.rs",
+          "function": "owed_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c02_scope_handed_over": {
+      "defect": "Hands the bytes over and still owes them.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/allocation/allocation_step.rs",
+          "find": "    (owed, 0)\n",
+          "replace": "    (owed, owed)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/allocation/allocation_step.rs",
+          "function": "handed_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c02_scope_owes_release": {
+      "defect": "Keeps the last byte at the end of a scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/allocation/allocation_step.rs",
+          "find": "    owed != 0\n",
+          "replace": "    owed > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/allocation/allocation_step.rs",
+          "function": "owes_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c02_decimal_whole_bytes": {
+      "defect": "Takes half of the bytes of a coefficient.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
+          "find": "(bits / 8) as usize",
+          "replace": "(bits / 16) as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
+          "function": "whole_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c02_decimal_start_of": {
+      "defect": "Starts a coefficient after its width and not before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
+          "find": "{ 32 - width } else",
+          "replace": "{ width } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
+          "function": "start_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c02_decimal_is_negative": {
+      "defect": "Takes the lowest negative first byte for a positive one.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
+          "find": "    start < 32 && held[start] >= 128\n",
+          "replace": "    start < 32 && held[start] > 128\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
+          "function": "is_negative",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c02_decimal_sign_extended": {
+      "defect": "Fills the bytes before a negative number with zeros.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
+          "find": "if is_negative(&held, start) { 255 } else { 0 }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
+          "function": "sign_extended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c02_decimal_bound_of": {
+      "defect": "Takes a power of ten that 256 bits do not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
+          "find": "} else if precision <= 76 {",
+          "replace": "} else if precision <= 77 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/decimal/decimal_step.rs",
+          "function": "bound_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

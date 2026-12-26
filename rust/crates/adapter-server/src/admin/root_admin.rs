@@ -14,6 +14,9 @@ use tonic::{Response, Status, transport::{Server, server::Connected}};
 
 use super::{cell_operator::CellOperatorService, grant_roots::GrantRootAdmin, operator::OperatorService};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod operator_step;
+
 #[derive(Clone)]
 pub(super) struct OperatorPeer {
     pub actor: OperatorActor,
@@ -171,8 +174,8 @@ pub(super) async fn channel(stream: NetStream) -> rtdb_value::error::Result<toni
 }
 
 fn refusal(status: Status) -> rtdb_value::error::Anomaly {
-    rtdb_wire::grpc::decode_status_anomaly(&status)
-        .unwrap_or_else(|| rtdb_value::error::Anomaly::from_code(crate::protocol::errors::ROOT_ADMIN, status.message().to_owned()))
+    let plain = rtdb_value::error::Anomaly::from_code(crate::protocol::errors::ROOT_ADMIN, status.message().to_owned());
+    operator_step::worded(rtdb_wire::grpc::decode_status_anomaly(&status), plain)
 }
 
 use rtdb_cell::lifecycle::region_recovery::OperatorRecovery;
@@ -187,12 +190,12 @@ pub async fn serve_operator(
     admission: OperatorAdmission,
     cancellation: CancellationToken,
 ) -> rtdb_value::error::Result<()> {
-    let (admitted, incoming) = tokio::sync::mpsc::channel(32);
+    let (admitted, incoming) = tokio::sync::mpsc::channel(operator_step::queued_connections());
     let incoming = tokio_stream::wrappers::ReceiverStream::new(incoming).map(io::Result::Ok);
     let serving = Server::builder()
         .http2_max_header_list_size(rtdb_auth::MAX_REQUEST_HEADER_LIST_BYTES)
-        .max_concurrent_streams(16)
-        .concurrency_limit_per_connection(16)
+        .max_concurrent_streams(operator_step::connection_streams())
+        .concurrency_limit_per_connection(operator_step::connection_calls())
         .add_service(WholeAnswers::of(OperatorService { roots, cell: CellOperatorService { plane, home, recovery } }))
         .serve_with_incoming_shutdown(incoming, cancellation.cancelled_owned());
     tokio::try_join!(admit(accept, admission, admitted), async { serving.await.map_err(transport_error) })?;

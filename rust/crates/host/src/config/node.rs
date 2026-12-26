@@ -1,3 +1,7 @@
+#[path = "node_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod node_step;
+
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
@@ -39,7 +43,8 @@ impl NodeConfiguration {
 
     /// Splits the allocation between cache and execution.
     pub fn node_options(&self, allocation_limit_bytes: usize) -> Result<NodeOptions> {
-        let cache_bytes = self.memory_cache.maximum_bytes.unwrap_or_else(|| (allocation_limit_bytes as f64 * self.memory_cache.maximum_ratio) as usize);
+        let ratio_bytes = (allocation_limit_bytes as f64 * self.memory_cache.maximum_ratio) as usize;
+        let cache_bytes = node_step::cache_limit(self.memory_cache.maximum_bytes, ratio_bytes);
         let execution_memory_bytes = setting_step::execution_share(allocation_limit_bytes, cache_bytes).map_err(|fault| invalid(match fault {
             ShareFault::NoCache => "Memory cache allocation budget must be positive",
             ShareFault::NoExecution => "Memory cache must leave a positive ordinary execution allocation budget",
@@ -47,7 +52,7 @@ impl NodeConfiguration {
         let mut options = NodeOptions::default();
         options.default_timezone = self.node_timezone().to_owned();
         options.statement_timeout = self.statement_timeout;
-        if let Some(limit) = self.query_spill_limit_bytes { options.query.spill_limit_bytes = limit; }
+        options.query.spill_limit_bytes = node_step::spill_limit(self.query_spill_limit_bytes, options.query.spill_limit_bytes);
         options.execution_memory_bytes = execution_memory_bytes;
         Ok(options)
     }
@@ -62,9 +67,8 @@ impl NodeConfiguration {
     /// Validates analytical reader mode, memory budget, parallel slices, endpoint URIs, and Flight SQL compatibility.
     pub(crate) fn validate_analytical(&self) -> Result<()> {
         self.analytical.validate()?;
-        if self.analytical.is_stateless_reader()
-            && self.grpc.as_ref().and_then(|grpc| grpc.flight_sql.as_ref()).is_none()
-        {
+        let flight = self.grpc.as_ref().and_then(|grpc| grpc.flight_sql.as_ref()).is_some();
+        if !node_step::flight_available(self.analytical.is_stateless_reader(), flight) {
             return Err(invalid("analytical.mode 'stateless_reader' requires Flight SQL to be enabled"));
         }
         Ok(())
@@ -87,18 +91,35 @@ impl NodeConfiguration {
         match self.analytical.mode {
             AnalyticalReaderMode::ReadWrite => Ok(None),
             AnalyticalReaderMode::StatelessReader => {
-                let bytes = match self.analytical.analytical_memory_bytes {
-                    Some(0) => return Err(invalid("analytical.analyticalMemoryBytes must be positive")),
-                    Some(bytes) => usize::try_from(bytes)
-                        .map_err(|_| invalid("analytical.analyticalMemoryBytes exceeds addressable memory"))?,
-                    None => execution_memory_bytes,
-                };
-                if bytes == 0 {
-                    return Err(invalid("Stateless analytical reader requires a positive memory budget"));
+                let explicit = self.analytical.analytical_memory_bytes;
+                if !node_step::valid_budget(explicit, execution_memory_bytes) {
+                    return Err(invalid(if explicit.is_some() {
+                        "analytical.analyticalMemoryBytes must be positive"
+                    } else {
+                        "Stateless analytical reader requires a positive memory budget"
+                    }));
                 }
+                let bytes = node_step::addressable(node_step::reader_bytes(explicit, execution_memory_bytes))
+                    .ok_or_else(|| invalid("analytical.analyticalMemoryBytes exceeds addressable memory"))?;
                 Ok(Some(bytes))
             }
         }
+    }
+
+    #[cfg(feature = "servers")]
+    fn reader_endpoints(&self, dynamic: &[String]) -> Result<Vec<String>> {
+        let mut endpoints = Vec::new();
+        for uri in dynamic {
+            if uri.trim().is_empty() {
+                return Err(invalid("Live analytical endpoint URI must be non-empty"));
+            }
+            if !endpoints.contains(uri) { endpoints.push(uri.clone()); }
+        }
+        for uri in &self.analytical.analytical_endpoints {
+            validate_analytical_endpoint_uri(uri)?;
+            if !endpoints.contains(uri) { endpoints.push(uri.clone()); }
+        }
+        Ok(endpoints)
     }
 
     /// Builds the validated `FlightTransport` carrying `AnalyticalMode`, live + static analytical endpoints, and slice count.
@@ -119,26 +140,9 @@ impl NodeConfiguration {
         };
         let analytical_endpoints = match analytical_mode {
             rtdb_flight_sql::AnalyticalMode::StatelessReader { .. } => Vec::new(),
-            rtdb_flight_sql::AnalyticalMode::ReadWrite => {
-                let mut endpoints = Vec::new();
-                for uri in dynamic_endpoints {
-                    if uri.trim().is_empty() {
-                        return Err(invalid("Live analytical endpoint URI must be non-empty"));
-                    }
-                    if !endpoints.contains(uri) {
-                        endpoints.push(uri.clone());
-                    }
-                }
-                for uri in &self.analytical.analytical_endpoints {
-                    validate_analytical_endpoint_uri(uri)?;
-                    if !endpoints.contains(uri) {
-                        endpoints.push(uri.clone());
-                    }
-                }
-                endpoints
-            }
+            rtdb_flight_sql::AnalyticalMode::ReadWrite => self.reader_endpoints(dynamic_endpoints)?,
         };
-        let parallel_slices = self.analytical.parallel_slices.unwrap_or(1);
+        let parallel_slices = node_step::slice_count(self.analytical.parallel_slices);
         Ok(rtdb_flight_sql::FlightTransport {
             transaction_idle_timeout: flight_settings.transaction_idle_timeout,
             prepared_statement_idle_timeout: flight_settings.prepared_statement_idle_timeout,
@@ -157,7 +161,7 @@ impl NodeConfiguration {
 /// that another node admitted, so one with less memory would start and later fail to flush or read it.
 pub(crate) fn require_page_schema(execution_memory_bytes: usize) -> Result<()> {
     use rtdb_format::batch::MAX_LAYOUT_BYTES;
-    if execution_memory_bytes < MAX_LAYOUT_BYTES {
+    if !node_step::admits_page(execution_memory_bytes, MAX_LAYOUT_BYTES) {
         return Err(Anomaly::from_code(crate::errors::INVALID_MEMORY_BUDGET, format!(
             "The execution memory budget is {execution_memory_bytes} bytes, but one page schema may need {MAX_LAYOUT_BYTES} bytes. \
              Raise the memory limit or lower the memory cache"

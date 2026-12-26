@@ -106,6 +106,7 @@ impl vstd::std_specs::cmp::PartialEqSpecImpl for ColumnKind {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PartialEq for TimeUnit {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self == *other)))]
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Second, Self::Second) | (Self::Millisecond, Self::Millisecond)
@@ -118,6 +119,7 @@ impl Eq for TimeUnit {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PartialEq for IntervalUnit {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self == *other)))]
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::YearMonth, Self::YearMonth) | (Self::DayTime, Self::DayTime)
@@ -130,6 +132,7 @@ impl Eq for IntervalUnit {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PartialEq for KeyWidth {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self == *other)))]
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Int8, Self::Int8) | (Self::Int16, Self::Int16) | (Self::Int32, Self::Int32) | (Self::Int64, Self::Int64)
@@ -142,6 +145,7 @@ impl Eq for KeyWidth {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PartialEq for EndWidth {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self == *other)))]
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Int16, Self::Int16) | (Self::Int32, Self::Int32) | (Self::Int64, Self::Int64) => true,
@@ -153,6 +157,7 @@ impl Eq for EndWidth {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PartialEq for ColumnKind {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self == *other)))]
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Null, Self::Null) | (Self::Boolean, Self::Boolean)
@@ -200,12 +205,17 @@ pub struct ColumnTree<'a> {
     pub children: Vec<ColumnTree<'a>>,
 }
 
+// The areas that mount this file do not see the translation from Arrow. `w20_c01_steps` mounts its decisions by themselves.
+#[cfg(all(feature = "arrow", any(not(verus_keep_ghost), feature = "verus")))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod column_type_step;
+
 #[cfg(all(feature = "arrow", any(not(verus_keep_ghost), feature = "verus")))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 mod arrow {
     use arrow_schema::{DataType, Field, IntervalUnit as ArrowInterval, Schema, TimeUnit as ArrowUnit, UnionMode};
 
-    use super::{ColumnKind, ColumnTree, EndWidth, IntervalUnit, KeyWidth, TimeUnit};
+    use super::{ColumnKind, ColumnTree, IntervalUnit, TimeUnit, column_type_step};
 
     fn sorted<'a>(metadata: impl IntoIterator<Item = (&'a String, &'a String)>) -> Vec<(&'a [u8], &'a [u8])> {
         let mut pairs: Vec<_> = metadata.into_iter().map(|(key, value)| (key.as_bytes(), value.as_bytes())).collect();
@@ -292,7 +302,7 @@ mod arrow {
                     ArrowInterval::MonthDayNano => IntervalUnit::MonthDayNano,
                 }),
                 DataType::Binary => Self::Binary,
-                DataType::FixedSizeBinary(width) => Self::FixedSizeBinary(u32::try_from(*width).ok()?),
+                DataType::FixedSizeBinary(width) => Self::FixedSizeBinary(column_type_step::size(*width)?),
                 DataType::LargeBinary => Self::LargeBinary,
                 DataType::BinaryView => Self::BinaryView,
                 DataType::Utf8 => Self::Utf8,
@@ -300,34 +310,19 @@ mod arrow {
                 DataType::Utf8View => Self::Utf8View,
                 DataType::List(_) => Self::List,
                 DataType::ListView(_) => Self::ListView,
-                DataType::FixedSizeList(_, width) => Self::FixedSizeList(u32::try_from(*width).ok()?),
+                DataType::FixedSizeList(_, width) => Self::FixedSizeList(column_type_step::size(*width)?),
                 DataType::LargeList(_) => Self::LargeList,
                 DataType::LargeListView(_) => Self::LargeListView,
                 DataType::Struct(_) => Self::Struct,
                 DataType::Union(_, UnionMode::Sparse) => Self::Union { dense: false },
                 DataType::Union(_, UnionMode::Dense) => Self::Union { dense: true },
-                DataType::Dictionary(key, _) => Self::Dictionary(match Self::of(key)? {
-                    Self::Int8 => KeyWidth::Int8,
-                    Self::Int16 => KeyWidth::Int16,
-                    Self::Int32 => KeyWidth::Int32,
-                    Self::Int64 => KeyWidth::Int64,
-                    Self::UInt8 => KeyWidth::UInt8,
-                    Self::UInt16 => KeyWidth::UInt16,
-                    Self::UInt32 => KeyWidth::UInt32,
-                    Self::UInt64 => KeyWidth::UInt64,
-                    _ => return None,
-                }),
+                DataType::Dictionary(key, _) => Self::Dictionary(column_type_step::dictionary_keys(Self::of(key)?)?),
                 DataType::Decimal32(precision, scale) => Self::Decimal32(*precision, *scale),
                 DataType::Decimal64(precision, scale) => Self::Decimal64(*precision, *scale),
                 DataType::Decimal128(precision, scale) => Self::Decimal128(*precision, *scale),
                 DataType::Decimal256(precision, scale) => Self::Decimal256(*precision, *scale),
                 DataType::Map(_, sorted) => Self::Map { sorted: *sorted },
-                DataType::RunEndEncoded(ends, _) => Self::RunEnds(match Self::of(ends.data_type())? {
-                    Self::Int16 => EndWidth::Int16,
-                    Self::Int32 => EndWidth::Int32,
-                    Self::Int64 => EndWidth::Int64,
-                    _ => return None,
-                }),
+                DataType::RunEndEncoded(ends, _) => Self::RunEnds(column_type_step::run_ends(Self::of(ends.data_type())?)?),
             })
         }
     }

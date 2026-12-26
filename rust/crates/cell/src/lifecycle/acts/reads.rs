@@ -20,6 +20,11 @@ use crate::lifecycle::fork_list_step::{self, ParentStands};
 use rtdb_cell_records::records::DatabaseEnd;
 use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reads_step;
+
+use reads_step::{Ending, Trace};
+
 /// Each entry of a page reads one head.
 const FORKS_PAGE: usize = 64;
 
@@ -31,6 +36,33 @@ fn parent_stands(standing: &Standing) -> ParentStands {
         Standing::Ended(TerminalDecision::Dropped { .. }) => ParentStands::Dropped,
         Standing::Ended(TerminalDecision::Lost { .. }) => ParentStands::Lost,
         Standing::Ended(TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. }) => ParentStands::Retained,
+    }
+}
+
+fn ending(decision: &TerminalDecision) -> Ending {
+    match decision {
+        TerminalDecision::Dropped { .. } => Ending::Dropped,
+        TerminalDecision::Sealed { .. } => Ending::Sealed,
+        TerminalDecision::Split { .. } => Ending::Split,
+        TerminalDecision::Lost { .. } => Ending::Lost,
+    }
+}
+
+fn replay_unheard(child: Db, unheard: Unheard<Anomaly>) -> Anomaly {
+    match unheard {
+        Unheard::Failed(error) => error,
+        Unheard::Odd => Anomaly::from_code(
+            rtdb_cell_records::errors::ACT_ANSWER, format!("{child}: a read of its replay was answered as another one"),
+        ),
+    }
+}
+
+/// How a fork with this standing is listed.
+fn fork_state(standing: &Standing) -> ForkState {
+    match standing {
+        Standing::Live { .. } => ForkState::Living,
+        Standing::Ended(TerminalDecision::Lost { successor, .. }) => ForkState::Lost { successor: Db(*successor) },
+        Standing::Ended(_) => ForkState::Ended,
     }
 }
 
@@ -95,10 +127,7 @@ impl LifecycleActs {
             Ok(Heard::Born(birth)) => Ok(LifecycleReadAnswer::ForkBirth(Some(birth))),
             Ok(Heard::Unsettled) => Ok(LifecycleReadAnswer::ForkUnsettled),
             Ok(Heard::Unborn) => Ok(LifecycleReadAnswer::ForkBirth(None)),
-            Err(Unheard::Failed(error)) => Err(error),
-            Err(Unheard::Odd) => Err(Anomaly::from_code(
-                rtdb_cell_records::errors::ACT_ANSWER, format!("{child}: a read of its replay was answered as another one"),
-            )),
+            Err(unheard) => Err(replay_unheard(child, unheard)),
         }
     }
 
@@ -126,11 +155,19 @@ impl LifecycleActs {
     }
 
     /// Whether anything tells of a fork of `parent` as `child`: its birth record in the cell, its disposition in this pool, or a
-    /// lineage register. The register is read last, because it keeps what the other two lose with a disposal.
+    /// lineage register. The register is read last, because it keeps what the other two lose with a disposal
+    /// ([`reads_step::next_trace`]).
     async fn fork_told(&self, child: Db, parent: Db) -> Result<bool> {
-        Ok(self.records.named(&self.cell, child).await?.is_some()
-            || self.records.fork_disposition(&self.pool, child).await?.is_some()
-            || self.heads.names_fork(parent, child).await?)
+        let (mut last, mut told) = (None, false);
+        while let Some(trace) = reads_step::next_trace(last, told) {
+            told = match trace {
+                Trace::Birth => self.records.named(&self.cell, child).await?.is_some(),
+                Trace::Disposition => self.records.fork_disposition(&self.pool, child).await?.is_some(),
+                Trace::Register => self.heads.names_fork(parent, child).await?,
+            };
+            last = Some(trace);
+        }
+        Ok(told)
     }
 
     /// How the fork `child` ended. A loss says what its successor shares, also before anybody recorded that.
@@ -150,27 +187,28 @@ impl LifecycleActs {
         let Some(head) = self.heads.head_view(parent).await? else { return Ok(None) };
         let recorded = self.heads.recorded_forks(parent).await?;
         let growth = fork_list_step::growth(parent_stands(&head.standing), recorded.closed);
-        let mut rest = recorded.forks.into_iter().map(|(child, birth)| (Db(child), birth))
-            .filter(|(child, _)| after.is_none_or(|after| child.0 > after.0));
-        let page: Vec<_> = rest.by_ref().take(FORKS_PAGE).collect();
-        let next = if rest.next().is_some() { page.last().map(|(child, _)| *child) } else { None };
+        let after = after.map(|after| after.0.as_u128());
+        let mut page: Vec<_> = recorded.forks.into_iter().map(|(child, birth)| (Db(child), birth))
+            .filter(|(child, _)| reads_step::is_after(child.0.as_u128(), after))
+            .take(reads_step::looked_at(FORKS_PAGE)).collect();
+        let next = reads_step::last_listed(page.len(), FORKS_PAGE).and_then(|last| page.get(last)).map(|(child, _)| *child);
+        page.truncate(reads_step::listed(page.len(), FORKS_PAGE));
         let forks = futures::future::join_all(page.into_iter().map(|(child, birth)| async move {
-            // A fork whose own head cannot be read, or that another pool serves, stays on the list of its parent.
-            let state = match self.heads.basis_view(child).await {
-                Ok(None) => ForkState::BirthUnderWay,
-                Ok(Some(view)) => match view.standing {
-                    Standing::Live { .. } => ForkState::Living,
-                    Standing::Ended(TerminalDecision::Lost { successor, .. }) => ForkState::Lost { successor: Db(successor) },
-                    Standing::Ended(_) => ForkState::Ended,
-                },
-                Err(error) => {
-                    tracing::warn!(%parent, %child, code = %error.code.name, "A fork is listed without its state");
-                    ForkState::Unread
-                }
-            };
-            ForkEntry { child, birth, state }
+            ForkEntry { child, birth, state: self.listed_state(parent, child).await }
         })).await;
         Ok(Some(ForksView { head, growth, forks, next }))
+    }
+
+    /// A fork whose own head cannot be read, or that another pool serves, stays on the list of its parent.
+    async fn listed_state(&self, parent: Db, child: Db) -> ForkState {
+        match self.heads.basis_view(child).await {
+            Ok(None) => ForkState::BirthUnderWay,
+            Ok(Some(view)) => fork_state(&view.standing),
+            Err(error) => {
+                tracing::warn!(%parent, %child, code = %error.code.name, "A fork is listed without its state");
+                ForkState::Unread
+            }
+        }
     }
 
     /// Replays whatever terminal decision stands for `db` without mutating any state or writing a receipt.
@@ -210,7 +248,7 @@ impl LifecycleActs {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
         let Some(head) = self.heads.head_view(db).await? else { return Ok(None) };
-        if let Standing::Ended(decision @ (TerminalDecision::Dropped { .. } | TerminalDecision::Lost { .. })) = &head.standing {
+        if let Standing::Ended(decision) = &head.standing && !reads_step::end_can_be_forked(ending(decision)) {
             return Err(over(db, decision));
         }
         Ok(Some(self.heads.restore_frontier(db, logkeeper_contract::HeadVersion(head.version)).await?.version))

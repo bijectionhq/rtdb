@@ -1,10 +1,13 @@
+#[path = "query_cpu_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod query_cpu_step;
+
 use std::{
     future::{Future, poll_fn},
     num::NonZeroU64,
     pin::Pin,
     sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering}},
     task::Poll,
-    time::Duration,
 };
 
 use parking_lot::Mutex;
@@ -35,7 +38,7 @@ impl CpuWindow {
 
     fn refresh(&mut self) {
         let now = self.monotonic.now();
-        if now.saturating_duration_since(self.began) >= Duration::from_secs(1) {
+        if query_cpu_step::window_elapsed(now.saturating_duration_since(self.began).as_secs()) {
             self.began = now;
             self.used = 0;
         }
@@ -57,7 +60,7 @@ impl QueryCpu {
         cpu: Arc<dyn CpuMeter>,
         monotonic: Arc<dyn Monotonic>,
     ) -> Result<Arc<Self>> {
-        let allowance = millis_per_second.checked_mul(1_000_000).and_then(NonZeroU64::new)
+        let allowance = query_cpu_step::allowance_nanos(millis_per_second).and_then(NonZeroU64::new)
             .ok_or_else(|| Anomaly::from_code(crate::errors::QUERY_CPU_LIMIT, "The query CPU allowance must be positive and representable"))?;
         if thread_cpu_nanos(cpu.as_ref()).is_none() {
             return Err(Anomaly::from_code(crate::errors::CPU_TIME_UNMEASURABLE, "This worker cannot measure thread CPU time"));
@@ -74,7 +77,7 @@ impl QueryCpu {
         self.limit.as_ref().map_or(0, |limit| {
             let mut window = limit.lock();
             window.refresh();
-            window.used.div_ceil(1_000_000)
+            query_cpu_step::recent_millis(window.used)
         })
     }
 
@@ -98,10 +101,8 @@ impl QueryCpu {
     pub(crate) fn count<T>(&self, work: impl FnOnce() -> T) -> T {
         let started = self.cpu.as_deref().and_then(thread_cpu_nanos);
         let result = work();
-        if let Some(elapsed) = started
-            .zip(self.cpu.as_deref().and_then(thread_cpu_nanos))
-            .and_then(|(start, end)| end.checked_sub(start))
-        {
+        let ended = self.cpu.as_deref().and_then(thread_cpu_nanos);
+        if let Some(elapsed) = query_cpu_step::elapsed(started, ended) {
             self.charge(elapsed);
         }
         result
@@ -111,7 +112,7 @@ impl QueryCpu {
         self.limit.as_ref().is_some_and(|limit| {
             let mut window = limit.lock();
             window.refresh();
-            window.used >= window.allowance.get()
+            query_cpu_step::exhausted(window.used, window.allowance.get())
         })
     }
 
@@ -120,7 +121,7 @@ impl QueryCpu {
         if let Some(limit) = &self.limit {
             let mut window = limit.lock();
             window.refresh();
-            window.used = window.used.saturating_add(elapsed);
+            window.used = query_cpu_step::charge(window.used, elapsed);
         }
     }
 }
@@ -135,7 +136,7 @@ pub(crate) fn measure<T>(counter: Arc<QueryCpu>, mut work: Pin<&mut impl Future<
 
 /// The calling thread's CPU time in nanoseconds, or `None` where `cpu` cannot measure it.
 fn thread_cpu_nanos(cpu: &dyn CpuMeter) -> Option<u64> {
-    cpu.thread_cpu().ok().and_then(|elapsed| u64::try_from(elapsed.as_nanos()).ok())
+    cpu.thread_cpu().ok().and_then(|elapsed| query_cpu_step::sample_nanos(elapsed.as_nanos()))
 }
 
 #[cfg(test)]

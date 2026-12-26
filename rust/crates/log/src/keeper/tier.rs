@@ -3,6 +3,10 @@
 //! Logkeeper's log client keeps, per segment its own seal installed, the state a held writer and a seal over it share,
 //! so a process holds one client for its life: [`LogTier::log`] hands out that one client.
 
+#[path = "tier_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod tier_step;
+
 use std::{
     io,
     num::NonZeroUsize,
@@ -43,16 +47,16 @@ impl Default for Scale {
 
 /// `LogConfig::store_timeout`: the longest one head read or one read of a writer's key takes. The key home asks its
 /// second bucket after 5 s without an answer of the first, so this leaves the second 10 s.
-pub const STORE_TIMEOUT: Duration = Duration::from_secs(15);
+pub const STORE_TIMEOUT: Duration = Duration::from_secs(tier_step::store_seconds(5, 10));
 
 /// `LogConfig::lane_bytes`: how far one keeper may be behind a writer's appends before the writer waits for it, and then
 /// goes on without it.
-pub const LANE_BYTES: u64 = 64 << 20;
+pub const LANE_BYTES: u64 = tier_step::mebibytes(64);
 
 /// `LogConfig::append_memory`: the appends that all writers of a process hold. A node, a worker and a follower each open
 /// one [`LogTier`] and so one client. The real memory is at most four times this with three keepers, thus 1 GiB. That is
 /// the quarter of a node's 4 GiB task that its `memoryLimitBytes` leaves free (`aws/terraform/rtdb-pool/main.tf`).
-pub const APPEND_MEMORY: u64 = 256 << 20;
+pub const APPEND_MEMORY: u64 = tier_step::append_budget(4096);
 
 impl Scale {
     /// Append-pipeline policy for the clients that share this directory.
@@ -60,9 +64,7 @@ impl Scale {
         config.store_timeout = STORE_TIMEOUT;
         config.lane_bytes = LANE_BYTES;
         config.append_memory = APPEND_MEMORY;
-        if let Some(depth) = self.pipeline_depth {
-            config.pipeline_depth = depth.get();
-        }
+        config.pipeline_depth = tier_step::pipeline_depth(self.pipeline_depth.map(NonZeroUsize::get), config.pipeline_depth);
         config
     }
 }
@@ -79,7 +81,7 @@ const KEEPER_TRANSPORT_CALL: Duration = Duration::from_secs(30);
 pub const MAX_CALL_TIMEOUT: Duration = Duration::from_secs(logkeeper_law::LONGEST_CALL_SECS as u64);
 
 const _: () = assert!(
-    MAX_CALL_TIMEOUT.as_millis() + MAX_ADVANCE_HOLD_MS as u128 <= KEEPER_TRANSPORT_CALL.as_millis(),
+    tier_step::transport_covers(MAX_CALL_TIMEOUT.as_millis(), MAX_ADVANCE_HOLD_MS as u128, KEEPER_TRANSPORT_CALL.as_millis()),
     "a held read and its call end before the keeper transport ends them",
 );
 
@@ -120,7 +122,7 @@ impl Zones {
     /// `None` for no zone or an unnamed one.
     pub fn new(zones: impl IntoIterator<Item = String>) -> Option<Self> {
         let mut zones: Vec<Zone> = zones.into_iter().map(Zone::new).collect::<Option<_>>()?;
-        if zones.is_empty() {
+        if !tier_step::has_zones(zones.len()) {
             return None;
         }
         zones.sort();
@@ -248,11 +250,11 @@ impl LogTier {
 
     /// Refreshes the client's keeper placement and the shared discovery from its zone hints.
     pub async fn refresh_keepers(&self) -> Result<usize, Refusal> {
-        let directory = match &self.keepers {
+        let directory = tier_step::refresh_source(match &self.keepers {
             KeeperBoundary::Standard { placement: Placement::Hints(directory), .. }
-            | KeeperBoundary::LocalSingleKeeper { directory, .. } => directory,
-            KeeperBoundary::Standard { placement: Placement::Static(_), .. } => return Err(Refusal::InvalidBasis),
-        };
+            | KeeperBoundary::LocalSingleKeeper { directory, .. } => Some(directory),
+            KeeperBoundary::Standard { placement: Placement::Static(_), .. } => None,
+        }).map_err(|()| Refusal::InvalidBasis)?;
         let log = self.log().map_err(|_| Refusal::Corrupted)?;
         directory.refresh(&log).await.map_err(read_error)
     }
@@ -285,10 +287,10 @@ impl LogTier {
         }
         let client = match &self.keepers {
             KeeperBoundary::Standard { port, placement } => {
-                let keepers = KeeperSet::new(match placement {
-                    Placement::Static(members) => members.clone(),
-                    Placement::Hints(_) => Vec::new(),
-                });
+                let keepers = KeeperSet::new(tier_step::initial_members(match placement {
+                    Placement::Static(members) => Some(members.clone()),
+                    Placement::Hints(_) => None,
+                }));
                 Log::new(
                     Arc::clone(port), self.registers.clone(), Arc::clone(&self.segment_keys), keepers, self.cell.clone(),
                     self.pool.clone(), self.config.clone(), Arc::clone(&self.verifier), Arc::clone(&self.roots),

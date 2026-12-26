@@ -16,6 +16,11 @@ use rtdb_value::{coord::Version, error::Result, id::Iid, time::{EventHeader, Tem
 
 use crate::{page_round::{Turn, turn}, point_resolver, row_stop::{self, Stand}};
 
+#[path = "point_settling_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod point_settling_step;
+use point_settling_step as step;
+
 /// The order in which a point read resolves the versions of one row: newest first.
 pub fn resolution_order(header: EventHeader) -> impl Ord { (Reverse(header.precedence()), header.valid_time.lower()) }
 
@@ -26,6 +31,11 @@ struct Row {
     /// The version at which the resolver stops. A version read later can only move it to a newer one.
     stop: Option<EventHeader>,
     unresolved: bool,
+}
+
+impl Row {
+    /// The row, where a version was offered since it was settled. It counts as settled from here on.
+    fn take_unresolved(&mut self) -> Option<&mut Self> { step::take_pending(&mut self.unresolved).then_some(self) }
 }
 
 #[derive(Clone)]
@@ -49,8 +59,9 @@ pub struct SoughtPage {
 impl PointSettling {
     /// The read of `iids` in `snapshot`. None where the bounds are not one valid and one system time.
     pub fn new(snapshot: &Snapshot, bounds: TemporalBounds, clamp_valid_time: bool, basis: Option<Basis>, iids: impl IntoIterator<Item = Iid>) -> Result<Option<Self>> {
-        if point_resolver(bounds, clamp_valid_time, basis)?.is_none() { return Ok(None); }
-        Ok(Some(Self { snapshot: snapshot.clone(), bounds, clamp_valid_time, basis, rows: iids.into_iter().map(|iid| (iid, Row::default())).collect() }))
+        Ok(point_resolver(bounds, clamp_valid_time, basis)?.map(|_| Self {
+            snapshot: snapshot.clone(), bounds, clamp_valid_time, basis, rows: iids.into_iter().map(|iid| (iid, Row::default())).collect(),
+        }))
     }
 
     /// The same read of `iids` in one file: it knows where each row stops, and none of the versions held.
@@ -72,8 +83,7 @@ impl PointSettling {
 
     /// Finds where the read of each row stops among the versions offered.
     pub fn settle(&mut self) -> Result<()> {
-        for row in self.rows.values_mut() {
-            if !std::mem::take(&mut row.unresolved) { continue; }
+        for row in self.rows.values_mut().flat_map(Row::take_unresolved) {
             let Some(mut resolver) = point_resolver(self.bounds, self.clamp_valid_time, self.basis)? else { return Ok(()); };
             row.held.sort_unstable_by_key(|header| resolution_order(*header));
             // A version that the resolver refuses stops it too. The answer raises that unless a newer version comes first.
@@ -97,12 +107,12 @@ impl PointSettling {
 
     /// Whether a page with these bounds may hold a version that counts at the cut. An erase after the cut still counts.
     pub fn admits(&self, times: Option<TemporalSummary>) -> bool {
-        times.is_none_or(|times| times.min_system_from < self.bounds.system_time.upper() || times.may_hold_erase())
+        step::page_counts(times.map(|times| (times.min_system_from.0, times.may_hold_erase())), self.bounds.system_time.upper().0)
     }
 
     /// The asked rows between `lower` and `upper`.
     pub fn within(&self, lower: Iid, upper: Iid) -> Vec<Iid> {
-        if lower > upper { return self.rows.keys().copied().collect(); }
+        if step::is_inverted(u128::from_be_bytes(lower.0), u128::from_be_bytes(upper.0)) { return self.rows.keys().copied().collect(); }
         self.rows.range(lower..=upper).map(|(iid, _)| *iid).collect()
     }
 
@@ -135,7 +145,7 @@ fn stand(header: EventHeader) -> Stand {
 /// Whether two of `pages` may hold one row, so that their order matters.
 pub fn share_a_row(pages: &[SoughtPage]) -> bool {
     let mut seen = BTreeSet::new();
-    pages.iter().flat_map(|page| &page.iids).any(|iid| !seen.insert(*iid))
+    pages.iter().flat_map(|page| &page.iids).any(|iid| step::is_repeated(seen.insert(*iid)))
 }
 
 #[cfg(test)]

@@ -2,6 +2,11 @@
 //! its digest, so a renewal that rotated it would fence every holding
 //! (C-SOUNDNESS-15). Renewal is a CSR over this same key.
 
+#[allow(clippy::indexing_slicing, reason = "The DER arrays are fixed and the signature copy proves its bounds.")]
+#[path = "key_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod key_step;
+
 use std::sync::Arc;
 
 use aws_lc_rs::{rand::SystemRandom, signature::{self, EcdsaKeyPair}};
@@ -107,12 +112,12 @@ impl Signer for NodeKey {
     }
 
     fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
-        let refused = |_| Anomaly::from_code(crate::errors::SIGN, "Could not produce a COSE signature");
+        let refused = || Anomaly::from_code(crate::errors::SIGN, "Could not produce a COSE signature");
         match &self.0.cose {
-            CoseSigner::Ed25519 => self.sign(message)?.as_slice().try_into().map_err(refused),
+            CoseSigner::Ed25519 => key_step::cose_signature(&self.sign(message)?).ok_or_else(refused),
             CoseSigner::EcdsaP256 { key, rng } => {
-                let signature = key.sign(rng, message).map_err(|_| Anomaly::from_code(crate::errors::SIGN, "Could not produce a COSE signature"))?;
-                signature.as_ref().try_into().map_err(refused)
+                let signature = key.sign(rng, message).map_err(|_| refused())?;
+                key_step::cose_signature(signature.as_ref()).ok_or_else(refused)
             }
         }
     }
@@ -123,13 +128,10 @@ impl Signer for NodeKey {
 }
 
 pub(crate) fn ed25519_pkcs8_v1(seed: &[u8; 32]) -> Zeroizing<[u8; 48]> {
-    const PREFIX: [u8; 16] = [
-        0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06,
-        0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
-    ];
+    let header = key_step::pkcs8_prefix();
     let mut der = Zeroizing::new([0u8; 48]);
-    let (prefix, private) = der.split_at_mut(PREFIX.len());
-    prefix.copy_from_slice(&PREFIX);
+    let (prefix, private) = der.split_at_mut(header.len());
+    prefix.copy_from_slice(&header);
     private.copy_from_slice(seed);
     der
 }
@@ -141,6 +143,19 @@ fn fault(error: rcgen::Error) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_seed_follows_the_rfc_8410_prefix_and_cose_requires_both_halves() {
+        let seed = [0xabu8; 32];
+        let der = ed25519_pkcs8_v1(&seed);
+        let (header, bytes) = der.split_at(16);
+        assert_eq!(header, &[0x30, 46, 2, 1, 0, 0x30, 5, 6, 3, 0x2b, 0x65, 0x70, 4, 34, 4, 32]);
+        assert_eq!(bytes, &seed);
+        let key = NodeKey::from_pkcs8(der.as_slice()).unwrap();
+        assert_eq!(key.sign_cose(b"grant").unwrap().as_slice(), key.sign(b"grant").unwrap().as_slice());
+        assert_eq!(key_step::cose_signature(&[0; 63]), None);
+        assert_eq!(key_step::cose_signature(&[0; 65]), None);
+    }
 
     #[test]
     fn a_p384_key_cannot_be_a_node_key() {

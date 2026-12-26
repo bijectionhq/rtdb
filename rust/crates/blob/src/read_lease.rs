@@ -8,6 +8,8 @@ use crate::error::{Error, LeaseCutoff, Result};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod join;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lease_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verdict;
 
 use join::{Ends, Join, join};
@@ -41,17 +43,30 @@ fn provider_time_left(deadline: Tick, since: HeldSince, monotonic: &dyn Monotoni
 fn provider_ends(deadline: Tick, since: HeldSince, start: Tick) -> Ends {
     let window = deadline.saturating_duration_since(since.tick()).as_nanos();
     Ends {
-        ticks: since.tick().saturating_duration_since(start).as_nanos() + window,
-        counted: since.counted().map(|from| from.as_nanos() + window),
+        ticks: lease_step::window_end(since.tick().saturating_duration_since(start).as_nanos(), window),
+        counted: lease_step::counted_end(since.counted().map(|from| from.as_nanos()), window),
+    }
+}
+
+/// Joins two cutoffs of one provider clock. Each keeps the suspend count of its own sample. Two that can end in either
+/// order both stay, and then it answers no.
+fn tighten_provider((deadline, since): (&mut Tick, &mut HeldSince), (other_deadline, other_since): (Tick, HeldSince)) -> bool {
+    let start = since.tick().min(other_since.tick());
+    match join(&provider_ends(*deadline, *since, start), &provider_ends(other_deadline, other_since, start)) {
+        Join::Keep => true,
+        Join::Take => {
+            *deadline = other_deadline;
+            *since = other_since;
+            true
+        }
+        Join::Both => false,
     }
 }
 
 impl Cutoff {
     fn remaining(&self) -> Duration {
         match self {
-            Self::Clocked { deadline, clock } => Duration::from_micros(
-                u64::try_from(i128::from(*deadline) - i128::from(clock())).unwrap_or_default(),
-            ),
+            Self::Clocked { deadline, clock } => Duration::from_micros(lease_step::micros_left(*deadline, clock())),
             Self::Provider { deadline, since, monotonic } => provider_time_left(*deadline, *since, monotonic.as_ref()),
         }
     }
@@ -72,10 +87,9 @@ impl Cutoff {
                     clock: other_clock,
                 },
             ) if Arc::ptr_eq(clock, other_clock) => {
-                *deadline = (*deadline).min(*other);
+                *deadline = lease_step::nearer(*deadline, *other);
                 true
             }
-            // Each keeps the suspend count of its own sample. Two that can end in either order both stay.
             (
                 Self::Provider { deadline, since, monotonic },
                 Self::Provider {
@@ -84,16 +98,7 @@ impl Cutoff {
                     monotonic: other_clock,
                 },
             ) if Arc::ptr_eq(monotonic, other_clock) => {
-                let start = since.tick().min(other_since.tick());
-                match join(&provider_ends(*deadline, *since, start), &provider_ends(*other_deadline, *other_since, start)) {
-                    Join::Keep => true,
-                    Join::Take => {
-                        *deadline = *other_deadline;
-                        *since = *other_since;
-                        true
-                    }
-                    Join::Both => false,
-                }
+                tighten_provider((deadline, since), (*other_deadline, *other_since))
             }
             _ => false,
         }
@@ -126,7 +131,7 @@ impl ReadLease {
         self.cutoffs
             .iter()
             .map(|cutoff| (cutoff.remaining(), cutoff.kind()))
-            .min_by_key(|(remaining, _)| *remaining)
+            .reduce(|held, next| if lease_step::ends_sooner(next.0.as_nanos(), held.0.as_nanos()) { next } else { held })
             .expect("every read lease has a cutoff")
     }
 

@@ -4,6 +4,11 @@
 //! Each instrument retains its own charge on the registry's budget for as long as it is registered, and every
 //! scrape lists it as this process's series, tagged with its `node-id`.
 
+#[path = "meter_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod meter_step;
+use meter_step as step;
+
 use std::{
     collections::BTreeMap,
     sync::{
@@ -38,12 +43,10 @@ struct Instrument {
     _reservation: Arc<MemoryReservation>,
 }
 
-impl Instrument {
-    fn label_bytes(&self) -> Option<usize> {
-        self.descriptor.labels.iter().try_fold(self.descriptor.name.as_str().len(), |bytes, (key, value)| {
-            bytes.checked_add(key.len())?.checked_add(value.len())
-        })
-    }
+fn descriptor_size(descriptor: &InstrumentDescriptor) -> Option<usize> {
+    descriptor.labels.iter().try_fold(descriptor.name.as_str().len(), |bytes, (key, value)| {
+        step::with_label(bytes, key.len(), value.len())
+    })
 }
 
 /// The instruments registered through [`MeterProvider`], by registration.
@@ -62,7 +65,7 @@ impl Meters {
     pub(crate) fn label_bytes(&self) -> Result<usize> {
         self.entries
             .values()
-            .try_fold(0usize, |bytes, instrument| bytes.checked_add(instrument.label_bytes()?))
+            .try_fold(0usize, |bytes, instrument| step::scrape_bytes(bytes, descriptor_size(&instrument.descriptor)))
             .ok_or_else(overflow)
     }
 
@@ -157,7 +160,7 @@ struct Timer {
 
 impl TimerCell for Timer {
     fn record(&self, elapsed: Duration) {
-        let now_ms = self.monotonic.now().saturating_duration_since(self.origin).as_millis().min(i64::MAX as u128) as i64;
+        let now_ms = step::timer_ms(self.monotonic.now().saturating_duration_since(self.origin).as_millis());
         self.timer.lock().record(elapsed, now_ms);
     }
 
@@ -175,13 +178,8 @@ impl Registry {
         retained: usize,
         build: impl FnOnce(i64) -> (Meter, T),
     ) -> Result<(T, Registration)> {
-        let bytes = descriptor
-            .labels
-            .iter()
-            .try_fold(descriptor.name.as_str().len(), |bytes, (key, value)| bytes.checked_add(key.len())?.checked_add(value.len()))
-            .and_then(|bytes| bytes.checked_mul(2))
-            .and_then(|bytes| bytes.checked_add(retained))
-            .and_then(|bytes| bytes.checked_add(512))
+        let bytes = descriptor_size(&descriptor)
+            .and_then(|labels| step::registration_bytes(labels, retained))
             .ok_or_else(overflow)?;
         let reservation = self.memory().reserve(bytes)?;
         let (meter, cell) = build(self.now_ms());
@@ -193,7 +191,7 @@ impl Registry {
             ));
         }
         let id = meters.next;
-        meters.next = id.checked_add(1).ok_or_else(overflow)?;
+        meters.next = step::next_registration(id).ok_or_else(overflow)?;
         meters.entries.insert(id, Instrument { descriptor, meter, _reservation: reservation });
         Ok((cell, Registration { meters: Arc::downgrade(&self.meters), id }))
     }

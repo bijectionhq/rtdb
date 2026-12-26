@@ -3,6 +3,9 @@
 //! Historical cold `r<date>` runs graduate from Arrow IPC to Apache Parquet behind this boundary
 //! so query operators, scan mergers, and the storage sealer remain independent of file format.
 
+#[cfg_attr(not(any(test, feature = "sim")), allow(dead_code, reason = "The scoped encoding policy is only used in simulation."))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod parquet_step;
 mod decimals;
 pub mod pages;
 mod read;
@@ -26,24 +29,24 @@ pub use write::{
 };
 
 /// Target Row Group size for indexed warm-cold Parquet runs (selective point/range reads).
-pub const INDEXED_COLD_ROW_GROUP_ROWS: usize = 16_384;
+pub const INDEXED_COLD_ROW_GROUP_ROWS: usize = parquet_step::row_group_rows(false);
 
 /// Target Row Group size for append-heavy cold archive Parquet runs (higher compression ratio).
-pub const ARCHIVE_COLD_ROW_GROUP_ROWS: usize = 65_536;
+pub const ARCHIVE_COLD_ROW_GROUP_ROWS: usize = parquet_step::row_group_rows(true);
 
 /// Parquet file-level key-value metadata key carrying the canonical serialized Arrow logical schema
 /// (`arrow_schema::Schema` as JSON) for 100% lossless `EventBatch` round-trip.
 pub const RTDB_LOGICAL_SCHEMA_META_KEY: &str = "rtdb.logical_schema";
 
 /// Default ZSTD compression level used for cold Parquet runs.
-pub const DEFAULT_ZSTD_LEVEL: i32 = 3;
+pub const DEFAULT_ZSTD_LEVEL: i32 = parquet_step::zstd_level(false);
 
 /// Scoped cold writer policy for a paused, current-thread simulation runtime.
 #[cfg(any(test, feature = "sim"))]
 pub mod simulation {
     use std::cell::Cell;
 
-    use super::DEFAULT_ZSTD_LEVEL;
+    use super::{DEFAULT_ZSTD_LEVEL, parquet_step};
 
     /// The harness identifies the workload before any cold files are written.
     #[derive(Clone, Copy, Debug)]
@@ -66,21 +69,22 @@ pub mod simulation {
     }
 
     pub(super) fn encoding(configured: i32) -> Encoding {
-        if configured == DEFAULT_ZSTD_LEVEL { ENCODING.get() } else { Encoding::Zstd(configured) }
+        if parquet_step::uses_scope(configured) { ENCODING.get() } else { Encoding::Zstd(configured) }
     }
 
     /// Scope the entire run, including creation of any files used by corruption controls.
     pub fn with_cold_writes<T>(kind: ColdRun, run: impl FnOnce() -> T) -> T {
-        let encoding = match kind {
-            ColdRun::BulkChaos(seed) if seed % 8 != 0 => Encoding::Plain,
-            ColdRun::BulkChaos(_) | ColdRun::Regression | ColdRun::CorruptionControl => PRODUCTION,
+        let bulk_seed = match kind {
+            ColdRun::BulkChaos(seed) => Some(seed),
+            ColdRun::Regression | ColdRun::CorruptionControl => None,
         };
+        let encoding = if parquet_step::plain_run(bulk_seed) { Encoding::Plain } else { PRODUCTION };
         scoped(encoding, run)
     }
 
     /// Use level-one Zstd with full dictionaries and statistics for default cold writes.
     pub fn with_fast_zstd<T>(run: impl FnOnce() -> T) -> T {
-        scoped(Encoding::Zstd(1), run)
+        scoped(Encoding::Zstd(parquet_step::zstd_level(true)), run)
     }
 
     fn scoped<T>(encoding: Encoding, run: impl FnOnce() -> T) -> T {
@@ -92,6 +96,13 @@ pub mod simulation {
         }
         let _restore = Restore(ENCODING.replace(encoding));
         run()
+    }
+
+    #[test]
+    fn every_eighth_bulk_run_uses_the_production_encoding() {
+        for seed in [0, 8, 16] {
+            with_cold_writes(ColdRun::BulkChaos(seed), || assert_eq!(encoding(DEFAULT_ZSTD_LEVEL), PRODUCTION));
+        }
     }
 
     #[test]
@@ -140,18 +151,14 @@ pub struct ParquetWriteOptions {
 impl ParquetWriteOptions {
     /// Options tuned for indexed warm-cold tables (`16,384` rows/Row Group, ZSTD level 3).
     pub const fn indexed_cold() -> Self {
-        Self {
-            max_row_group_rows: INDEXED_COLD_ROW_GROUP_ROWS,
-            zstd_level: DEFAULT_ZSTD_LEVEL,
-        }
+        let (max_row_group_rows, zstd_level) = parquet_step::cold_options(false);
+        Self { max_row_group_rows, zstd_level }
     }
 
     /// Options tuned for append-heavy cold archive runs (`65,536` rows/Row Group, ZSTD level 3).
     pub const fn archive_cold() -> Self {
-        Self {
-            max_row_group_rows: ARCHIVE_COLD_ROW_GROUP_ROWS,
-            zstd_level: DEFAULT_ZSTD_LEVEL,
-        }
+        let (max_row_group_rows, zstd_level) = parquet_step::cold_options(true);
+        Self { max_row_group_rows, zstd_level }
     }
 }
 
@@ -179,11 +186,11 @@ pub(crate) fn invalid(error: impl std::fmt::Display) -> Anomaly {
 pub(crate) fn damaged(error: impl std::fmt::Display) -> Anomaly { crate::errors::CORRUPT_PARQUET.because(error) }
 
 pub(crate) fn allocation_add(left: usize, right: usize) -> rtdb_value::error::Result<usize> {
-    left.checked_add(right)
+    parquet_step::allocation_add(left, right)
         .ok_or_else(|| invalid("Parquet allocation exceeds addressable memory"))
 }
 
 pub(crate) fn allocation_mul(left: usize, right: usize) -> rtdb_value::error::Result<usize> {
-    left.checked_mul(right)
+    parquet_step::allocation_mul(left, right)
         .ok_or_else(|| invalid("Parquet allocation exceeds addressable memory"))
 }

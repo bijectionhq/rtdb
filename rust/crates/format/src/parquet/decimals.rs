@@ -4,6 +4,11 @@
 //! precision. A column with other parameters is stored as whole coefficients in fixed-width binary. A declared column
 //! refuses a coefficient that its size would cut.
 
+#[path = "decimals_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decimals_step;
+use decimals_step as step;
+
 use std::sync::Arc;
 
 use arrow_array::{
@@ -32,20 +37,20 @@ pub(super) fn undeclared_width(field: &Field) -> Option<i32> {
         DataType::Decimal256(precision, scale) => (*precision, *scale, 1, Decimal256Type::MAX_PRECISION, 32),
         _ => return None,
     };
-    let declared = (least..=digits).contains(&precision)
-        && u8::try_from(scale).is_ok_and(|scale| scale <= precision)
-        && !field.metadata().contains_key(INTERNAL_DECIMAL_PRECISION_KEY);
-    (!declared).then_some(width)
+    step::binary_width(
+        step::precision_fits(precision, least, digits),
+        step::scale_fits(precision, scale),
+        field.metadata().contains_key(INTERNAL_DECIMAL_PRECISION_KEY),
+        width,
+    )
 }
 
 /// The bytes that a declared column gives each coefficient of `precision`.
 fn column_width(precision: u8) -> usize {
-    match precision {
-        2..=9 => 4,
-        ..=18 => 8,
-        // The digits that always fit in n bytes are the whole part of (8n - 1) * log10(2).
-        _ => (9..32).find(|bytes| (8 * bytes - 1) * 30_103 / 100_000 >= usize::from(precision)).unwrap_or(32),
-    }
+    // The digits that always fit in n bytes are the whole part of (8n - 1) * log10(2).
+    step::small_width(precision).unwrap_or_else(|| {
+        (9..32).find(|bytes| step::holds_digits(*bytes, precision)).unwrap_or(32)
+    })
 }
 
 pub(super) fn to_binary(array: &ArrayRef) -> Result<ArrayRef> {
@@ -168,6 +173,12 @@ pub(super) fn refuse_cut(array: &ArrayRef, shown: Option<&NullBuffer>) -> Result
             let items = shown.map(|rows| rows.expand(size));
             refuse_cut(array.as_fixed_size_list().values(), items.as_ref())
         }
+        _ => refuse_leaf(array, shown),
+    }
+}
+
+fn refuse_leaf(array: &ArrayRef, shown: Option<&NullBuffer>) -> Result<()> {
+    match array.data_type() {
         DataType::Decimal32(precision, _) => fits::<Decimal32Type, 4>(array, *precision, shown, i32::to_le_bytes),
         DataType::Decimal64(precision, _) => fits::<Decimal64Type, 8>(array, *precision, shown, i64::to_le_bytes),
         DataType::Decimal128(precision, _) => fits::<Decimal128Type, 16>(array, *precision, shown, i128::to_le_bytes),
@@ -180,7 +191,7 @@ fn shown_items(offsets: &[i32], shown: Option<&NullBuffer>, items: usize) -> Res
     let mut marks = vec![false; items];
     for (row, bounds) in offsets.windows(2).enumerate() {
         let &[start, end] = bounds else { continue };
-        if shown.is_some_and(|rows| rows.is_null(row)) {
+        if !step::visible(shown.map(|rows| rows.is_null(row))) {
             continue;
         }
         let start = usize::try_from(start).map_err(invalid)?;
@@ -197,17 +208,17 @@ fn fits<T: DecimalType, const N: usize>(
     bytes: fn(T::Native) -> [u8; N],
 ) -> Result<()> {
     let width = column_width(precision);
-    if width >= N {
+    if !step::needs_check(width, N) {
         return Ok(());
     }
     for (row, value) in decimals::<T>(array)?.values().iter().enumerate() {
-        if shown.is_some_and(|rows| rows.is_null(row)) {
+        if !step::visible(shown.map(|rows| rows.is_null(row))) {
             continue;
         }
         let coefficient = bytes(*value);
         let (kept, cut) = coefficient.split_at(width);
-        let sign = if kept.last().is_some_and(|byte| byte & 0x80 != 0) { 0xff } else { 0 };
-        if cut.iter().any(|byte| *byte != sign) {
+        let sign = step::extension(kept.last().copied());
+        if cut.iter().any(|byte| step::discards_value(*byte, sign)) {
             return Err(invalid(format!("A decimal coefficient does not fit a Parquet column of precision {precision}")));
         }
     }
