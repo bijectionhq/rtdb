@@ -1992,6 +1992,7 @@ rust/crates/fold-core/src/erasure/bind_step.rs	bound_erases	verus	keep	r-w2-fold
 rust/crates/fold-core/src/erasure/bind_step.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 rust/crates/fold-core/src/erasure/bound_step.rs	bound_fit	verus	keep	r-w2-fold	An erase is collected after the last work that misses it, and its rewrite lands by the legal deadline	design	active
 rust/crates/fold-core/src/erasure/closed_bounds.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/fold-core/src/erasure/closed_runs.rs	closed_units	verus	keep	r-w2-fold	CLOSED-20 compares the coverage of runs of a ledger at the retirement boundary	inferred	active
 rust/crates/fold-core/src/erasure/closes_step.rs	closed_units	verus	keep	r-w7-erase	RTDB.Erase (no Lean rule): CLOSED-1..19, a unit that a settled erase closed is found for ever in the runs, and an unread page refuses (closed_units)	design	active
 rust/crates/fold-core/src/erasure/dependency.rs	receipt_dependency	verus	keep	r-w2-fold	An erase closes every receipt that depends on what it took, also where the receipt widened, and no receipt after it	design	active
 rust/crates/fold-core/src/erasure/dependency.rs	w19_c17_steps	verus	keep	r-w1-core	W19-C17: Flight allocations, refusal tracking, receipt attachments, renewal jitter, blob admission and regional partner recovery. (w19_c17_steps)	inferred	active

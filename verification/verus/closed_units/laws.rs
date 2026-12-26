@@ -11,6 +11,19 @@ use vstd::prelude::*;
 
 verus! {
 
+/// CLOSED-20: equal through positions make the same lookup decision given the same filter verdict.
+/// A negative filter distinguishes unequal prefixes at the later retirement.
+fn coverage_is_exactly_the_retirement_boundary(left: u64, right: u64, retired: u64, admits: bool) {
+    let equal = closes_step::same_coverage(left, right);
+    let first = closes_step::asks(retired, Some((left, admits)));
+    let second = closes_step::asks(retired, Some((right, admits)));
+    assert(equal ==> first == second);
+    let later = if left < right { right } else { left };
+    let ask_left = closes_step::asks(later, Some((left, false)));
+    let ask_right = closes_step::asks(later, Some((right, false)));
+    assert(equal == (ask_left == ask_right));
+}
+
 /// CLOSED-1: a closed unit is refused for ever. Whoever writes the units of a run into its pages and its filter, and asks for
 /// one of them later, is told that it is closed, whatever the other runs say or leave unsaid.
 fn a_unit_of_a_run_is_answered_closed(units: &[[u8; 32]], at: usize, others: Vec<Said>)

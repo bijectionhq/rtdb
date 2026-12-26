@@ -23305,6 +23305,7 @@
         "rtdb_fold_core::erasure::closed_bounds::row_bound": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
         "rtdb_fold_core::erasure::closes_step::asks": "rust/crates/fold-core/src/erasure/closes_step.rs",
         "rtdb_fold_core::erasure::closes_step::closes": "rust/crates/fold-core/src/erasure/closes_step.rs",
+        "rtdb_fold_core::erasure::closes_step::same_coverage": "rust/crates/fold-core/src/erasure/closes_step.rs",
         "rtdb_fold_core::erasure::dependency_step::classify": "rust/crates/fold-core/src/erasure/dependency_step.rs",
         "rtdb_fold_core::erasure::dependency_step::closes": "rust/crates/fold-core/src/erasure/dependency_step.rs",
         "rtdb_fold_core::erasure::dependency_step::coverage": "rust/crates/fold-core/src/erasure/dependency_step.rs",

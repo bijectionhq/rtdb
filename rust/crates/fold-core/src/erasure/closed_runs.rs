@@ -33,7 +33,9 @@ pub trait RunsOfUnits: Debug + Send + Sync {
 pub(super) struct Asked(pub(super) Arc<dyn RunsOfUnits>);
 
 impl PartialEq for Asked {
-    fn eq(&self, other: &Self) -> bool { self.0.through() == other.0.through() }
+    fn eq(&self, other: &Self) -> bool {
+        super::closes_step::same_coverage(self.0.through(), other.0.through())
+    }
 }
 
 impl Eq for Asked {}

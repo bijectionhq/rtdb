@@ -9935,6 +9935,7 @@ rust/crates/fold-core/src/digest.rs	chain_seed	shell	supplies the seed domain an
 rust/crates/fold-core/src/digest.rs	hash_digests	shell	streams the domain and fixed-width fields in order into SHA-256
 rust/crates/fold-core/src/digest.rs	sigma_cat	shell	supplies the catalog domain and top page digest to hash_digests
 rust/crates/fold-core/src/digest.rs	stored_frame_digest	shell	passes the stored bytes directly to SHA-256
+rust/crates/fold-core/src/erasure/closed_runs.rs	eq	shell	passes the two run handles’ through positions to closes_step::same_coverage
 rust/crates/fold-core/src/erasure/dependency.rs	aggregate	shell	inserts the table selected by attachment_step::insert_table
 rust/crates/fold-core/src/erasure/dependency.rs	aggregate_digest	shell	hashes the aggregate attachment for a table with no individual row
 rust/crates/fold-core/src/erasure/dependency.rs	any	shell	records the explicit request for whole-lineage coverage

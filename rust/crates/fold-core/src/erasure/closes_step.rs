@@ -20,6 +20,14 @@ pub enum Closes {
     Ask,
 }
 
+/// Within one ledger the through positions determine which retired prefixes have complete coverage.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (left == right),
+))]
+pub(super) fn same_coverage(left: u64, right: u64) -> bool {
+    left == right
+}
+
 /// Whether the runs of a ledger that retired its entries through `retired` have to be asked. `runs` are the open ones: the last
 /// entry that they hold, and whether their filters admit the unit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -38,4 +46,18 @@ pub fn asks(retired: u64, runs: Option<(u64, bool)>) -> bool {
 ))]
 pub fn closes(held: bool, asks: bool) -> Closes {
     if held { Closes::Closed } else if asks { Closes::Ask } else { Closes::Open }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_negative_filter_cannot_cover_a_later_retirement() {
+        assert!(same_coverage(u64::MAX, u64::MAX));
+        assert!(!same_coverage(0, u64::MAX));
+        assert!(!same_coverage(u64::MAX, 0));
+        assert!(asks(u64::MAX, Some((0, false))));
+        assert!(!asks(u64::MAX, Some((u64::MAX, false))));
+    }
 }

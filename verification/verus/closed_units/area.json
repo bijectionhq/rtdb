@@ -4,7 +4,8 @@
     "rust/crates/erase-ledger/src/closed_units.rs",
     "rust/crates/erasure/src/passes/collection/erase_retirement.rs",
     "rust/crates/erase-ledger/src/erase_ledger.rs",
-    "rust/crates/fold-core/src/erasure/mask.rs"
+    "rust/crates/fold-core/src/erasure/mask.rs",
+    "rust/crates/fold-core/src/erasure/closed_runs.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -80,7 +81,9 @@
     "proof::own::next": "rust/crates/erase-ledger/src/closed_units/own.rs",
     "proof::own::goes_on": "rust/crates/erase-ledger/src/closed_units/own.rs",
     "proof::laws::each_round_answers_a_unit_that_was_lacked": "verification/verus/closed_units/laws.rs",
-    "proof::laws::the_rounds_end": "verification/verus/closed_units/laws.rs"
+    "proof::laws::the_rounds_end": "verification/verus/closed_units/laws.rs",
+    "proof::closes_step::same_coverage": "rust/crates/fold-core/src/erasure/closes_step.rs",
+    "proof::laws::coverage_is_exactly_the_retirement_boundary": "verification/verus/closed_units/laws.rs"
   },
   "controls": {
     "include_answer": {
@@ -849,6 +852,40 @@
         {
           "file": "verification/verus/closed_units/laws.rs",
           "function": "the_rounds_end",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "stale_run_equals_fresh_run": {
+      "defect": "An earlier run compares equal to a run covering a later retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
+          "find": "    left == right\n}",
+          "replace": "    left <= right\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
+          "function": "same_coverage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "negative_filter_checks_only_the_earlier_retirement": {
+      "defect": "A later retirement is judged at the earlier run end, losing the difference between stale and covering runs.",
+      "mutate": [
+        {
+          "file": "verification/verus/closed_units/laws.rs",
+          "find": "let later = if left < right { right } else { left };",
+          "replace": "let later = if left < right { left } else { right };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closed_units/laws.rs",
+          "function": "coverage_is_exactly_the_retirement_boundary",
           "category": "assertion failed"
         }
       ]
