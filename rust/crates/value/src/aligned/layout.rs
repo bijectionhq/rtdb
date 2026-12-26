@@ -8,11 +8,30 @@ use vstd::prelude::*;
 pub(super) const HEADER: usize = 16;
 pub(super) const ENTRY: usize = 16;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: aligned_frame = RTDB.Read.AlignedFrame.advance
+pub open spec fn aligned_spec(stop: nat) -> nat {
+    (stop + 7) / 8 * 8
+}
+
+// lean-link: aligned_frame = RTDB.Read.AlignedFrame.directory
+pub open spec fn payload_spec(count: nat) -> nat {
+    16 + 16 * count
+}
+
+// lean-link: aligned_frame = RTDB.Read.AlignedFrame.epochFits
+pub open spec fn epoch_end_spec(start: nat, limit: nat) -> bool {
+    start + 8 <= limit
+}
+}
+
 /// Advance by exactly the padding of RTDB.Read.AlignedFrame.advance.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Some <==> n as int + 7 <= usize::MAX,
         out matches Some(next) ==> {
+            &&& next == aligned_spec(n as nat)
             &&& next as int == n as int + (8 - n as int % 8) % 8
             &&& next % 8 == 0
             &&& n <= next < n as int + 8
@@ -27,6 +46,7 @@ pub(super) fn aligned(n: usize) -> Option<usize> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Some <==> (16 + 16 * count as int <= usize::MAX && 16 + 16 * count as int <= u32::MAX),
+        out matches Some(start) ==> start == payload_spec(count as nat),
         out matches Some(start) ==> start as int == 16 + 16 * count as int,
 ))]
 pub(super) fn payload(count: usize) -> Option<usize> {
@@ -38,6 +58,7 @@ pub(super) fn payload(count: usize) -> Option<usize> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Some <==> start as int + 8 <= limit,
+        out is Some <==> epoch_end_spec(start as nat, limit as nat),
         out matches Some(end) ==> end as int == start as int + 8,
 ))]
 pub(super) fn epoch_end(start: usize, limit: usize) -> Option<usize> {

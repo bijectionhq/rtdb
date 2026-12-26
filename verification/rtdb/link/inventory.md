@@ -12,6 +12,7 @@ Area owners can register additional links as the source definitions and projecti
 
 | Verus area | Lean reference and spec surface | Emitter fit and mappings | Foreign contracts or differential |
 | --- | --- | --- | --- |
+| `aligned_frame` | `Read.AlignedFrame.{advance, directory, epochFits}` over `value/src/aligned/layout.rs` | Naturals count bytes and rows. The epoch begins at the aligned end of the last field. | Verus checks host and wire overflow. The directory length holds for every row and starting cursor. The links do not cover the byte copies or read authority. |
 | `recent_counts` | `System.RecentCounts.{slot, live, total, advance, full}` over `effects/src/recent_counts/window.rs` | Slots, stamps and key counts use naturals. Visibility and totals use mathematical integers. The grouping law uses nonnegative outer counts. | The host supplies monotonic seconds. `same_slot_step` separates updates from expired replacements. The shell checks key clearing, eviction, saturating folds and ranking. |
 | `event_evidence` | `Read.EventEvidence.{admission,namesUnits,identified,stands}` over `format/src/batch/page_rules.rs` | Each `Leg` maps to its operation. Admission length is a natural and a missing field contributes no value. | `event_page_rules` checks the four decisions. The batch supplies position and origin presence, interval emptiness and the actual byte count of each present admission. |
 | `arrow_validity` | `Read.ValueColumns.sameExtent`, `noSelection` and `entryPresent` over `format/src/ipc/validity.rs` `decoded_exact`, `omitted` and `in_inventory` | Lengths and descriptor indices count positions as naturals. | Arrow supplies descriptors and declared lengths, and the codec supplies decoded bytes. |
@@ -286,6 +287,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`acknowledged_end`](areas/acknowledged_end/Equivalences.lean) | `link_ack_move` |
 | [`adapter_window`](areas/adapter_window/Equivalences.lean) | `link_window_lower`, `link_window_upper`, `link_window_verdict`, `link_within_verdict` |
 | [`after_erase`](areas/after_erase/Equivalences.lean) | `link_after_erase` |
+| [`aligned_frame`](areas/aligned_frame/Equivalences.lean) | `link_aligned_spec`, `link_payload_spec`, `link_epoch_end_spec` |
 | [`anchored_request`](areas/anchored_request/Equivalences.lean) | `link_layout`, `link_split` |
 | [`append_settlement`](areas/append_settlement/Equivalences.lean) | `link_judge_spec` |
 | [`apply_before_observe`](areas/apply_before_observe/Equivalences.lean) | `link_may_observe` |
@@ -534,7 +536,7 @@ What ties each to production is named here, and `TRACE.md` lists its laws.
 | --- | --- | --- |
 | `Erase/ForkDiscardFence.lean` | The order of two create-only writes to one slot, one equality of receipts, and the step order of a disposal | `log/src/ended.rs` `retired_unborn`; the create-only condition is Logkeeper's |
 | `Log/FrameCommitment.lean` | Hashes, signatures and ciphertext as parameters; each Rust step is a call of one of them and a comparison | Shell `frame-commitment` and `dependencies/logkeeper-frame-commitment.json` |
-| `Read/AlignedFrame.lean` | Directory and payload round trip, minimum frame length and room for an aligned epoch | Verus area `aligned_frame` checks the offset arithmetic in `rust/crates/value/src/aligned/layout.rs`. The correspondence to Lean is by review. Tests cover the byte copies in `aligned.rs`. |
+| `Read/AlignedFrame.lean` | Directory and payload round trip and minimum frame length | Link `aligned_frame` covers the offset arithmetic. Tests cover the byte copies in `aligned.rs`. |
 | `Read/Sections.lean` | A read split over any partition of the versions; no Rust decides a partition by it | `cold_manifests.rs` `matching_cold_tries` selects runs, and the trie merge orders them |
 | `Read/ValueColumns.lean` | That a layout reads its rows back when its children do, for any column | Verus `value_columns`: `UnionPlaces::place` gives `offset`, and `a_row_reads_its_runs_value` the run; Arrow builds the columns |
 | `Reclaim/SegmentCustody.lean` | A run of Logkeeper's own system beside RTDB's release rows | Verus `annex_step::installs` and `release::release_complete`, named in the file |
