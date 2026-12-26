@@ -271,6 +271,37 @@ theorem failed_key_pair (rest : List (Option Truth)) :
     rw [List.foldr_cons, failed_key_cons, ih]
     simp
 
+/-- Separating hash keys from residual comparisons may reorder the ON conjuncts. -/
+theorem every_perm {cs ds : List (Option Truth)} (h : cs.Perm ds) (tail : Option Truth) :
+    cs.foldr every tail = ds.foldr every tail := by
+  induction h with
+  | nil => rfl
+  | cons c _ ih => rw [List.foldr_cons, List.foldr_cons, ih]
+  | swap c d rest =>
+    simp only [List.foldr_cons]
+    rw [← every_assoc, every_comm d c, every_assoc]
+  | trans _ _ ih ih' => exact ih.trans ih'
+
+/-- For a failed projection, both the remaining keys and the residuals must let the error through.
+The failed key may occur anywhere in the original condition. -/
+theorem failed_key_and_residuals {condition keys residuals : List (Option Truth)}
+    (split : condition.Perm (none :: (keys ++ residuals))) :
+    condition.foldr every (some (some true)) = none ↔
+      (∀ key ∈ keys, key = none ∨ key = some (some true)) ∧
+      (∀ test ∈ residuals, test = none ∨ test = some (some true)) := by
+  rw [every_perm split, List.foldr_cons, failed_key_pair]
+  constructor
+  · intro pass
+    exact ⟨fun k hk => pass k (List.mem_append.mpr (Or.inl hk)),
+      fun t ht => pass t (List.mem_append.mpr (Or.inr ht))⟩
+  · rintro ⟨left, right⟩ t ht
+    exact (List.mem_append.mp ht).elim (left t) (right t)
+
+/-- A false residual must still be checked when a later key fails. -/
+theorem discarding_a_residual_exposes_a_failure :
+    [some (some false), none].foldr every (some (some true)) ≠
+      [none].foldr every (some (some true)) := by decide
+
 /-- SQL NULL vetoes a pair even in the presence of two failed keys. -/
 theorem unknown_vetoes_failed_keys :
     every none ([none, some none].foldr every (some (some true))) = some (some false) := by
@@ -860,6 +891,8 @@ theorem a_failing_condition_does_not_move_below_a_join_without_pairs (make : Opt
     exact nomatch mb
 
 #print axioms failed_key_pair
+#print axioms failed_key_and_residuals
+#print axioms discarding_a_residual_exposes_a_failure
 #print axioms unknown_vetoes_failed_keys
 #print axioms step_faithful
 #print axioms steps_faithful
