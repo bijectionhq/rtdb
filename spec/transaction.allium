@@ -2625,3 +2625,9 @@ invariant SeriesRemovalVisibleToPriorSubscribers {
     for removal in InstantSeriesRemoval:
         (removal.decision.accepted and removal.scoped_by_label and removal.covers_live_sample) implies removal.same_label
 }
+
+-- A local external clock supplies the only lower bound for pin and retry expiry.
+-- Observation can see a later ordered head. Assignment can advance past that head.
+-- Neither raises the lower bound. A logical fixture explicitly uses its ordered clock.
+-- Armed row deadlines identify each edit by the event UUID throughout receipts,
+-- fired pages and cancellation, independently of storage and transport.

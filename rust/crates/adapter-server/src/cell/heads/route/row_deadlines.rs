@@ -40,7 +40,7 @@ impl pool_watch::PoolWatch {
             cell: node.access.cell().into(), pool: self.serving_pool().to_owned(), database: *database.as_bytes(), writer_epoch: writer_epoch.0,
             table: row.row.table, row_key: row.row.row_key, purpose: row.role, at_micros: armed.at_micros,
             fired_at_micros: row.slot.fired_at_micros, event_id: *armed.event_id.as_bytes(),
-            edit_generation: *armed.event_id.as_bytes(),
+            edit_generation: armed.edit_generation(),
             certificate: principal.capability().map(|cap| cap.subject_key()),
         };
         let ticket = self.sign_row_due(statement.clone())?;

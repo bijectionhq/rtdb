@@ -28,6 +28,54 @@ use rtdb_value::labels::ReaderScope;
 
 use super::{MemoryDatabase, Result, Shared, ended_rows::EndedRows, retention_step};
 
+/// Authority for time on a single writer. A clock-driven database accepts an
+/// external lower bound. Only a logical fixture advances its clock by ordering.
+/// Observation may see the ordered head without granting expiry authority.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LocalClock {
+    External(WitnessedLower),
+    Logical,
+}
+
+impl LocalClock {
+    /// The caller supplies an already safe lower bound, never a proposed stamp.
+    pub fn external(lower: Timestamp) -> Self {
+        Self::External(WitnessedLower::from_persisted_widened(lower))
+    }
+
+    pub fn witness(self, ordered: Option<Timestamp>) -> Option<WitnessedLower> {
+        match self {
+            Self::External(lower) => Some(lower),
+            Self::Logical => ordered.map(WitnessedLower::from_persisted_widened),
+        }
+    }
+
+    pub fn observation(self, ordered: Option<Timestamp>) -> Timestamp {
+        ordered.max(self.witness(ordered).map(|bound| bound.as_timestamp())).unwrap_or(Timestamp(0))
+    }
+
+    /// The first available stamp. Advancing the stamp never advances the witness.
+    pub fn next_stamp(self, ordered: Option<Timestamp>) -> Option<Timestamp> {
+        let next = match ordered {
+            Some(at) => Some(Timestamp(at.0.checked_add(1)?)),
+            None => None,
+        };
+        Some(self.observation(next))
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn observed_and_assigned_time_never_authorize_physical_expiry() {
+    let physical = LocalClock::external(Timestamp(99));
+    let head = Some(Timestamp(120));
+    assert_eq!(physical.observation(head), Timestamp(120));
+    assert_eq!(physical.next_stamp(head), Some(Timestamp(121)));
+    assert!(!rtdb_value::lapse::lapsed(Timestamp(100), physical.witness(head)));
+    assert!(rtdb_value::lapse::lapsed(Timestamp(100), LocalClock::Logical.witness(head)));
+    assert_eq!(physical.next_stamp(Some(Timestamp(i64::MAX))), None);
+}
+
 #[derive(Debug)]
 pub enum IndexedSealedChanges {
     Page { changes: Changes, registry_frontier: RegistryPin },

@@ -153,7 +153,7 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
                 armed: Some(proto::ArmedRowDeadline {
                     at_micros: ended.armed.at_micros,
                     event_id: Bytes::copy_from_slice(ended.armed.event_id.as_bytes()),
-                    edit_generation: Bytes::copy_from_slice(ended.armed.event_id.as_bytes()),
+                    edit_generation: Bytes::copy_from_slice(&ended.armed.edit_generation()),
                 }),
             }).collect(),
         }),
@@ -173,7 +173,7 @@ fn deadline_edited(edit: tx::RowDeadlineEdited) -> proto::RowDeadlineEdited {
             Some(armed) => proto::row_deadline_edited::Outcome::Armed(proto::ArmedRowDeadline {
                 at_micros: armed.at_micros,
                 event_id: Bytes::copy_from_slice(armed.event_id.as_bytes()),
-                edit_generation: Bytes::copy_from_slice(armed.event_id.as_bytes()),
+                edit_generation: Bytes::copy_from_slice(&armed.edit_generation()),
             }),
             None => proto::row_deadline_edited::Outcome::Cancelled(proto::Empty {}),
         }),

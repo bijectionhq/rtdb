@@ -41,6 +41,18 @@ pub struct Armed {
     pub event_id: Uuid,
 }
 
+impl Armed {
+    /// One edit identity travels from the receipt through firing and cancellation.
+    /// No adapter derives a second identity from the event or the current head.
+    pub fn edit_generation(&self) -> [u8; 16] { *self.event_id.as_bytes() }
+}
+
+#[test]
+fn edit_identity_is_the_armed_event() {
+    let armed = Armed { at_micros: 42, event_id: Uuid::from_bytes([7; 16]) };
+    assert_eq!(armed.edit_generation(), [7; 16]);
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct FiredPending {
     pub armed: Armed,
