@@ -984,7 +984,7 @@ The table says what is registered. A run record says what passed.
 | [`contributor_page`](../verus/contributor_page/area.json) | 36 | 57 | `rust/crates/typed/src/count_contributors/cursor.rs`, `rust/crates/typed/src/count_contributors/frame.rs`, `rust/crates/typed/src/expiry.rs`, `rust/crates/typed/src/liveness.rs`, `rust/crates/typed/src/primary_order.rs`, `rust/crates/value/src/lex.rs` |
 | [`control_family`](../verus/control_family/area.json) | 21 | 17 | `rust/crates/cell-records/src/records/control_family.rs`, `rust/crates/store/src/register/family.rs` |
 | [`control_heard`](../verus/control_heard/area.json) | 3 | 3 | `rust/crates/cell/src/peer/heard_step.rs` |
-| [`control_order`](../verus/control_order/area.json) | 5 | 6 | `rust/crates/tx/src/replay/control_order.rs` |
+| [`control_order`](../verus/control_order/area.json) | 8 | 10 | `rust/crates/tx/src/follower/step.rs`, `rust/crates/tx/src/replay/control_order.rs` |
 | [`control_settlement`](../verus/control_settlement/area.json) | 7 | 4 | `rust/crates/cell-records/src/settlement.rs` |
 | [`control_words`](../verus/control_words/area.json) | 11 | 9 | `rust/crates/cell-records/src/records/admission_floor_step.rs`, `rust/crates/cell-records/src/records/kek_order_step.rs`, `rust/crates/cell-records/src/records/roster_step.rs` |
 | [`copy_trust`](../verus/copy_trust/area.json) | 2 | 3 | `rust/crates/unit-store/src/copy_trust.rs` |

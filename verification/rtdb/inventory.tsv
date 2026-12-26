@@ -5526,6 +5526,8 @@ rust/crates/tx/src/family/typed.rs	told	verus	keep	r-w1-core	What was written is
 rust/crates/tx/src/family/typed.rs	w8_tx_steps	verus	keep	r-w1-core	W8-TX-1..5: pure verified decision steps and state machines for tx (family/typed, log_entry, transact/candidate, typed/derive, transact/state) (w8_tx_steps)	inferred	active
 rust/crates/tx/src/family/typed_step.rs	w8_tx_steps	verus	keep	r-w1-core	W8-TX-1..5: pure verified decision steps and state machines for tx (family/typed, log_entry, transact/candidate, typed/derive, transact/state) (w8_tx_steps)	design	active
 rust/crates/tx/src/family/words.rs	stored_words	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
+rust/crates/tx/src/follower.rs	control_order	verus	keep	r-w1-core	The follower carries the safe prefix and preserves sticky replay faults (control_order)	design	active
+rust/crates/tx/src/follower/step.rs	control_order	verus	keep	r-w1-core	Head reads, sticky faults and prefix recovery for a passive log follower (control_order)	design	active
 rust/crates/tx/src/founder_authority.rs	founder_raise	verus	keep	r-w1-core	The bound only grows and each raise takes the next revision (founder_raise)	design	active
 rust/crates/tx/src/founder_authority/raise.rs	founder_raise	verus	keep	r-w1-core	The bound only grows and each raise takes the next revision (founder_raise)	design	active
 rust/crates/tx/src/guard_attribution.rs	idempotency_window	verus	retire	r-w4-temporal	input deleted at 9b2705d06a; was: RTDB.Core.History / RTDB.Core.Temporal	design	retired

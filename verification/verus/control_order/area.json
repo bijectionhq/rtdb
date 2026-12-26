@@ -1,12 +1,16 @@
 {
-  "summary": "Where replay lets a control record stand: the horizon is the least of the history floor, the holds and the pins; a cold replacement follows the root it was planned over, outside a flush cut; a fork's first record stands directly after its parent's end; a restore's record is its successor's own, directly after the end it cut, with the cap of its cut; and one record carries a custody dependency.",
+  "summary": "Replay orders control records by the history horizon, planned root, fork or restore position, and custody dependency. The follower checks its latched fault before reading, keeps a loaded head without a seat, resumes from the precise prefix replay supplies, and latches every log regression or equivocation.",
   "caller_sources": [
-    "rust/crates/tx/src/replay.rs"
+    "rust/crates/tx/src/replay.rs",
+    "rust/crates/tx/src/follower.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::step::permit": "rust/crates/tx/src/follower/step.rs",
+    "proof::step::head": "rust/crates/tx/src/follower/step.rs",
+    "proof::step::recovery": "rust/crates/tx/src/follower/step.rs",
     "proof::control_order::horizon": "rust/crates/tx/src/replay/control_order.rs",
     "proof::control_order::follows_its_plan": "rust/crates/tx/src/replay/control_order.rs",
     "proof::control_order::opens_fork": "rust/crates/tx/src/replay/control_order.rs",
@@ -14,6 +18,74 @@
     "proof::control_order::one_carrier": "rust/crates/tx/src/replay/control_order.rs"
   },
   "controls": {
+    "a_latched_follower_reads_again": {
+      "defect": "A later catch-up proceeds after a sticky fault.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "find": "Some(error) => Err(error),",
+          "replace": "Some(_) => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "function": "permit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seated_follower_skips_the_head": {
+      "defect": "The follower keeps an older prefix without consulting its seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "find": "Some(held) if !seated => Head::Stay(held),",
+          "replace": "Some(held) if seated => Head::Stay(held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "function": "head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_equivocation_is_retried": {
+      "defect": "An equivocating writer is treated like a transient read failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "find": "equivocated: true, resume } => Recovery::Latch(resume)",
+          "replace": "equivocated: true, resume } => Recovery::Retry(resume)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "function": "recovery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_transient_failure_forgets_the_safe_prefix": {
+      "defect": "A retry loses the state replay had already applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "find": "equivocated: false, resume } => Recovery::Retry(resume)",
+          "replace": "equivocated: false, .. } => Recovery::Retry(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "function": "recovery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_pin_does_not_hold_the_horizon": {
       "defect": "A pinned reader's versions are above the horizon that compaction drops to.",
       "mutate": [

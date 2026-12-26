@@ -21,6 +21,9 @@ use rtdb_value::{
 
 use crate::replay::{Committed, ReplayError};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod step;
+use step::{Head, Recovery, Stop};
 
 /// Passive replay fold for a single database, owned by a `Replica` while
 /// following and moved into `Writer::open` on promotion.
@@ -72,25 +75,23 @@ impl Follower {
         Ok(Self::from_committed(committed, db_log, catalogs, receipt_retention))
     }
 
-
-
-
     /// Advances the follower to the current log head.
     ///
     /// On a transient failure, preserves any safe prefix resumed by replay.
     /// On log regression or writer equivocation, latches the sticky fault.
     pub async fn catch_up_head(&mut self) -> Result<&Committed> {
-        self.require_clear()?;
-        let result = match self.committed.take() {
-            Some(committed) if self.db_log.seat().is_none() => Ok(committed),
-            previous => Committed::read_head(&self.db_log, &self.catalogs, self.receipt_retention, previous).await.map(|(state, _)| state),
+        step::permit(self.regressed.clone())?;
+        let result = match step::head(self.committed.take(), self.db_log.seat().is_some()) {
+            Head::Stay(committed) => Ok(committed),
+            Head::Read(previous) => Committed::read_head(&self.db_log, &self.catalogs, self.receipt_retention, previous)
+                .await.map(|(state, _)| state),
         };
         self.finish_step(result)
     }
 
     /// Advances the follower through `end` (inclusive).
     pub async fn catch_up_to(&mut self, end: Lsn) -> Result<&Committed> {
-        self.require_clear()?;
+        step::permit(self.regressed.clone())?;
         let previous = self.committed.take();
         let result = Committed::read_through(&self.db_log, &self.catalogs, self.receipt_retention, end, previous).await;
         self.finish_step(result)
@@ -137,32 +138,25 @@ impl Follower {
         &self.db_log
     }
 
-    fn require_clear(&self) -> Result<()> {
-        if let Some(error) = &self.regressed {
-            return Err(error.clone());
-        }
-        Ok(())
-    }
-
     fn finish_step(&mut self, result: std::result::Result<Committed, ReplayError>) -> Result<&Committed> {
-        match result {
-            Ok(committed) => Ok(self.committed.insert(committed)),
+        let (error, stop) = match result {
+            Ok(committed) => return Ok(self.committed.insert(committed)),
             Err(ReplayError::Failed { error, resume }) => {
-                self.committed = resume.map(|boxed| *boxed);
-                if error.is(&rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::Equivocated)) {
-                    self.regressed = Some(error.clone());
-                }
-                Err(error)
+                let equivocated = error.is(&rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::Equivocated));
+                (error, Stop::Failed { equivocated, resume })
             }
-            Err(ReplayError::Extension { kind, resume, .. }) => {
-                self.committed = Some(*resume);
-                Err(kind.anomaly())
-            }
-            Err(ReplayError::Regressed(error)) => {
+            Err(ReplayError::Extension { kind, resume, .. }) => (kind.anomaly(), Stop::Extension(resume)),
+            Err(ReplayError::Regressed(error)) => (error, Stop::Regressed),
+        };
+        let resume = match step::recovery(stop) {
+            Recovery::Retry(prefix) => prefix,
+            Recovery::Latch(prefix) => {
                 self.regressed = Some(error.clone());
-                Err(error)
+                prefix
             }
-        }
+        };
+        self.committed = resume.map(|boxed| *boxed);
+        Err(error)
     }
 }
 
@@ -209,12 +203,21 @@ pub(crate) mod tests {
         assert!(follower.head().is_none());
         assert!(follower.regressed().is_none());
 
-        let fault = Anomaly::from_code(rtdb_value::error::Code::new("rtdb/log-regressed", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "log regressed");
+        let transient = ReplayError::Failed { error: crate::errors::invalid_record(), resume: None };
+        assert!(follower.finish_step(Err(transient)).is_err());
+        assert!(step::permit(follower.regressed()).is_ok());
+
+        let fault = rtdb_log::segment_log::log_regressed("log regressed");
         let Err(err) = follower.finish_step(Err(ReplayError::Regressed(fault.clone()))) else {
             panic!("regression should return error");
         };
         assert_eq!(err.code.name, "rtdb/log-regressed");
         assert_eq!(follower.regressed().map(|e| e.code.name), Some("rtdb/log-regressed"));
-        assert_eq!(follower.require_clear().unwrap_err().code.name, "rtdb/log-regressed");
+        assert_eq!(step::permit(follower.regressed()).unwrap_err().code.name, "rtdb/log-regressed");
+
+        let mut other = Follower::new(SegmentLog::aligned(db, logkeeper_contract::Replication::Standard), test_catalogs(), Duration::from_secs(60));
+        let error = Anomaly::from_code(rtdb_log::errors::WRITER_EQUIVOCATED, "writer equivocated");
+        assert!(other.finish_step(Err(ReplayError::Failed { error, resume: None })).is_err());
+        assert_eq!(step::permit(other.regressed()).unwrap_err().code, rtdb_log::errors::WRITER_EQUIVOCATED);
     }
 }
