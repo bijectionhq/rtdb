@@ -8,6 +8,30 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Exactly the positions in (from, through] of this generation must fit in a deque index.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (same_generation && from <= through && through - from <= usize::MAX),
+        out matches Some(count) ==> from + count == through,
+))]
+pub(super) fn required_count(same_generation: bool, from: u64, through: u64) -> Option<usize> {
+    if !same_generation || through < from || through - from > usize::MAX as u64 {
+        None
+    } else {
+        Some((through - from) as usize)
+    }
+}
+
+/// Never shorten the checked suffix to account for evictions.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> count <= end,
+        out matches Some(start) ==> start + count == end,
+))]
+pub(super) fn suffix_start(end: usize, count: usize) -> Option<usize> {
+    if count > end { None } else { Some(end - count) }
+}
+
 /// A walk over the positions of kept decisions, from the position that a snapshot was taken at.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -55,5 +79,15 @@ impl KeptRun {
             Some(at) => at == position,
             None => false,
         }
+    }
+
+    /// Return the original history only after checking its last position and every gap.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Some <==> self.at() == Some(through),
+            out matches Some(kept) ==> kept == history,
+    ))]
+    pub(super) fn finish<H>(self, through: u64, history: H) -> Option<H> {
+        if self.reaches(through) { Some(history) } else { None }
     }
 }

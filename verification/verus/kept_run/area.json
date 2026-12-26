@@ -7,6 +7,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::kept_run::required_count": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+    "proof::kept_run::suffix_start": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+    "proof::kept_run::KeptRun::finish": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+    "proof::laws::retained_span": "verification/verus/kept_run/laws.rs",
     "proof::kept_run::KeptRun::from": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
     "proof::kept_run::KeptRun::then": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
     "proof::kept_run::KeptRun::reaches": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
@@ -15,6 +19,57 @@
     "proof::window_step::window_verdict": "rust/crates/writer/src/speculation/conflict_window/window_step.rs"
   },
   "controls": {
+    "a_past_generation_still_counts": {
+      "defect": "A replacement window accepts a snapshot taken in an ended generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "find": "if !same_generation || through < from ||",
+          "replace": "if through < from ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "function": "required_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_evicted_prefix_is_truncated": {
+      "defect": "A partial interval is selected when the start of the requested run was evicted.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "find": "if count > end { None }",
+          "replace": "if count > end { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "function": "suffix_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_broken_history_is_returned": {
+      "defect": "The caller gets the same history whether or not its walk reached the requested position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "find": "if self.reaches(through) { Some(history) } else { None }",
+          "replace": "Some(history)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_gap_is_passed_over": {
       "defect": "A read is brought forward over a decision that is not kept.",
       "mutate": [

@@ -139,19 +139,16 @@ impl ConflictWindow {
         mark: SnapshotMark,
         through: u64,
     ) -> Option<std::collections::vec_deque::Iter<'_, WrittenDecision>> {
-        if mark.generation != self.generation {
-            return None;
-        }
-        let count = usize::try_from(through.checked_sub(mark.position)?).ok()?;
+        let count = kept_run::required_count(mark.generation == self.generation, mark.position, through)?;
         let end = if self.written.back().is_some_and(|entry| entry.footprint.position() > through) {
             self.written.partition_point(|entry| entry.footprint.position() <= through)
         } else {
             self.written.len()
         };
-        let start = end.checked_sub(count)?;
+        let start = kept_run::suffix_start(end, count)?;
         let history = self.written.range(start..end);
         let run = history.clone().fold(KeptRun::from(mark.position), |run, entry| run.then(entry.footprint.position()));
-        run.reaches(through).then_some(history)
+        run.finish(through, history)
     }
 
     /// Returns the footprints and staged writes covering the contiguous interval `(mark.position, through]`.
@@ -524,11 +521,19 @@ mod tests {
         window.record_written(fp1, w1);
         window.record_written(fp3, w3);
 
+        let at = |position| SnapshotMark { generation: gen0, position };
+        assert!(window.has_retained_range(at(3), 3));
+        assert!(!window.has_retained_range(at(3), 1));
+        assert!(!window.has_retained_range(at(0), u64::MAX));
+        assert!(window.has_retained_range(at(2), 3));
+        assert!(!window.has_retained_range(at(1), 3));
+
         // Contiguous prefix through 1 succeeds; gap at position 2 rejects through 3.
         assert_eq!(window.retained_range(SnapshotMark { generation: gen0, position: 0 }, 1).unwrap().len(), 1);
         assert!(window.retained_range(SnapshotMark { generation: gen0, position: 0 }, 3).is_none());
 
         window.next_generation();
+        assert!(!window.has_retained_range(at(3), 3));
         assert_eq!(token0.strong_count(), 0);
         let gen1 = window.generation();
         assert_eq!(gen1.incarnation, gen0.incarnation);

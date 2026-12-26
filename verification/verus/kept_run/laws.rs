@@ -1,8 +1,24 @@
 // A read moves forward only over decisions that are all kept and in order.
-use crate::kept_run::after;
+use crate::kept_run::{after, required_count, suffix_start};
 use vstd::prelude::*;
 
 verus! {
+
+/// The selected suffix is exactly as long as the requested interval, even at either integer limit.
+fn retained_span(same_generation: bool, from: u64, through: u64, end: usize) {
+    match required_count(same_generation, from, through) {
+        Some(count) => match suffix_start(end, count) {
+            Some(start) => {
+                assert(same_generation);
+                assert(start <= end);
+                assert(through - from == end - start);
+                assert((start == end) == (through == from));
+            },
+            None => { assert(through - from > end); },
+        },
+        None => { assert(!same_generation || through < from || through - from > end); },
+    }
+}
 
 /// The end of a walk from `from` over decisions at `positions`: the left fold of production's one step `KeptRun::then`.
 spec fn walked(from: u64, positions: Seq<u64>) -> Option<u64>
