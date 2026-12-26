@@ -35,6 +35,44 @@ open RTDB.Query.OuterJoin (JoinKind leftJoin matchFor matched semiJoin antiJoin 
 open RTDB.Query.Semantics
 open RTDB.Query.Plan
 
+/-! ## Which columns survive pruning -/
+
+inductive InputUse where
+  | computed
+  | carried
+  | whole
+
+def asks (mode : InputUse) (required read : Bool) : Bool :=
+  match mode with
+  | .computed => read
+  | .carried => required || read
+  | .whole => true
+
+def keepsOutput (required volatile : Bool) : Bool := required || volatile
+
+def needsWitness (join : Bool) (requested : Nat) : Bool := join && decide (requested = 0)
+
+/-- Every operator keeps the sequence of inputs it reads, including repeated uses. -/
+theorem pruning_preserves_reads {α : Type} (mode : InputUse) (columns : List α)
+    (required read : α → Bool) :
+    (columns.filter fun c => asks mode (required c) (read c)).filter read = columns.filter read := by
+  rw [List.filter_filter]
+  apply List.filter_congr
+  intro c _
+  cases mode <;> cases h : read c <;> simp [asks, h]
+
+/-- Unused volatile expressions retain their order and number alongside the requested outputs. -/
+theorem pruning_preserves_outputs {α : Type} (columns : List α) (required volatile : α → Bool) :
+    let kept := columns.filter fun c => keepsOutput (required c) (volatile c)
+    kept.filter required = columns.filter required ∧ kept.filter volatile = columns.filter volatile := by
+  constructor <;> rw [List.filter_filter] <;> apply List.filter_congr <;> intro c _ <;>
+    cases hr : required c <;> cases hv : volatile c <;> simp [keepsOutput, hr, hv]
+
+/-- An input with a column cannot become a zero-column join input. -/
+theorem join_retains_a_witness {α : Type} (first : α) (rest requested : List α) :
+    (if needsWitness true requested.length then (first :: rest).take 1 else requested) ≠ [] := by
+  cases requested <;> simp [needsWitness]
+
 /-! ## Lists that show the same -/
 
 section Lists
@@ -365,6 +403,9 @@ theorem a_distinct_needs_every_column :
   exact absurd one (by decide)
 
 #print axioms a_pruned_plan_refines
+#print axioms pruning_preserves_reads
+#print axioms pruning_preserves_outputs
+#print axioms join_retains_a_witness
 #print axioms shows_rows
 #print axioms shows_select
 #print axioms shows_project

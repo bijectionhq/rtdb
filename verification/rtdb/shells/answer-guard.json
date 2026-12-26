@@ -446,7 +446,7 @@
         "rust/crates/typed/src/read/page_cuts.rs"
       ],
       "require": {
-        "typed continuation batches keep agreement and ranked staleness as distinct decisions": "(?s)let foreign = requested_database\\.is_some_and\\(\\|asked\\| asked != next\\.cut\\(\\)\\.database_id\\(\\)\\.as_slice\\(\\)\\);\\s*let Some\\(held\\) = joined\\(self\\.0, next, foreign\\) else \\{ return Err\\(disagrees\\(\\)\\) \\};\\s*self\\.0 = Some\\(held\\);.*?match stands_at\\(self\\.0, position\\) \\{\\s*Stands::AtCut => Ok\\(\\(\\)\\),\\s*Stands::PageEnded => Err\\(crate::query::page_ended\\(\\)\\),\\s*Stands::Disagrees => Err\\(disagrees\\(\\)\\),"
+        "typed continuation batches keep agreement and ranked staleness as distinct decisions": "(?s)fn include\\(&mut self, next: CursorCut, requested_database: Option<&\\[u8\\]>\\) -> Result<\\(\\)> \\{\\s*let Some\\(held\\) = joined\\(self\\.0, next, requested_database\\) else \\{ return Err\\(disagrees\\(\\)\\) \\};\\s*self\\.0 = Some\\(held\\);\\s*Ok\\(\\(\\)\\)\\s*\\}.*?fn require_exact\\(&self, position: Version\\) -> Result<\\(\\)> \\{\\s*match stands_at\\(self\\.0, position\\) \\{\\s*Stands::AtCut => Ok\\(\\(\\)\\),\\s*Stands::PageEnded => Err\\(crate::query::page_ended\\(\\)\\),\\s*Stands::Disagrees => Err\\(disagrees\\(\\)\\),\\s*\\}\\s*\\}"
       }
     },
     {

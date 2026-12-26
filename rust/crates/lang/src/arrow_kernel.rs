@@ -8,7 +8,7 @@ use rtdb_budget::credit::Credit;
 use rtdb_columnar::{ChargedColumn, FundedColumn, FundedColumnBuilder, FundedPrimitiveBuilder};
 use rtdb_value::{coercion::Width, error::Result, value::Value};
 
-use crate::{EvalContext, kernel::Operand};
+use crate::{EvalContext, kernel::Operand, kernel_step::{self, ColumnRead}};
 
 pub(crate) enum ArrowInput<'a, A, V> {
     Array(&'a A),
@@ -21,17 +21,18 @@ impl<'a, A: Array + 'static, V> ArrowInput<'a, A, V> {
         constant: impl FnOnce(&'a Value) -> Option<V>,
     ) -> Option<Self> {
         match operand {
-            Operand::Null | Operand::Constant(Value::Null | Value::Undefined) => {
-                Some(Self::Constant(None))
-            }
-            Operand::Constant(value) => constant(value).map(|value| Self::Constant(Some(value))),
-            Operand::Column { array, .. } if array.data_type() == &DataType::Null => {
-                Some(Self::Constant(None))
-            }
-            Operand::Column { array, field, .. } if field.metadata().is_empty() => {
-                array.as_any().downcast_ref().map(Self::Array)
-            }
-            Operand::Column { .. } => None,
+            Operand::Null => Some(Self::Constant(None)),
+            Operand::Constant(value) => match kernel_step::constant_cell(value, value.is_null(), matches!(value, Value::Undefined)) {
+                None => Some(Self::Constant(None)),
+                Some(cell) => constant(cell).map(|value| Self::Constant(Some(value))),
+            },
+            Operand::Column { array, field, .. } => match kernel_step::column_read(
+                array.data_type() == &DataType::Null, field.metadata().is_empty(),
+            ) {
+                ColumnRead::Null => Some(Self::Constant(None)),
+                ColumnRead::Downcast => array.as_any().downcast_ref().map(Self::Array),
+                ColumnRead::Logical => None,
+            },
         }
     }
 
@@ -85,7 +86,7 @@ where
 }
 
 pub(crate) fn check_row(row: usize, ctx: &EvalContext<'_>) -> Result<()> {
-    if row & 0x3ff == 0 {
+    if kernel_step::poll_due(row) {
         ctx.check_cancelled()?;
     }
     Ok(())

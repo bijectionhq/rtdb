@@ -68,6 +68,48 @@ pub open spec fn count_with(held: usize, more: usize) -> int {
 
 pub open spec fn higher(one: usize, other: usize) -> usize { if one >= other { one } else { other } }
 
+pub(super) open spec fn at_or_applied(marker: Option<(u64, u64)>, applied: u64) -> u64 {
+    match marker { Some((_, at)) => at, None => applied }
+}
+
+pub(super) open spec fn belongs_to(marker: Option<(u64, u64)>, epoch: u64) -> bool {
+    match marker { Some((owner, _)) => owner == epoch, None => true }
+}
+
+}
+
+/// A sample belongs to one epoch and includes only ordered positions in its log.
+/// A missing tail or confirmation contributes the applied position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures ({
+        let sent = at_or_applied(tail, applied);
+        let confirmed = at_or_applied(landing, applied);
+        out == if belongs_to(tail, epoch) && belongs_to(landing, epoch)
+            && applied <= confirmed && confirmed <= sent && sent <= decided {
+            Some((sent, confirmed))
+        } else {
+            None
+        }
+    }),
+))]
+pub(super) fn frontier_positions(
+    epoch: u64, decided: u64, applied: u64, tail: Option<(u64, u64)>, landing: Option<(u64, u64)>,
+) -> Option<(u64, u64)> {
+    let sent = match tail {
+        Some((owner, at)) if owner == epoch => at,
+        Some(_) => return None,
+        None => applied,
+    };
+    let confirmed = match landing {
+        Some((owner, at)) if owner == epoch => at,
+        Some(_) => return None,
+        None => applied,
+    };
+    if applied <= confirmed && confirmed <= sent && sent <= decided {
+        Some((sent, confirmed))
+    } else {
+        None
+    }
 }
 
 /// The stage of a write that leaves the queue at `now`.

@@ -1,0 +1,23 @@
+[
+  {
+    "name": "prune_unrequested_distinct_input",
+    "file": "rust/crates/plan/src/column_need.rs",
+    "find": "Operator::Distinct => true,",
+    "replace": "Operator::Distinct => required || read,",
+    "theorem": "link_asked_spec"
+  },
+  {
+    "name": "drop_volatile_output",
+    "file": "rust/crates/plan/src/column_need.rs",
+    "find": "ensures out == (required || volatile)",
+    "replace": "ensures out == required",
+    "theorem": "link_stays"
+  },
+  {
+    "name": "keep_a_witness_for_an_already_used_input",
+    "file": "rust/crates/plan/src/column_need.rs",
+    "find": "operator is Join && requested == 0",
+    "replace": "operator is Join && requested <= 1",
+    "theorem": "link_needs_witness"
+  }
+]

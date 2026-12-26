@@ -10,8 +10,7 @@ pub struct CursorCuts(Option<CursorCut>);
 
 impl CursorCuts {
     pub fn include(&mut self, next: CursorCut, requested_database: Option<&[u8]>) -> Result<()> {
-        let foreign = requested_database.is_some_and(|asked| asked != next.cut().database_id().as_slice());
-        let Some(held) = joined(self.0, next, foreign) else { return Err(disagrees()) };
+        let Some(held) = joined(self.0, next, requested_database) else { return Err(disagrees()) };
         self.0 = Some(held);
         Ok(())
     }
@@ -37,6 +36,24 @@ fn disagrees() -> rtdb_value::error::Anomaly {
 mod tests {
     use super::*;
     use rtdb_value::error::{ConflictKind, Kind};
+
+    #[test]
+    fn a_foreign_cursor_cannot_install_or_upgrade_the_held_cut() {
+        let cut = Cut::new([1; 16], 7);
+        let mut other = [1; 16];
+        other[15] = 2;
+        for asked in [&[][..], &[1; 15][..], &[1; 17][..], &other[..]] {
+            let mut cuts = CursorCuts::default();
+            let refused = cuts.include(CursorCut::Ranked(cut), Some(asked)).unwrap_err();
+            assert_eq!(refused.code, crate::errors::INVALID_PREDICATE);
+            assert_eq!(cuts.common(), None);
+            cuts.require_exact(Version(8)).unwrap();
+            cuts.include(CursorCut::Section(cut), None).unwrap();
+            assert!(cuts.include(CursorCut::Ranked(cut), Some(asked)).is_err());
+            assert_eq!(cuts.common(), Some(cut));
+            assert_eq!(cuts.require_exact(Version(8)).unwrap_err().code, crate::errors::INVALID_PREDICATE);
+        }
+    }
 
     #[test]
     fn cursor_cuts_check_batch_agreement_before_exact_staleness() {

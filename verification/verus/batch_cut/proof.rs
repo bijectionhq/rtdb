@@ -4,6 +4,8 @@ extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
 #[path = "../../../rust/crates/value/src/coord/line.rs"]
 mod line;
 #[path = "../../../rust/crates/value/src/coord/cut.rs"]

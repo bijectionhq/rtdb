@@ -1,5 +1,5 @@
 {
-  "summary": "An operator asks each input for the columns that it and its reader need, and for every column where it compares or counts whole rows. A projection keeps each output that is read or volatile.",
+  "summary": "An operator asks each input for the columns that it and its reader need, and for every column where it compares or counts whole rows. A projection keeps each output that is read or volatile. A join keeps a witness on otherwise unused inputs.",
   "caller_sources": [
     "rust/crates/plan/src/rules/columns.rs"
   ],
@@ -8,9 +8,27 @@
   ],
   "required_functions": {
     "proof::column_need::asked": "rust/crates/plan/src/column_need.rs",
+    "proof::column_need::needs_witness": "rust/crates/plan/src/column_need.rs",
     "proof::column_need::stays": "rust/crates/plan/src/column_need.rs"
   },
   "controls": {
+    "plan_unused_join_side_has_no_column": {
+      "defect": "A join with no requested columns loses its input witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/column_need.rs",
+          "find": "requested == 0 && matches!(operator, Operator::Join)",
+          "replace": "requested > 0 && matches!(operator, Operator::Join)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/column_need.rs",
+          "function": "needs_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_distinct_asks_for_what_is_read": {
       "defect": "SELECT count(*) over a DISTINCT of two columns counts the values of one.",
       "mutate": [
