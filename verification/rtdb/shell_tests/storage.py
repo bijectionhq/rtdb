@@ -994,6 +994,17 @@ class StorageShellTests(ShellCase):
 
     def test_directory_section_mutants(self):
         for law, original, mutant in (
+            ("audit and map entries each cover the written digests",
+             'entries_cover_pages(audit.pages.len(), self.digests.len())',
+             'entries_cover_pages(audit.pages.len(), audit.pages.len())'),
+            ("audit and map entries each cover the written digests",
+             'entries_cover_pages(zms.maps.pages.len(), self.digests.len())',
+             'entries_cover_pages(zms.maps.pages.len(), zms.maps.pages.len())'),
+            ("the reservation counts the flag byte for the same maps",
+             'section_flags(bytes, self.zone_maps.is_some())', 'section_flags(bytes, self.audit.is_some())'),
+            ("a page directory is written with the byte of its own sections, and only in the third format",
+             'if let Some(flags) = encoded_flags(sections) { bytes.push(flags); }',
+             'bytes.push(0);'),
             ("a page directory is written with the byte of its own sections, and only in the third format",
              'Sections { audit: self.audit.is_some(), zone_maps: self.zone_maps.is_some() }',
              'Sections { audit: false, zone_maps: self.zone_maps.is_some() }'),

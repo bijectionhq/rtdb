@@ -15207,6 +15207,7 @@ rust/crates/format/src/page_directory.rs	decode_bytes	shell	reads the head and p
 rust/crates/format/src/page_directory.rs	decoder	shell	opens an independent frame decoder and validates page ranges
 rust/crates/format/src/page_directory.rs	digest	shell	reads the requested directory property
 rust/crates/format/src/page_directory.rs	encode	shell	serializes the directory into a base64 string
+rust/crates/format/src/page_directory.rs	encode_into	shell	writes the header and per-page bytes in order, using format_of, encoded_flags and entries_cover_pages before each optional payload
 rust/crates/format/src/page_directory.rs	encoded_len	shell	combines checked section sizes and the optional lattice length
 rust/crates/format/src/page_directory.rs	encoded_page_count	shell	reads the Arrow block vector length from the validated directory head
 rust/crates/format/src/page_directory.rs	evaluate_compiled_zone_map_query	shell	delegates filtering to available maps and keeps unindexed pages

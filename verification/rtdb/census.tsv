@@ -2126,10 +2126,10 @@ rust/crates/format/src/ordered_index_key_step.rs	rust/crates/format	kernel	8	7	1
 rust/crates/format/src/packed_bits.rs	rust/crates/format	kernel+test	13	10	0	0	0	0	0	0	3	0	10	0	arrow_allocation;arrow_slice_rules;column_values;packed_bits;w23_c07_steps
 rust/crates/format/src/packed_cells.rs	rust/crates/format	kernel+test	14	12	0	0	0	0	0	0	2	0	12	0	column_values;packed_cells
 rust/crates/format/src/page_bounds.rs	rust/crates/format	kernel+test	12	6	1	0	0	0	0	0	5	0	7	0	page_bounds
-rust/crates/format/src/page_directory.rs	rust/crates/format	kernel+test	45	0	0	5	0	1	0	30	9	0	0	0	-
-rust/crates/format/src/page_directory/page_directory_step.rs	rust/crates/format	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w13_c05_steps
+rust/crates/format/src/page_directory.rs	rust/crates/format	kernel+test	45	0	0	5	0	0	0	31	9	0	0	0	-
+rust/crates/format/src/page_directory/page_directory_step.rs	rust/crates/format	kernel	11	11	0	0	0	0	0	0	0	0	11	0	directory_sections;w13_c05_steps
 rust/crates/format/src/page_directory/parts.rs	rust/crates/format	kernel+test	9	3	0	1	0	0	0	0	3	2	3	0	directory_parts
-rust/crates/format/src/page_directory/sections.rs	rust/crates/format	kernel+test	10	5	0	0	0	0	0	0	3	2	5	0	directory_parts;directory_sections
+rust/crates/format/src/page_directory/sections.rs	rust/crates/format	kernel+test	11	6	0	0	0	0	0	0	3	2	6	0	directory_parts;directory_sections
 rust/crates/format/src/page_facts.rs	rust/crates/format	kernel+test	13	9	0	0	0	0	0	0	3	1	9	0	page_facts;zone_compiled;zone_question
 rust/crates/format/src/page_ids.rs	rust/crates/format	kernel+test	9	2	6	0	0	0	0	0	1	0	8	0	iid_bounds;page_bounds
 rust/crates/format/src/page_instants.rs	rust/crates/format	kernel+test	8	5	0	0	0	0	0	0	3	0	5	0	page_bounds;page_instants

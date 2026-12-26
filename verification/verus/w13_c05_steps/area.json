@@ -37,7 +37,7 @@
     "proof::entity_history_step::encode_reservation": "rust/crates/format/src/entity_history/entity_history_step.rs",
     "proof::entity_history_step::authenticated_length": "rust/crates/format/src/entity_history/entity_history_step.rs",
     "proof::entity_history_step::entry_count": "rust/crates/format/src/entity_history/entity_history_step.rs",
-    "proof::page_directory_step::maps_cover_pages": "rust/crates/format/src/page_directory/page_directory_step.rs",
+    "proof::page_directory_step::entries_cover_pages": "rust/crates/format/src/page_directory/page_directory_step.rs",
     "proof::page_directory_step::published_page": "rust/crates/format/src/page_directory/page_directory_step.rs",
     "proof::page_directory_step::independent_frames": "rust/crates/format/src/page_directory/page_directory_step.rs",
     "proof::page_directory_step::ordered_pair": "rust/crates/format/src/page_directory/page_directory_step.rs",
@@ -434,14 +434,14 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
-          "find": "    maps == pages\n}",
-          "replace": "    maps >= pages\n}"
+          "find": "    entries == pages\n}",
+          "replace": "    entries >= pages\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
-          "function": "maps_cover_pages",
+          "function": "entries_cover_pages",
           "category": "postcondition not satisfied"
         }
       ]

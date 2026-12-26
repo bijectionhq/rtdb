@@ -3462,6 +3462,7 @@ rust/crates/format/src/page_directory.rs	directory_sections	verus	keep	r-w1-core
 rust/crates/format/src/page_directory.rs	event_page	verus	keep	r-w4-query	RTDB.Read.PageBytes EVENT-PAGE-1..3: the columns of a page name each row's operation, its own document and its position as they were written	inferred	active
 rust/crates/format/src/page_directory.rs	file_block	verus	keep	r-w1-core	Arrow file block (no Lean rule): the pages of a run hold a byte each and lie one behind the other (file_block)	design	active
 rust/crates/format/src/page_directory.rs	w13_c05_steps	verus	keep	r-w1-core	W13-C05 pure format and persisted live row steps (w13_c05_steps)	inferred	active
+rust/crates/format/src/page_directory/page_directory_step.rs	directory_sections	verus	keep	r-w1-core	M59 section flag extent and per-page coverage at both directory boundaries	design	active
 rust/crates/format/src/page_directory/page_directory_step.rs	w13_c05_steps	verus	keep	r-w1-core	W13-C05 pure format and persisted live row steps (w13_c05_steps)	design	active
 rust/crates/format/src/page_directory/parts.rs	directory_parts	verus	keep	r-w1-core	Parts of a stored page directory and the summaries of its pages (directory_parts)	design	active
 rust/crates/format/src/page_directory/sections.rs	byte_fields	verus	keep	r-w1-core	Fixed-width field reader (no Lean rule): a field is read from untrusted bytes whole or not at all, and the bytes after it are left exactly (byte_fields)	design	active

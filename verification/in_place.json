@@ -39651,7 +39651,7 @@
         "rtdb_format::page_directory::page_directory_step::allocation_bytes": "rust/crates/format/src/page_directory/page_directory_step.rs",
         "rtdb_format::page_directory::page_directory_step::frame_chunk": "rust/crates/format/src/page_directory/page_directory_step.rs",
         "rtdb_format::page_directory::page_directory_step::independent_frames": "rust/crates/format/src/page_directory/page_directory_step.rs",
-        "rtdb_format::page_directory::page_directory_step::maps_cover_pages": "rust/crates/format/src/page_directory/page_directory_step.rs",
+        "rtdb_format::page_directory::page_directory_step::entries_cover_pages": "rust/crates/format/src/page_directory/page_directory_step.rs",
         "rtdb_format::page_directory::page_directory_step::ordered_pair": "rust/crates/format/src/page_directory/page_directory_step.rs",
         "rtdb_format::page_directory::page_directory_step::prefetch_page": "rust/crates/format/src/page_directory/page_directory_step.rs",
         "rtdb_format::page_directory::page_directory_step::published_page": "rust/crates/format/src/page_directory/page_directory_step.rs",
@@ -39663,6 +39663,7 @@
         "rtdb_format::page_directory::parts::read_parts": "rust/crates/format/src/page_directory/parts.rs",
         "rtdb_format::page_directory::parts::read_salted": "rust/crates/format/src/page_directory/parts.rs",
         "rtdb_format::page_directory::sections::entries": "rust/crates/format/src/page_directory/sections.rs",
+        "rtdb_format::page_directory::sections::encoded_flags": "rust/crates/format/src/page_directory/sections.rs",
         "rtdb_format::page_directory::sections::file_length": "rust/crates/format/src/page_directory/sections.rs",
         "rtdb_format::page_directory::sections::flags_of": "rust/crates/format/src/page_directory/sections.rs",
         "rtdb_format::page_directory::sections::format_of": "rust/crates/format/src/page_directory/sections.rs",
@@ -41742,11 +41743,17 @@
           "find": "    dictionaries == 0\n}",
           "replace": "    dictionaries == 1\n}"
         },
+        "an_audit_inserts_an_unframed_byte": {
+          "function": "rtdb_format::page_directory::sections::encoded_flags",
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "find": "if sections.zone_maps { Some(flags_of(sections)) }",
+          "replace": "if sections.zone_maps || sections.audit { Some(flags_of(sections)) }"
+        },
         "w13_c05_page_directory_maps_cover_pages": {
-          "function": "rtdb_format::page_directory::page_directory_step::maps_cover_pages",
+          "function": "rtdb_format::page_directory::page_directory_step::entries_cover_pages",
           "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
-          "find": "    maps == pages\n}",
-          "replace": "    maps >= pages\n}"
+          "find": "    entries == pages\n}",
+          "replace": "    entries >= pages\n}"
         },
         "w13_c05_page_directory_ordered_pair": {
           "function": "rtdb_format::page_directory::page_directory_step::ordered_pair",

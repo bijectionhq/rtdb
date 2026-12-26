@@ -29,7 +29,7 @@ mod parts;
 mod sections;
 
 use parts::{Misread, Salted, read_head, read_parts};
-use sections::{Format, Sections, flags_of, format_of};
+use sections::{Format, Sections, encoded_flags, format_of};
 
 const MAGIC: &[u8; 8] = b"RTDBDIR1";
 const MAGIC_V2: &[u8; 8] = b"RTDBDIR2";
@@ -155,7 +155,7 @@ impl PageDirectory {
 
     /// Attaches salted per-page zone maps for every page of this directory.
     pub fn with_zone_maps(mut self, zone_maps: IndexedZoneMaps) -> Result<Self> {
-        if !page_directory_step::maps_cover_pages(zone_maps.maps.pages.len(), self.digests.len()) {
+        if !page_directory_step::entries_cover_pages(zone_maps.maps.pages.len(), self.digests.len()) {
             return Err(invalid("Page zone map count differs from page count"));
         }
         self.zone_maps = Some(zone_maps);
@@ -277,9 +277,9 @@ impl PageDirectory {
         bytes.extend_from_slice(&footer_length.to_le_bytes());
         bytes.extend_from_slice(&self.footer);
         for digest in &self.digests { bytes.extend_from_slice(digest); }
-        if format == Format::V3 { bytes.push(flags_of(sections)); }
+        if let Some(flags) = encoded_flags(sections) { bytes.push(flags); }
         if let Some(audit) = &self.audit {
-            if audit.pages.len() != self.digests.len() {
+            if !page_directory_step::entries_cover_pages(audit.pages.len(), self.digests.len()) {
                 return Err(invalid("Page audit entry count differs from page count"));
             }
             bytes.extend_from_slice(&audit.dir_salt);
@@ -289,7 +289,7 @@ impl PageDirectory {
             }
         }
         if let Some(zms) = &self.zone_maps {
-            if zms.maps.pages.len() != self.digests.len() {
+            if !page_directory_step::entries_cover_pages(zms.maps.pages.len(), self.digests.len()) {
                 return Err(invalid("Page zone map count differs from page count"));
             }
             bytes.extend_from_slice(&zms.maps.zone_map_salt);
@@ -552,6 +552,10 @@ mod tests {
         assert_eq!(encoded.len(), directory.encoded_len().unwrap());
         let (reopened, _) = PageDirectory::open(&encoded, &memory).unwrap();
         assert_eq!(reopened.audit, directory.audit);
+        for count in [1, 3] {
+            directory.audit = Some(row_roots(count));
+            assert!(directory.encode_into(&mut Vec::new()).is_err());
+        }
         encoded.pop();
         assert!(PageDirectory::open(&encoded, &memory).is_err());
         // RTDBDIR2 legacy directory has no zone maps and conservatively admits every page.
@@ -614,6 +618,9 @@ mod tests {
         let (reopened_zm, _) = PageDirectory::open(&enc_zm, &memory).unwrap();
         assert!(reopened_zm.audit.is_none());
         assert_eq!(reopened_zm.zone_maps(), dir_zm.zone_maps());
+        let mut short = reopened_zm;
+        short.zone_maps.as_mut().unwrap().maps.pages.pop();
+        assert!(short.encode_into(&mut Vec::new()).is_err());
 
         // Combined audit + zone-maps RTDBDIR3
         let mut dir_both = PageDirectory::capture_bytes_with_zone_maps(&data, &unit_salt, Some("label"), &memory).unwrap();

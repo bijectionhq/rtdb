@@ -13,10 +13,10 @@ verus! {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == covers(maps, pages),
+    ensures out == covers(entries, pages),
 ))]
-pub(crate) fn maps_cover_pages(maps: usize, pages: usize) -> bool {
-    maps == pages
+pub(crate) fn entries_cover_pages(entries: usize, pages: usize) -> bool {
+    entries == pages
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

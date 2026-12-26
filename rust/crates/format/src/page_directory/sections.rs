@@ -49,6 +49,15 @@ pub(super) fn flags_of(sections: Sections) -> u8 {
     match (sections.audit, sections.zone_maps) { (false, false) => 0, (true, false) => 1, (false, true) => 2, (true, true) => 3 }
 }
 
+/// The first two formats imply their sections without consuming a byte.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> sections.zone_maps,
+    out matches Some(byte) ==> states(byte, sections),
+))]
+pub(super) fn encoded_flags(sections: Sections) -> Option<u8> {
+    if sections.zone_maps { Some(flags_of(sections)) } else { None }
+}
+
 /// The sections of a directory, or nothing where `flags`, the byte of the third format, names one that no build knows.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     format is V1 ==> out == Some(Sections { audit: false, zone_maps: false }),
@@ -111,6 +120,8 @@ mod tests {
         ] {
             let sections = Sections { audit, zone_maps };
             assert_eq!((format_of(sections), stated(format, Some(flags_of(sections)))), (format, Some(sections)));
+            assert_eq!(encoded_flags(sections), zone_maps.then_some(if audit { 3 } else { 2 }));
+            assert_eq!(stated(format, encoded_flags(sections)), Some(sections));
         }
         assert_eq!(stated(Format::V3, Some(0)), Some(Sections { audit: false, zone_maps: false }));
         assert!((4..=u8::MAX).all(|flags| stated(Format::V3, Some(flags)).is_none()));
