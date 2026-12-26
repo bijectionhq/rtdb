@@ -83,6 +83,10 @@ mod tests {
         assert_eq!(reply.admitted_bound(), Err(Malformed::NonPage));
         reply.kind = LimitKind::PageBytes as i32;
         assert_eq!(reply.admitted_bound(), Err(Malformed::MissingBytes));
+        for limit in [None, Some(0), Some(u64::MAX)] {
+            let ordinary = LimitExceeded { kind: reply.kind, limit, feed_item: None };
+            assert_eq!(ordinary.admitted_bound(), Ok(Bound::Ordinary { kind: LimitKind::PageBytes, limit }));
+        }
         reply.limit = Some(0);
         assert_eq!(reply.admitted_bound(), Err(Malformed::MissingBytes));
         reply.limit = Some(123);

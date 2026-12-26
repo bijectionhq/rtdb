@@ -71,6 +71,7 @@
     "proof::laws::malformed_event_key_never_crosses": "verification/verus/wire_rules/laws.rs",
     "proof::laws::evidence_requires_a_witness": "verification/verus/wire_rules/laws.rs",
     "proof::admission_rule::delivery_limit": "rust/crates/wire/src/admission_rule.rs",
+    "proof::laws::coordinate_excludes_ordinary": "verification/verus/wire_rules/laws.rs",
     "proof::admission_rule::has_record": "rust/crates/wire/src/admission_rule.rs",
     "proof::admission_rule::permits_record": "rust/crates/wire/src/admission_rule.rs",
     "proof::admission_rule::row_delivery": "rust/crates/wire/src/admission_rule.rs",
@@ -88,6 +89,11 @@
     "proof::admission_rule::route_identifier": "rust/crates/wire/src/admission_rule.rs"
   },
   "controls": {
+    "omit_feed_coordinate": {
+      "defect": "A feed rejection becomes an ordinary byte bound when the coordinate is dropped.",
+      "mutate": [{"file":"verification/verus/wire_rules/laws.rs","find":"let feed = delivery_limit(kind, Some(coordinate), limit);","replace":"let feed = delivery_limit(kind, None::<u64>, limit);"}],
+      "expect": [{"file":"verification/verus/wire_rules/laws.rs","function":"coordinate_excludes_ordinary","category":"assertion failed"}]
+    },
     "source_replaces_grant_on_reissue": {
       "defect": "The reader reissues the stream source as the authority identifier because both have the same width.",
       "mutate": [{"file":"verification/verus/wire_rules/laws.rs","find":"let grant = authority_form(arm, &identifier);","replace":"let grant = authority_form(arm, &fields.source);"}],

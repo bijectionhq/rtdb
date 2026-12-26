@@ -124,6 +124,13 @@ pub open spec fn read_envelope_spec(effect: int, recorded: bool, work: nat) -> b
     effect == 1 && !recorded && work == 0
 }
 
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.refusalEvidence
+pub open spec fn read_dependency_spec(missing: bool, version: Option<u64>, through: Option<u64>) -> bool {
+    if missing { version is None && through is None }
+    else if version is Some { through is None }
+    else { through is Some }
+}
+
 // lean-link: wire_evidence = RTDB.Read.WireEvidence.pageBound
 pub open spec fn smaller_page_spec(kind: int) -> bool {
     kind == 4 || kind == 18
@@ -141,7 +148,11 @@ pub(super) fn read_envelope(effect: i32, recorded: bool, work: usize) -> bool {
 
 /// A refusal can precede the read. An observation present on it must still open at the empty cut.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (sent is Nothing || sent is Version || sent is NoneThrough),
+    ensures
+        out <==> (sent is Nothing || sent is Version || sent is NoneThrough),
+        out == read_dependency_spec(sent is Nothing,
+            match sent { Sent::Version(v) => Some(v), _ => None },
+            match sent { Sent::NoneThrough(n) => Some(n), _ => None }),
 ))]
 pub(super) fn read_dependency(sent: Sent) -> bool {
     matches!(sent, Sent::Nothing) || observed(sent, 0).is_ok()

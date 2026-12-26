@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_delivery_byte_ceiling_is_ordinary",
+    "file": "rust/crates/wire/src/admission_rule.rs",
+    "find": "LimitClass::PageBytes => !coordinate,",
+    "replace": "LimitClass::PageBytes => true,",
+    "theorem": "link_ordinary_bound"
+  },
+  {
+    "name": "an_unnamed_observation_is_accepted_on_refusal",
+    "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "find": "else { through is Some }",
+    "replace": "else { true }",
+    "theorem": "link_read_dependency_spec"
+  },
+  {
     "name": "empty_tail_excludes_exact_payload",
     "file": "rust/crates/wire/src/fields_rule.rs",
     "find": "ensures out == (width <= available),",

@@ -237,10 +237,23 @@ pub(crate) fn read_position(form: PositionForm<'_>) -> Option<PositionFields> {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: wire_evidence
 pub enum LimitClass {
     Unknown,
     PageBytes,
     Other,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.ordinaryBound
+pub open spec fn ordinary_bound(kind: LimitClass, coordinate: bool) -> bool {
+    match kind {
+        LimitClass::Unknown => false,
+        LimitClass::PageBytes => !coordinate,
+        LimitClass::Other => !coordinate,
+    }
+}
 }
 
 /// Only a positive page byte ceiling can explain why a feed item did not fit.
@@ -258,6 +271,7 @@ pub enum DeliveryLimit<T> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is UnknownClass <==> class is Unknown,
+        (out is Ordinary) == ordinary_bound(class, item is Some),
         out is Ordinary <==> !(class is Unknown) && item is None,
         out is NonPage <==> class is Other && item is Some,
         out is MissingBytes <==> class is PageBytes && item is Some && (limit is None || limit == Some(0u64)),

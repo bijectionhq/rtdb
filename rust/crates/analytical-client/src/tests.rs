@@ -407,6 +407,7 @@ fn erasure_and_byte_limits_survive_refusal_admission() {
     for (kind, feed_item) in [
         (99999, None),
         (LimitKind::PageBytes as i32, Some(wire::refusal::FeedItemPosition::default())),
+        (LimitKind::MessageSize as i32, Some(delivery.clone())),
         (LimitKind::PageBytes as i32, Some(delivery)),
     ] {
         let error = refusal(Reason::LimitExceeded(wire::refusal::LimitExceeded { kind, limit: Some(11), feed_item }));

@@ -202,6 +202,18 @@ fn child_admission_round_trip(input: &[u8], child: &[u8], following: &[u8], widt
     }
 }
 
+/// A feed coordinate removes ordinary retry eligibility for every class and every byte bound.
+fn coordinate_excludes_ordinary(kind: LimitClass, coordinate: u64, limit: Option<u64>) {
+    let plain = delivery_limit(kind, None::<u64>, limit);
+    let feed = delivery_limit(kind, Some(coordinate), limit);
+    assert(plain is Ordinary <==> !(kind is Unknown));
+    assert(!(feed is Ordinary));
+    if let DeliveryLimit::Bytes(value, bytes) = feed {
+        let reopened = delivery_limit(kind, Some(value), Some(bytes));
+        assert(reopened == feed && value == coordinate && limit == Some(bytes));
+    }
+}
+
 /// A positive page ceiling carries the exact row coordinate into event decoding.
 /// Neither the limit nor the position can substitute for the event interest.
 fn row_bound_preserves_identity(position: u64, ceiling: u64, time: i64, bytes: &[u8], interest: u64)

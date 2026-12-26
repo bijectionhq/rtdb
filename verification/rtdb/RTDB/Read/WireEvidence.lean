@@ -124,8 +124,37 @@ def refusedRead (effect : Int) (recorded : Bool) (work : Nat) : Prop :=
 
 def singleLogOwner (named placed : Bool) : Prop := named = true ∧ placed = false
 
+/-- A refusal may precede the read.
+When present, the observation must open at the empty cut. -/
+def refusalEvidence (missing : Bool) (version through : Option Nat) : Prop :=
+  if missing then version = none ∧ through = none
+  else pageEvidence none 0 version through
+
+inductive BoundKind where
+  | unknown
+  | pageBytes
+  | other
+  deriving DecidableEq
+
+def ordinaryBound (kind : BoundKind) (coordinate : Bool) : Prop :=
+  kind ≠ .unknown ∧ coordinate = false
+
 /-- The two ordinary byte bounds in Data.Refusal.LimitKind. -/
 def pageBound (kind : Int) : Prop := kind = 4 ∨ kind = 18
+
+theorem ordinary_retry_evidence {kind : BoundKind} {tag : Int} {coordinate missing : Bool}
+    {version through : Option Nat}
+    (ordinary : ordinaryBound kind coordinate)
+    (custody : refusalEvidence missing version through)
+    (retry : pageBound tag) :
+    coordinate = false ∧ (tag = 4 ∨ tag = 18) ∧
+      (missing = true ∨ pageEvidence none 0 version through) := by
+  refine ⟨ordinary.2, retry, ?_⟩
+  cases missing with
+  | true => exact Or.inl rfl
+  | false => exact Or.inr custody
+
+#print axioms ordinary_retry_evidence
 
 theorem smaller_page_keeps_read_only {effect kind : Int} {work : Nat} {recorded : Bool}
     {owners : List (Bool × Bool)}

@@ -540,8 +540,8 @@
       "mutate": [
         {
           "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
-          "find": "!recorded && work == 0\n}",
-          "replace": "!recorded\n}"
+          "find": "effect == NOT_APPLIED && !recorded && work == 0\n}",
+          "replace": "effect == NOT_APPLIED && !recorded\n}"
         }
       ],
       "expect": [

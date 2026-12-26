@@ -136,6 +136,35 @@ theorem link_smaller_page_spec (kind : Int) :
     smaller_page_spec kind ↔ pageBound kind := by
   simp [smaller_page_spec, pageBound]
 
+def boundKindOf : LimitClass → BoundKind
+  | .Unknown => .unknown
+  | .PageBytes => .pageBytes
+  | .Other => .other
+
+theorem link_ordinary_bound (kind : LimitClass) (coordinate : Bool) :
+    ordinary_bound kind coordinate ↔ ordinaryBound (boundKindOf kind) coordinate := by
+  cases kind <;> cases coordinate <;> simp [ordinary_bound, ordinaryBound, boundKindOf]
+
+theorem link_read_dependency_spec (missing : Bool) (version through : Option Nat) :
+    read_dependency_spec missing version through ↔ refusalEvidence missing version through := by
+  cases missing <;> cases version <;> cases through <;>
+    simp [read_dependency_spec, refusalEvidence, pageEvidence, knownOpening]
+
+theorem retry_excludes_delivery {kind : LimitClass} {tag : Int} {coordinate missing : Bool}
+    {version through : Option Nat}
+    (ordinary : ordinary_bound kind coordinate)
+    (custody : read_dependency_spec missing version through)
+    (retry : smaller_page_spec tag) :
+    coordinate = false ∧ (tag = 4 ∨ tag = 18) ∧
+      (missing = true ∨ page_evidence_spec none 0 version through) := by
+  rw [link_page_evidence_spec]
+  exact ordinary_retry_evidence ((link_ordinary_bound _ _).mp ordinary)
+    ((link_read_dependency_spec _ _ _).mp custody) ((link_smaller_page_spec _).mp retry)
+
+#print axioms link_ordinary_bound
+#print axioms link_read_dependency_spec
+#print axioms retry_excludes_delivery
+
 theorem smaller_page_evidence {effect kind : Int} {work : Nat} {recorded : Bool}
     {owners : List (Bool × Bool)}
     (envelope : read_envelope_spec effect recorded work)
