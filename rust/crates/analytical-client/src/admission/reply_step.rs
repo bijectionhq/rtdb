@@ -69,3 +69,26 @@ pub(super) fn advances(old_key: &[u8], new_key: &[u8], previous: Option<i64>, ne
         (Some(_), None) | (None, Some(_)) => false,
     }
 }
+
+/// Only a nonempty binary key, optionally followed by one valid time, can resume a page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (match key {
+            Some(bytes) => bytes@.len() > 0,
+            None => false,
+        }) && ((arity == 1 && start is None) || (arity == 2 && start is Some)),
+        out matches Some(pair) ==> key == Some(pair.0) && pair.1 == start,
+))]
+pub(super) fn cursor_position(
+    arity: usize, key: Option<&[u8]>, start: Option<i64>,
+) -> Option<(&[u8], Option<i64>)> {
+    let bytes = match key {
+        Some(bytes) => bytes,
+        None => return None,
+    };
+    let expected = if start.is_some() { 2usize } else { 1usize };
+    if bytes.is_empty() || arity != expected {
+        return None;
+    }
+    Some((bytes, start))
+}

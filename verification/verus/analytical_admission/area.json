@@ -17,7 +17,8 @@
     "proof::laws::skip_page": "verification/verus/analytical_admission/laws.rs",
     "proof::refusal_step::read_envelope": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
     "proof::refusal_step::single_log_owner": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
-    "proof::refusal_step::smaller_page": "rust/crates/analytical-client/src/refusal/refusal_step.rs"
+    "proof::refusal_step::smaller_page": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "proof::reply_step::cursor_position": "rust/crates/analytical-client/src/admission/reply_step.rs"
   },
   "controls": {
     "oversized_frame": {
@@ -288,6 +289,57 @@
         {
           "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
           "function": "smaller_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_storage_key": {
+      "defect": "An empty binary storage key passes cursor admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "if bytes.is_empty() || arity != expected",
+          "replace": "if arity != expected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "cursor_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extra_cursor_terms": {
+      "defect": "Trailing terms may follow the valid time.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "arity != expected",
+          "replace": "arity < expected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "cursor_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_valid_time": {
+      "defect": "A valid time is discarded before ordering the next cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "Some((bytes, start))",
+          "replace": "Some((bytes, None))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "cursor_position",
           "category": "postcondition not satisfied"
         }
       ]

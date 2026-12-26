@@ -102,11 +102,16 @@ fn resume(keyset: wire::Keyset) -> Result<TypedKeyset, ReadError> {
 /// A page can end early without a row, but its storage key and optional valid time must advance.
 fn primary_keyset_strictly_advances(previous: Option<&TypedKeyset>, next: &TypedKeyset) -> Result<(), ReadError> {
     fn position(cursor: &TypedKeyset) -> Result<(&[u8], Option<i64>), ReadError> {
-        match cursor.values.as_slice() {
-            [TypedValue::Binary(key)] if !key.is_empty() => Ok((key, None)),
-            [TypedValue::Binary(key), TypedValue::TimestampMicros(start)] if !key.is_empty() => Ok((key, Some(*start))),
-            _ => Err(Protocol("malformed PrimaryRows resume keyset")),
-        }
+        let key = match cursor.values.first() {
+            Some(TypedValue::Binary(bytes)) => Some(bytes.as_slice()),
+            _ => None,
+        };
+        let start = match cursor.values.get(1) {
+            Some(TypedValue::TimestampMicros(time)) => Some(*time),
+            _ => None,
+        };
+        reply_step::cursor_position(cursor.values.len(), key, start)
+            .ok_or(Protocol("malformed PrimaryRows resume keyset"))
     }
     let next = position(next)?;
     if let Some(previous) = previous {
@@ -121,6 +126,21 @@ fn primary_keyset_strictly_advances(previous: Option<&TypedKeyset>, next: &Typed
 #[cfg(test)]
 mod tests {
     use super::{Selection, reply_step::{select_cut, within_budget}};
+
+    #[test]
+    fn even_a_first_cursor_requires_exactly_a_key_and_optional_valid_time() {
+        use super::{TypedKeyset, TypedValue::*, primary_keyset_strictly_advances};
+        let key = Binary(vec![0]);
+        let time = TimestampMicros(i64::MIN);
+        let accepts = |values| primary_keyset_strictly_advances(None, &TypedKeyset { values }).is_ok();
+        assert!(!accepts(vec![]));
+        assert!(!accepts(vec![Binary(vec![])]));
+        assert!(!accepts(vec![time.clone(), key.clone()]));
+        assert!(!accepts(vec![key.clone(), key.clone()]));
+        assert!(!accepts(vec![key.clone(), time.clone(), time.clone()]));
+        assert!(accepts(vec![key.clone()]));
+        assert!(accepts(vec![key, time]));
+    }
 
     #[test]
     fn both_reply_budgets_are_inclusive_and_repetition_is_independent() {
