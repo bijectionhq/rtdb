@@ -31,26 +31,20 @@ pub fn decode_owner_counter_add(wire: proto::OwnerCounterAdd) -> Result<Add> {
 }
 
 fn encode_tenure(tenure: Tenure) -> proto::CounterTenure {
-    proto::CounterTenure {
-        database: tenure.database.0.to_vec(),
-        owner: Some(tenure.owner),
-        epoch: tenure.epoch,
-    }
+    let (database, owner, epoch) = step::write_tenure(tenure.database.0, tenure.owner, tenure.epoch);
+    proto::CounterTenure { database, owner, epoch }
 }
 
 fn decode_tenure(wire: Option<proto::CounterTenure>) -> Result<Tenure> {
-    let wire = wire
-        .filter(|wire| wire.epoch > 0)
-        .ok_or_else(|| invalid("Missing owner counter tenure"))?;
-    let database = DatabaseId(
-        wire.database
-            .try_into()
-            .map_err(|_| invalid("Invalid owner counter database"))?,
-    );
+    let fields = wire.map(|wire| (wire.database, wire.owner, wire.epoch));
+    let (database, owner, epoch) = step::read_tenure(fields).map_err(|fault| match fault {
+        step::TenureFault::Missing => invalid("Missing owner counter tenure"),
+        step::TenureFault::Database => invalid("Invalid owner counter database"),
+    })?;
     Ok(Tenure {
-        database,
-        owner: SNAPSHOT.required(wire.owner, "the owner of a counter's tenure")?,
-        epoch: wire.epoch,
+        database: DatabaseId(database),
+        owner: SNAPSHOT.required(owner, "the owner of a counter's tenure")?,
+        epoch,
     })
 }
 

@@ -12514,11 +12514,12 @@ rust/crates/fold-persisted/src/history/owner_counters/wire.rs	decode_actor	shell
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	decode_address	shell	requires the address and delegates to key validation and the tenure and actor readers
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	decode_owner_counter_add	shell	rebuilds the key and add from protobuf fields and calls Add::valid
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	decode_owner_counter_settlement	shell	Projects the oneof into read_action, requires the address and serving owner and calls Settlement::valid.
+rust/crates/fold-persisted/src/history/owner_counters/wire.rs	decode_tenure	shell	Maps the wire fields through read_tenure, reports its typed refusal and requires the owner with SNAPSHOT.required.
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	encode	shell	both encoders map fields and use write_edit for the envelope or write_image for each snapshot state and amount
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	encode_address	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	encode_owner_counter_add	shell	copies the window, scope, close time and amount into the protobuf
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	encode_owner_counter_settlement	shell	Projects the action through write_action and copies the address, revision and serving owner.
-rust/crates/fold-persisted/src/history/owner_counters/wire.rs	encode_tenure	shell	writes the database bytes, owner and epoch to the protobuf
+rust/crates/fold-persisted/src/history/owner_counters/wire.rs	encode_tenure	shell	Packs the database, owner and epoch supplied by write_tenure.
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	try_decode	shell	the edit reader follows edit and the field decoders, the snapshot reader rebuilds histories through snapshot_address, follows and read_image
 rust/crates/fold-persisted/src/history/pins.rs	apply_cursor_pin	shell	expires the register, leaves a closed name out as `rejects` says, and enters what `fold_cursor_pin` answers
 rust/crates/fold-persisted/src/history/pins.rs	apply_pin	shell	refuses a window with `check_window`, expires the register, and has one arm for each answer of `judge`; `fold_pin` judges the rest

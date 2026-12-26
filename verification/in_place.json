@@ -33570,6 +33570,7 @@
         "rtdb_fold_persisted::history::owner_counters::step::pending_time": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::read_action": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::read_image": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+        "rtdb_fold_persisted::history::owner_counters::step::read_tenure": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::read_total": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::retried": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::settled": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
@@ -33580,6 +33581,7 @@
         "rtdb_fold_persisted::history::owner_counters::step::write_action": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::write_edit": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::write_image": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+        "rtdb_fold_persisted::history::owner_counters::step::write_tenure": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::write_total": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::pins::placing::fenced_until": "rust/crates/fold-persisted/src/history/pins/placing.rs",
         "rtdb_fold_persisted::history::pins::placing::judge": "rust/crates/fold-persisted/src/history/pins/placing.rs",
@@ -35068,6 +35070,18 @@
           "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/window.rs",
           "find": "at > self.through && !erases",
           "replace": "at > self.through"
+        },
+        "counter_epoch_zero": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::read_tenure",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if epoch == 0 { return Err(TenureFault::Missing); }",
+          "replace": "if epoch == 1 { return Err(TenureFault::Missing); }"
+        },
+        "counter_owner_zero_disappears": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::write_tenure",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "(database.as_slice().to_vec(), Some(owner), epoch)",
+          "replace": "(database.as_slice().to_vec(), if owner == 0 { None } else { Some(owner) }, epoch)"
         },
         "counter_false_action": {
           "function": "rtdb_fold_persisted::history::owner_counters::step::read_action",

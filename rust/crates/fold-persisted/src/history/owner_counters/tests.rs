@@ -232,6 +232,29 @@ fn an_actor_neither_raises_nor_blocks_the_counter_of_another() -> Result<()> {
 }
 
 #[test]
+fn a_counter_requires_the_whole_tenure_and_preserves_owner_zero() {
+    use prost::Message;
+    use crate::proto::OwnerCounterEdit as Wire;
+
+    let mut edit = adds(vec![add(1, 3)]);
+    edit.tenure = Tenure { database: DatabaseId([0xff; 16]), owner: 0, epoch: u64::MAX };
+    let encoded = edit.encode().unwrap();
+    assert_eq!(OwnerCounterEdit::try_decode(&encoded).unwrap(), edit);
+    let mut wire = Wire::decode(encoded.as_slice()).unwrap();
+    let tenure = wire.tenure.take().unwrap();
+    assert!(OwnerCounterEdit::try_decode(&wire.encode_to_vec()).is_err());
+    for bad in [
+        crate::proto::CounterTenure { owner: None, ..tenure.clone() },
+        crate::proto::CounterTenure { epoch: 0, ..tenure.clone() },
+        crate::proto::CounterTenure { database: vec![0xff; 15], ..tenure.clone() },
+        crate::proto::CounterTenure { database: vec![0xff; 17], ..tenure },
+    ] {
+        wire.tenure = Some(bad);
+        assert!(OwnerCounterEdit::try_decode(&wire.encode_to_vec()).is_err());
+    }
+}
+
+#[test]
 fn settlements_keep_every_action_and_require_positive_retirement() {
     use crate::proto::owner_counter_settlement::Outcome as Wire;
 

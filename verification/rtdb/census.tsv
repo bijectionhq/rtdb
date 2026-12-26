@@ -1724,9 +1724,9 @@ rust/crates/fold-persisted/src/history/named_line/judged_step.rs	rust/crates/fol
 rust/crates/fold-persisted/src/history/named_line/named_step.rs	rust/crates/fold-persisted	kernel	2	1	0	0	0	0	0	0	0	1	1	0	lane_birth;named_step;stated_loss
 rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs	rust/crates/fold-persisted	kernel	2	2	0	0	0	0	0	0	0	0	2	0	named_step
 rust/crates/fold-persisted/src/history/owner_counters.rs	rust/crates/fold-persisted	kernel+test	29	0	0	3	0	0	0	24	1	1	0	0	-
-rust/crates/fold-persisted/src/history/owner_counters/step.rs	rust/crates/fold-persisted	kernel+test	40	22	0	0	0	0	0	0	8	10	22	0	owner_counter_step
-rust/crates/fold-persisted/src/history/owner_counters/tests.rs	rust/crates/fold-persisted	test	14	0	0	0	0	0	0	0	14	0	0	0	-
-rust/crates/fold-persisted/src/history/owner_counters/wire.rs	rust/crates/fold-persisted	kernel	13	0	0	0	0	1	0	12	0	0	0	0	-
+rust/crates/fold-persisted/src/history/owner_counters/step.rs	rust/crates/fold-persisted	kernel+test	43	24	0	0	0	0	0	0	8	11	24	0	owner_counter_step
+rust/crates/fold-persisted/src/history/owner_counters/tests.rs	rust/crates/fold-persisted	test	15	0	0	0	0	0	0	0	15	0	0	0	-
+rust/crates/fold-persisted/src/history/owner_counters/wire.rs	rust/crates/fold-persisted	kernel	13	0	0	0	0	0	0	13	0	0	0	0	-
 rust/crates/fold-persisted/src/history/owner_counters_step.rs	rust/crates/fold-persisted	kernel	10	10	0	0	0	0	0	0	0	0	10	0	owner_counter_step;w24_c16_steps
 rust/crates/fold-persisted/src/history/pins.rs	rust/crates/fold-persisted	kernel+test	49	0	0	0	0	0	0	26	23	0	0	0	-
 rust/crates/fold-persisted/src/history/pins/placing.rs	rust/crates/fold-persisted	kernel	4	0	0	0	0	3	0	0	0	1	0	0	-
@@ -5121,7 +5121,7 @@ rust/crates/value/src/position.rs	rust/crates/value	kernel+test	9	0	0	0	0	1	0	4	
 rust/crates/value/src/position/key.rs	rust/crates/value	kernel+test	7	6	0	0	0	0	0	0	1	0	6	0	event_time;feed_delivery;own_cut;retained_watch_ack;segment_boundary;session_values;system_time
 rust/crates/value/src/position_step.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c14_steps
 rust/crates/value/src/proto_field.rs	rust/crates/value	kernel+test	14	2	7	0	0	1	0	0	3	1	9	0	birth_image;fork_wire;header_image;section_fields
-rust/crates/value/src/record_field.rs	rust/crates/value	kernel+test	4	2	0	0	0	0	0	0	2	0	2	0	generation_floor;header_image;record_field;staged_payload;stored_words;timeline_tree;w19_c05_steps;w20_c16_steps
+rust/crates/value/src/record_field.rs	rust/crates/value	kernel+test	4	2	0	0	0	0	0	0	2	0	2	0	generation_floor;header_image;owner_counter_step;record_field;staged_payload;stored_words;timeline_tree;w19_c05_steps;w20_c16_steps
 rust/crates/value/src/record_reader.rs	rust/crates/value	kernel+test	8	0	0	1	0	2	0	4	1	0	0	0	-
 rust/crates/value/src/record_reader_step.rs	rust/crates/value	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w24_c14_steps
 rust/crates/value/src/relay.rs	rust/crates/value	kernel+test	9	0	0	0	0	4	0	0	5	0	0	0	-

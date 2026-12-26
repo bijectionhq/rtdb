@@ -2,6 +2,8 @@
 
 extern crate self as rtdb_value;
 
+#[path = "../../../rust/crates/value/src/record_field.rs"]
+pub mod record_field;
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 pub mod big_endian;
 #[path = "../../../rust/crates/value/src/signed_bytes.rs"]
@@ -16,6 +18,28 @@ use step::{Image, ImageFault, Stored, image_fields};
 use vstd::{prelude::*, utf8::encode_utf8};
 
 verus! {
+
+/// M59. Reopening the edit cannot transfer a counter to a different owner or generation.
+fn tenure_round_trip(database: [u8; 16], owner: u32, epoch: u64, serving: u32) {
+    let fields = step::write_tenure(database, owner, epoch);
+    match step::read_tenure(Some(fields)) {
+        Ok((id, Some(home), opened)) => {
+            assert(id@ == database@ && home == owner && opened == epoch && epoch > 0);
+            let serves = owner_counters_step::serves_owner(serving, home);
+            assert(serves == (serving == owner));
+        },
+        Err(step::TenureFault::Missing) => assert(epoch == 0),
+        _ => assert(false),
+    }
+}
+
+fn tenure_canonical(bytes: Vec<u8>, owner: Option<u32>, epoch: u64) {
+    let ghost original = bytes@;
+    if let Ok((id, Some(home), opened)) = step::read_tenure(Some((bytes, owner, epoch))) {
+        let fields = step::write_tenure(id, home, opened);
+        assert(fields.0@ == original && fields.1 == owner && fields.2 == epoch && epoch > 0);
+    }
+}
 
 /// M59. A settlement inside the edit retains the complete action and the signed witness.
 fn action_round_trip(action: step::Action<()>, lo: i64) {

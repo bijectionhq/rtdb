@@ -4,9 +4,41 @@
 #![allow(unexpected_cfgs)]
 
 use std::cmp::Ordering;
-use rtdb_value::signed_bytes;
+use rtdb_value::{record_field, signed_bytes};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8::encode_utf8};
+
+pub(super) enum TenureFault {
+    Missing,
+    Database,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0@ == database@,
+    out.1 == Some(owner),
+    out.2 == epoch,
+))]
+pub(super) fn write_tenure(database: [u8; 16], owner: u32, epoch: u64) -> (Vec<u8>, Option<u32>, u64) {
+    (database.as_slice().to_vec(), Some(owner), epoch)
+}
+
+/// Check the epoch before the database width. Leave owner presence to the record reader, including owner zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match fields {
+        None => out == Err(TenureFault::Missing),
+        Some((bytes, owner, epoch)) => if epoch == 0 { out == Err(TenureFault::Missing) }
+            else if bytes@.len() != 16 { out == Err(TenureFault::Database) }
+            else { out matches Ok((id, read, generation)) && id@ == bytes@ && read == owner && generation == epoch },
+    },
+))]
+pub(super) fn read_tenure(
+    fields: Option<(Vec<u8>, Option<u32>, u64)>,
+) -> Result<([u8; 16], Option<u32>, u64), TenureFault> {
+    let Some((bytes, owner, epoch)) = fields else { return Err(TenureFault::Missing) };
+    if epoch == 0 { return Err(TenureFault::Missing); }
+    let Some(database) = record_field::fixed::<16>(&bytes) else { return Err(TenureFault::Database) };
+    Ok((database, owner, epoch))
+}
 
 /// A settlement has no choice of retirement marker. Only the stored field can carry a false one.
 pub(super) enum Action<Mark> {

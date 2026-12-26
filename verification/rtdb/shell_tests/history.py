@@ -10,6 +10,16 @@ from shell_tests.base import ShellCase
 
 
 class HistoryShellTests(ShellCase):
+    def test_counter_tenure_cannot_borrow_a_default_owner_or_epoch(self):
+        for before, after in (
+            ("tenure.database.0, tenure.owner, tenure.epoch", "tenure.database.0, 0, tenure.epoch"),
+            ("wire.database, wire.owner, wire.epoch", "wire.database, wire.owner, 1"),
+            ("SNAPSHOT.required(owner,", "SNAPSHOT.required(owner.or(Some(0)),"),
+        ):
+            self.check_rejected_replacements(
+                "fold-subfolds", "counter tenures bind their database owner and epoch on both paths", before, (after,),
+            )
+
     def test_owner_counter_settlement_has_no_default_decision(self):
         for before, after in (
             ("Wire::Retire(mark) => Action::Retire(mark)", "Wire::Retire(_) => Action::Retire(true)"),

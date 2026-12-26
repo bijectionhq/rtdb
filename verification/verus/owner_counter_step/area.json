@@ -8,6 +8,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::tenure_round_trip": "verification/verus/owner_counter_step/proof.rs",
+    "proof::tenure_canonical": "verification/verus/owner_counter_step/proof.rs",
+    "proof::step::write_tenure": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+    "proof::step::read_tenure": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+    "proof::record_field::fixed": "rust/crates/value/src/record_field.rs",
     "proof::action_round_trip": "verification/verus/owner_counter_step/proof.rs",
     "proof::action_canonical": "verification/verus/owner_counter_step/proof.rs",
     "proof::step::write_action": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
@@ -44,6 +49,16 @@
     "proof::total_canonical": "verification/verus/owner_counter_step/proof.rs"
   },
   "controls": {
+    "zero_epoch_is_a_tenure": {
+      "defect": "A missing epoch becomes an active tenure.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/owner_counters/step.rs", "find":"if epoch == 0 { return Err(TenureFault::Missing); }", "replace":"if epoch == 1 { return Err(TenureFault::Missing); }"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/owner_counters/step.rs", "function":"read_tenure", "category":"postcondition not satisfied"}]
+    },
+    "owner_zero_is_absent": {
+      "defect": "A counter owned by owner zero loses its explicit owner.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/owner_counters/step.rs", "find":"(database.as_slice().to_vec(), Some(owner), epoch)", "replace":"(database.as_slice().to_vec(), if owner == 0 { None } else { Some(owner) }, epoch)"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/owner_counters/step.rs", "function":"write_tenure", "category":"postcondition not satisfied"}]
+    },
     "false_settlement_retires": {
       "defect": "A false marker becomes a valid retirement in an otherwise valid settlement.",
       "mutate": [{"file":"rust/crates/fold-persisted/src/history/owner_counters/step.rs", "find":"if mark { Some(Action::Retire(())) } else { None }", "replace":"if !mark { Some(Action::Retire(())) } else { None }"}],
