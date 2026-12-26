@@ -154,6 +154,20 @@ fn an_empty_window_can_advance_by_time_but_cannot_repeat_or_change_key_shape() {
 }
 
 #[test]
+fn a_zero_byte_extends_a_cursor_even_when_valid_time_goes_backwards() {
+    let cursor = |key, start| TypedKeyset {
+        values: vec![TypedValue::Binary(key), TypedValue::TimestampMicros(start)],
+    };
+    let mut read = request();
+    read.primary_rows.after = Some(cursor(vec![1], i64::MAX));
+    for (key, valid) in [(vec![1, 0], true), (vec![0, 255], false), (vec![1], false)] {
+        let mut page = page(Base(3));
+        rows(&mut page).resume = Some((&cursor(key, i64::MIN)).into());
+        assert_eq!(read.admit_reply(reply(Outcome::Page(page))).is_ok(), valid);
+    }
+}
+
+#[test]
 fn erasure_and_byte_limits_survive_refusal_admission() {
     let refusal = |reason| request().admit_reply(reply(Outcome::Refusal(wire::Refusal {
         reason: Some(reason), ..Default::default()

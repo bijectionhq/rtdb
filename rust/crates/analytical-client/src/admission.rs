@@ -111,8 +111,7 @@ fn primary_keyset_strictly_advances(previous: Option<&TypedKeyset>, next: &Typed
     let next = position(next)?;
     if let Some(previous) = previous {
         let previous = position(previous)?;
-        let order = next.0.cmp(previous.0);
-        if !reply_step::advances(order.is_gt(), order.is_eq(), previous.1, next.1) {
+        if !reply_step::advances(previous.0, next.0, previous.1, next.1) {
             return Err(Protocol("PrimaryRows resume cursor did not advance"));
         }
     }

@@ -1823,6 +1823,9 @@ rust/crates/adapter-server/src/verbs/directory.rs	scoped_cell	shell	takes the ce
 rust/crates/adapter-server/src/verbs/directory.rs	sealed_change_page	shell	change_page_stands, owner_page and change_page_proof decide
 rust/crates/adapter-server/src/verbs/directory.rs	sealed_read_page	shell	exact_cut and anchoring decide; the verifiers of the seal and of the birth follow
 rust/crates/adapter-server/src/verbs/directory.rs	taken_census	shell	head_stands, contents_stand and the checks of the cut decide
+rust/crates/analytical-client/src/refusal.rs	encode_busy	shell	passes the diagnostic name and message to the shared anomaly codec
+rust/crates/analytical-client/src/request.rs	encode_to_vec	shell	packs the selected database, explicit cut and single PrimaryRows query into a Prost ReadRequest
+rust/crates/analytical-client/src/request.rs	from	shell	projects typed selectors, columns, filters, keysets and values into their protobuf variants
 rust/crates/auth/src/chain.rs	admit	shell	passes the chain to the authenticator, which decides; open callees: admit_capability_chain_with_lookup (auth/src/lib.rs)
 rust/crates/auth/src/chain.rs	admit_login	shell	passes the login to the authenticator, which decides; open callees: admit_login (auth/src/lib.rs)
 rust/crates/auth/src/chain.rs	member_grant_roots	shell	decode_chain decides; then the roots that the chain names are read; open callees: decode_chain (auth/src/lib.rs)

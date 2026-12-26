@@ -7183,6 +7183,7 @@ rust/crates/value/src/lawful_keys.rs	section_order	verus	keep	r-w1-core	The orde
 rust/crates/value/src/lawful_keys.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
 rust/crates/value/src/lex.rs	adapter_submit_judge	verus	keep	r-w1-core	Shared input of adapter_submit_judge: byte order	inferred	active
 rust/crates/value/src/lex.rs	aggregate_stop	verus	keep	r-w4-query	AGGREGATE-STOP-1: the page after an aggregate page finds the entry that was left, and no key lies between the two pages	design	active
+rust/crates/value/src/lex.rs	analytical_admission	verus	keep	r-w11-adapter	PrimaryRows reply bounds, exact committed cut and strictly advancing continuation (analytical_admission)	design	active
 rust/crates/value/src/lex.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
 rust/crates/value/src/lex.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/value/src/lex.rs	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
@@ -10042,6 +10043,8 @@ verification/verus/aligned_frame/proof.rs	-	verus	keep	r-w1-core	RTDB.Read.Align
 verification/verus/aligned_frame/proof.rs	aligned_frame	verus	keep	r-w1-core	RTDB.Read.AlignedFrame: exact directory, padding, epoch and allocation bounds for RTDBAF01	design	active
 verification/verus/analytical_admission/area.json	-	verus	keep	r-w11-adapter	PrimaryRows reply bounds, exact committed cut and strictly advancing continuation (analytical_admission)	design	active
 verification/verus/analytical_admission/area.json	analytical_admission	verus	keep	r-w11-adapter	PrimaryRows reply bounds, exact committed cut and strictly advancing continuation (analytical_admission)	design	active
+verification/verus/analytical_admission/laws.rs	-	verus	keep	r-w11-adapter	PrimaryRows reply bounds, exact committed cut and strictly advancing continuation (analytical_admission)	design	active
+verification/verus/analytical_admission/laws.rs	analytical_admission	verus	keep	r-w11-adapter	PrimaryRows reply bounds, exact committed cut and strictly advancing continuation (analytical_admission)	design	active
 verification/verus/analytical_admission/proof.rs	-	verus	keep	r-w11-adapter	PrimaryRows reply bounds, exact committed cut and strictly advancing continuation (analytical_admission)	design	active
 verification/verus/analytical_admission/proof.rs	analytical_admission	verus	keep	r-w11-adapter	PrimaryRows reply bounds, exact committed cut and strictly advancing continuation (analytical_admission)	design	active
 verification/verus/anchored_request/area.json	-	verus	keep	r-w1-core	RTDB.Writer.AnchoredReceipts.{canonical, splitAnchor}: an anchored request is its tag, its place and its encoding, and splits back into them (anchored_request)	design	active

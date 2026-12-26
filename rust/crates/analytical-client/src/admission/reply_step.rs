@@ -4,6 +4,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use rtdb_value::lex;
+use std::cmp::Ordering;
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> !too_many && frame <= 67108864 && memory <= 134217728,
 ))]
@@ -51,12 +54,15 @@ pub(super) fn primary_rows(bytes: usize, ranked_resume: bool, ranked_meta: bool)
 /// The byte order comes from the storage keys. Only equal keys compare their valid times.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> match (previous, next) {
-        (None, None) => greater,
-        (Some(a), Some(b)) => greater || (equal && b > a),
+        (None, None) => lex::before(old_key@, new_key@),
+        (Some(a), Some(b)) => lex::before(old_key@, new_key@) || (old_key@ == new_key@ && b > a),
         _ => false,
     },
 ))]
-pub(super) fn advances(greater: bool, equal: bool, previous: Option<i64>, next: Option<i64>) -> bool {
+pub(super) fn advances(old_key: &[u8], new_key: &[u8], previous: Option<i64>, next: Option<i64>) -> bool {
+    let order = lex::compare(old_key, new_key);
+    let greater = matches!(order, Ordering::Less);
+    let equal = matches!(order, Ordering::Equal);
     match (previous, next) {
         (None, None) => greater,
         (Some(a), Some(b)) => greater || (equal && a < b),

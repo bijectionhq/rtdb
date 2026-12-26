@@ -11,7 +11,9 @@
     "proof::reply_step::one_page": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::reply_step::select_cut": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::reply_step::primary_rows": "rust/crates/analytical-client/src/admission/reply_step.rs",
-    "proof::reply_step::advances": "rust/crates/analytical-client/src/admission/reply_step.rs"
+    "proof::reply_step::advances": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "proof::laws::forward_only": "verification/verus/analytical_admission/laws.rs",
+    "proof::laws::skip_page": "verification/verus/analytical_admission/laws.rs"
   },
   "controls": {
     "oversized_frame": {
@@ -157,6 +159,23 @@
           "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
           "find": "(Some(_), None) | (None, Some(_)) => false",
           "replace": "(Some(_), None) | (None, Some(_)) => greater"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reversed_storage_keys": {
+      "defect": "The continuation compares its storage keys in reverse.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "lex::compare(old_key, new_key)",
+          "replace": "lex::compare(new_key, old_key)"
         }
       ],
       "expect": [
