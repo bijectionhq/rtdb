@@ -5611,7 +5611,7 @@ rust/crates/plan/src/binary_op.rs	w15_c03_steps	verus	keep	r-w4-query	Numeric li
 rust/crates/plan/src/binary_op.rs	w19_c05_steps	verus	keep	r-w4-query	Plan operators in version tests and stored-cell comparisons (w19_c05_steps)	design	active
 rust/crates/plan/src/binary_op.rs	w19_c16_steps	verus	keep	r-w4-query	Plan operators for physical row-number bounds (w19_c16_steps)	design	active
 rust/crates/plan/src/binary_op.rs	w20_c03_steps	verus	keep	r-w4-query	Plan operators in version tests and stored-cell comparisons (w20_c03_steps)	design	active
-rust/crates/plan/src/bound_reach.rs	bound_reach	verus	keep	r-w4-query	RTDB.Query.Plan.Rule.sliceBelowProject: a page reads the first rows alone, and none are left out beneath a filter, BOUND-REACH-1	design	active
+rust/crates/plan/src/bound_reach.rs	bound_reach	verus	keep	r-w4-query	RTDB.Query.Plan.Rule.sliceBelowProject and BOUND-REACH-1 preserve a page through projection. A nearer sort resets its bound and a filter passes only the ordering.	design	active
 rust/crates/plan/src/can_fail.rs	failure_step	verus	keep	r-w4-query	FAILURE-STEP-1: an operator that the planner passes fails for no row, and an AND or OR then has a truth value (failure_step)	design	active
 rust/crates/plan/src/can_fail.rs	test_stages	verus	keep	r-w4-query	A condition in stages holds each test once, and n tests that stand on their own are written at most n * n times (test_stages).	design	active
 rust/crates/plan/src/can_fail.rs	w16_c09_steps	verus	keep	r-w1-core	W16-C09: Pure decisions for tests in stages, control commands, feed pages, requests, disposal evidence and edges against a box. (w16_c09_steps)	inferred	active
@@ -5732,7 +5732,7 @@ rust/crates/plan/src/rules_step.rs	w10_plsx_steps	verus	keep	r-w1-core	W10-PLSX-
 rust/crates/plan/src/rules_step.rs	w24_c03_steps	verus	keep	r-w4-query	A rewritten parent preserves both mapped children in order and the largest column ID is independent of traversal order (w24_c03_steps).	design	active
 rust/crates/plan/src/selection_step.rs	rule_shapes	verus	keep	r-w4-query	A rule builds the plan of its Lean rule, and only where the conditions of that rule hold (rule_shapes).	design	active
 rust/crates/plan/src/selection_step.rs	selection_step	verus	keep	r-w4-query	A selection beneath an operator gives the rows, number and order that it gave above it, and fails for no query that had an answer (selection_step).	design	active
-rust/crates/plan/src/side_index.rs	bound_reach	verus	keep	r-w4-query	RTDB.Query.Plan.Rule.sliceBelowProject: a page reads the first rows alone, and none are left out beneath a filter, BOUND-REACH-1	design	active
+rust/crates/plan/src/side_index.rs	bound_reach	verus	keep	r-w4-query	RTDB.Query.Plan.Rule.sliceBelowProject and BOUND-REACH-1 preserve a page through projection. A nearer sort resets its bound and a filter passes only the ordering.	design	active
 rust/crates/plan/src/side_index.rs	column_need	verus	keep	r-w4-query	Resolve projected order references through the first matching column identity without changing direction or null placement.	design	active
 rust/crates/plan/src/side_index.rs	plan_access	verus	keep	r-w4-query	Require a side-index claim to match one scanned table declaration and order by cost, kind, name and generation (plan_access)	design	active
 rust/crates/plan/src/sorted_prefix.rs	sorted_prefix	verus	keep	r-w4-query	RTDB.Query.Semantics.Same .sequence: a window reads its rows in the order that it asks for, SORTED-PREFIX-1	design	active

@@ -4,7 +4,7 @@ use rtdb_format::derived::{IndexDeclaration, KindId};
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
-use crate::bound_reach::{Step, beneath, literal_rows, scan_rows};
+use crate::bound_reach::{OrderStep, child_order, literal_rows, scan_rows};
 use crate::column_need::order_source;
 use crate::{ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, SortExpr, TableBinding};
 
@@ -97,7 +97,7 @@ pub fn attach_claims(
     providers: &[&dyn ClaimProvider],
     declarations: &BTreeMap<crate::QualifiedTable, Vec<IndexDeclaration>>,
 ) -> Result<Arc<Relation>> {
-    attach_claims_inner(relation, providers, declarations, None, None)
+    attach_claims_inner(relation, providers, declarations, None)
 }
 
 fn literal_top_k(offset: Option<&Expr>, fetch: Option<&Expr>) -> Option<usize> {
@@ -112,141 +112,54 @@ fn attach_claims_inner(
     relation: Arc<Relation>,
     providers: &[&dyn ClaimProvider],
     declarations: &BTreeMap<crate::QualifiedTable, Vec<IndexDeclaration>>,
-    enclosing_order: Option<&[SortExpr]>,
-    top_k: Option<usize>,
+    order: Option<(&[SortExpr], Option<usize>)>,
 ) -> Result<Arc<Relation>> {
-    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match relation.node() {
-        RelationNode::Sort { input, order_by } => {
-            let next = attach_claims_inner(
-                Arc::clone(input),
-                providers,
-                declarations,
-                Some(order_by.as_slice()),
-                None,
-            )?;
-            if Arc::ptr_eq(&next, input) {
-                return Ok(relation);
+    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || {
+        let translated;
+        let step = match relation.node() {
+            RelationNode::Sort { order_by, .. } => OrderStep::Sort(order_by.as_slice(), None),
+            RelationNode::SortLimit { order_by, offset, fetch, .. } => {
+                OrderStep::Sort(order_by.as_slice(), literal_top_k(offset.as_ref(), fetch.as_ref()))
             }
-            Ok(Arc::new(Relation::new(
-                relation.schema().clone(),
-                RelationNode::Sort { input: next, order_by: order_by.clone() },
-            )?))
-        }
-        RelationNode::SortLimit { input, order_by, offset, fetch } => {
-            let next = attach_claims_inner(
-                Arc::clone(input),
-                providers,
-                declarations,
-                Some(order_by.as_slice()),
-                literal_top_k(offset.as_ref(), fetch.as_ref()),
-            )?;
-            if Arc::ptr_eq(&next, input) {
-                return Ok(relation);
+            RelationNode::Filter { .. } => OrderStep::Filter,
+            RelationNode::Project { expressions, .. } | RelationNode::Extend { expressions, .. }
+            | RelationNode::Rename { expressions, .. } => {
+                if let Some((keys, _)) = order {
+                    translated = translate_order(keys, expressions);
+                    OrderStep::Project(translated.as_slice())
+                } else {
+                    OrderStep::Stop
+                }
             }
-            Ok(Arc::new(Relation::new(
-                relation.schema().clone(),
-                RelationNode::SortLimit {
-                    input: next,
-                    order_by: order_by.clone(),
-                    offset: offset.clone(),
-                    fetch: fetch.clone(),
-                },
-            )?))
-        }
-        RelationNode::Filter { input, predicate } => {
-            let next = attach_claims_inner(
-                Arc::clone(input),
-                providers,
-                declarations,
-                enclosing_order,
-                beneath(Step::Filter, top_k),
-            )?;
-            if Arc::ptr_eq(&next, input) {
-                return Ok(relation);
+            RelationNode::Scan(scan) => {
+                let context = ClaimContext {
+                    table: &scan.table,
+                    columns: &scan.columns,
+                    predicates: &scan.predicates,
+                    order_by: order.map(|(keys, _)| keys),
+                    top_k: scan_rows(scan.predicates.len(), scan.access.points().is_some(), order.and_then(|(_, count)| count)),
+                    declarations: declarations.get(&scan.table.name).map(Vec::as_slice).unwrap_or_default(),
+                };
+                let next_claim = if context.declarations.is_empty() { None } else { select_claim(providers, &context) };
+                if scan.access.claim() == next_claim.as_ref() {
+                    return Ok(relation);
+                }
+                let mut updated = scan.clone();
+                updated.access.set_claim(next_claim);
+                return Ok(Arc::new(Relation::new(relation.schema().clone(), RelationNode::Scan(updated))?));
             }
-            Ok(Arc::new(Relation::new(
-                relation.schema().clone(),
-                RelationNode::Filter { input: next, predicate: predicate.clone() },
-            )?))
-        }
-        RelationNode::Project { input, expressions } => {
-            let translated = enclosing_order.map(|order| translate_order(order, expressions));
-            let next = attach_claims_inner(
-                Arc::clone(input),
-                providers,
-                declarations,
-                translated.as_deref(),
-                beneath(Step::Computes, top_k),
-            )?;
-            if Arc::ptr_eq(&next, input) {
-                return Ok(relation);
-            }
-            Ok(Arc::new(Relation::new(
-                relation.schema().clone(),
-                RelationNode::Project { input: next, expressions: expressions.clone() },
-            )?))
-        }
-        RelationNode::Extend { input, expressions } => {
-            let translated = enclosing_order.map(|order| translate_order(order, expressions));
-            let next = attach_claims_inner(
-                Arc::clone(input),
-                providers,
-                declarations,
-                translated.as_deref(),
-                beneath(Step::Computes, top_k),
-            )?;
-            if Arc::ptr_eq(&next, input) {
-                return Ok(relation);
-            }
-            Ok(Arc::new(Relation::new(
-                relation.schema().clone(),
-                RelationNode::Extend { input: next, expressions: expressions.clone() },
-            )?))
-        }
-        RelationNode::Rename { input, prefix, expressions } => {
-            let translated = enclosing_order.map(|order| translate_order(order, expressions));
-            let next = attach_claims_inner(
-                Arc::clone(input),
-                providers,
-                declarations,
-                translated.as_deref(),
-                beneath(Step::Computes, top_k),
-            )?;
-            if Arc::ptr_eq(&next, input) {
-                return Ok(relation);
-            }
-            Ok(Arc::new(Relation::new(
-                relation.schema().clone(),
-                RelationNode::Rename {
-                    input: next,
-                    prefix: prefix.clone(),
-                    expressions: expressions.clone(),
-                },
-            )?))
-        }
-        RelationNode::Scan(scan) => {
-            let context = ClaimContext {
-                table: &scan.table,
-                columns: &scan.columns,
-                predicates: &scan.predicates,
-                order_by: enclosing_order,
-                top_k: scan_rows(scan.predicates.len(), scan.access.points().is_some(), top_k),
-                declarations: declarations.get(&scan.table.name).map(Vec::as_slice).unwrap_or_default(),
-            };
-            let next_claim = if context.declarations.is_empty() { None } else { select_claim(providers, &context) };
-            if scan.access.claim() == next_claim.as_ref() {
-                return Ok(relation);
-            }
-            let mut updated = scan.clone();
-            updated.access.set_claim(next_claim);
-            Ok(Arc::new(Relation::new(
-                relation.schema().clone(),
-                RelationNode::Scan(updated),
-            )?))
-        }
-        _ => crate::with_children(&relation, |child| {
-            attach_claims_inner(Arc::clone(child), providers, declarations, None, None)
-        }),
+            RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. }
+            | RelationNode::List { .. } | RelationNode::ColumnTable { .. } | RelationNode::Ordinality { .. }
+            | RelationNode::Let { .. } | RelationNode::Reference { .. } | RelationNode::Join { .. }
+            | RelationNode::Apply { .. } | RelationNode::Mark { .. } | RelationNode::Aggregate { .. }
+            | RelationNode::Window { .. } | RelationNode::Limit { .. } | RelationNode::Distinct { .. }
+            | RelationNode::Set { .. } | RelationNode::Unnest { .. } | RelationNode::PatchGaps { .. }
+            | RelationNode::Effect { .. } => OrderStep::Stop,
+        };
+        let request = child_order(order, step);
+        crate::with_children(&relation, |child| {
+            attach_claims_inner(Arc::clone(child), providers, declarations, request)
+        })
     })
 }
 

@@ -23514,6 +23514,7 @@ rust/crates/plan/src/rules/presence.rs	of_counted_columns	shell	Collects direct 
 rust/crates/plan/src/rules/presence.rs	scan_nullness	shell	Returns the unchanged input for an empty request and guards recursion into scan_nullness_at
 rust/crates/plan/src/rules/presence.rs	scan_nullness_at	shell	Walks filters and direct copies via presence_serves and presence_source, then retypes the plain scan fields selected by scan_field.
 rust/crates/plan/src/side_index.rs	attach_claims	shell	Starts the claim traversal with no enclosing order or row bound
+rust/crates/plan/src/side_index.rs	attach_claims_inner	shell	Projects relation variants into child_order, translates projected keys and invokes with_children. The scan passes scan_rows and the table declarations to select_claim and replaces changed claims.
 rust/crates/plan/src/side_index.rs	column_name	shell	Looks up the field name by column identifier
 rust/crates/plan/src/side_index.rs	literal_top_k	shell	Converts literal expressions to machine counts for bound_reach::literal_rows
 rust/crates/plan/src/side_index.rs	select_claim	shell	Enumerates provider proposals, projects identities for declared_claim over each declaration and applies min_by with claim_order

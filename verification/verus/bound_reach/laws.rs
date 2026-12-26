@@ -1,6 +1,6 @@
 //! Why the first rows are enough for a page.
 
-use crate::bound_reach::{Step, beneath};
+use crate::bound_reach::{OrderStep, Step, beneath, child_order};
 use vstd::prelude::*;
 
 verus! {
@@ -23,6 +23,15 @@ fn a_filter_wants_every_row(wanted: Option<usize>) -> (out: Option<usize>)
     ensures out is None,
 {
     beneath(Step::Filter, wanted)
+}
+
+/// Projection preserves the order after translation, including the absence of a bound.
+fn no_limit_reappears_below_a_filter<K>(keys: K, translated: K, wanted: Option<usize>)
+    -> (out: Option<(K, Option<usize>)>)
+    ensures out == Some((translated, None::<usize>)),
+{
+    let filtered = child_order(Some((keys, wanted)), OrderStep::Filter);
+    child_order(filtered, OrderStep::Project(translated))
 }
 
 }

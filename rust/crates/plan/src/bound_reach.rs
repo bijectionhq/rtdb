@@ -57,6 +57,40 @@ pub fn beneath(step: Step, wanted: Option<usize>) -> Option<usize> {
     }
 }
 
+/// How a node changes the ordering request for each of its inputs.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum OrderStep<K> {
+    Sort(K, Option<usize>),
+    Filter,
+    Project(K),
+    Stop,
+}
+
+/// A row bound always travels with the keys of the sort that supplied it.
+/// A nearer sort replaces both, even if it is unbounded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match step {
+        OrderStep::Sort(keys, count) => Some((keys, count)),
+        OrderStep::Filter => match outer {
+            Some((keys, _)) => Some((keys, None::<usize>)),
+            None => None,
+        },
+        OrderStep::Project(translated) => match outer {
+            Some((_, count)) => Some((translated, count)),
+            None => None,
+        },
+        OrderStep::Stop => None,
+    },
+))]
+pub(crate) fn child_order<K>(outer: Option<(K, Option<usize>)>, step: OrderStep<K>) -> Option<(K, Option<usize>)> {
+    match (step, outer) {
+        (OrderStep::Sort(keys, count), _) => Some((keys, count)),
+        (OrderStep::Filter, Some((keys, count))) => Some((keys, beneath(Step::Filter, count))),
+        (OrderStep::Project(keys), Some((_, count))) => Some((keys, beneath(Step::Computes, count))),
+        (OrderStep::Stop, _) | (OrderStep::Filter, None) | (OrderStep::Project(_), None) => None,
+    }
+}
+
 /// A signed or unsigned SQL integer bounds a page only if it fits without truncation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -104,6 +138,20 @@ pub fn scan_rows(predicates: usize, points: bool, wanted: Option<usize>) -> Opti
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_nearer_sort_can_restore_a_bound_below_a_filter() {
+        let sorted = child_order(None, OrderStep::Sort(7, Some(11)));
+        let projected = child_order(sorted, OrderStep::Project(9));
+        assert_eq!(projected, Some((9, Some(11))));
+        let filtered = child_order(projected, OrderStep::Filter);
+        assert_eq!(filtered, Some((9, None)));
+        assert_eq!(child_order(filtered, OrderStep::Project(8)), Some((8, None)));
+        assert_eq!(child_order(filtered, OrderStep::Sort(4, Some(0))), Some((4, Some(0))));
+        assert_eq!(child_order(sorted, OrderStep::Sort(4, None)), Some((4, None)));
+        assert_eq!(child_order(sorted, OrderStep::Stop), None);
+        assert_eq!(child_order(None, OrderStep::Project(8)), None);
+    }
 
     #[test]
     fn a_page_wants_the_rows_before_it_too() {

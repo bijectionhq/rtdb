@@ -3362,7 +3362,7 @@ rust/crates/plan/src/backfill.rs	rust/crates/plan	kernel+test	42	0	0	3	0	0	0	18	
 rust/crates/plan/src/backfill/backfill_step.rs	rust/crates/plan	kernel	16	12	0	0	0	0	0	0	0	4	12	0	w19_c05_steps;w20_c03_steps
 rust/crates/plan/src/backfill_span.rs	rust/crates/plan	kernel	7	7	0	0	0	0	0	0	0	0	7	0	backfill_span;w19_c05_steps;w20_c03_steps
 rust/crates/plan/src/binary_op.rs	rust/crates/plan	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
-rust/crates/plan/src/bound_reach.rs	rust/crates/plan	kernel+test	10	5	0	0	0	0	0	0	4	1	5	0	bound_reach
+rust/crates/plan/src/bound_reach.rs	rust/crates/plan	kernel+test	13	6	0	0	0	0	0	0	5	2	6	0	bound_reach
 rust/crates/plan/src/can_fail.rs	rust/crates/plan	kernel+test	43	0	0	3	0	0	0	29	10	1	0	0	-
 rust/crates/plan/src/can_fail_step.rs	rust/crates/plan	kernel	16	15	0	0	0	0	0	0	0	1	15	0	w16_c09_steps
 rust/crates/plan/src/catalog.rs	rust/crates/plan	kernel+test	110	0	0	16	0	0	0	86	2	6	0	0	-
@@ -3420,7 +3420,7 @@ rust/crates/plan/src/rules/membership.rs	rust/crates/plan	kernel	3	0	0	0	0	0	0	3
 rust/crates/plan/src/rules/presence.rs	rust/crates/plan	kernel	5	0	0	0	0	0	0	5	0	0	0	0	-
 rust/crates/plan/src/rules_step.rs	rust/crates/plan	kernel	19	18	0	0	0	0	0	0	0	1	18	0	w10_plsx_steps;w24_c03_steps
 rust/crates/plan/src/selection_step.rs	rust/crates/plan	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	rule_shapes;selection_step
-rust/crates/plan/src/side_index.rs	rust/crates/plan	kernel+test	15	0	0	0	0	2	0	5	7	1	0	0	-
+rust/crates/plan/src/side_index.rs	rust/crates/plan	kernel+test	15	0	0	0	0	1	0	6	7	1	0	0	-
 rust/crates/plan/src/sorted_prefix.rs	rust/crates/plan	kernel+test	6	2	0	0	0	0	0	0	4	0	2	0	sorted_prefix;w19_c16_steps
 rust/crates/plan/src/statement.rs	rust/crates/plan	kernel	9	0	0	0	0	0	0	4	0	5	0	0	-
 rust/crates/plan/src/statement_step.rs	rust/crates/plan	kernel+test	7	5	0	0	0	0	0	0	1	1	5	0	w25_c14_steps

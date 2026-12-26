@@ -7,15 +7,27 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::bound_reach::child_order": "rust/crates/plan/src/bound_reach.rs",
     "proof::bound_reach::rows_wanted": "rust/crates/plan/src/bound_reach.rs",
     "proof::bound_reach::beneath": "rust/crates/plan/src/bound_reach.rs",
     "proof::laws::a_page_reads_no_later_row": "verification/verus/bound_reach/laws.rs",
     "proof::laws::a_filter_wants_every_row": "verification/verus/bound_reach/laws.rs",
+    "proof::laws::no_limit_reappears_below_a_filter": "verification/verus/bound_reach/laws.rs",
     "proof::bound_reach::row_count": "rust/crates/plan/src/bound_reach.rs",
     "proof::bound_reach::literal_rows": "rust/crates/plan/src/bound_reach.rs",
     "proof::bound_reach::scan_rows": "rust/crates/plan/src/bound_reach.rs"
   },
   "controls": {
+    "index_projection_revives_a_limit": {
+      "defect": "Translation uses the pre-filter request, letting the index drop qualifying rows.",
+      "mutate": [{"file":"verification/verus/bound_reach/laws.rs","find":"child_order(filtered, OrderStep::Project(translated))","replace":"Some((translated, wanted))"}],
+      "expect": [{"file":"verification/verus/bound_reach/laws.rs","function":"no_limit_reappears_below_a_filter","category":"postcondition not satisfied"}]
+    },
+    "index_filter_keeps_outer_limit": {
+      "defect": "A filter lets the index stop before seeing enough matching rows.",
+      "mutate": [{"file":"rust/crates/plan/src/bound_reach.rs","find":"Some((keys, beneath(Step::Filter, count)))","replace":"Some((keys, count))"}],
+      "expect": [{"file":"rust/crates/plan/src/bound_reach.rs","function":"child_order","category":"postcondition not satisfied"}]
+    },
     "the_offset_is_forgotten": {
       "defect": "`LIMIT 3 OFFSET 2` wants three rows, so the page lacks two.",
       "mutate": [

@@ -70489,6 +70489,7 @@
         "rtdb_plan::backfill_span::retyped_bytes": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::the_lower_version_comes_first": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::versions_stand_as_their_bytes": "rust/crates/plan/src/backfill_span.rs",
+        "rtdb_plan::bound_reach::child_order": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::beneath": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::literal_rows": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::row_count": "rust/crates/plan/src/bound_reach.rs",
@@ -70912,6 +70913,12 @@
           "file": "rust/crates/plan/src/backfill/backfill_step.rs",
           "find": "if columns == 1 { parts }",
           "replace": "if columns >= 1 { parts }"
+        },
+        "index_filter_keeps_outer_limit": {
+          "function": "rtdb_plan::bound_reach::child_order",
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "Some((keys, beneath(Step::Filter, count)))",
+          "replace": "Some((keys, count))"
         },
         "bound_reach_maximum_count_refused": {
           "function": "rtdb_plan::bound_reach::row_count",
