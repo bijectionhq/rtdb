@@ -39,6 +39,33 @@ def learn (state : State) (seen : Observation) : State :=
 
 def observed (seen : List Observation) : State := seen.foldl learn {}
 
+def replacedAfter (replaced serving : Bool) : Bool :=
+  if serving then replaced else true
+
+def refreshServing (serving : Bool) (older : Option Bool) : Bool :=
+  if serving then older.getD true else false
+
+/-- The two decisions taken under the monitor lock implement one observation, including a late reply. -/
+theorem learn_updates_both_fields (state : State) (seen : Observation) :
+    learn state seen =
+      ⟨replacedAfter state.replaced seen.serving,
+       if refreshServing seen.serving (state.serving.map (fun last => decide (last < seen.begun)))
+       then some seen.begun else state.serving⟩ := by
+  cases state with
+  | mk replaced serving =>
+    cases seen with
+    | mk begun found =>
+      cases serving with
+      | none => cases found <;> rfl
+      | some last =>
+        by_cases later : last < begun <;> cases found <;>
+          simp [learn, replacedAfter, refreshServing, later]
+
+/-- The witness may answer a request begun before the fence after a later request found the fence. -/
+theorem a_late_reply_cannot_clear_retirement (state : State) (first last : Nat) :
+    (learn (learn state ⟨last, false⟩) ⟨first, true⟩).replaced = true := by
+  simp [learn_updates_both_fields, replacedAfter]
+
 /-- `ObservedGeneration::answer`: `age` is what the host measures since a read began. -/
 def State.answers (state : State) (age : Nat → Nat) (lives : Nat) : Bool :=
   serves state.replaced state.serving.isSome (match state.serving with | some begun => age begun | none => 0) lives

@@ -5333,9 +5333,17 @@ rust/crates/cell/src/lifecycle/region_recovery/buckets.rs	settle	shell	gathers t
 rust/crates/cell/src/lifecycle/region_recovery/buckets.rs	settle_database	shell	opens the covering bucket and the one of bucket_ledger_step::next_epoch, then raises the floors; open callees: open, floors_to_raise (this file)
 rust/crates/cell/src/lifecycle/region_recovery/buckets.rs	settle_observed	shell	settles a database that answered and tells of one that did not; open callees: settle (this file)
 rust/crates/cell/src/lifecycle/region_recovery/buckets.rs	tell_overdue	shell	pass_step::overdue and bucket_ledger_step::with_overdue decide; tells the operator
+rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	answer	shell	samples the relay age and supplies witness status to region_answer
+rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	check	shell	reads the matching cell and translates the generation decision to a refusal
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	coverage	shell	asks the configured coverage about the database
-rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	of	shell	copies the covered version of the database and the time of the census under the lock, with the shipped limit
-rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	run	shell	runs the two observers side by side; open callees: observe_generation (this file), observe_coverage (this file)
+rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	enroll	shell	opens optional cut coverage and the writer generation
+rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	observe	shell	reads and verifies the latest certificate and stores its living cuts
+rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	observe_generation	shell	runs the spaced generation read and logs failures
+rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	of	shell	copies a single observation for enrollment_step::coverage and attaches the shipped limit
+rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	open	shell	loads the first witness observation into the monitor
+rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	read	shell	dates the witness request and applies replaced_after and refresh_serving under the same lock
+rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	region	shell	returns the observed regional answer
+rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	run	shell	runs the generation and coverage observers together
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	unanswered	shell	constructs REGION_UNWITNESSED for a witness timeout
 rust/crates/cell/src/lifecycle/region_recovery/history.rs	admit	shell	require_birth, require_enrolled, require_named and is_own_writer decide; the shell orders them before the import is published
 rust/crates/cell/src/lifecycle/region_recovery/history.rs	another_birth	shell	words the refusal
@@ -34321,14 +34329,6 @@ rust/crates/cell/src/lifecycle/acts/restoration.rs	restore_error	shell	Maps each
 rust/crates/cell/src/lifecycle/acts/restoration.rs	restored_by	shell	Reads the recorded receipt and takes the authenticated marker before the sealed fallback
 rust/crates/cell/src/lifecycle/acts/restoration.rs	seal	shell	Executes the parked seal plan and translates the writer outcome for restore_run
 rust/crates/cell/src/lifecycle/acts/restoration.rs	settle_hidden_restore	shell	Acquires the turn for a busy standing read and delegates settlement
-rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	answer	shell	samples the relay age and supplies witness status to region_answer
-rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	check	shell	reads the matching cell and translates the generation decision to a refusal
-rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	enroll	shell	opens optional cut coverage and the writer generation
-rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	observe	shell	reads and verifies the latest certificate and stores its living cuts
-rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	observe_generation	shell	runs the spaced generation read and logs failures
-rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	open	shell	loads the first witness observation into the monitor
-rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	read	shell	dates the generation request and latches retirement under the monitor lock
-rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	region	shell	returns the observed regional answer
 rust/crates/cell/src/lifecycle/region_recovery/source.rs	assemble	shell	Collects the birth, founder and lost region evidence into the exported image
 rust/crates/cell/src/lifecycle/region_recovery/source.rs	bind	shell	Reads the committed family and witness state and selects the bucket at barrier or keeper time
 rust/crates/cell/src/lifecycle/region_recovery/source.rs	birth	shell	Projects the Cell binding and birth statement into image fields after checking the realm

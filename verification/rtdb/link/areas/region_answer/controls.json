@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_late_reply_revives_a_retired_region",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+    "find": "    replaced || !serving\n",
+    "replace": "    !serving\n",
+    "theorem": "link_replaced_after_spec"
+  },
+  {
+    "name": "a_stale_reply_replaces_the_observation",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+    "find": "        Some(before) => serving && before,",
+    "replace": "        Some(before) => serving || before,",
+    "theorem": "link_refresh_serving_spec"
+  },
+  {
     "name": "observation_without_a_life",
     "file": "rust/crates/log/src/region_answer.rs",
     "find": "    witnessed && !replaced && age_us < lives_us\n",

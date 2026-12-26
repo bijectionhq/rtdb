@@ -4536,7 +4536,12 @@ class ControlPlaneShellTests(ShellCase):
              "self.logs.of(&pool).await?.require_region()?;\n",
              ("rtdb_log::DatabaseLog::require_region(None)?;\n",)),
             ("a retired generation stays observed, and an observation is dated before its request",
-             "            observed.replaced = true;", ("            observed.serving = None;",)),
+             "observed.replaced = step::replaced_after(observed.replaced, serving);",
+             ("observed.serving = None;", "observed.replaced = !serving;")),
+            ("a retired generation stays observed, and an observation is dated before its request",
+             "*last < begun.0", ("*last <= begun.0", "*last > begun.0")),
+            ("a retired generation stays observed, and an observation is dated before its request",
+             "if step::refresh_serving(serving, older)", ("if serving",)),
             ("every node role keeps observing the writer generation, a stateless reader too",
              "if let Some(region) = region {", ("if let Some(region) = region.filter(|_| !stateless_analytical) {",)),
         ):

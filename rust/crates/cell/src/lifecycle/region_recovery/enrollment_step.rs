@@ -20,6 +20,19 @@ pub(crate) struct Cut {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: region_answer = RTDB.Read.ReturnedRegion.replacedAfter
+pub open spec fn replaced_after_spec(replaced: bool, serving: bool) -> bool {
+    replaced || !serving
+}
+
+// lean-link: region_answer = RTDB.Read.ReturnedRegion.refreshServing
+pub open spec fn refresh_serving_spec(serving: bool, older: Option<bool>) -> bool {
+    match older {
+        Some(before) => serving && before,
+        None => serving,
+    }
+}
+
 pub(crate) open spec fn decision(same_cell: bool, serving: Option<bool>) -> Answer {
     if !same_cell || serving == Some(false) { Answer::Fenced }
     else if serving == Some(true) { Answer::Allow }
@@ -48,6 +61,20 @@ pub(crate) open spec fn census(cut: Option<Cut>) -> Option<i64> {
 pub(crate) open spec fn erase(cut: Option<Cut>) -> Option<u64> {
     match cut { Some(item) => item.open_erase, None => None }
 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == replaced_after_spec(replaced, serving),
+))]
+pub(crate) fn replaced_after(replaced: bool, serving: bool) -> bool {
+    if serving { replaced } else { true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == refresh_serving_spec(serving, older),
+))]
+pub(crate) fn refresh_serving(serving: bool, older: Option<bool>) -> bool {
+    serving && !matches!(older, Some(false))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

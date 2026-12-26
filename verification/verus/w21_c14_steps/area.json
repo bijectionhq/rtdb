@@ -49,6 +49,8 @@
     "proof::page_sweep_step::resume_listing": "rust/crates/row-deadlines/src/page_sweep_step.rs",
     "proof::page_sweep_step::held_count": "rust/crates/row-deadlines/src/page_sweep_step.rs",
     "proof::page_sweep_step::protected": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+    "proof::enrollment_step::refresh_serving": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+    "proof::enrollment_step::replaced_after": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
     "proof::enrollment_step::write_answer": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
     "proof::enrollment_step::micros": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
     "proof::enrollment_step::observation": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
@@ -73,6 +75,7 @@
     "proof::laws::a_second_root_never_loses_protection": "verification/verus/w21_c14_steps/laws.rs",
     "proof::laws::an_older_round_cannot_reenter_grace": "verification/verus/w21_c14_steps/laws.rs",
     "proof::laws::saturation_survives_the_fixed_charge": "verification/verus/w21_c14_steps/laws.rs",
+    "proof::laws::a_delayed_reply_neither_revives_nor_backdates_the_cell": "verification/verus/w21_c14_steps/laws.rs",
     "proof::laws::cut_fields_have_one_source": "verification/verus/w21_c14_steps/laws.rs",
     "proof::laws::an_unknown_or_overflowing_age_never_looks_fresh": "verification/verus/w21_c14_steps/laws.rs",
     "proof::laws::only_a_serving_generation_of_this_cell_writes": "verification/verus/w21_c14_steps/laws.rs",
@@ -588,6 +591,40 @@
         {
           "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
           "function": "protected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_enrollment_refresh_serving": {
+      "defect": "A reply begun before the last observation backdates that observation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "find": "    serving && !matches!(older, Some(false))",
+          "replace": "    serving"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "function": "refresh_serving",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_enrollment_replaced_after": {
+      "defect": "A delayed serving reply clears a retirement already seen.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "find": "    if serving { replaced } else { true }",
+          "replace": "    !serving"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "function": "replaced_after",
           "category": "postcondition not satisfied"
         }
       ]

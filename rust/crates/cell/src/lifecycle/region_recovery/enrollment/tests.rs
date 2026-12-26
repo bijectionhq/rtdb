@@ -175,6 +175,19 @@ async fn a_serving_node_stops_answering_at_its_next_observation_of_the_replaceme
     witness.set(None);
     generation.observe().await.unwrap_err();
     assert_eq!(generation.answer(), RegionAnswer::Replaced, "a replaced cell stays replaced");
+
+    witness.set(Some(WriterGeneration::Serving { generation: ONE, admitted_loss: None }));
+    generation.observe().await.unwrap();
+    assert_eq!(generation.answer(), RegionAnswer::Replaced);
+}
+
+#[test]
+fn a_serving_reply_refreshes_only_an_absent_or_older_sample() {
+    assert!(step::refresh_serving(true, None));
+    assert!(step::refresh_serving(true, Some(true)));
+    assert!(!step::refresh_serving(true, Some(false)));
+    assert!(!step::refresh_serving(false, Some(true)));
+    assert!(!step::refresh_serving(false, None));
 }
 
 #[tokio::test]

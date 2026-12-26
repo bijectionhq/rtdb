@@ -214,9 +214,9 @@ impl ObservedGeneration {
         let current = self.journal.read_generation(self.cell.as_str()).await?;
         let serving = current.admit(self.expected).is_ok();
         let mut observed = self.observed.lock();
-        if !serving {
-            observed.replaced = true;
-        } else if observed.serving.as_ref().is_none_or(|(last, _)| *last < begun.0) {
+        let older = observed.serving.as_ref().map(|(last, _)| *last < begun.0);
+        observed.replaced = step::replaced_after(observed.replaced, serving);
+        if step::refresh_serving(serving, older) {
             observed.serving = Some(begun);
         }
         Ok(serving)

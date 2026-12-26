@@ -77,7 +77,7 @@
         "rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs"
       ],
       "require": {
-        "a retired generation stays observed, and an observation is dated before its request": "let begun = \\(self\\.monotonic\\.now\\(\\), RelayAnchor::sample\\(&self\\.monotonic\\)\\);\\s*let current = self\\.journal\\.read_generation\\(self\\.cell\\.as_str\\(\\)\\)\\.await\\?;\\s*let serving = current\\.admit\\(self\\.expected\\)\\.is_ok\\(\\);\\s*let mut observed = self\\.observed\\.lock\\(\\);\\s*if !serving \\{\\s*observed\\.replaced = true;"
+        "a retired generation stays observed, and an observation is dated before its request": "let begun = \\(self\\.monotonic\\.now\\(\\), RelayAnchor::sample\\(&self\\.monotonic\\)\\);\\s*let current = self\\.journal\\.read_generation\\(self\\.cell\\.as_str\\(\\)\\)\\.await\\?;\\s*let serving = current\\.admit\\(self\\.expected\\)\\.is_ok\\(\\);\\s*let mut observed = self\\.observed\\.lock\\(\\);\\s*let older = observed\\.serving\\.as_ref\\(\\)\\.map\\(\\|\\(last, _\\)\\| \\*last < begun\\.0\\);\\s*observed\\.replaced = step::replaced_after\\(observed\\.replaced, serving\\);\\s*if step::refresh_serving\\(serving, older\\) \\{\\s*observed\\.serving = Some\\(begun\\);\\s*\\}\\s*Ok\\(serving\\)"
       }
     },
     {

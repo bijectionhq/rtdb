@@ -8604,6 +8604,8 @@
         "rtdb_cell::lifecycle::region_recovery::enrollment::enrollment_step::micros": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
         "rtdb_cell::lifecycle::region_recovery::enrollment::enrollment_step::observation": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
         "rtdb_cell::lifecycle::region_recovery::enrollment::enrollment_step::open_erase": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+        "rtdb_cell::lifecycle::region_recovery::enrollment::enrollment_step::refresh_serving": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+        "rtdb_cell::lifecycle::region_recovery::enrollment::enrollment_step::replaced_after": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
         "rtdb_cell::lifecycle::region_recovery::enrollment::enrollment_step::write_answer": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
         "rtdb_cell::lifecycle::region_recovery::source::source_step::bucket_end": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
         "rtdb_cell::lifecycle::region_recovery::source::source_step::bucket_identity": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
@@ -12223,6 +12225,18 @@
           "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
           "find": "        Some(item) => item.open_erase,\n",
           "replace": "        Some(item) => Some(item.version),\n"
+        },
+        "w21_c14_enrollment_refresh_serving": {
+          "function": "rtdb_cell::lifecycle::region_recovery::enrollment::enrollment_step::refresh_serving",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "find": "    serving && !matches!(older, Some(false))",
+          "replace": "    serving"
+        },
+        "w21_c14_enrollment_replaced_after": {
+          "function": "rtdb_cell::lifecycle::region_recovery::enrollment::enrollment_step::replaced_after",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "find": "    if serving { replaced } else { true }",
+          "replace": "    !serving"
         },
         "w21_c14_enrollment_write_answer": {
           "function": "rtdb_cell::lifecycle::region_recovery::enrollment::enrollment_step::write_answer",

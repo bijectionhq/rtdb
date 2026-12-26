@@ -56,6 +56,13 @@ proof fn saturation_survives_the_fixed_charge(bytes: int)
 {
 }
 
+proof fn a_delayed_reply_neither_revives_nor_backdates_the_cell(replaced: bool, serving: bool)
+    ensures
+        enrollment_step::replaced_after_spec(enrollment_step::replaced_after_spec(replaced, false), serving),
+        !enrollment_step::refresh_serving_spec(serving, Some(false)),
+{
+}
+
 proof fn cut_fields_have_one_source(cut: Option<enrollment_step::Cut>)
     ensures
         (enrollment_step::version(cut) is Some) <==> (enrollment_step::census(cut) is Some),
