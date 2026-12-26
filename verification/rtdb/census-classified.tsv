@@ -1196,9 +1196,9 @@ rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs	versi
 rust/crates/adapter-server/src/cell/heads/route/route_feed.rs	journal_release	shell	Binds the renewed principal to the release of the directory watch.
 rust/crates/adapter-server/src/cell/heads/route/route_feed.rs	reads_the_cell	shell	Asks the rights of the capability that journal_gate lets through and hands them to reaches_cell.
 rust/crates/adapter-server/src/cell/heads/route/route_feed.rs	route_changes	shell	Authorizes before and after the awaited journal read and maps its three answers to the wire.
-rust/crates/adapter-server/src/cell/heads/route/route_feed.rs	route_snapshot	shell	Authorizes, awaits one page and lays it out on the wire with the remainder that the step gives.
-rust/crates/adapter-server/src/cell/heads/route/route_feed.rs	snapshot_start	shell	Decodes and opens the cursor, and the step says whether the listing starts, goes on or is refused.
-rust/crates/adapter-server/src/cell/heads/route/route_feed.rs	wire_change	shell	Pairs each event with its wire form, and the step tells database and generation.
+rust/crates/adapter-server/src/cell/heads/route/route_feed.rs	route_snapshot	shell	Authorizes and reads one page, encodes the remainder from cursor_fields, and obtains the renewed journal release.
+rust/crates/adapter-server/src/cell/heads/route/route_feed.rs	snapshot_start	shell	Passes decoded fields through cursor_binding, Cursor::open and names_row, then maps the start decision to the RPC result.
+rust/crates/adapter-server/src/cell/heads/route/route_feed.rs	wire_change	shell	Projects each event payload and passes the optional database and generation together to event_identity.
 rust/crates/adapter-server/src/cell/heads/route/route_feed.rs	wire_move	shell	Puts the pools of each route change into the wire message of the same name.
 rust/crates/adapter-server/src/cell/heads/route/route_feed.rs	wire_route	shell	puts each value in the field that names it
 rust/crates/adapter-server/src/cell/heads/route/route_feed.rs	wire_unread	shell	Names the reason of an unread route on the wire.

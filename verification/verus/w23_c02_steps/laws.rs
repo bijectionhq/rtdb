@@ -30,6 +30,37 @@ proof fn the_kinds_of_request_have_their_own_domains(submit: Seq<u8>, publish: S
 {
 }
 
+/// M59. Writing the cursor preserves the cell and pool checked by Cursor::open and the entire resume point.
+fn snapshot_cursor_round_trip<Q, K>(question: (Q, Q), start: (u64, K)) -> (out: ((Q, Q), (u64, K)))
+    ensures out == (question, start),
+{
+    route_feed_step::cursor_binding(route_feed_step::cursor_fields(question, start))
+}
+
+/// M59 in the other direction, at the protobuf field boundary before serialization.
+fn snapshot_cursor_canonical<Q, K>(fields: (Q, u64, K, Q)) -> (out: (Q, u64, K, Q))
+    ensures out == fields,
+{
+    let (question, start) = route_feed_step::cursor_binding(fields);
+    route_feed_step::cursor_fields(question, start)
+}
+
+/// A continuation with no row cannot be treated as an absent cursor.
+fn an_empty_route_key_is_refused(position: u64) {
+    let names = route_feed_step::names_row(0);
+    let opened = if names { Some(position) } else { None };
+    let start = route_feed_step::snapshot_start(true, opened);
+    assert(start is Refused);
+}
+
+/// Even generation zero cannot turn a database event into a pool event.
+fn route_and_pool_identities_are_disjoint(database: &[u8; 16], generation: u64) {
+    let route = route_feed_step::event_identity(Some((database, generation)));
+    let pool = route_feed_step::event_identity(None);
+    assert(route.0@.len() == 16 && route.1 == generation);
+    assert(route.0@ != pool.0@ && pool.1 == 0);
+}
+
 /// The generation of a route starts at one, so no entry of a route is told as one of a whole pool.
 proof fn an_entry_of_a_route_is_not_told_as_one_of_a_pool(generation: u64)
     requires generation > 0,

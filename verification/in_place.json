@@ -2876,8 +2876,11 @@
         "rtdb_adapter_server::cell::heads::route::reach_step::stands_without_epoch": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
         "rtdb_adapter_server::cell::heads::route::reach_step::visits_home": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
         "rtdb_adapter_server::cell::heads::route::reach_step::wake_budget": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "rtdb_adapter_server::cell::heads::route::route_feed::route_feed_step::cursor_binding": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
+        "rtdb_adapter_server::cell::heads::route::route_feed::route_feed_step::cursor_fields": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::route_feed::route_feed_step::event_database": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::route_feed::route_feed_step::event_generation": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
+        "rtdb_adapter_server::cell::heads::route::route_feed::route_feed_step::event_identity": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::route_feed::route_feed_step::journal_gate": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::route_feed::route_feed_step::names_row": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::route_feed::route_feed_step::remainder": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
@@ -6316,6 +6319,24 @@
           "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
           "find": "pub(crate) fn whole_after(whole: bool, named: bool) -> bool {\n    whole || !named\n",
           "replace": "pub(crate) fn whole_after(whole: bool, named: bool) -> bool {\n    whole && !named\n"
+        },
+        "route_cursor_swaps_authority": {
+          "function": "rtdb_adapter_server::cell::heads::route::route_feed::route_feed_step::cursor_fields",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
+          "find": "    (cell, position, after, pool)\n}",
+          "replace": "    (pool, position, after, cell)\n}"
+        },
+        "route_cursor_drops_tip": {
+          "function": "rtdb_adapter_server::cell::heads::route::route_feed::route_feed_step::cursor_binding",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
+          "find": "    ((cell, pool), (position, after))",
+          "replace": "    ((cell, pool), (0, after))"
+        },
+        "route_event_loses_generation": {
+          "function": "rtdb_adapter_server::cell::heads::route::route_feed::route_feed_step::event_identity",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
+          "find": "(event_database(Some(database)), event_generation(Some(generation)))",
+          "replace": "(event_database(Some(database)), event_generation(None))"
         },
         "w23_c02_route_feed_event_database": {
           "function": "rtdb_adapter_server::cell::heads::route::route_feed::route_feed_step::event_database",

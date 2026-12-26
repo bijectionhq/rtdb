@@ -60,11 +60,13 @@ impl BoundHeads {
         let start = snapshot_start(cell, &pool, request.continuation.as_deref())?;
         let page = self.heads.access.route_snapshot(&pool, start, request.limit).await.map_err(|error| refusal(&error))?;
         let remainder = match route_feed_step::remainder(page.after) {
-            Remainder::Continues(after) => proto::route_snapshot_page::Remainder::Continuation(
-                proto::RouteSnapshotCursor {
-                    cell: cell.to_owned(), position: page.position.0, after, pool: pool.to_string(),
-                }.encode_to_vec().into(),
-            ),
+            Remainder::Continues(after) => {
+                let (cell, position, after, pool) = route_feed_step::cursor_fields(
+                    (cell.to_owned(), pool.to_string()), (page.position.0, after),
+                );
+                let cursor = proto::RouteSnapshotCursor { cell, position, after, pool };
+                proto::route_snapshot_page::Remainder::Continuation(cursor.encode_to_vec().into())
+            }
             Remainder::Complete => proto::route_snapshot_page::Remainder::Complete(Empty {}),
         };
         let answer = proto::RouteSnapshotPage {
@@ -89,9 +91,12 @@ impl BoundHeads {
 fn snapshot_start(cell: &str, pool: &Pool, continuation: Option<&[u8]>) -> Reply<Option<(RoutePosition, String)>> {
     let opened = continuation.and_then(|bytes| {
         let cursor = proto::RouteSnapshotCursor::decode(bytes).ok()?;
-        Cursor {
-            question: (cursor.cell.as_str(), cursor.pool.as_str()), after: (RoutePosition(cursor.position), cursor.after),
-        }.open(&(cell, pool.as_str())).filter(|(_, after)| route_feed_step::names_row(after.len()))
+        let (question, after) = route_feed_step::cursor_binding((
+            cursor.cell.as_str(), cursor.position, cursor.after, cursor.pool.as_str(),
+        ));
+        Cursor { question, after }.open(&(cell, pool.as_str()))
+            .filter(|(_, key)| route_feed_step::names_row(key.len()))
+            .map(|(position, key)| (RoutePosition(position), key))
     });
     match route_feed_step::snapshot_start(continuation.is_some(), opened) {
         SnapshotStart::First => Ok(None),
@@ -108,10 +113,11 @@ fn wire_change(entry: &RouteEntry) -> proto::RouteChange {
         RouteEvent::PoolDraining { pool } => (None, Change::PoolDraining(proto::RoutePoolDraining { pool: pool.to_string() })),
         RouteEvent::BirthReserved { pool } => (None, Change::BirthReserved(proto::RouteBirthReserved { pool: pool.to_string() })),
     };
+    let (database_id, route_generation) = route_feed_step::event_identity(routed);
     proto::RouteChange {
         position: entry.position.0,
-        database_id: route_feed_step::event_database(routed.map(|(database, _)| database)).into(),
-        route_generation: route_feed_step::event_generation(routed.map(|(_, generation)| generation)),
+        database_id: database_id.into(),
+        route_generation,
         change: Some(change),
     }
 }
@@ -144,5 +150,44 @@ fn wire_route(route: &RouteRecord) -> proto::RoutedDatabase {
         pool: route.pool.to_string(),
         route_generation: route.generation.0,
         position: route.position.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_snapshot_cursor_opens_only_for_its_question_and_keeps_its_tip() {
+        let pool = Pool::new("source");
+        for tip in [0, u64::MAX] {
+            let (cell, position, after, named_pool) = route_feed_step::cursor_fields(
+                (String::from("cell"), pool.to_string()), (tip, String::from("row/π")),
+            );
+            let cursor = proto::RouteSnapshotCursor { cell, position, after, pool: named_pool };
+            let wire = cursor.encode_to_vec();
+            assert_eq!(snapshot_start("cell", &pool, Some(&wire)), Ok(Some((RoutePosition(tip), String::from("row/π")))));
+            assert!(matches!(snapshot_start("other", &pool, Some(&wire)), Err(Reason::InvalidRequest(_))));
+            assert!(matches!(snapshot_start("cell", &Pool::new("other"), Some(&wire)), Err(Reason::InvalidRequest(_))));
+        }
+    }
+
+    #[test]
+    fn an_absent_cursor_is_the_only_way_to_start_over() {
+        let pool = Pool::new("source");
+        let empty = proto::RouteSnapshotCursor {
+            cell: String::from("cell"), position: 42, after: String::new(), pool: pool.to_string(),
+        }.encode_to_vec();
+        assert_eq!(snapshot_start("cell", &pool, None), Ok(None));
+        assert!(matches!(snapshot_start("cell", &pool, Some(&empty)), Err(Reason::InvalidRequest(_))));
+        assert!(matches!(snapshot_start("cell", &pool, Some(&[0xff])), Err(Reason::InvalidRequest(_))));
+    }
+
+    #[test]
+    fn pool_events_never_carry_a_route_identity() {
+        assert_eq!(route_feed_step::event_identity(None), (Vec::new(), 0));
+        let database = [0; 16];
+        assert_eq!(route_feed_step::event_identity(Some((&database, 0))), (database.to_vec(), 0));
+        assert_eq!(route_feed_step::event_identity(Some((&database, u64::MAX))), (database.to_vec(), u64::MAX));
     }
 }

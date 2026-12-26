@@ -160,7 +160,8 @@ rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs	rust/
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs	rust/crates/adapter-server	kernel+test	6	2	2	0	0	0	0	0	2	0	4	0	watch_opening
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/subscription_step.rs	rust/crates/adapter-server	kernel	15	15	0	0	0	0	0	0	0	0	15	0	w14_c09_steps
 rust/crates/adapter-server/src/cell/heads/route/reach_step.rs	rust/crates/adapter-server	kernel+test	24	14	0	0	0	0	0	0	7	3	14	0	directory_reach
-rust/crates/adapter-server/src/cell/heads/route/route_feed.rs	rust/crates/adapter-server	kernel	7	0	0	0	0	6	0	1	0	0	0	0	-
+rust/crates/adapter-server/src/cell/heads/route/route_feed.rs	rust/crates/adapter-server	kernel+test	12	0	0	0	0	0	0	9	3	0	0	0	-
+rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs	rust/crates/adapter-server	kernel	12	9	0	0	0	0	0	0	0	3	9	0	w23_c02_steps
 rust/crates/adapter-server/src/cell/heads/route/route_step.rs	rust/crates/adapter-server	kernel	18	13	0	0	0	0	0	0	0	5	13	0	w10_admr_steps
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	rust/crates/adapter-server	kernel+test	38	0	0	1	0	1	0	29	7	0	0	0	-
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs	rust/crates/adapter-server	kernel	6	6	0	0	0	0	0	0	0	0	6	0	w15_c09_steps

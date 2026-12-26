@@ -101,6 +101,25 @@ pub(super) fn remainder<K>(after: Option<K>) -> Remainder<K> {
     }
 }
 
+/// The snapshot cursor in protobuf field order. The journal tip travels with the last row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (question.0, start.0, start.1, question.1),
+))]
+pub(super) fn cursor_fields<Q, K>(question: (Q, Q), start: (u64, K)) -> (Q, u64, K, Q) {
+    let (cell, pool) = question;
+    let (position, after) = start;
+    (cell, position, after, pool)
+}
+
+/// Recover the question for Cursor::open and the entire position guarded by that question.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((fields.0, fields.3), (fields.1, fields.2)),
+))]
+pub(super) fn cursor_binding<Q, K>(fields: (Q, u64, K, Q)) -> ((Q, Q), (u64, K)) {
+    let (cell, position, after, pool) = fields;
+    ((cell, pool), (position, after))
+}
+
 /// The generation of the route that an entry changed. An entry of a whole pool has none, which the wire tells as zero.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == told_generation(routed),
@@ -126,4 +145,17 @@ pub(super) fn event_database(routed: Option<&[u8; 16]>) -> Vec<u8> {
         proof! { assert(named@ =~= database@); }
     }
     named
+}
+
+/// Both fields come from the same route, or both carry the markers for a pool-wide event.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        routed matches Some((database, generation)) ==> out.0@ == database@ && out.1 == generation,
+        routed is None ==> out.0@.len() == 0 && out.1 == 0,
+))]
+pub(super) fn event_identity(routed: Option<(&[u8; 16], u64)>) -> (Vec<u8>, u64) {
+    match routed {
+        Some((database, generation)) => (event_database(Some(database)), event_generation(Some(generation))),
+        None => (event_database(None), event_generation(None)),
+    }
 }

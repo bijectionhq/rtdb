@@ -41,6 +41,16 @@
     "proof::route_feed_step::names_row": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
     "proof::route_feed_step::snapshot_start": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
     "proof::route_feed_step::remainder": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
+    "proof::route_feed_step::cursor_fields": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
+    "proof::route_feed_step::cursor_binding": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
+    "proof::route_feed_step::event_identity": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
+    "proof::laws::snapshot_cursor_round_trip": "verification/verus/w23_c02_steps/laws.rs",
+    "proof::laws::snapshot_cursor_canonical": "verification/verus/w23_c02_steps/laws.rs",
+    "proof::laws::an_empty_route_key_is_refused": "verification/verus/w23_c02_steps/laws.rs",
+    "proof::laws::route_and_pool_identities_are_disjoint": "verification/verus/w23_c02_steps/laws.rs",
+    "proof::laws::an_entry_of_a_route_is_not_told_as_one_of_a_pool": "verification/verus/w23_c02_steps/laws.rs",
+    "proof::laws::a_refused_cursor_never_starts_over": "verification/verus/w23_c02_steps/laws.rs",
+    "proof::laws::no_watch_is_told_only_to_a_capability": "verification/verus/w23_c02_steps/laws.rs",
     "proof::route_feed_step::event_generation": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
     "proof::route_feed_step::event_database": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
     "proof::restore_step::both": "rust/crates/history/src/lineage/restore/restore_step.rs",
@@ -204,6 +214,45 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "route_cursor_swaps_authority": {
+      "defect": "The cursor writes the pool in the cell field and the cell in the pool field.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
+        "find": "    (cell, position, after, pool)\n}",
+        "replace": "    (pool, position, after, cell)\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
+        "function": "cursor_fields",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "route_cursor_drops_tip": {
+      "defect": "A valid continuation restarts the journal at zero.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
+        "find": "    ((cell, pool), (position, after))",
+        "replace": "    ((cell, pool), (0, after))"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
+        "function": "cursor_binding",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "route_event_loses_generation": {
+      "defect": "A database event carries the zero marker used for an entire pool.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
+        "find": "(event_database(Some(database)), event_generation(Some(generation)))",
+        "replace": "(event_database(Some(database)), event_generation(None))"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
+        "function": "event_identity",
+        "category": "postcondition not satisfied"
+      }]
     },
     "w23_c02_route_feed_journal_gate": {
       "defect": "Tells a caller without a capability that the node watches no pool.",
