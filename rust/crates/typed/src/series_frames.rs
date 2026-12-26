@@ -38,10 +38,10 @@ impl Frame {
     /// A frame of `samples` samples from `at`. Every column holds one number per sample, and the last sample lies on the
     /// axis. A frame that does not refuses: no sample is guessed.
     pub fn new(at: i64, samples: usize, spacing: Spacing, columns: BTreeMap<String, Vec<f64>>) -> Result<Self> {
-        if samples == 0 || samples > MAX_FRAME_SAMPLES {
+        if !series_axis::frame_size_valid(samples) {
             return Err(incorrect("A series frame holds 1 to 8192 samples"));
         }
-        if columns.values().any(|column| column.len() != samples) {
+        if columns.values().any(|column| !series_axis::column_aligned(column.len(), samples)) {
             return Err(incorrect("Every column of a series frame holds one number per sample"));
         }
         series_axis::place(at, samples, &spacing).map_err(|why| incorrect(match why {
@@ -218,6 +218,11 @@ mod tests {
         let of = |samples, spacing| Frame::new(0, samples, spacing, BTreeMap::new());
         assert!(of(0, Spacing::Step(1)).is_err());
         assert!(of(MAX_FRAME_SAMPLES + 1, Spacing::Step(1)).is_err());
+        assert!(of(MAX_FRAME_SAMPLES, Spacing::Step(1)).is_ok());
+        for entries in [1, 2, 3] {
+            let columns = BTreeMap::from([("g".into(), vec![0.0; entries])]);
+            assert_eq!(Frame::new(0, 2, Spacing::Step(1), columns).is_ok(), entries == 2);
+        }
         assert!(of(2, Spacing::Step(0)).is_err());
         assert!(of(2, Spacing::Offsets(vec![0])).is_err());
         assert!(of(2, Spacing::Offsets(vec![1, 2])).is_err());

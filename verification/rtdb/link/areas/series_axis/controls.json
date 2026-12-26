@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_column_may_have_spare_slots",
+    "file": "rust/crates/typed/src/series_axis.rs",
+    "find": "    entries == samples\n}",
+    "replace": "    entries >= samples\n}",
+    "theorem": "link_column_aligned"
+  },
+  {
     "name": "a_duplicate_advances_the_fold",
     "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
     "find": "Some(before) => before < at,",

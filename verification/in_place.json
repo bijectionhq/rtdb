@@ -59301,7 +59301,9 @@
         "rtdb_typed::series_axis::ascending": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::basis": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::before": "rust/crates/typed/src/series_axis.rs",
+        "rtdb_typed::series_axis::column_aligned": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::frame_bounds": "rust/crates/typed/src/series_axis.rs",
+        "rtdb_typed::series_axis::frame_size_valid": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::instant": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::listed_grid": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::offsets_rise": "rust/crates/typed/src/series_axis.rs",
@@ -60217,6 +60219,12 @@
           "find": "from: if valid_time { time } else { i64::MIN }, to: None",
           "replace": "from: if valid_time && time < i64::MAX { time + 1 } else { i64::MIN }, to: None"
         },
+        "empty_frame_accepted": {
+          "function": "rtdb_typed::series_axis::frame_size_valid",
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "find": "samples != 0 && samples <= MAX_FRAME_SAMPLES",
+          "replace": "samples <= MAX_FRAME_SAMPLES"
+        },
         "every_actor_is_one": {
           "function": "rtdb_typed::fence::actor::FenceActor::cmp",
           "file": "rust/crates/typed/src/fence/actor.rs",
@@ -60768,6 +60776,12 @@
           "file": "rust/crates/typed/src/judge/bounds/shifts.rs",
           "find": "Self { max, changes: BTreeMap::new() }",
           "replace": "Self { max: 0, changes: BTreeMap::new() }"
+        },
+        "short_column_accepted": {
+          "function": "rtdb_typed::series_axis::column_aligned",
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "find": "    entries == samples\n}",
+          "replace": "    entries <= samples\n}"
         },
         "stage_judges_no_version_for_a_refused_time": {
           "function": "rtdb_typed::submit::edit_time::or_always",

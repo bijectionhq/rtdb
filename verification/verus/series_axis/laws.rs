@@ -5,6 +5,16 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Every emitted index has a slot in each admitted column, even in a clipped frame.
+fn clipped_column(at: i64, samples: usize, spacing: &Spacing, entries: usize, from: i64, to: i64, next: i64, i: usize) {
+    if frame_size_valid(samples) && column_aligned(entries, samples) {
+        if let Ok(()) = place(at, samples, spacing) {
+            let (start, end) = frame_bounds(at, samples, spacing, from, to, next);
+            assert(start <= i < end ==> i < entries);
+        }
+    }
+}
+
 /// Panes of one range follow each other: the start of a later pane is not before the end of an earlier one.
 proof fn panes_follow(cut: Cut, a: int, b: int)
     requires cut.made(), 0 <= a < b < cut.panes(),

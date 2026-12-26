@@ -348,6 +348,19 @@ impl Cut {
     }
 }
 
+/// The cardinality needed before placing a frame's last sample.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (0 < samples <= MAX_FRAME_SAMPLES)))]
+pub(crate) fn frame_size_valid(samples: usize) -> bool {
+    samples != 0 && samples <= MAX_FRAME_SAMPLES
+}
+
+/// A present column and the frame must have exactly the same valid indices.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (entries == samples)))]
+// lean-link: series_axis = RTDB.Read.SeriesInstant.Sampling.columnAligned
+pub(crate) fn column_aligned(entries: usize, samples: usize) -> bool {
+    entries == samples
+}
+
 /// Whether the samples of a frame ascend from its start and stay on the axis.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires 0 < samples <= MAX_FRAME_SAMPLES,

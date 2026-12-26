@@ -8,6 +8,10 @@ open RTDB.Transaction.SeriesInstant
 
 namespace Sampling
 
+/-- Every sample has a value slot, and no slot lies beyond the frame. -/
+def columnAligned (entries samples : Nat) : Prop :=
+  ∀ i : Nat, i < entries ↔ i < samples
+
 def advances (prior : Option Int) (sample : Int) : Prop :=
   match prior with
   | none => True

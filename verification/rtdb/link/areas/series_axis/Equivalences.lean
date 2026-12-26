@@ -5,6 +5,19 @@ namespace RTDB.Link.series_axis
 
 open RTDB.Read.SeriesInstant
 
+theorem link_column_aligned (entries samples : Nat) :
+    column_aligned entries samples ↔ Sampling.columnAligned entries samples := by
+  simp only [column_aligned, Sampling.columnAligned]
+  constructor
+  · intro h i
+    omega
+  · intro h
+    have left := h entries
+    have right := h samples
+    omega
+
+#print axioms link_column_aligned
+
 theorem link_follows (prior : Option Int) (sample : Int) :
     follows prior sample ↔ Sampling.advances prior sample := by
   cases prior <;> simp [follows, Sampling.advances]

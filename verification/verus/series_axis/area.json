@@ -13,6 +13,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::series_axis::frame_size_valid": "rust/crates/typed/src/series_axis.rs",
+    "proof::series_axis::column_aligned": "rust/crates/typed/src/series_axis.rs",
+    "proof::laws::clipped_column": "verification/verus/series_axis/laws.rs",
     "proof::laws::listed_endpoints": "verification/verus/series_axis/laws.rs",
     "proof::series_axis::steps_rise": "rust/crates/typed/src/series_axis.rs",
     "proof::series_axis::offsets_rise": "rust/crates/typed/src/series_axis.rs",
@@ -36,6 +39,40 @@
     "proof::series_axis::listed_grid": "rust/crates/typed/src/series_axis.rs"
   },
   "controls": {
+    "empty_frame_accepted": {
+      "defect": "An empty frame reaches the last-sample calculation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "find": "samples != 0 && samples <= MAX_FRAME_SAMPLES",
+          "replace": "samples <= MAX_FRAME_SAMPLES"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "function": "frame_size_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_column_accepted": {
+      "defect": "An emitted index can lack a slot in a present column.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "find": "    entries == samples\n}",
+          "replace": "    entries <= samples\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "function": "column_aligned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "equal_instants_count_as_ascending": {
       "defect": "Two edges at one instant cut a range.",
       "mutate": [
