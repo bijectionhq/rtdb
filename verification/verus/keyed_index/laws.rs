@@ -1,12 +1,25 @@
 //! Laws of the indexes that stand beside a map.
 
 use crate::{
-    keyed::{Contained, Grouped, Members, Rows},
+    keyed::{Contained, EmptyGroup, Grouped, Members, Rows},
     keyed_index::{Noted, _VERUS_VERIFIED_relist, listed, no_empty_list, notes, relist, renote},
 };
+use std::collections::BTreeSet;
 use vstd::prelude::*;
 
 verus! {
+
+/// All three representations of a key agree about an empty standard group.
+fn standard_group_starts_empty() -> (out: bool)
+    ensures out,
+{
+    let owned = <BTreeSet<u64> as EmptyGroup<u64>>::none();
+    let borrowed = <BTreeSet<u64> as EmptyGroup<&u64>>::none();
+    let paired = <BTreeSet<(u64, u64)> as EmptyGroup<(u64, &u64)>>::none();
+    EmptyGroup::<u64>::is_none(&owned)
+        && EmptyGroup::<&u64>::is_none(&borrowed)
+        && EmptyGroup::<(u64, &u64)>::is_none(&paired)
+}
 
 /// The calendar and the marks say of every key what its entry says.
 pub open spec fn in_step<A, K, Times: Contained<(A, K)>, Marks: Contained<K>>(says: spec_fn(K) -> Noted<A>, times: Times, marks: Marks) -> bool {

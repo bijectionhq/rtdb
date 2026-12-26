@@ -14,22 +14,26 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-use std::{collections::{BTreeMap, BTreeSet}, ops::Bound};
+use std::{collections::BTreeMap, ops::Bound};
+use std::collections::BTreeSet;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[cfg(not(verus_keep_ghost))]
-pub trait Shown<K, V> {}
+mod erased {
+    pub trait Shown<K, V> {}
+    impl<K, V, M> Shown<K, V> for M {}
+    pub trait Contained<T> {}
+    impl<T, S> Contained<T> for S {}
+    pub trait Ordered {}
+    impl<K> Ordered for K {}
+    pub trait Stored<S> {}
+    impl<T> Stored<T> for T {}
+    impl<T> Stored<T> for &T {}
+    impl<A, T> Stored<(A, T)> for (A, &T) {}
+}
 #[cfg(not(verus_keep_ghost))]
-impl<K, V, M> Shown<K, V> for M {}
-#[cfg(not(verus_keep_ghost))]
-pub trait Contained<T> {}
-#[cfg(not(verus_keep_ghost))]
-impl<T, S> Contained<T> for S {}
-#[cfg(not(verus_keep_ghost))]
-pub trait Ordered {}
-#[cfg(not(verus_keep_ghost))]
-impl<K> Ordered for K {}
+pub use erased::{Contained, Ordered, Shown, Stored};
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -45,6 +49,34 @@ verus! {
 
     pub trait Contained<T> {
         spec fn has(&self, item: T) -> bool;
+    }
+
+    /// Every stored entry has a name, including when a caller borrows part of the key.
+    pub trait Stored<S>: Sized {
+        spec fn stored(self) -> S;
+        proof fn covers(key: S)
+            ensures exists|item: Self| #[trigger] <Self as Stored<S>>::stored(item) == key;
+    }
+
+    impl<T> Stored<T> for T {
+        open spec fn stored(self) -> T { self }
+        proof fn covers(key: T) { assert(<T as Stored<T>>::stored(key) == key); }
+    }
+
+    impl<T> Stored<T> for &T {
+        open spec fn stored(self) -> T { *self }
+        proof fn covers(key: T) { assert(<&T as Stored<T>>::stored(&key) == key); }
+    }
+
+    impl<A, T> Stored<(A, T)> for (A, &T) {
+        open spec fn stored(self) -> (A, T) { (self.0, *self.1) }
+        proof fn covers(key: (A, T)) {
+            assert(<(A, &T) as Stored<(A, T)>>::stored((key.0, &key.1)) == key);
+        }
+    }
+
+    impl<S: Ord, T: Stored<S>> Contained<T> for BTreeSet<S> {
+        open spec fn has(&self, item: T) -> bool { self@.contains(<T as Stored<S>>::stored(item)) }
     }
 
     pub trait Ordered {
@@ -137,7 +169,7 @@ pub trait Members<T>: Contained<T> {
 
 /// A set that can be made empty, and says whether it is.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub trait Grouped<T>: Members<T> + Sized {
+pub trait EmptyGroup<T>: Contained<T> + Sized {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures forall|item: T| !#[trigger] out.has(item)))]
     fn none() -> Self;
 
@@ -146,6 +178,35 @@ pub trait Grouped<T>: Members<T> + Sized {
         !out ==> exists|item: T| self.has(item),
     ))]
     fn is_none(&self) -> bool;
+}
+
+/// Group indexes need both membership edits and creation and removal of empty groups.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub trait Grouped<T>: Members<T> + EmptyGroup<T> {}
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<T, G> Grouped<T> for G where G: Members<T> + EmptyGroup<T> {}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<S, T> EmptyGroup<T> for BTreeSet<S>
+where S: Ord, T: Stored<S> {
+    fn none() -> Self { BTreeSet::new() }
+
+    fn is_none(&self) -> bool {
+        let empty = self.is_empty();
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if !empty {
+                if !(exists|key: S| self@.contains(key)) {
+                    assert(self@ =~= Set::<S>::empty());
+                }
+                let key = choose|key: S| self@.contains(key);
+                T::covers(key);
+                let item = choose|item: T| <T as Stored<S>>::stored(item) == key;
+                assert(self.has(item));
+            }
+        }
+        empty
+    }
 }
 
 #[cfg(all(verus_keep_ghost, feature = "verus"))]
@@ -158,7 +219,7 @@ verus! {
 /// How a lookup or membership key maps to a stored key in a map or set of [`believed`].
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-pub trait KeyOf<S> {
+pub trait KeyOf<S>: Stored<S> {
     fn with_ref<R>(&self, f: impl FnOnce(&S) -> R) -> R;
     fn into_stored(self) -> S;
 }
@@ -194,18 +255,13 @@ mod keyed_step;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 mod believed {
-    use super::{Ascending, BTreeMap, BTreeSet, Bound, Grouped, KeyOf, Members, Ordered, Rows, Tables, keyed_step::{self, Edge}};
+    use super::{Ascending, BTreeMap, BTreeSet, Bound, EmptyGroup, KeyOf, Members, Ordered, Rows, Tables, keyed_step::{self, Edge}};
 
     #[cfg(all(verus_keep_ghost, feature = "verus"))]
     vstd::prelude::verus! {
         #[verifier::external]
         impl<S, K, V> super::Shown<K, V> for imbl::OrdMap<S, V> {
             open spec fn held(&self, _key: K) -> Option<V> { None }
-        }
-
-        #[verifier::external]
-        impl<S, T> super::Contained<T> for BTreeSet<S> {
-            open spec fn has(&self, _item: T) -> bool { false }
         }
 
         #[verifier::external]
@@ -263,13 +319,7 @@ mod believed {
         fn leave(&mut self, item: &T) -> bool { item.with_ref(|k| self.remove(k)).is_some() }
     }
 
-    impl<S, T> Grouped<T> for BTreeSet<S>
-    where S: Ord, T: KeyOf<S> {
-        fn none() -> Self { BTreeSet::new() }
-        fn is_none(&self) -> bool { self.is_empty() }
-    }
-
-    impl<S, T> Grouped<T> for imbl::OrdSet<S>
+    impl<S, T> EmptyGroup<T> for imbl::OrdSet<S>
     where S: Ord + Clone, T: KeyOf<S> {
         fn none() -> Self { imbl::OrdSet::new() }
         fn is_none(&self) -> bool { self.is_empty() }
@@ -435,14 +485,18 @@ mod tests {
     fn a_borrowed_item_is_the_item_in_both_sets() {
         a_borrowed_item_is_the_item::<imbl::OrdSet<String>, imbl::OrdSet<(u8, String)>>();
         a_borrowed_item_is_the_item::<BTreeSet<String>, BTreeSet<(u8, String)>>();
-        let mut group = <imbl::OrdSet<String> as Grouped<&String>>::none();
-        assert!(Grouped::<&String>::is_none(&group));
+        let mut group = <imbl::OrdSet<String> as EmptyGroup<&String>>::none();
+        assert!(EmptyGroup::<&String>::is_none(&group));
         group.insert(String::from("one"));
-        assert!(!Grouped::<&String>::is_none(&group));
-        let (one, mut plain) = (String::from("one"), <BTreeSet<String> as Grouped<&String>>::none());
-        assert!(Grouped::<&String>::is_none(&plain) && plain.enter(&one) && !Grouped::<&String>::is_none(&plain));
-        let mut borrowed = <BTreeSet<&String> as Grouped<&String>>::none();
-        assert!(Grouped::<&String>::is_none(&borrowed) && Members::<&String>::enter(&mut borrowed, &one) && !Grouped::<&String>::is_none(&borrowed));
+        assert!(!EmptyGroup::<&String>::is_none(&group));
+        let (one, mut plain) = (String::from("one"), <BTreeSet<String> as EmptyGroup<&String>>::none());
+        assert!(EmptyGroup::<&String>::is_none(&plain) && plain.enter(&one) && !EmptyGroup::<&String>::is_none(&plain));
+        let mut borrowed = <BTreeSet<&String> as EmptyGroup<&String>>::none();
+        assert!(EmptyGroup::<&String>::is_none(&borrowed) && Members::<&String>::enter(&mut borrowed, &one) && !EmptyGroup::<&String>::is_none(&borrowed));
+        let mut pairs = <BTreeSet<(u32, String)> as EmptyGroup<(u32, &String)>>::none();
+        assert!(EmptyGroup::<(u32, &String)>::is_none(&pairs));
+        assert!(pairs.enter((7, &one)));
+        assert!(!EmptyGroup::<(u32, &String)>::is_none(&pairs));
     }
 
     #[test]
