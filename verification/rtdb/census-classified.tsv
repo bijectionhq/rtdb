@@ -9021,6 +9021,8 @@ rust/crates/effects/src/act.rs	ask	shell	stores the stop request in the shared a
 rust/crates/effects/src/act.rs	drop	shell	releases one waiting count when a watch is present
 rust/crates/effects/src/act.rs	over	shell	runs the supplied future in the task-local scope of this watch
 rust/crates/effects/src/act.rs	stopped_short	shell	reads the shared short flag from the watch or task scope and reports false outside a scope
+rust/crates/effects/src/actor/tla.rs	set	shell	host-effects checks that each item is rendered in order before joining
+rust/crates/effects/src/actor/tla.rs	tla	shell	host-effects checks the byte guard before quoting a string and the direct delegation of a borrowed label
 rust/crates/effects/src/act.rs	taken	shell	marks the watched turn as acquired when a watch is present
 rust/crates/effects/src/buggify.rs	is_compiled	shell	reports the compile-time fault site feature
 rust/crates/effects/src/buggify.rs	set_enabled	shell	forwards the inverse enable flag to the current fault guard when present
@@ -9156,10 +9158,14 @@ rust/crates/effects/src/guidance.rs	write_bool	shell	thin guidance wrapper deleg
 rust/crates/effects/src/guidance.rs	write_record_json	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
 rust/crates/effects/src/guidance.rs	write_step_json	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
 rust/crates/effects/src/guidance.rs	write_u64	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
+rust/crates/effects/src/lib.rs	certificate_cutoff	shell	host-effects checks the checked subtraction of the host lag and the minimum supplied to expiry
 rust/crates/effects/src/lib.rs	consume_budget	shell	passes the call to the runtime
 rust/crates/effects/src/lib.rs	deadline_tick	shell	the deadline uses the wall and monotonic ports of the same host
 rust/crates/effects/src/lib.rs	elapsed	shell	elapsed samples the suspend counter before the tick and forwards both readings
+rust/crates/effects/src/lib.rs	entropy_failed	shell	host-effects checks the error code and the entropy_message text source
 rust/crates/effects/src/lib.rs	now	shell	the start samples the tick before the suspend counter
+rust/crates/effects/src/lib.rs	query_instant	shell	host-effects checks that both query_parts results reach the instant constructor
+rust/crates/effects/src/lib.rs	task_stopped	shell	host-effects checks that only the panic flag reaches stop_message
 rust/crates/effects/src/lib.rs	yield_now	shell	yields once
 rust/crates/effects/src/manual.rs	at_micros	shell	the fixed clock wraps the supplied microseconds
 rust/crates/effects/src/manual.rs	now	shell	the shared wall clock wraps one sequentially consistent microsecond load
@@ -37357,16 +37363,6 @@ rust/crates/deploy/src/providers/key_home/companion.rs	replication	shell	reads r
 rust/crates/domain/src/claim.rs	default	shell	constructs an empty bounded footprint under the transaction mutex
 rust/crates/domain/src/claim.rs	record	shell	applies the merge plan under the footprint lock and normalizes the selected regions
 rust/crates/domain/src/claim.rs	record_database	shell	installs the database-wide footprint under the transaction lock
-rust/crates/effects/src/actor/tla.rs	exclusive_inputs	shell	pairs the current posture and ranks with eligible news and answers
-rust/crates/effects/src/actor/tla.rs	exclusive_transitions	shell	numbers reachable states and formats the exclusive transition rows
-rust/crates/effects/src/actor/tla.rs	set	shell	joins the rendered items in their supplied order
-rust/crates/effects/src/actor/tla.rs	tla	shell	formats checked labels or delegates through a borrowed value
-rust/crates/effects/src/actor/tla.rs	transitions	shell	enumerates reachable actor transitions under the state limit
-rust/crates/effects/src/lib.rs	certificate_cutoff	shell	forwards the checked wall subtraction and the minimum reading to expiry
-rust/crates/effects/src/lib.rs	entropy_failed	shell	joins the entropy error code with the public refusal text
-rust/crates/effects/src/lib.rs	query_instant	shell	constructs the instant from query_parts with a bounded fractional second
-rust/crates/effects/src/lib.rs	task_stopped	shell	selects a public message from the panic flag without exposing the task payload
-rust/crates/effects/src/lib.rs	until	shell	reads both clocks in the order fixed by scoped delivery and applies held_for to the window
 rust/crates/erasure/src/passes/collection/history_floor.rs	archives_below	shell	Applies the archive decision to each manifest at the supplied time
 rust/crates/erasure/src/passes/collection/history_floor.rs	certify_history_collection	shell	Reads the register and inventory at the witnessed head before passing the complete evidence to certification
 rust/crates/erasure/src/passes/collection/history_floor.rs	certify_inventory	shell	Opens the selected catalog and obtains the archive bound for its raised floor

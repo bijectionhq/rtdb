@@ -72,6 +72,7 @@
     "proof::laws::a_domain_name_fits_the_column_length": "verification/verus/w24_c16_steps/laws.rs",
     "proof::laws::a_repeated_column_is_never_admissible": "verification/verus/w24_c16_steps/laws.rs",
     "proof::laws::wall_labels_recover_the_reading": "verification/verus/w24_c16_steps/laws.rs",
+    "proof::laws::query_labels_have_a_unique_second": "verification/verus/w24_c16_steps/laws.rs",
     "proof::laws::a_new_counter_is_first_due_after_the_add": "verification/verus/w24_c16_steps/laws.rs",
     "proof::laws::revisions_never_return": "verification/verus/w24_c16_steps/laws.rs",
     "proof::laws::a_missing_namespace_cannot_authorize_replay": "verification/verus/w24_c16_steps/laws.rs",
@@ -80,6 +81,32 @@
     "proof::laws::a_family_digest_includes_the_length_and_every_byte": "verification/verus/w24_c16_steps/laws.rs"
   },
   "controls": {
+    "effects_wall_label_loses_its_reading": {
+      "defect": "The caller labels every query at the epoch.",
+      "mutate": [{
+        "file": "verification/verus/w24_c16_steps/laws.rs",
+        "find": "effects_step::query_parts(micros)",
+        "replace": "effects_step::query_parts(0)"
+      }],
+      "expect": [{
+        "file": "verification/verus/w24_c16_steps/laws.rs",
+        "function": "query_labels_have_a_unique_second",
+        "category": "assertion failed"
+      }]
+    },
+    "effects_wall_label_accepts_a_full_second_as_the_fraction": {
+      "defect": "Two representations of the same instant are treated as canonical.",
+      "mutate": [{
+        "file": "verification/verus/w24_c16_steps/laws.rs",
+        "find": "other_nanos < 1_000_000_000",
+        "replace": "other_nanos <= 1_000_000_000"
+      }],
+      "expect": [{
+        "file": "verification/verus/w24_c16_steps/laws.rs",
+        "function": "query_labels_have_a_unique_second",
+        "category": "assertion failed"
+      }]
+    },
     "w24_c16_founder_authority_bound_field": {
       "defect": "Signs an undeclared bound as an explicit zero.",
       "mutate": [

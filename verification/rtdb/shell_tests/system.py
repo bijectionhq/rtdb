@@ -486,6 +486,29 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("budget-counters", law, original, (mutant,))
 
+    def test_effect_labels_state_limits_and_public_errors(self):
+        for law, original, mutant in (
+            ("a rendered set keeps the supplied item order", 'items.join(", ")', 'items.join("")'),
+            ("a rendered string checks every byte before enclosing the original in quotes",
+             "self.bytes().all(tla_step::label_byte)", "self.bytes().any(tla_step::label_byte)"),
+            ("a borrowed label delegates directly to the underlying value", "(**self).tla()", "String::new()"),
+            ("a newly reached actor state checks the resulting population before enqueueing",
+             "tla_step::within_limit(reached.len(), limit)", "tla_step::within_limit(0, limit)"),
+            ("exclusive numbering checks capacity before enqueueing and uses the same population",
+             "tla_step::room_for_state(count, limit)", "tla_step::within_limit(count, limit)"),
+            ("exclusive numbering checks capacity before enqueueing and uses the same population",
+             "tla_step::next_number(count)", "count"),
+            ("certificate expiry uses the host lag and falls back to the earliest reading",
+             "not_after.checked_sub(HOST_WALL_BEHIND)", "Some(not_after)"),
+            ("a query instant uses both parts of the supplied wall reading",
+             "QueryInstant::new(seconds, nanos)", "QueryInstant::new(seconds, 0)"),
+            ("entropy failure preserves the typed code and public message",
+             "effects_step::entropy_message()", '""'),
+            ("the task refusal passes only the panic flag",
+             "effects_step::stop_message(error.is_panic())", "effects_step::stop_message(true)"),
+        ):
+            self.check_rejected_replacements("host-effects", law, original, (mutant,))
+
     def test_host_effects_forwarding(self):
         for law, original, mutant in (
             ("the &C meter forwards exactly one thread reading",

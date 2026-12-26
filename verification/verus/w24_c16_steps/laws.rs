@@ -34,6 +34,16 @@ proof fn wall_labels_recover_the_reading(micros: i64)
 {
 }
 
+/// The returned parts identify the original reading even before the epoch.
+fn query_labels_have_a_unique_second(micros: i64, other_second: i64, other_nanos: u32) {
+    let (seconds, nanos) = effects_step::query_parts(micros);
+    proof { wall_labels_recover_the_reading(micros); }
+    assert((seconds as int) * 1_000_000_000 + nanos == (micros as int) * 1_000);
+    assert(other_nanos < 1_000_000_000 &&
+        (other_second as int) * 1_000_000_000 + other_nanos == (micros as int) * 1_000
+        ==> seconds == other_second && nanos == other_nanos);
+}
+
 proof fn a_new_counter_is_first_due_after_the_add(amount: u128, at: i64, end: i64, closes: i64)
     requires owner_counters_step::can_add(true, at, end), end < closes,
     ensures

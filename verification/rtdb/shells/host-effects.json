@@ -1,6 +1,16 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/effects/src/actor/tla.rs"],
+      "require": {
+        "a rendered set keeps the supplied item order": "pub fn set<T: Tla>\\(items: impl IntoIterator<Item = T>\\) -> String \\{\\s*let items: Vec<_> = items\\.into_iter\\(\\)\\.map\\(\\|item\\| item\\.tla\\(\\)\\)\\.collect\\(\\);\\s*format!\\(\"\\{\\{\\{\\}\\}\\}\", items\\.join\\(\", \"\\)\\)\\s*\\}",
+        "a rendered string checks every byte before enclosing the original in quotes": "impl Tla for str \\{\\s*fn tla\\(&self\\) -> String \\{\\s*assert!\\(self\\.bytes\\(\\)\\.all\\(tla_step::label_byte\\), \"\\{self:\\?\\} needs no escape in TLA\\+\"\\);\\s*format!\\(\"\\\\\"\\{self\\}\\\\\"\"\\)\\s*\\}\\s*\\}",
+        "a borrowed label delegates directly to the underlying value": "impl<T: Tla \\+ \\?Sized> Tla for &T \\{\\s*fn tla\\(&self\\) -> String \\{\\s*\\(\\*\\*self\\)\\.tla\\(\\)\\s*\\}\\s*\\}",
+        "a newly reached actor state checks the resulting population before enqueueing": "if reached\\.insert\\(to\\) \\{\\s*assert!\\(tla_step::within_limit\\(reached\\.len\\(\\), limit\\), \"[^\"]*\"\\);\\s*open\\.push_back\\(next\\);\\s*\\}",
+        "exclusive numbering checks capacity before enqueueing and uses the same population": "let count = numbers\\.len\\(\\);\\s*let to = \\*numbers\\.entry\\(next\\.tla\\(\\)\\)\\.or_insert_with\\(\\|\\| \\{\\s*assert!\\(tla_step::room_for_state\\(count, limit\\), \"[^\"]*\"\\);\\s*open\\.push_back\\(next\\);\\s*tla_step::next_number\\(count\\)\\s*\\}\\);"
+      }
+    },
+    {
       "paths": ["rust/crates/effects/src/plaintext_hold.rs"],
       "require": {
         "the owner admits its hold together with the whole wait between checks": "pub fn new\\(at: HeldSince, hold: Duration, place: PlaintextPlace\\) -> Self \\{\\s*assert!\\(owner_fits\\(hold\\.as_nanos\\(\\), Self::LOOK_EVERY\\.as_nanos\\(\\), place\\),\\s*\"[^\"]*\"\\);\\s*Self \\{ at, hold \\}\\s*\\}",
@@ -14,6 +24,10 @@
         "rust/crates/effects/src/lib.rs"
       ],
       "require": {
+        "certificate expiry uses the host lag and falls back to the earliest reading": "^pub fn certificate_cutoff\\(not_after: WallTime\\) -> WallTime \\{\\s*effects_step::expiry\\(not_after\\.checked_sub\\(HOST_WALL_BEHIND\\), WallTime::MIN\\)\\s*\\}",
+        "a query instant uses both parts of the supplied wall reading": "^pub fn query_instant\\(wall: WallTime\\) -> QueryInstant \\{\\s*let \\(seconds, nanos\\) = effects_step::query_parts\\(wall\\.as_micros\\(\\)\\);\\s*QueryInstant::new\\(seconds, nanos\\)\\.expect\\(\"microsecond remainder is below one second\"\\)\\s*\\}",
+        "entropy failure preserves the typed code and public message": "^pub fn entropy_failed\\(_: bijection_effects::EntropyFailed\\) -> rtdb_value::error::Anomaly \\{\\s*rtdb_value::error::Anomaly::from_code\\(errors::ENTROPY, effects_step::entropy_message\\(\\)\\)\\s*\\}",
+        "the task refusal passes only the panic flag": "^pub fn task_stopped\\(error: &tokio::task::JoinError\\) -> &'static str \\{\\s*effects_step::stop_message\\(error\\.is_panic\\(\\)\\)\\s*\\}",
         "the deadline uses the wall and monotonic ports of the same host": "pub\\s+fn\\s+deadline_tick\\(\\&self,\\s+deadline:\\s+WallTime\\)\\s+\\->\\s+Tick\\s+\\{\\s+bijection_effects::deadline_tick\\(self\\.wall\\.as_ref\\(\\),\\s+self\\.monotonic\\.as_ref\\(\\),\\s+deadline\\)\\s+\\}",
         "the start samples the tick before the suspend counter": "pub\\s+fn\\s+now\\(clock:\\s+\\&\\(impl\\s+Monotonic\\s+\\+\\s+\\?Sized\\)\\)\\s+\\->\\s+Self\\s+\\{\\s*(?://[^\\n]*\\n\\s*)*let\\s+tick\\s+=\\s+clock\\.now\\(\\);\\s+Self\\s+\\{\\s+tick,\\s+counted:\\s+clock\\.through_suspend\\(\\)\\s+\\}\\s+\\}",
         "elapsed samples the suspend counter before the tick and forwards both readings": "pub\\s+fn\\s+elapsed\\(\\&self,\\s+clock:\\s+\\&\\(impl\\s+Monotonic\\s+\\+\\s+\\?Sized\\)\\)\\s+\\->\\s+Duration\\s+\\{\\s+let\\s+counted\\s+=\\s+clock\\.through_suspend\\(\\);\\s+rtdb_value::lapse::held_for\\(clock\\.now\\(\\)\\.saturating_duration_since\\(self\\.tick\\),\\s+self\\.counted,\\s+counted\\)\\s+\\}"
