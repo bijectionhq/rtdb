@@ -38,11 +38,13 @@ pub async fn read_feed_definition(
     let meta = &head.fold().meta;
     let start = PageStart { after, inside };
     // A drop stamps the definition with its own commit, and the definitions after it keep that stamp.
-    let through = meta.index().definition_history(&name).filter(|(at, definition)| definition.generation == at.0)
-        .fold(complete, |end, (at, _)| start.holds_until(at.0, end));
+    let through = meta.index().definition_history(&name).fold(complete, |end, (at, definition)| {
+        page_span::generation_end(start, at.0, definition.generation, end)
+    });
     let defined = Registered::read(head, storage, table).await?.at(through).cloned();
-    if defined.is_none() && !meta.definition_at_version(&name, Version(through)).is_some_and(|definition| definition.dropped) {
-        return Err(unknown_table(table));
+    if defined.is_none() {
+        let dropped = meta.definition_at_version(&name, Version(through)).map(|definition| definition.dropped);
+        if !page_span::known_without_definition(dropped) { return Err(unknown_table(table)); }
     }
     Ok(FeedDefinition { defined, through })
 }
@@ -73,7 +75,7 @@ pub(super) async fn add_schema_touches(
             (Some(before), Some(after)) => before.def.shows_rows_as(&after.def),
             _ => false,
         };
-        if same_rows && declared(before) == declared(at) { continue; }
+        if !page_span::schema_touch(same_rows.then(|| declared(before) == declared(at))) { continue; }
         charge_touch(budget, &[], 0)?;
         touches.push(AdapterTouch {
             at: at.0, event_key: receipt, key: Vec::new(), change: AdapterChange::Schema, admission: None,

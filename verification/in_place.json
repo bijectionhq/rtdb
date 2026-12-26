@@ -21162,6 +21162,9 @@
         "rtdb_database::feeds::page_span::definition_index": "rust/crates/database/src/feeds/page_span.rs",
         "rtdb_database::feeds::page_span::due": "rust/crates/database/src/feeds/page_span.rs",
         "rtdb_database::feeds::page_span::end_of": "rust/crates/database/src/feeds/page_span.rs",
+        "rtdb_database::feeds::page_span::generation_end": "rust/crates/database/src/feeds/page_span.rs",
+        "rtdb_database::feeds::page_span::known_without_definition": "rust/crates/database/src/feeds/page_span.rs",
+        "rtdb_database::feeds::page_span::schema_touch": "rust/crates/database/src/feeds/page_span.rs",
         "rtdb_database::feeds::page_span::last_of_page": "rust/crates/database/src/feeds/page_span.rs",
         "rtdb_database::feeds::page_span::reached": "rust/crates/database/src/feeds/page_span.rs",
         "rtdb_database::feeds::page_span::scan_start": "rust/crates/database/src/feeds/page_span.rs",
@@ -21652,6 +21655,24 @@
           "file": "rust/crates/database/src/feeds/page_end.rs",
           "find": "else if groups == limit { GroupStep::Resume }",
           "replace": "else if groups > limit { GroupStep::Resume }"
+        },
+        "feed_definition_repeats_drop": {
+          "function": "rtdb_database::feeds::page_span::generation_end",
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "find": "if generation == at { start.holds_until(at, end) }",
+          "replace": "if generation <= at { start.holds_until(at, end) }"
+        },
+        "feed_unknown_treated_as_drop": {
+          "function": "rtdb_database::feeds::page_span::known_without_definition",
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "find": "matches!(dropped, Some(true))",
+          "replace": "!matches!(dropped, Some(false))"
+        },
+        "feed_visibility_change_suppressed": {
+          "function": "rtdb_database::feeds::page_span::schema_touch",
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "find": "Some(same_declaration) => !same_declaration,",
+          "replace": "Some(_same_declaration) => false,"
         },
         "feed_definition_missed": {
           "function": "rtdb_database::feeds::page_span::definition_index",

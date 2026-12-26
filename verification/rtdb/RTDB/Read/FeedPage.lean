@@ -45,6 +45,33 @@ def owed (at_ after : Nat) (past : Option Bool) : Prop := after < at_ ∨ (at_ =
 def within (at_ after through : Nat) (resumes : Bool) : Prop :=
   (after < at_ ∨ (resumes = true ∧ at_ = after)) ∧ at_ ≤ through
 
+/-- A drop starts a new generation. Later definitions retain its stamp. -/
+def splitsGeneration (after : Nat) (inside : Bool) (at_ generation through : Nat) : Prop :=
+  generation = at_ ∧ (if inside then after else after + 1) < at_ ∧ at_ ≤ through
+
+theorem a_generation_split_separates_two_versions (after : Nat) (inside : Bool) (at_ generation through : Nat) :
+    splitsGeneration after inside at_ generation through ↔
+      generation = at_ ∧ within at_ after through inside ∧
+      ∃ earlier, within earlier after through inside ∧ earlier < at_ := by
+  constructor
+  · rintro ⟨stamp, later, ends⟩
+    refine ⟨stamp, ?_, (if inside then after else after + 1), ?_, later⟩ <;>
+      cases inside <;> simp [within] at later ⊢ <;> omega
+  · rintro ⟨stamp, ⟨_, ends⟩, earlier, ⟨first, _⟩, later⟩
+    refine ⟨stamp, ?_, ends⟩
+    cases inside <;> simp at first ⊢ <;> omega
+
+/-- Agreement is recorded only for definitions showing the same rows. -/
+def schemaTouch : Option Bool → Prop
+  | some true => False
+  | _ => True
+
+theorem suppressing_a_schema_event_requires_agreement (agreement : Option Bool) :
+    ¬ schemaTouch agreement ↔ agreement = some true := by
+  cases agreement with
+  | none => simp [schemaTouch]
+  | some same => cases same <;> simp [schemaTouch]
+
 /-- The scan skips no version that is owed. -/
 theorem owed_is_within {at_ after through : Nat} {past : Option Bool} (lies : owed at_ after past)
     (ends : at_ ≤ through) : within at_ after through past.isSome := by

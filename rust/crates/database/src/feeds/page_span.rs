@@ -8,6 +8,7 @@
 
 use std::cmp::Ordering;
 
+use super::page_start::PageStart;
 use rtdb_typed::changes::{WriterChangeCursor, owed};
 use rtdb_value::{coord::Version, lex_native::compare};
 #[cfg(verus_keep_ghost)]
@@ -17,6 +18,16 @@ use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+// lean-link: feed_delivery = RTDB.Read.FeedPage.splitsGeneration
+pub(crate) open spec fn splits_generation(after: u64, inside: bool, at: u64, generation: u64, end: u64) -> bool {
+    generation == at && after < at && (inside || after + 1 < at) && at <= end
+}
+
+// lean-link: feed_delivery = RTDB.Read.FeedPage.schemaTouch
+pub(crate) open spec fn schema_touch_spec(agreement: Option<bool>) -> bool {
+    agreement != Some(true)
+}
 
 /// A page that starts at `start` owes the event. A start at a receipt owes that receipt again.
 pub(crate) open spec fn is_due(start: WriterChangeCursor, at: Version, receipt: Seq<u8>) -> bool {
@@ -166,6 +177,31 @@ pub(super) fn last_of_page<I: Iterator>(events: I, most: usize) -> Option<I::Ite
     }
 }
 
+/// A definition following a drop retains its stamp. Only the drop itself can shorten the page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <= end,
+    out < end <==> splits_generation(start.after, start.inside, at, generation, end),
+    out < end ==> out + 1 == at,
+))]
+pub(super) fn generation_end(start: PageStart, at: u64, generation: u64, end: u64) -> u64 {
+    if generation == at { start.holds_until(at, end) } else { end }
+}
+
+/// Agreement is absent when the two definitions do not show the same rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == schema_touch_spec(agreement)))]
+pub(super) fn schema_touch(agreement: Option<bool>) -> bool {
+    match agreement {
+        Some(same_declaration) => !same_declaration,
+        None => true,
+    }
+}
+
+/// A name absent from the registry is still known during a recorded drop.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (dropped == Some(true))))]
+pub(super) fn known_without_definition(dropped: Option<bool>) -> bool {
+    matches!(dropped, Some(true))
+}
+
 /// The first entry in newest-first order at or before the cut, including a drop.
 #[allow(clippy::indexing_slicing, reason = "The loop guard bounds the history index.")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -193,6 +229,24 @@ pub(super) fn definition_index<T>(history: &[(u64, T)], version: u64) -> Option<
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recreated_table_keeps_the_drop_stamp_without_cutting_the_page_again() {
+        let event = PageStart { after: 7, inside: true };
+        let commit = PageStart { after: 7, inside: false };
+        assert_eq!(generation_end(event, 8, 8, 20), 7);
+        assert_eq!(generation_end(commit, 8, 8, 20), 20);
+        assert_eq!(generation_end(commit, 10, 8, 20), 20);
+        assert_eq!(generation_end(commit, 12, 12, 20), 11);
+        assert_eq!(generation_end(commit, 0, 0, 20), 20);
+        assert_eq!(generation_end(PageStart { after: u64::MAX, inside: false }, u64::MAX, u64::MAX, u64::MAX), u64::MAX);
+        assert!(schema_touch(None));
+        assert!(schema_touch(Some(false)));
+        assert!(!schema_touch(Some(true)));
+        assert!(known_without_definition(Some(true)));
+        assert!(!known_without_definition(Some(false)));
+        assert!(!known_without_definition(None));
+    }
 
     #[test]
     fn definition_lookup_stops_at_a_drop_until_recreation() {

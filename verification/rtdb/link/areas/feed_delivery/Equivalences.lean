@@ -10,6 +10,20 @@ namespace RTDB.Link.feed_delivery
 
 open RTDB.Read
 
+theorem link_splits_generation (after : Nat) (inside : Bool) (at_ generation through : Nat) :
+    splits_generation after inside at_ generation through ↔
+      FeedPage.splitsGeneration after inside at_ generation through := by
+  cases inside <;> simp [splits_generation, FeedPage.splitsGeneration] <;> omega
+
+theorem link_schema_touch_spec (agreement : Option Bool) :
+    schema_touch_spec agreement ↔ FeedPage.schemaTouch agreement := by
+  cases agreement with
+  | none => simp [schema_touch_spec, FeedPage.schemaTouch]
+  | some same => cases same <;> simp [schema_touch_spec, FeedPage.schemaTouch]
+
+#print axioms link_splits_generation
+#print axioms link_schema_touch_spec
+
 theorem link_is_owed (position after : Nat) (past : Option Bool) :
     is_owed position after past ↔ FeedPage.owed position after past := by
   cases past with

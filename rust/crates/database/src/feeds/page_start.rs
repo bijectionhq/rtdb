@@ -25,6 +25,7 @@ impl PageStart {
 
     /// The first version that the page can hold an event of.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if self.after == u64::MAX || self.inside { self.after as int } else { self.after + 1 },
         self.inside || self.after < u64::MAX ==> forall|at: u64, through: u64|
             #[trigger] is_within(at, self.after, through, self.inside) == (out <= at && at <= through),
     ))]
@@ -50,6 +51,9 @@ impl PageStart {
     /// `drop`, unless the page starts there.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out <= end,
+        out == if self.after < drop && (self.inside || self.after + 1 < drop) && drop <= end {
+            drop - 1
+        } else { end as int },
         forall|at: u64| #[trigger] is_within(at, self.after, out, self.inside) ==> is_within(at, self.after, end, self.inside),
         self.inside || self.after < u64::MAX ==> (
             (forall|at: u64| #[trigger] is_within(at, self.after, out, self.inside) ==> at < drop)

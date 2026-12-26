@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_repeated_generation_stamp_cuts_the_page_again",
+    "file": "rust/crates/database/src/feeds/page_span.rs",
+    "find": "generation == at && after < at",
+    "replace": "generation <= at && after < at",
+    "theorem": "link_splits_generation"
+  },
+  {
+    "name": "a_missing_definition_suppresses_the_schema_event",
+    "file": "rust/crates/database/src/feeds/page_span.rs",
+    "find": "agreement != Some(true)",
+    "replace": "agreement == Some(false)",
+    "theorem": "link_schema_touch_spec"
+  },
+  {
     "name": "a_complete_selection_omits_an_image",
     "file": "rust/crates/typed/src/changes/replaced.rs",
     "find": "live == selected && selected < held",

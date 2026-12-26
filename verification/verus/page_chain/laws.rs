@@ -11,6 +11,23 @@ use vstd::std_specs::btree::btree_map_inv;
 
 verus! {
 
+/// Intersecting the page with two generation boundaries is independent of index iteration order.
+fn drops_commute(start: PageStart, a: u64, b: u64, end: u64) {
+    let left = crate::page_span::generation_end(start, a, a, end);
+    let right = crate::page_span::generation_end(start, b, b, end);
+    let ab = crate::page_span::generation_end(start, b, b, left);
+    let ba = crate::page_span::generation_end(start, a, a, right);
+    assert(ab == ba);
+    assert(ab <= left && ab <= right);
+}
+
+fn a_drop_remains_visible_without_a_registered_definition(dropped: Option<bool>) {
+    let known = crate::page_span::known_without_definition(dropped);
+    let missing = crate::page_span::schema_touch(None);
+    assert(known <==> dropped == Some(true));
+    assert(missing);
+}
+
 /// Two pages that follow each other: no event lies on neither, and both hold only the receipt that the cursor names.
 fn no_event_falls_between_two_pages(middle: WriterChangeCursor, at: Version, receipt: &[u8; 32]) {
     let first = reached(middle, at, receipt);

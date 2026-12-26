@@ -21,7 +21,7 @@ rust/crates/columnar	kernel	2370	495	26	108	0	52	2	1272	360	55	32.17	520	26.60	0
 rust/crates/conformance	not-shipped	220	0	0	14	0	184	0	0	8	14	7.07	0	0.00	0
 rust/crates/cow-tree	kernel	123	20	2	7	0	0	0	60	23	11	32.58	22	24.72	0
 rust/crates/crypto	kernel+out-of-scope	230	68	0	16	0	3	0	56	81	6	58.74	68	47.55	3
-rust/crates/database	kernel+out-of-scope	1788	287	20	176	0	79	13	811	313	89	34.85	307	22.15	0
+rust/crates/database	kernel+out-of-scope	1792	289	21	176	0	77	13	813	314	89	34.99	310	22.32	0
 rust/crates/delivery	kernel	83	12	0	11	0	0	8	28	22	2	38.98	12	20.34	0
 rust/crates/deploy	kernel+out-of-scope	465	55	0	21	0	73	3	147	134	32	25.42	55	18.39	0
 rust/crates/domain	kernel	238	56	6	42	0	30	0	63	25	16	52.79	62	31.47	0

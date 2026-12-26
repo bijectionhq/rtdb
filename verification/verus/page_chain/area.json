@@ -8,6 +8,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::page_span::generation_end": "rust/crates/database/src/feeds/page_span.rs",
+    "proof::page_span::known_without_definition": "rust/crates/database/src/feeds/page_span.rs",
+    "proof::page_span::schema_touch": "rust/crates/database/src/feeds/page_span.rs",
+    "proof::laws::drops_commute": "verification/verus/page_chain/laws.rs",
+    "proof::laws::a_drop_remains_visible_without_a_registered_definition": "verification/verus/page_chain/laws.rs",
     "proof::page_span::due": "rust/crates/database/src/feeds/page_span.rs",
     "proof::page_span::definition_index": "rust/crates/database/src/feeds/page_span.rs",
     "proof::page_span::reached": "rust/crates/database/src/feeds/page_span.rs",
@@ -32,6 +37,33 @@
     "proof::laws::no_erase_is_overwritten": "verification/verus/page_chain/laws.rs"
   },
   "controls": {
+    "feed_definition_repeats_drop": {
+      "defect": "A later definition retaining the generation stamp truncates the page a second time.",
+      "mutate": [{
+        "file": "rust/crates/database/src/feeds/page_span.rs",
+        "find": "if generation == at { start.holds_until(at, end) }",
+        "replace": "if generation <= at { start.holds_until(at, end) }"
+      }],
+      "expect": [{"file": "rust/crates/database/src/feeds/page_span.rs", "function": "generation_end", "category": "postcondition not satisfied"}]
+    },
+    "feed_unknown_treated_as_drop": {
+      "defect": "A table without a registered definition or a recorded drop answers as known.",
+      "mutate": [{
+        "file": "rust/crates/database/src/feeds/page_span.rs",
+        "find": "matches!(dropped, Some(true))",
+        "replace": "!matches!(dropped, Some(false))"
+      }],
+      "expect": [{"file": "rust/crates/database/src/feeds/page_span.rs", "function": "known_without_definition", "category": "postcondition not satisfied"}]
+    },
+    "feed_visibility_change_suppressed": {
+      "defect": "A declaration change that preserves row shape emits no schema event.",
+      "mutate": [{
+        "file": "rust/crates/database/src/feeds/page_span.rs",
+        "find": "Some(same_declaration) => !same_declaration,",
+        "replace": "Some(_same_declaration) => false,"
+      }],
+      "expect": [{"file": "rust/crates/database/src/feeds/page_span.rs", "function": "schema_touch", "category": "postcondition not satisfied"}]
+    },
     "feed_definition_missed": {
       "defect": "The page ignores the newest applicable definition.",
       "mutate": [
