@@ -30,6 +30,64 @@ pub struct Fields {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct IntervalParts { pub months: i32, pub days: i32, pub nanos: i64 }
 
+/// DAY as the leading field retains whole days. A SECOND tail needs the bound precision.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Normalization {
+    Years,
+    Months,
+    Clock { tick: i64, carry: bool },
+    Fractional { carry: bool },
+    HasMonths,
+    Invalid,
+}
+
+/// Resolve the family before the clock tail. A month component cannot be measured in days.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if start is Year || start is Month {
+        match (start, end) {
+            (IntervalField::Year, None) => Normalization::Years,
+            (IntervalField::Year, Some(IntervalField::Month)) | (IntervalField::Month, None) => Normalization::Months,
+            _ => Normalization::Invalid,
+        }
+    } else if months != 0 { Normalization::HasMonths }
+    else {
+        let carry = start is Day;
+        let last = match end { Some(field) => field, None => start };
+        match last {
+            IntervalField::Day => Normalization::Clock { tick: 86_400_000_000_000, carry },
+            IntervalField::Hour => Normalization::Clock { tick: 3_600_000_000_000, carry },
+            IntervalField::Minute => Normalization::Clock { tick: 60_000_000_000, carry },
+            IntervalField::Second => Normalization::Fractional { carry },
+            _ => Normalization::Invalid,
+        }
+    },
+    out matches Normalization::Clock { tick, .. } ==> tick >= 1,
+))]
+pub(crate) fn normalization(start: F, end: Option<F>, months: i32) -> Normalization {
+    match start {
+        F::Year => return match end {
+            None => Normalization::Years,
+            Some(F::Month) => Normalization::Months,
+            _ => Normalization::Invalid,
+        },
+        F::Month => return if end.is_none() { Normalization::Months } else { Normalization::Invalid },
+        _ if months != 0 => return Normalization::HasMonths,
+        _ => {}
+    }
+    let carry = matches!(start, F::Day);
+    let last = match end { None => start, Some(field) => field };
+    let seconds = match last {
+        F::Day => 86_400i64,
+        F::Hour => 3600,
+        F::Minute => 60,
+        F::Second => return Normalization::Fractional { carry },
+        F::Year | F::Month => return Normalization::Invalid,
+    };
+    Normalization::Clock { tick: seconds * 1_000_000_000, carry }
+}
+
 /// Exactly the seven SQL qualifiers which span more than one field.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -369,6 +427,20 @@ pub(crate) fn integer_interval(value: i64, field: IntervalField) -> Option<Inter
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interval_cuts_distinguish_the_leading_field_from_the_last() {
+        use Normalization::*;
+        assert_eq!(normalization(F::Year, None, -14), Years);
+        assert_eq!(normalization(F::Year, Some(F::Month), -14), Months);
+        assert_eq!(normalization(F::Month, Some(F::Day), 1), Invalid);
+        assert_eq!(normalization(F::Day, Some(F::Second), -1), HasMonths);
+        assert_eq!(normalization(F::Day, Some(F::Hour), 0), Clock { tick: 3_600_000_000_000, carry: true });
+        assert_eq!(normalization(F::Hour, None, 0), Clock { tick: 3_600_000_000_000, carry: false });
+        assert_eq!(normalization(F::Hour, Some(F::Minute), 0), Clock { tick: 60_000_000_000, carry: false });
+        assert_eq!(normalization(F::Day, Some(F::Second), 0), Fractional { carry: true });
+        assert_eq!(normalization(F::Second, None, 0), Fractional { carry: false });
+    }
 
     #[test]
     fn integer_intervals_preserve_sign_and_refuse_overflow_in_the_selected_unit() {

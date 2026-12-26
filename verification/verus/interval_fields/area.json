@@ -1,5 +1,5 @@
 {
-  "summary": "Each of the seven compound qualifiers selects one regex and the capture positions of its whole fields and optional fraction. Compound intervals accept whole fields from zero through i32::MAX. Fractional seconds use nine decimal places, padding or truncating on the right. Fields sum under one sign. Single integers scale into the selected component or overflow. Text scratch is eight times the byte length. Decimal seconds select zero, overflow or truncation by bit length and scale. Duration casts cut toward zero before narrowing. A qualifier without a DAY field combines whole days and cut nanoseconds exactly or refuses overflow. Regex execution, reading the captures and BigDecimal arithmetic remain caller obligations.",
+  "summary": "The leading field chooses day carry, the trailing field chooses the cut, and a day-time cut refuses nonzero months. Each of the seven compound qualifiers selects one regex and the capture positions of its whole fields and optional fraction. Compound intervals accept whole fields from zero through i32::MAX. Fractional seconds use nine decimal places, padding or truncating on the right. Fields sum under one sign. Single integers scale into the selected component or overflow. Text scratch is eight times the byte length. Decimal seconds select zero, overflow or truncation by bit length and scale. Duration casts cut toward zero before narrowing. A qualifier without a DAY field combines whole days and cut nanoseconds exactly or refuses overflow. Regex execution, reading the captures and BigDecimal arithmetic remain caller obligations.",
   "caller_sources": [
     "rust/crates/lang/src/interval_cast.rs"
   ],
@@ -11,6 +11,7 @@
     "proof::interval_fields::compound_pattern": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::fraction_slot": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::negative_sign": "rust/crates/lang/src/interval_fields.rs",
+    "proof::interval_fields::normalization": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::whole_slot": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::duration_nanos": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::field_digits": "rust/crates/lang/src/interval_fields.rs",
@@ -25,6 +26,58 @@
     "proof::interval_fields::measured": "rust/crates/lang/src/interval_fields.rs"
   },
   "controls": {
+    "drop_residual_months": {
+      "defect": "YEAR TO MONTH cuts to whole years.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "find": "Some(F::Month) => Normalization::Months,",
+        "replace": "Some(F::Month) => Normalization::Years,"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "function": "normalization",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "ignore_negative_months": {
+      "defect": "A negative month component enters the day-time family.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "find": "_ if months != 0 => return Normalization::HasMonths,",
+        "replace": "_ if months > 0 => return Normalization::HasMonths,"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "function": "normalization",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "carry_by_last_field": {
+      "defect": "DAY TO HOUR rolls days into its clock slot.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "find": "let carry = matches!(start, F::Day);",
+        "replace": "let carry = matches!(end, Some(F::Day));"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "function": "normalization",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "hour_tick_is_minute": {
+      "defect": "An HOUR tail keeps partial hours.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "find": "F::Hour => 3600,",
+        "replace": "F::Hour => 60,"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "function": "normalization",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "plus_is_negative": {
       "defect": "The leading plus sign negates every field.",
       "mutate": [{

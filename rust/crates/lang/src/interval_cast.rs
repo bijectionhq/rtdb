@@ -5,7 +5,7 @@ use num_traits::ToPrimitive;
 use regex::Regex;
 use rtdb_value::{
     cut_tick::{Cut, cut_tick},
-    day_carry::{DAY, carried},
+    day_carry::carried,
     error::{Anomaly, Result},
     logical::{IntervalUnit, LogicalType, ScalarType},
     numeric::integer,
@@ -17,8 +17,8 @@ use crate::{
     EvalContext, IntervalField as F, IntervalQualifier,
     errors::{self, overflow},
     interval_fields::{
-        Fields, IntervalParts, SecondScale, compound, compound_pattern, duration_nanos, fraction_slot,
-        integer_interval, interval_scratch, measured, negative_sign, second_fraction, second_scale, whole_field, whole_slot, with_days,
+        Fields, IntervalParts, Normalization, SecondScale, compound, compound_pattern, duration_nanos, fraction_slot,
+        integer_interval, interval_scratch, measured, negative_sign, normalization, second_fraction, second_scale, whole_field, whole_slot, with_days,
     },
 };
 
@@ -120,38 +120,26 @@ fn single(text: &str, field: F) -> Result<IntervalParts> {
 /// The interval in the fields of the qualifier. An interval and the text of one both pass here, so one interval has one
 /// result, and a negative one becomes the negative of what its size becomes.
 fn normalize(parts: IntervalParts, qualifier: &IntervalQualifier) -> Result<IntervalParts> {
-    if qualifier.year_month() {
-        let months = match (qualifier.start, qualifier.end) {
-            (F::Year, None) => {
-                let years = cut_tick(i64::from(parts.months), 12, Cut::TowardZero).ok_or_else(overflow)?;
-                i32::try_from(years).map_err(|_| overflow())?
-            }
-            (F::Year, Some(F::Month)) | (F::Month, None) => parts.months,
-            _ => return Err(invalid(qualifier)),
-        };
-        return Ok(IntervalParts {
-            months,
-            days: 0,
-            nanos: 0,
-        });
-    }
-    if parts.months != 0 {
-        return Err(Anomaly::from_code(
+    use Normalization as N;
+    let (tick, carry) = match normalization(qualifier.start, qualifier.end, parts.months) {
+        N::Years => {
+            let years = cut_tick(i64::from(parts.months), 12, Cut::TowardZero).ok_or_else(overflow)?;
+            let months = i32::try_from(years).map_err(|_| overflow())?;
+            return Ok(IntervalParts { months, days: 0, nanos: 0 });
+        }
+        N::Months => return Ok(IntervalParts { months: parts.months, days: 0, nanos: 0 }),
+        N::Invalid => return Err(invalid(qualifier)),
+        N::HasMonths => return Err(Anomaly::from_code(
             errors::CANNOT_NORMALIZE_INTERVAL_WITH_MONTHS,
             "Cannot normalize month-day-micro/nano interval with non-zero month component",
-        ));
-    }
-    let tick = match qualifier.end.unwrap_or(qualifier.start) {
-        F::Day => DAY,
-        F::Hour => DAY / 24,
-        F::Minute => DAY / 1440,
-        F::Second => {
+        )),
+        N::Clock { tick, carry } => (tick, carry),
+        N::Fractional { carry } => {
             let digits = qualifier.fractional_precision.ok_or_else(overflow)?;
-            10i64.pow(9 - crate::fractional_precision(digits, true)?)
+            (10i64.pow(9 - crate::fractional_precision(digits, true)?), carry)
         }
-        F::Year | F::Month => return Err(invalid(qualifier)),
     };
-    let (days, nanos) = if qualifier.start == F::Day {
+    let (days, nanos) = if carry {
         carried(parts.days, parts.nanos, tick).ok_or_else(overflow)?
     } else {
         let cut = cut_tick(parts.nanos, tick, Cut::TowardZero).ok_or_else(overflow)?;

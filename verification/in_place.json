@@ -55875,6 +55875,7 @@
         "rtdb_lang::interval_fields::second_fraction": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::second_scale": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::whole_field": "rust/crates/lang/src/interval_fields.rs",
+        "rtdb_lang::interval_fields::normalization": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::whole_slot": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::with_days": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::kernel_step::Source::call": "rust/crates/lang/src/kernel_step.rs",
@@ -56371,6 +56372,30 @@
           "file": "rust/crates/lang/src/date_shift.rs",
           "find": "base.checked_add(point.1 / each)",
           "replace": "base.checked_sub(point.1 / each)"
+        },
+        "interval_fields_drop_residual_months": {
+          "function": "rtdb_lang::interval_fields::normalization",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "Some(F::Month) => Normalization::Months,",
+          "replace": "Some(F::Month) => Normalization::Years,"
+        },
+        "interval_fields_ignore_negative_months": {
+          "function": "rtdb_lang::interval_fields::normalization",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "_ if months != 0 => return Normalization::HasMonths,",
+          "replace": "_ if months > 0 => return Normalization::HasMonths,"
+        },
+        "interval_fields_carry_by_last_field": {
+          "function": "rtdb_lang::interval_fields::normalization",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "let carry = matches!(start, F::Day);",
+          "replace": "let carry = matches!(end, Some(F::Day));"
+        },
+        "interval_fields_hour_tick_is_minute": {
+          "function": "rtdb_lang::interval_fields::normalization",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "F::Hour => 3600,",
+          "replace": "F::Hour => 60,"
         },
         "interval_fields_a_day_is_an_hour": {
           "function": "rtdb_lang::interval_fields::with_days",
