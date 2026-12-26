@@ -419,17 +419,21 @@ impl MemoryDatabase {
             }
         }
     }
+}
 
+impl Families {
+    /// Attachment publishes the fork without spending its reservation.
     /// Replacement or split, in caller-specified interval order. Nothing is
     /// sealed until all reservations, ancestry and filter commitments agree.
     pub fn seal_split(
-        &mut self, closing: FamilyCut, source: Option<FamilyCut>, children: &[SplitTarget],
+        &mut self, parent: &mut MemoryDatabase, closing: FamilyCut, source: Option<FamilyCut>, children: &[SplitTarget],
     ) -> Result<Id, SealError> {
-        self.require_live()?;
-        let mut family = self.erasures.lock().expect("memory erase ledger");
-        let id = DatabaseId(self.id);
+        self.require_published(parent.id)?;
+        self.check_member(parent)?;
+        let mut family = parent.erasures.lock().expect("memory erase ledger");
+        let id = DatabaseId(parent.id);
         if !family.open(id) { return Err(Anomaly::gone("The memory database is sealed").into()); }
-        if !closing.agrees(self.family_cut()) { return Err(SealError::HeadMoved); }
+        if !closing.agrees(parent.family_cut()) { return Err(SealError::HeadMoved); }
         let explicit_source = source.is_some();
         let source = transition_step::named_or(source, closing);
         if !family_step::split_shape(
@@ -440,16 +444,20 @@ impl MemoryDatabase {
         let inherited = family.inherits_decision(id, &LogCut {
             log: LogId::of(DatabaseId(source.database)), through: Version(source.position),
         });
-        if !family_step::split_lineage(inherited, source.database == self.id, source.position, self.head) {
+        if !family_step::split_lineage(inherited, source.database == parent.id, source.position, parent.head) {
             return Err(invalid("Invalid split source or arity").into());
         }
         let mut seen = BTreeSet::new();
         for child in children {
             let key = child.child;
-            if !transition_step::splits_into(&key, key == self.id, seen.insert(key)) {
+            if !transition_step::splits_into(&key, key == parent.id, seen.insert(key)) {
                 return Err(invalid("Invalid split child identity").into());
             }
-            let reserved = child.reservation.as_ref();
+            let reserved = match self.route(key) {
+                Some(MemberRoute::Reserved | MemberRoute::Attached) => child.reservation.as_ref()
+                    .filter(|_| family.terminal(DatabaseId(key)).is_none()),
+                Some(MemberRoute::Direct) | None => None,
+            };
             let direct = family.live_child_of(DatabaseId(key), DatabaseId(source.database), Version(source.position));
             let decision = transition_step::admits_child(
                 reserved.is_some(),
@@ -465,7 +473,7 @@ impl MemoryDatabase {
             }
         }
         let first = children.first().ok_or_else(|| invalid("Missing split successor"))?.child;
-        family.seal(id, self.cut());
+        family.seal(id, parent.cut());
         Ok(first)
     }
 }

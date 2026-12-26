@@ -442,9 +442,9 @@ message ForkReply {
 }
 
 // DiscardFork takes the original ForkRequest in ORDER mode, with its retry key. The discard has a receipt of its own.
-// Any caller that may fork the parent can order it, not only the principal that ordered the fork. It has to name the
-// parent, the cut and the feed key that the fork was recorded with, and is refused if one differs. An attached fork is
-// never discarded: Drop ends it.
+// Any caller that may fork the parent can order it, even if a different principal prepared the child.
+// Before claiming a prepared child RTDB checks the original retry key, parent, exact cut, feed key and filter presence.
+// The contents of a filter may differ. Drop ends an attached fork.
 // Each admitted staging attempt arms its own durable collection before writing any child storage.
 // After the named staging deadline, RTDB fences outstanding uploads and checks their digests against the provider.
 // The hidden object's physical publication precedes the signed birth. Public Attach controls name and grant visibility.
@@ -492,7 +492,7 @@ message DiscardedForkHead {
 }
 
 // Attach. Publishes a fork ordered by the same principal.
-// Repeating the same optional name and audience returns the attached database.
+// Repeating the same reservation, optional name and audience returns the attached database.
 // Without a name, the fork is addressed and authorized by database id and birth key.
 
 message AttachRequest {
@@ -510,11 +510,15 @@ message AttachRequest {
   // The client's consent to exactly this fresh-audience publication, signed by the key its capability chain names.
   // Required with field 6 and refused without it.
   CopyPublicationConsent fresh_publication_consent = 7;
+  // The exact timed parent cut of the prepared fork. Required even on retry.
+  rtdb.data.v1.Cut parent_cut = 8;
+  // The child's feed key from ForkRequest. Empty selects the child database id.
+  bytes feed_key = 9;
 }
 
 // A COSE_Sign1 statement, in the `rtdb.cell.v1/copy-publication/v1` domain, over the cell, child database id, fork retry
-// key, name, fresh audience and explicit ceilings of one Attach, and the key that signed it. Control publishes the copy
-// only when that key is the one the relayed chain names and the statement is exactly the requested publication.
+// key, exact parent cut, effective child feed key, name, fresh audience and explicit ceilings of one Attach.
+// Control requires the signing key named by the relayed chain and an exact match to the requested publication.
 message CopyPublicationConsent {
   // The DER SubjectPublicKeyInfo of the signing key.
   bytes subject_public_key = 1;

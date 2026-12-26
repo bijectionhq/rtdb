@@ -12,12 +12,21 @@
     },
     {
       "paths": [
+        "rust/crates/value/src/retry_identity.rs"
+      ],
+      "require": {
+        "the lifecycle encoder prefixes the nonce with a big-endian millisecond stamp": "let \\(stamp, tail\\) = bytes\\.split_at_mut\\(8\\);\\s*stamp\\.copy_from_slice\\(&crate::big_endian::encode\\(issued_at_millis\\)\\);\\s*tail\\.copy_from_slice\\(&nonce\\);\\s*bytes",
+        "the lifecycle decoder requires exactly 24 bytes after the stamp": "fn lifecycle_parts\\(bytes: &\\[u8\\]\\) -> Option<\\(u64, \\[u8; 24\\]\\)> \\{\\s*let \\(stamp, tail\\) = crate::big_endian::split\\(bytes\\)\\?;\\s*Some\\(\\(stamp, tail\\.try_into\\(\\)\\.ok\\(\\)\\?\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell-records/src/records/receipts.rs"
       ],
       "require": {
         "only a fork outcome supplies the recorded child for attachment": "pub fn admits_fork\\(&self, child: Db\\) -> bool \\{\\s*let recorded = if let Self::Forked \\{ child, \\.\\. \\} = self \\{ Some\\(child\\.0\\.as_u128\\(\\)\\) \\} else \\{ None \\};\\s*receipt_write_step::reserved_child\\(recorded, child\\.0\\.as_u128\\(\\)\\)\\s*\\}",
-        "the fork key carries a big-endian timestamp and exactly 24 bytes of nonce": "let parts = rtdb_value::big_endian::split\\(bytes\\)\\.and_then\\(\\|\\(word, nonce\\)\\| Some\\(\\(word, <\\[u8; 24\\]>::try_from\\(nonce\\)\\.ok\\(\\)\\?\\)\\)\\);\\s*let Some\\(\\(word, nonce\\)\\) = parts else \\{\\s*return Err\\([^;]+;\\s*\\};\\s*let Some\\(issued_at_millis\\) = receipt_write_step::fork_stamp\\(word\\) else \\{\\s*return Err\\([^;]+;\\s*\\};\\s*Ok\\(Self \\{ issued_at_millis, nonce \\}\\)",
-        "the fork receipt encodes the whole original key under the given principal": "bytes\\[\\.\\.8\\]\\.copy_from_slice\\(&self\\.issued_at_millis\\.to_be_bytes\\(\\)\\);\\s*bytes\\[8\\.\\.\\]\\.copy_from_slice\\(&self\\.nonce\\);\\s*bytes\\s*\\}\\s*pub fn receipt_key\\(self, principal: &str\\) -> ReceiptKey \\{\\s*ReceiptKey \\{\\s*issued_at_millis: self\\.issued_at_millis,\\s*principal: principal\\.to_owned\\(\\),\\s*key: hex_bytes\\(&self\\.wire_bytes\\(\\)\\),",
+        "the fork key carries a big-endian timestamp and exactly 24 bytes of nonce": "let parts = rtdb_value::retry_identity::lifecycle_parts\\(bytes\\);\\s*let Some\\(\\(word, nonce\\)\\) = parts else \\{\\s*return Err\\([^;]+;\\s*\\};\\s*let Some\\(issued_at_millis\\) = receipt_write_step::fork_stamp\\(word\\) else \\{\\s*return Err\\([^;]+;\\s*\\};\\s*Ok\\(Self \\{ issued_at_millis, nonce \\}\\)",
+        "the fork receipt encodes the whole original key under the given principal": "rtdb_value::retry_identity::lifecycle_key\\(self\\.issued_at_millis as u64, self\\.nonce\\)\\s*\\}\\s*pub fn receipt_key\\(self, principal: &str\\) -> ReceiptKey \\{\\s*ReceiptKey \\{\\s*issued_at_millis: self\\.issued_at_millis,\\s*principal: principal\\.to_owned\\(\\),\\s*key: hex_bytes\\(&self\\.wire_bytes\\(\\)\\),",
         "a fork reservation reopens only the canonical key and its own issue time": "let wire = parse_hex_bytes::<32>\\(&reservation\\.key\\)\\?;\\s*let key = Self::from_wire\\(&wire\\)\\.ok\\(\\)\\?;\\s*receipt_write_step::same_fork_stamp\\(key\\.issued_at_millis, reservation\\.issued_at_millis\\)\\.then_some\\(key\\)\\s*\\}",
         "discard records its answer outside the original fork key": "let fork = self\\.receipt_key\\(principal\\);\\s*ReceiptKey \\{ key: format!\\(\"discard-\\{\\}\", fork\\.key\\), \\.\\.fork \\}"
       }
@@ -344,7 +353,7 @@
         "rust/crates/cell/src/lifecycle/desk/operations.rs"
       ],
       "require": {
-        "an attach hears of a claim only as the caller that forked the child": "filter\\(\\|record\\| record\\.planned == Some\\(child\\)\\)[\\s\\S]*?let start = rtdb_cell_records::records::attach_start\\(claimed\\.as_ref\\(\\), reservation_receipt, held, child_birth\\.is_some\\(\\)\\);\\s*let state = match \\(start, claimed\\) \\{\\s*\\(AttachStart::GivenUp, _\\) => return Err\\(fork_given_up\\(\\)\\),\\s*\\(AttachStart::Over, _\\) => return Err\\(fork_ended\\(\\)\\),\\s*\\(AttachStart::Follow, Some\\(state\\)\\) => state,"
+        "an attach hears of a claim only as the caller that forked the child": "filter\\(\\|record\\| record\\.planned == Some\\(child\\)\\)[\\s\\S]*?let child_birth = self\\.records\\.named\\(&self\\.cell, child\\).*?;\\s*let start = rtdb_cell_records::records::attach_start\\(claimed\\.as_ref\\(\\), reservation_receipt, held, child_birth\\.is_some\\(\\)\\);\\s*(?://[^\\n]*\\s*)*if matches!\\(start, AttachStart::Claim \\| AttachStart::Follow\\)\\s*&& !child_birth\\.as_ref\\(\\)\\.is_some_and\\(\\|birth\\| birth\\.fork_source == Some\\(expected\\) && birth\\.feed_key == feed_key\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, .*?\\)\\);\\s*\\}\\s*let state = match \\(start, claimed\\) \\{\\s*\\(AttachStart::GivenUp, _\\) => return Err\\(fork_given_up\\(\\)\\),\\s*\\(AttachStart::Over, _\\) => return Err\\(fork_ended\\(\\)\\),\\s*\\(AttachStart::Follow, Some\\(state\\)\\) => state,"
       }
     },
     {

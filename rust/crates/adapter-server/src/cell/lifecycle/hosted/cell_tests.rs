@@ -193,6 +193,7 @@ impl rtdb_cell::lifecycle::placement::BirthPlacement for PlaceInPool {
         let now = rtdb_effects::system::wall().now().as_millis();
         self.desk.admit(&caller, &order, now, LifecycleRequest::Attach {
             child: request.child, name: request.name, pool: Pool::new("pool-1"), placement: Pool::new("chosen"),
+            source: request.source, feed_key: request.feed_key,
             reservation_receipt: request.reservation, audience, ceilings: Default::default(),
         }).await
     }
@@ -1079,9 +1080,15 @@ async fn a_discard_says_that_its_fork_has_a_filter_and_never_which() {
         filter: Some(filter), mode: Some(proto::LifecycleMode::Order), feed_key: vec![9],
         retry_key: ForkRetryKey::from_wire(&[1i64.to_be_bytes(), [7; 8], [7; 8], [7; 8]].concat()).unwrap(), evidence: vec![],
     };
-    api.dispatch(&caller, None, None, Request::DiscardFork(fork)).await.unwrap();
+    // The test pool dispatches the preparation but signs no birth.
+    api.dispatch(&caller, None, None, Request::Fork(fork.clone())).await.unwrap_err();
+    let bob = CallerScope::Pool { principal: "bob".into(), pool: Pool::new("pool-1") };
+    let other = ForkFilter::family(rtdb_value::id::TableRef::new("app", "secret-table"), b"another-place").unwrap();
+    api.dispatch(&bob, None, None, Request::DiscardFork(DecodedFork { filter: Some(other), ..fork })).await.unwrap();
     let acts = dispatcher.acts.lock();
-    let [LifecycleAct::DiscardFork { target, .. }] = &acts[..] else { panic!("one discard is dispatched") };
+    let [LifecycleAct::PrepareFork { reservation, .. }, LifecycleAct::DiscardFork { order, target, .. }] = &acts[..]
+        else { panic!("one preparation and one discard are dispatched") };
+    assert_eq!(*reservation, order.reservation);
     assert_eq!(
         serde_json::to_value(target).unwrap(),
         serde_json::json!({ "parent": target.parent, "cut": target.cut, "filtered": true, "feed_key": [9] }),
@@ -1252,6 +1259,7 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
     }
     for child in [foreign_child, absent] {
         assert_eq!(reason_of(narrow.attach(DecodedAttach {
+            source: ForkSource { parent: own, cut }, feed_key: vec![9],
             child, fork_retry_key: retry_key, name: None, audience: AttachAudience::Inherited(None), ceilings: Default::default(),
         }).await), Err(forbidden.clone()), "{child}");
     }
@@ -1260,6 +1268,7 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
     records.create_named(&cell, own_child, &birth(&narrow, Some(ForkSource { parent: own, cut }))).await.unwrap();
     for name in ["orders".to_owned(), own.to_string(), format!("{own}."), format!("{own}-copy"), format!("{foreign}.copy")] {
         assert_eq!(reason_of(narrow.attach(DecodedAttach {
+            source: ForkSource { parent: own, cut }, feed_key: vec![9],
             child: own_child, fork_retry_key: retry_key, name: Some(rtdb_cell_records::name::DatabaseName::parse(&name).unwrap()),
             audience: AttachAudience::Inherited(None), ceilings: Default::default(),
         }).await), Err(forbidden.clone()), "{name}");
@@ -1340,6 +1349,8 @@ async fn an_account_orders_no_birth_and_no_attach() {
         retry_key: issued_key(7), statement: Bytes::from_static(&[0x5a; 32]), class: proto::DatabaseClass::Data.into(), ..Default::default()
     }).unwrap();
     let attach = DecodedAttach {
+        source: rtdb_cell_records::records::ForkSource { parent: Db(Uuid::from_u128(1)), cut: TerminalCut { position: 7, time_micros: Some(1) } },
+        feed_key: db.0.as_bytes().to_vec(),
         child: db, fork_retry_key: rtdb_cell_records::records::ForkRetryKey::from_wire(&[0; 32]).unwrap(), name: None,
         audience: AttachAudience::Inherited(None), ceilings: Default::default(),
     };
@@ -1410,6 +1421,7 @@ async fn an_inherited_attach_needs_no_read() {
     records.create_named(&cell, parent, &birth(None)).await.unwrap();
     records.create_named(&cell, child, &birth(Some(ForkSource { parent, cut: TerminalCut { position: 7, time_micros: None } }))).await.unwrap();
     let order = || DecodedAttach {
+        source: ForkSource { parent, cut: TerminalCut { position: 7, time_micros: None } }, feed_key: vec![9],
         child, fork_retry_key: ForkRetryKey::from_wire(&[0; 32]).unwrap(), name: None,
         audience: AttachAudience::Inherited(None), ceilings: Default::default(),
     };
@@ -1418,6 +1430,9 @@ async fn an_inherited_attach_needs_no_read() {
         assert_ne!(reason_of(caller.attach(order()).await), Err(Reason::Forbidden(Empty {})));
         assert_eq!(asked.0.lock().len(), asks + 1);
     }
+    let mut wrong_parent = order();
+    wrong_parent.source.parent = Db(Uuid::from_u128(99));
+    assert_eq!(reason_of(admitted[2].attach(wrong_parent).await), Err(Reason::Forbidden(Empty {})));
     // Reading the data gives no lifecycle access, and Shape over one database splits nothing.
     for (access, coverage) in [(Access::READ, Coverage::Cell), (Access::READ.union(Access::SHAPE), over_parent)] {
         assert_eq!(reason_of(leaf(access, coverage).attach(order()).await), Err(Reason::Forbidden(Empty {})));

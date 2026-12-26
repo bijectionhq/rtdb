@@ -67934,7 +67934,6 @@
         "rtdb_log::ends::SettledEnd::end": "rust/crates/log/src/ends.rs",
         "rtdb_log::ends::SettledEnd::segment": "rust/crates/log/src/ends.rs",
         "rtdb_log::ends::SettledEnd::settled": "rust/crates/log/src/ends.rs",
-        "rtdb_log::feed_key::selection::birth": "rust/crates/log/src/feed_key/selection.rs",
         "rtdb_log::feed_key::selection::valid": "rust/crates/log/src/feed_key/selection.rs",
         "rtdb_log::fresh::fresh_step::cold": "rust/crates/log/src/fresh_step.rs",
         "rtdb_log::fresh::fresh_step::committed_cut": "rust/crates/log/src/fresh_step.rs",
@@ -68754,12 +68753,6 @@
           "file": "rust/crates/log/src/feed_key/selection.rs",
           "find": "    bounds.is_proper()",
           "replace": "    true"
-        },
-        "feed_birth_key_forgets_a_default": {
-          "function": "rtdb_log::feed_key::selection::birth",
-          "file": "rust/crates/log/src/feed_key/selection.rs",
-          "find": "if provided.is_empty() { database.as_slice() } else { provided }",
-          "replace": "provided"
         },
         "first_position": {
           "function": "rtdb_log::segment_log::prepared::bind",
@@ -114415,6 +114408,7 @@
         "rtdb_value::big_endian::value_bytes32": "rust/crates/value/src/big_endian.rs",
         "rtdb_value::big_endian::word32": "rust/crates/value/src/big_endian.rs",
         "rtdb_value::bin_start::bin_start": "rust/crates/value/src/bin_start.rs",
+        "rtdb_value::birth::feed_key": "rust/crates/value/src/birth.rs",
         "rtdb_value::built_in_schema::BuiltInSchema::oid": "rust/crates/value/src/built_in_schema.rs",
         "rtdb_value::byte_difference::difference": "rust/crates/value/src/byte_difference.rs",
         "rtdb_value::byte_order_keys::arrays_are_ordered": "rust/crates/value/src/byte_order_keys.rs",
@@ -117121,6 +117115,12 @@
           "file": "rust/crates/value/src/exact_sum/magnitude.rs",
           "find": "    moved as u64\n}",
           "replace": "    { let _ = moved; 0 }\n}"
+        },
+        "feed_birth_key_forgets_a_default": {
+          "function": "rtdb_value::birth::feed_key",
+          "file": "rust/crates/value/src/birth.rs",
+          "find": "if provided.is_empty() { database.as_slice() } else { provided }",
+          "replace": "provided"
         },
         "a_word_of_four_bytes_starts_with_its_second": {
           "function": "rtdb_value::big_endian::encode32",

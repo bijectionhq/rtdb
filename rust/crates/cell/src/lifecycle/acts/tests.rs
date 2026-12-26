@@ -2540,6 +2540,27 @@ async fn discard_retires_the_unborn_child_once_and_records_the_fence() {
     ));
 }
 
+#[tokio::test]
+async fn a_discard_can_fence_an_unborn_child_before_any_preparation() {
+    let (trace, acts, records, _) = harness((0, 0, Standing::default()));
+    let child = Db(Uuid::from_u128(80));
+    let order = ForkDiscard { reservation: [1; 32], decision: [2; 32] };
+    let target = ForkDiscardTarget {
+        parent: Db(Uuid::from_u128(79)),
+        cut: TerminalCut { position: 1, time_micros: Some(5) },
+        filtered: true,
+        feed_key: Vec::new(),
+    };
+    let discarded = acts.discard_fork(child, order, target.clone()).await.unwrap();
+    assert!(matches!(&discarded, LifecycleOutcome::ForkDiscarded { fence: ForkDiscardFence::Unborn(_), .. }));
+    assert_eq!(acts.discard_fork(child, order, target).await.unwrap(), discarded);
+    assert_eq!(*trace.retired.lock(), vec![child]);
+    assert!(matches!(
+        records.fork_disposition(&Pool::new("p1"), child).await.unwrap().unwrap().value,
+        ForkDisposition::Discarded { order: recorded, .. } if recorded == order
+    ));
+}
+
 /// The disposal of an expired fork that was never born deletes its birth record and keeps its disposition.
 #[tokio::test]
 async fn a_discard_after_the_expiry_writes_no_birth_record() {
@@ -2873,6 +2894,7 @@ async fn a_terminal_seal_and_a_fork_settle_the_restore_another_caller_left() {
     let (trace, acts) = hidden().await;
     *trace.lost_restore_keepers.lock() = vec![8, 9];
     let prepared = || super::PreparedFork {
+        reservation: [3; 32],
         retry_digest: [1; 32],
         custody_edep: None, parent: db, cut: TerminalCut { position: 6, time_micros: None }, evidence: Vec::new(), filter: None,
         feed_key: b"orders".to_vec(), admitted: statement.admitting(Audience::Closed), seed: AudienceSeed::new([0x5c; 32]), window: None, expires_at: 1,

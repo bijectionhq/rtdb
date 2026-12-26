@@ -10,7 +10,7 @@ use rtdb_history::lineage::{AdmittedDigest, BirthStatement, DatabaseClass, ForkP
 use rtdb_adapter_api::carried::{self, ForkForm, IdsForm, RestoreForm, SealForm};
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
 use rtdb_cell_records::{
-    records::{Cell, Db, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord},
+    records::{Cell, Db, ForkSource, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord},
     seal_history::HistoryStart,
 };
 use rtdb_log::{feed_key::FeedInterval, terminal_register::TerminalSource, writer_seal::WriterSeal};
@@ -156,15 +156,24 @@ impl TryFrom<proto::RouteRequest> for DecodedRoute {
     fn try_from(request: proto::RouteRequest) -> Result<Self, Status> {
         let database = decode_database_id(&request.database_id)?;
         let Some(query) = request.fork_reservation else { return Ok(Self { database, reservation: None }) };
-        let child = crate::protocol::fields::reserved_uuid(&query.child_database_id)?;
-        let parent = query.parent_cut.as_ref().ok_or_else(|| invalid_request_status("a reservation requires the parent cut"))?;
-        require(reservation_pair(&database.0, &parent.database_id, child.0.as_bytes()), "a reservation requires its parent and a distinct child")?;
-        let cut = parent.told().map_err(field_refused)?;
-        require(ends_a_parent(cut.position, cut.time_micros.is_some()), "a reservation requires an exact timed parent cut")?;
-        require_at_most(query.feed_key.len(), rtdb_log::feed_key::MAX_FEED_KEY, proto::refusal::LimitKind::FeedKeyBytes, "adapter feed key is too long")?;
-        let cut = TerminalCut { position: cut.position, time_micros: cut.time_micros };
-        Ok(Self { database, reservation: Some((child, cut, query)) })
+        let (child, source) = fork_reservation(Some(database), &query.child_database_id, query.parent_cut.as_ref(), &query.feed_key)?;
+        Ok(Self { database, reservation: Some((child, source.cut, query)) })
     }
+}
+
+fn fork_reservation(
+    routed: Option<DatabaseId>, child: &[u8], parent: Option<&proto::Cut>, feed_key: &[u8],
+) -> Result<(Db, ForkSource), Status> {
+    let child = crate::protocol::fields::reserved_uuid(child)?;
+    let parent = parent.ok_or_else(|| invalid_request_status("a reservation requires the parent cut"))?;
+    let parent_db = crate::protocol::fields::reserved_uuid(&parent.database_id)?;
+    let database = routed.unwrap_or_else(|| DatabaseId::from_uuid(parent_db.0));
+    require(reservation_pair(&database.0, &parent.database_id, child.0.as_bytes()), "a reservation requires its parent and a distinct child")?;
+    let cut = parent.told().map_err(field_refused)?;
+    require(ends_a_parent(cut.position, cut.time_micros.is_some()), "a reservation requires an exact timed parent cut")?;
+    require_at_most(feed_key.len(), rtdb_log::feed_key::MAX_FEED_KEY, proto::refusal::LimitKind::FeedKeyBytes, "adapter feed key is too long")?;
+    let cut = TerminalCut { position: cut.position, time_micros: cut.time_micros };
+    Ok((child, ForkSource { parent: parent_db, cut }))
 }
 
 /// A question whether a reserved fork, which was born with `birth_key`, can still be attached.
@@ -854,6 +863,8 @@ fn census_register(declaration: Option<&proto::CensusRegister>) -> rtdb_value::e
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodedAttach {
     pub child: Db,
+    pub source: ForkSource,
+    pub feed_key: Vec<u8>,
     pub fork_retry_key: ForkRetryKey,
     pub name: Option<DatabaseName>,
     pub audience: AttachAudience,
@@ -978,7 +989,8 @@ impl TryFrom<proto::AttachRequest> for DecodedAttach {
 
     fn try_from(request: proto::AttachRequest) -> Result<Self, Self::Error> {
         use LifecycleDecodeError::{Invalid, Malformed};
-        let child = crate::protocol::fields::reserved_uuid(&request.child_database_id).map_err(Malformed)?;
+        let (child, source) = fork_reservation(None, &request.child_database_id, request.parent_cut.as_ref(), &request.feed_key).map_err(Malformed)?;
+        let feed_key = rtdb_log::feed_key::at_birth(&request.feed_key, child.0);
         let fork_retry_key = ForkRetryKey::from_wire(&request.fork_retry_key)
             .map_err(|error| Malformed(invalid_request_status(error.to_string())))?;
         let has_nonempty_name = request.name.as_deref().map(|n| !n.is_empty());
@@ -987,7 +999,7 @@ impl TryFrom<proto::AttachRequest> for DecodedAttach {
         let name = request.name.as_deref().map(DatabaseName::parse).transpose()
             .map_err(|error| Invalid { database: child, error })?;
         let (audience, ceilings) = decode_attach_audience(child, &request)?;
-        Ok(Self { child, fork_retry_key, name, audience, ceilings })
+        Ok(Self { child, source, feed_key, fork_retry_key, name, audience, ceilings })
     }
 }
 
@@ -1438,6 +1450,8 @@ mod tests {
         let database = Db(uuid::Uuid::from_bytes([7; 16]));
         let mut request = proto::AttachRequest {
             child_database_id: Bytes::copy_from_slice(database.0.as_bytes()),
+            parent_cut: Some(proto::Cut { database_id: Bytes::from_static(&[8; 16]), position: Some(7), time_micros: Some(42) }),
+            feed_key: Bytes::new(),
             fork_retry_key: fork_retry_key.clone(),
             name: None,
             tenant_disposition: Some(restricted_test_audience(&["alice", "alice"])),
@@ -1446,6 +1460,21 @@ mod tests {
         };
         let unnamed = DecodedAttach::try_from(request.clone()).unwrap();
         assert_eq!(unnamed.child, database);
+        assert_eq!(unnamed.feed_key, database.0.as_bytes().to_vec());
+        assert_eq!(unnamed.source, ForkSource {
+            parent: Db(uuid::Uuid::from_bytes([8; 16])), cut: TerminalCut { position: 7, time_micros: Some(42) },
+        });
+        let malformed = |request| matches!(DecodedAttach::try_from(request), Err(LifecycleDecodeError::Malformed(_)));
+        assert!(malformed(proto::AttachRequest { parent_cut: None, ..request.clone() }));
+        let cut = request.parent_cut.clone().unwrap();
+        for invalid in [
+            proto::Cut { position: Some(0), ..cut.clone() },
+            proto::Cut { time_micros: None, ..cut.clone() },
+            proto::Cut { database_id: request.child_database_id.clone(), ..cut },
+        ] {
+            assert!(malformed(proto::AttachRequest { parent_cut: Some(invalid), ..request.clone() }));
+        }
+        assert!(malformed(proto::AttachRequest { feed_key: vec![0; rtdb_log::feed_key::MAX_FEED_KEY + 1].into(), ..request.clone() }));
         assert_eq!(unnamed.fork_retry_key.wire_bytes().as_slice(), fork_retry_key.as_ref());
         assert!(unnamed.name.is_none());
         assert_eq!(unnamed.audience, AttachAudience::Inherited(tenant_disposition(Some(restricted_test_audience(&["alice"]))).unwrap()));
@@ -1469,6 +1498,8 @@ mod tests {
         };
         let mut request = proto::AttachRequest {
             child_database_id: Bytes::from_static(&[7; 16]),
+            parent_cut: Some(proto::Cut { database_id: Bytes::from_static(&[8; 16]), position: Some(7), time_micros: Some(42) }),
+            feed_key: Bytes::from_static(b"fork-feed"),
             fork_retry_key: Bytes::from_static(&[0x11; 32]),
             name: None,
             tenant_disposition: None,
@@ -1476,7 +1507,9 @@ mod tests {
             fresh_publication_consent: Some(consent.clone()),
         };
         let expected = tenant_disposition(Some(fresh.clone())).unwrap().unwrap();
-        assert_eq!(DecodedAttach::try_from(request.clone()).unwrap().audience, AttachAudience::Fresh {
+        let decoded = DecodedAttach::try_from(request.clone()).unwrap();
+        assert_eq!(decoded.feed_key, b"fork-feed");
+        assert_eq!(decoded.audience, AttachAudience::Fresh {
             audience: expected, consent: PublicationConsent { subject_public_key: vec![1; 44], signed_statement: vec![2; 64] },
         });
         let malformed = |request| matches!(DecodedAttach::try_from(request), Err(LifecycleDecodeError::Malformed(status))

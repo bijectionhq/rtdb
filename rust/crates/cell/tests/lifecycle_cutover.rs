@@ -528,7 +528,7 @@ async fn a_named_fork_keeps_its_parents_tenant_access() {
 
 #[tokio::test]
 async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_disposition() {
-    let (records, heads, _, dispatcher, desk) = harness();
+    let (records, heads, acts, dispatcher, desk) = harness();
     let parent = Db(Uuid::from_u128(100));
     let child = Db(Uuid::from_u128(101));
     records.create_named(&Cell::new("c1"), parent, &rtdb_cell_records::records::NamedRecord {
@@ -548,6 +548,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
 
     // Filtered prepare without an exact cut time is refused before dispatch.
     let bad_prepare = LifecycleRequest::PrepareFork {
+        reservation: [3; 32],
         purpose: rtdb_history::lineage::ForkPurpose::Branch,
         statement: None, audience: None,
         custody_edep: None,
@@ -575,6 +576,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
 
     // Valid filtered prepare succeeds, creates NamedRecord, and leaves pool name unbound.
     let prepare = LifecycleRequest::PrepareFork {
+        reservation: [3; 32],
         purpose: rtdb_history::lineage::ForkPurpose::Branch,
         statement: None, audience: None,
         custody_edep: None,
@@ -594,12 +596,17 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
     let named = records.named(&Cell::new("c1"), child).await.unwrap().unwrap().value;
     assert_eq!(named.feed_key, b"feed-101".to_vec());
     assert_eq!(named.fork_source.unwrap().parent, parent);
+    let order = ForkDiscard { reservation: [3; 32], decision: [4; 32] };
+    let unfiltered = ForkDiscardTarget { parent, cut: timed, filtered: false, feed_key: named.feed_key.clone() };
+    assert_eq!(acts.discard_fork(child, order, unfiltered).await.unwrap_err().code, rtdb_log::errors::FORK_DISPOSITION);
+    assert!(records.fork_disposition(&Pool::new("p1"), child).await.unwrap().is_none());
 
     // Attach from a foreign principal is refused.
     let bob = CallerScope::Pool { principal: "bob".into(), pool: Pool::new("p1") };
     let attach_bob_key = ReceiptKey { issued_at_millis: 1_010, principal: "bob".into(), key: "att-bob".into() };
     let attach_req = LifecycleRequest::Attach {
         child,
+        source: named.fork_source.unwrap(), feed_key: named.feed_key.clone(),
         name: Some(DatabaseName::parse("orders-fork").unwrap()),
         pool: Pool::new("p1"),
         placement: Pool::new("p1"),
@@ -620,9 +627,9 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
     let excluded = rtdb_domain::tenant::TenantSelectors::for_local(
         rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(), "bob", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
     ).unwrap();
-    let LifecycleRequest::Attach { child, name, pool, placement, reservation_receipt, .. } = attach_req.clone()
+    let LifecycleRequest::Attach { child, source, feed_key, name, pool, placement, reservation_receipt, .. } = attach_req.clone()
         else { unreachable!() };
-    let exceeds_source = LifecycleRequest::Attach { child, name, pool, placement, reservation_receipt, audience: excluded, ceilings: Default::default() };
+    let exceeds_source = LifecycleRequest::Attach { child, source, feed_key, name, pool, placement, reservation_receipt, audience: excluded, ceilings: Default::default() };
     let excluded_receipt = ReceiptKey { key: "att-denied".into(), ..attach_key.clone() };
     assert_eq!(desk.admit(&caller, &excluded_receipt, 1_020, exceeds_source).await.unwrap_err().code,
         rtdb_cell_records::errors::ACCESS_DENIED);
@@ -647,6 +654,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
     let attach_key_3 = ReceiptKey { issued_at_millis: 1_040, principal: "alice".into(), key: "att-3".into() };
     let conflict_attach = LifecycleRequest::Attach {
         child,
+        source: named.fork_source.unwrap(), feed_key: named.feed_key.clone(),
         name: Some(DatabaseName::parse("other-name").unwrap()),
         pool: Pool::new("p1"),
         placement: Pool::new("p1"),
@@ -680,6 +688,7 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
         rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
     ).unwrap();
     let request = LifecycleRequest::PrepareFork {
+        reservation: [3; 32],
         purpose: rtdb_history::lineage::ForkPurpose::Branch,
         // The attached audience is narrower than the parent's, so the fork states its digest and its own statement.
         statement: rtdb_history::lineage::BirthStatement::new([0x5b; 32]),
@@ -698,6 +707,7 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     let retry = ReceiptKey { issued_at_millis: 1_030, principal: "alice".into(), key: "attach".into() };
     let attach = LifecycleRequest::Attach {
         child, name: None, pool: pool.clone(), placement: pool.clone(),
+        source: prepared.fork_source.unwrap(), feed_key: b"opaque-birth-key".to_vec(),
         reservation_receipt: fork.clone(), audience: rtdb_domain::tenant::TenantSelectors::provision(
             rtdb_domain::tenant::TenantSelector::Local {
                 realm: rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(),
@@ -707,9 +717,33 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
             None,
         ).unwrap(), ceilings: Default::default(),
     };
+    let mismatched = |mut order: LifecycleRequest, field| {
+        let LifecycleRequest::Attach { source, feed_key, .. } = &mut order else { unreachable!() };
+        match field {
+            "parent" => source.parent = Db(Uuid::from_u128(999)),
+            "position" => source.cut.position += 1,
+            "time" => source.cut.time_micros = Some(501),
+            "feed" => *feed_key = child.0.as_bytes().to_vec(),
+            _ => unreachable!(),
+        }
+        order
+    };
+    for field in ["parent", "position", "time", "feed"] {
+        let wrong = mismatched(attach.clone(), field);
+        assert_eq!(desk.admit(&caller, &retry, 1_030, wrong).await.unwrap_err().code, rtdb_cell_records::errors::FORK_NEVER_ADMITTED);
+        assert!(records.fork_disposition(&pool, child).await.unwrap().is_none());
+        assert!(records.read_route(&cell, child).await.unwrap().is_none());
+        assert!(records.binding(&cell, child).await.unwrap().unwrap().access.is_hidden());
+    }
     let outcome = desk.admit(&caller, &retry, 1_030, attach.clone()).await.unwrap();
     assert!(matches!(outcome, LifecycleOutcome::Created { database, .. } if database == child));
     let after_attach = dispatcher.dispatches.lock().len();
+    for field in ["parent", "position", "time", "feed"] {
+        let wrong = mismatched(attach.clone(), field);
+        assert_eq!(desk.admit(&caller, &retry, 1_031, wrong.clone()).await.unwrap_err().code, rtdb_cell_records::errors::RETRY_CONFLICT);
+        let retry_again = ReceiptKey { key: format!("again-{field}"), ..retry.clone() };
+        assert_eq!(desk.admit(&caller, &retry_again, 1_031, wrong).await.unwrap_err().code, rtdb_cell_records::errors::FORK_NEVER_ADMITTED);
+    }
     assert_eq!(desk.admit(&caller, &retry, 1_031, attach).await.unwrap(), outcome);
     assert_eq!(dispatcher.dispatches.lock().len(), after_attach);
     let route = records.read_route(&cell, child).await.unwrap().unwrap().value;
@@ -725,6 +759,7 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     let other_caller = CallerScope::Pool { principal: "bob".into(), pool: pool.clone() };
     let forged = LifecycleRequest::Attach {
         child, name: None, pool: pool.clone(), placement: pool,
+        source: prepared.fork_source.unwrap(), feed_key: b"opaque-birth-key".to_vec(),
         reservation_receipt: other_fork, audience: rtdb_domain::tenant::TenantSelectors::provision(
             rtdb_domain::tenant::TenantSelector::Local {
                 realm: rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(),
@@ -778,6 +813,7 @@ async fn a_fork_signs_its_audience_at_preparation_and_attach_binds_no_other() {
         heads.insert_live(parent, 3, 12, 1);
         let reservation = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: format!("fork-{at}") };
         let prepared = desk.admit(&caller, &reservation, 1_000, LifecycleRequest::PrepareFork {
+            reservation: [3; 32],
             purpose: rtdb_history::lineage::ForkPurpose::Branch,
             statement, audience, custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
             cut: TerminalCut { position: 12, time_micros: Some(500) }, evidence: b"seal".to_vec(),
@@ -796,6 +832,7 @@ async fn a_fork_signs_its_audience_at_preparation_and_attach_binds_no_other() {
         let order = ReceiptKey { key: format!("attach-{at}"), ..reservation.clone() };
         let attached = desk.admit(&caller, &order, 1_010, LifecycleRequest::Attach {
             child, name: None, pool: pool.clone(), placement: pool.clone(), reservation_receipt: reservation,
+            source: born.fork_source.unwrap(), feed_key: child.0.as_bytes().to_vec(),
             audience: TenantSelectors::for_local(realm(), "alice", incarnation, None).unwrap(), ceilings: Default::default(),
         }).await;
         match refused {
@@ -851,6 +888,7 @@ async fn a_refused_fork_is_final_only_when_nothing_can_bear_its_child_any_more()
             Case::Open | Case::Closed | Case::ClosedWithoutRecord => {}
         }
         let request = LifecycleRequest::PrepareFork {
+            reservation: [3; 32],
             purpose: rtdb_history::lineage::ForkPurpose::Branch,
             statement: None, audience: None, custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
             cut: TerminalCut { position: 9, time_micros: None }, evidence: b"seal".to_vec(),
@@ -932,6 +970,7 @@ async fn a_spent_id_of_another_origin_is_taken_and_an_id_that_nothing_names_is_s
             heads.closed_parents.lock().insert(parent);
             let refused = desk.admit(&caller, &ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "fork".into() }, 1_000,
                 LifecycleRequest::PrepareFork {
+                    reservation: [3; 32],
                     purpose: rtdb_history::lineage::ForkPurpose::Branch,
                     statement: None, audience: None, custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
                     cut, evidence: b"seal".to_vec(), filter: None, feed_key: b"feed".to_vec(), history_window: None,
@@ -961,6 +1000,7 @@ async fn only_the_original_fork_order_replays_a_live_birth_even_after_receipt_co
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "fork".into() };
     let request = LifecycleRequest::PrepareFork {
+        reservation: [3; 32],
         purpose: ForkPurpose::Branch, statement: None, audience: None, custody_edep: None,
         parent: None, parent_db: parent, child, pool: pool.clone(),
         cut: TerminalCut { position: 12, time_micros: Some(500) }, evidence: b"seal".to_vec(),
@@ -1013,6 +1053,7 @@ async fn a_replayed_fork_is_told_as_none_only_where_nothing_tells_of_it() {
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "range".into() };
     let (none, unsettled) = (LifecycleReadAnswer::ForkBirth(None), LifecycleReadAnswer::ForkUnsettled);
     let request = LifecycleRequest::PrepareFork {
+        reservation: [3; 32],
         purpose: rtdb_history::lineage::ForkPurpose::Branch,
         statement: None, audience: None, custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
         cut, evidence: b"seal".to_vec(), filter: None, feed_key: b"feed".to_vec(), history_window: None,
@@ -1058,6 +1099,7 @@ async fn a_refused_fork_never_fences_an_id_that_an_import_holds() {
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
     let order = async |key: &str| {
         desk.admit(&caller, &ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: key.into() }, 1_000, LifecycleRequest::PrepareFork {
+            reservation: [3; 32],
             purpose: rtdb_history::lineage::ForkPurpose::Branch,
             statement: None, audience: None, custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
             cut: TerminalCut { position: 9, time_micros: None }, evidence: b"seal".to_vec(),
@@ -1086,6 +1128,7 @@ async fn a_fork_retried_after_its_reservation_expired_learns_that_its_id_is_spen
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "range".into() };
     let request = LifecycleRequest::PrepareFork {
+        reservation: [3; 32],
         purpose: rtdb_history::lineage::ForkPurpose::Branch,
         statement: None, audience: None, custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
         cut: TerminalCut { position: 9, time_micros: None }, evidence: b"seal".to_vec(),
@@ -1112,6 +1155,7 @@ async fn prepare_fork_refuses_ledger_and_discarded_child_and_attach_unbinds_if_c
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
     let key = ReceiptKey { issued_at_millis: 2_000, principal: "alice".into(), key: "led-fork".into() };
     let req = LifecycleRequest::PrepareFork {
+        reservation: [3; 32],
         purpose: rtdb_history::lineage::ForkPurpose::Branch,
         statement: None, audience: None,
         custody_edep: None,
@@ -1512,8 +1556,8 @@ async fn an_applied_restore_replays_its_unfinished_receipt_after_suspension() {
 }
 
 #[tokio::test]
-async fn discard_fork_checks_parent_cut_filter_feed_key_and_handles_born_child() {
-    let (records, heads, _, _, desk) = harness();
+async fn a_discard_must_name_the_preparation_but_may_come_from_another_principal() {
+    let (records, heads, acts, dispatcher, desk) = harness();
     let parent = Db(Uuid::from_u128(500));
     let child = Db(Uuid::from_u128(501));
     records.create_named(&Cell::new("c1"), parent, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
@@ -1527,6 +1571,7 @@ async fn discard_fork_checks_parent_cut_filter_feed_key_and_handles_born_child()
         &prep_key,
         5_000,
         LifecycleRequest::PrepareFork {
+            reservation: [3; 32],
             purpose: rtdb_history::lineage::ForkPurpose::Branch,
             statement: None, audience: None,
             custody_edep: None,
@@ -1546,67 +1591,34 @@ async fn discard_fork_checks_parent_cut_filter_feed_key_and_handles_born_child()
 
     let order = ForkDiscard { reservation: [3; 32], decision: [4; 32] };
 
-    // Mismatched feed_key is refused.
-    let bad_fk_key = ReceiptKey { issued_at_millis: 5_010, principal: "alice".into(), key: "disc-bad-fk".into() };
-    let err = desk
-        .admit(
-            &caller,
-            &bad_fk_key,
-            5_010,
-            LifecycleRequest::DiscardFork {
-                child: DatabaseName::parse("orders-fork").unwrap(),
-                pool: Pool::new("p1"),
-                db: child,
-                order,
-                target: ForkDiscardTarget { parent, cut, filtered: false, feed_key: b"wrong-key".to_vec() },
-            },
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(err.code.name, "rtdb.multi/fork-disposition");
-
-    // Mismatched cut is refused.
-    let bad_cut_key = ReceiptKey { issued_at_millis: 5_015, principal: "alice".into(), key: "disc-bad-cut".into() };
-    let err = desk
-        .admit(
-            &caller,
-            &bad_cut_key,
-            5_015,
-            LifecycleRequest::DiscardFork {
-                child: DatabaseName::parse("orders-fork").unwrap(),
-                pool: Pool::new("p1"),
-                db: child,
-                order,
-                target: ForkDiscardTarget {
-                    parent,
-                    cut: TerminalCut { position: 19, time_micros: Some(800) },
-                    filtered: false,
-                    feed_key: b"fk-501".to_vec(),
-                },
-            },
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(err.code.name, "rtdb.multi/fork-disposition");
-
-    // Discard of an already-born child ends it by drop and records ForkDiscardFence::Born.
+    let pool = Pool::new("p1");
+    let target = ForkDiscardTarget { parent, cut, filtered: false, feed_key: b"fk-501".to_vec() };
+    let discard = |order, target| LifecycleRequest::DiscardFork {
+        child: DatabaseName::parse("orders-fork").unwrap(), pool: pool.clone(), db: child, order, target,
+    };
+    let bob = CallerScope::Pool { principal: "bob".into(), pool: pool.clone() };
+    let key = ReceiptKey { issued_at_millis: 5_020, principal: "bob".into(), key: "disc-born".into() };
+    let dispatched = dispatcher.dispatches.lock().len();
     heads.occupied_children.lock().insert(child);
-    let ok_key = ReceiptKey { issued_at_millis: 5_020, principal: "alice".into(), key: "disc-born".into() };
-    let discarded = desk
-        .admit(
-            &caller,
-            &ok_key,
-            5_020,
-            LifecycleRequest::DiscardFork {
-                child: DatabaseName::parse("orders-fork").unwrap(),
-                pool: Pool::new("p1"),
-                db: child,
-                order,
-                target: ForkDiscardTarget { parent, cut, filtered: false, feed_key: b"fk-501".to_vec() },
-            },
-        )
-        .await
-        .unwrap();
+    for (other, asked) in [
+        (order, ForkDiscardTarget { parent: Db(Uuid::from_u128(502)), ..target.clone() }),
+        (order, ForkDiscardTarget { cut: TerminalCut { position: 19, ..cut }, ..target.clone() }),
+        (order, ForkDiscardTarget { feed_key: b"wrong-key".to_vec(), ..target.clone() }),
+        (order, ForkDiscardTarget { filtered: true, ..target.clone() }),
+        (ForkDiscard { reservation: [5; 32], decision: [6; 32] }, target.clone()),
+    ] {
+        let refused = desk.admit(&bob, &key, 5_020, discard(other, asked.clone())).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_log::errors::FORK_DISPOSITION);
+        assert_eq!(dispatcher.dispatches.lock().len(), dispatched);
+        assert!(records.receipts().read(&records.receipt_key(&pool, &key).unwrap()).await.unwrap().is_none());
+
+        // The birth record could also have appeared only after the desk admitted the request.
+        let refused = acts.discard_fork(child, other, asked).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_log::errors::FORK_DISPOSITION);
+        assert!(records.fork_disposition(&pool, child).await.unwrap().is_none());
+        assert!(!heads.drop_evidence.lock().contains_key(&child));
+    }
+    let discarded = desk.admit(&bob, &key, 5_020, discard(order, target)).await.unwrap();
     let LifecycleOutcome::ForkDiscarded { fence, .. } = discarded else {
         panic!("expected ForkDiscarded");
     };

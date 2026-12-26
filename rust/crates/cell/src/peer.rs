@@ -1098,7 +1098,14 @@ mod tests {
             pool_class: PoolClass::parse("default").unwrap(), name: name.clone(), database, history_window: None,
             custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), audience: audience.clone(), feed_key: Vec::new(), ceilings: Default::default(),
         } };
-        let attach = Request::AttachPlaced(PlacedAttach { child: database, name: Some(name), reservation: order, audience: PlacedAttachAudience::Inherited { audience, proof }, ceilings: Default::default() });
+        let attach = Request::AttachPlaced(PlacedAttach {
+            child: database, name: Some(name), reservation: order,
+            source: rtdb_cell_records::records::ForkSource {
+                parent: Db(uuid::Uuid::from_u128(2)), cut: rtdb_value::coord::TerminalCut { position: 1, time_micros: Some(1) },
+            },
+            feed_key: database.0.as_bytes().to_vec(),
+            audience: PlacedAttachAudience::Inherited { audience, proof }, ceilings: Default::default(),
+        });
         for (request, path, selector) in [
             (create, "/CreatePlaced/request", "/audience/0/kind"),
             (attach, "/AttachPlaced", "/audience/inherited/audience/0/kind"),

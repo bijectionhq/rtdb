@@ -413,6 +413,9 @@ pub struct CensusFenceRecord {
 #[serde(deny_unknown_fields)]
 pub struct ForkPreparation {
     pub retry_digest: [u8; 32],
+    /// What an authorized discard must name even if another principal orders it.
+    pub reservation: [u8; 32],
+    pub filtered: bool,
     pub audience: AdmittedDigest,
 }
 

@@ -8,7 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::selection::birth": "rust/crates/log/src/feed_key/selection.rs",
+    "proof::birth::feed_key": "rust/crates/value/src/birth.rs",
     "proof::selection::valid": "rust/crates/log/src/feed_key/selection.rs",
     "proof::laws::birth_is_stable": "verification/verus/range_change/laws.rs",
     "proof::laws::overlap_is_exact": "verification/verus/range_change/laws.rs",
@@ -24,8 +24,8 @@
   "controls": {
     "replace_one_byte_birth_key": {
       "defect": "A one-byte explicit key is replaced by the database identity.",
-      "mutate": [{"file": "rust/crates/log/src/feed_key/selection.rs", "find": "if provided.is_empty()", "replace": "if provided.len() <= 1"}],
-      "expect": [{"file": "rust/crates/log/src/feed_key/selection.rs", "function": "birth", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/value/src/birth.rs", "find": "if provided.is_empty()", "replace": "if provided.len() <= 1"}],
+      "expect": [{"file": "rust/crates/value/src/birth.rs", "function": "feed_key", "category": "postcondition not satisfied"}]
     },
     "drop_a_maximal_upper_bound": {
       "defect": "An upper endpoint at exactly the byte limit is refused.",

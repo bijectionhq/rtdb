@@ -447,6 +447,8 @@ impl LifecycleDesk {
         caller: &CallerScope,
         pool: &Pool,
         child: Db,
+        expected: ForkSource,
+        feed_key: &[u8],
         name: Option<&DatabaseName>,
         reservation_receipt: &ReceiptKey,
         audience: &rtdb_domain::tenant::TenantSelectors,
@@ -468,11 +470,14 @@ impl LifecycleDesk {
             Some(Some(outcome)) if outcome.admits_fork(child) => (Reservation::Forked, Some(outcome)),
             Some(Some(_)) | None => (Reservation::Silent, None),
         };
-        let child_birth = match &claimed {
-            Some(_) => None,
-            None => self.records.named(&self.cell, child).await?.map(|birth| birth.value),
-        };
+        let child_birth = self.records.named(&self.cell, child).await?.map(|birth| birth.value);
         let start = rtdb_cell_records::records::attach_start(claimed.as_ref(), reservation_receipt, held, child_birth.is_some());
+        // A new receipt may also follow an existing claim. Both paths publish only the birth the caller requested.
+        if matches!(start, AttachStart::Claim | AttachStart::Follow)
+            && !child_birth.as_ref().is_some_and(|birth| birth.fork_source == Some(expected) && birth.feed_key == feed_key)
+        {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "The reservation holds no matching fork of this child"));
+        }
         let state = match (start, claimed) {
             (AttachStart::GivenUp, _) => return Err(fork_given_up()),
             (AttachStart::Over, _) => return Err(fork_ended()),
@@ -490,8 +495,7 @@ impl LifecycleDesk {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "The reservation holds no prepared fork of this child"));
                 };
                 self.require_fork_placement(pool, placement).await?;
-                let prepared = child_birth.fork_source
-                    .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "The child has no prepared source"))?;
+                let prepared = expected;
                 let source = self.records.binding(&self.cell, prepared.parent).await?
                     .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "No published fork source admits the requested audience"))?;
                 // A fresh audience carries only its declared extensions; inherited history keeps its source's, which

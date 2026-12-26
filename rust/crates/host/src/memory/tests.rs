@@ -435,6 +435,8 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     fork_retry_key.extend_from_slice(&[1; 24]);
     let attach = proto::AttachRequest {
         child_database_id: create.database_id.clone(),
+        parent_cut: Some(rtdb_adapter_api::data::v1::Cut { database_id: vec![73; 16].into(), position: Some(1), time_micros: Some(1) }),
+        feed_key: Default::default(),
         fork_retry_key: fork_retry_key.into(),
         name: None,
         tenant_disposition: None,

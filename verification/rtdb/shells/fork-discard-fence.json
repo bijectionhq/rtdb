@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/desk/admission.rs"
+      ],
+      "require": {
+        "disposal checks the source, effective feed, original reservation and filter presence before admission": "(?s)step::another_reservation\\(\\s*record\\.feed_key == feed_key,\\s*record\\.fork_source == Some\\(ForkSource \\{ parent: target\\.parent, cut: target\\.cut \\}\\),\\s*record\\.preparation\\.is_none_or\\(\\|prepared\\| prepared\\.reservation == order\\.reservation && prepared\\.filtered == target\\.filtered\\),\\s*\\).*?another_reservation\\(&named\\.value, \\*order, target, &expected_feed_key\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-api/src/evidence/fork_discard.rs"
       ],
       "require": {
@@ -69,7 +77,7 @@
         "rust/crates/cell/src/lifecycle/acts/birth.rs"
       ],
       "require": {
-        "a discard runs only for the matching reservation feed key and source": "let\\s+expected_feed_key\\s+=\\s+rtdb_log::feed_key::at_birth\\(\\&target\\.feed_key,\\s+child\\.0\\);[\\s\\S]*?let\\s+expected_source\\s+=\\s+ForkSource\\s+\\{\\s+parent:\\s+target\\.parent,\\s+cut:\\s+target\\.cut\\s+\\};[\\s\\S]*?if\\s+recorded\\.as_ref\\(\\)\\.is_none_or\\(\\|record\\|\\s+\\{\\s+record\\.feed_key\\s+!=\\s+expected_feed_key\\s+\\|\\|\\s+record\\.fork_source\\s+!=\\s+Some\\(expected_source\\)\\s+\\|\\|\\s+record\\.fork_reservation_pool\\s+!=\\s+named\\.fork_reservation_pool\\s+\\}\\)\\s+\\{\\s+return\\s+Ok\\(Told::Another\\);\\s+\\}",
+        "a discard runs only for the matching reservation feed key and source": "let\\s+expected_feed_key\\s+=\\s+rtdb_log::feed_key::at_birth\\(\\&target\\.feed_key,\\s+child\\.0\\);[\\s\\S]*?let\\s+expected_source\\s+=\\s+ForkSource\\s+\\{\\s+parent:\\s+target\\.parent,\\s+cut:\\s+target\\.cut\\s+\\};[\\s\\S]*?if\\s+recorded\\.as_ref\\(\\)\\.is_none_or\\(\\|record\\|\\s+\\{\\s+record\\.fork_reservation_pool\\s+!=\\s+named\\.fork_reservation_pool\\s+\\|\\|\\s+crate::lifecycle::desk::another_reservation\\(record, order, target, expected_feed_key\\)\\s+\\}\\)\\s+\\{\\s+return\\s+Ok\\(Told::Another\\);\\s+\\}",
         "a discard writes no birth record for a fork that already ended": "ForkDisposition::Ended\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+ForkDisposition::Expired\\s+=>\\s+Found::EndsItself,[\\s\\S]*?Act::AskSpent\\s+=>\\s+Told::Spent\\(self\\.heads\\.fork_id_spent\\(child\\)\\.await\\?\\s+\\|\\|\\s+self\\.heads\\.database_end\\(child\\)\\.await\\?\\.is_some\\(\\)\\),",
         "a discard ends a fork only under its own order and target": "ForkDisposition::Discarded\\s+\\{\\s+order:\\s+recorded,\\s+target:\\s+original,\\s+fence\\s+\\}\\s+if\\s+\\*recorded\\s+==\\s+order\\s+\\&\\&\\s+original\\s+==\\s+target\\s+=>[\\s\\S]*?ForkDisposition::Discarding\\s+\\{\\s+order:\\s+recorded,\\s+target:\\s+original\\s+\\}\\s+if\\s+\\*recorded\\s+==\\s+order\\s+\\&\\&\\s+original\\s+==\\s+target\\s+=>\\s+Found::Mine\\(state\\),[\\s\\S]*?if\\s+self\\.heads\\.selected_drop\\(child,\\s+head\\.version\\)\\.await\\?\\s+!=\\s+discard_evidence\\(order,\\s+target\\)\\s+\\{\\s+return\\s+Ok\\(Told::Another\\);\\s+\\}[\\s\\S]*?SealOp::Drop\\s+\\{\\s+expected_version:\\s+version,\\s+standing,\\s+evidence:\\s+discard_evidence\\(order,\\s+target\\)\\s+\\}",
         "a discard records its end over its own claim": "self\\.records\\.put_fork_disposition\\(\\&self\\.pool,\\s+child,\\s+Some\\(\\&claim\\),\\s+\\&finished\\)\\.await\\?\\s+\\{\\s+CasOutcome::Applied\\(_\\)\\s+=>\\s+Told::Recorded\\(fence\\),[\\s\\S]*?if\\s+latest\\s+==\\s+Some\\(finished\\)\\s+\\{\\s+Told::Recorded\\(fence\\)\\s+\\}\\s+else\\s+\\{\\s+Told::Moved\\s+\\}",

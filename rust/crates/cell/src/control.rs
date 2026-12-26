@@ -635,6 +635,7 @@ impl ControlPlane {
             }
         };
         let pool = records.named(cell, request.child).await?
+            .filter(|birth| birth.value.fork_source == Some(request.source) && birth.value.feed_key == request.feed_key)
             .and_then(|birth| birth.value.fork_reservation_pool)
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "The child has no fork reservation"))?;
         let placement = self.resolve_attach_placement(&pool, request.child, &request.reservation, &cover).await?;
@@ -648,6 +649,7 @@ impl ControlPlane {
         tracing::info!(node = node.as_str(), database = %request.child, principal = %order.principal, "A node brought an attach for its caller");
         self.desk.admit_publication(&caller, &order, now, LifecycleRequest::Attach {
             child: request.child, name: request.name, pool, placement,
+            source: request.source, feed_key: request.feed_key,
             reservation_receipt: request.reservation, audience, ceilings: request.ceilings,
         }, Some(Placed { node, copy }), budget).await
     }

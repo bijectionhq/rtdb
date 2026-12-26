@@ -2,7 +2,7 @@
 //!
 //! An Attach that publishes a copy to a fresh audience reaches Control through the host that served it, carrying the
 //! client's capability chain. The chain proves the client's rights, not its request, so the client also signs this
-//! statement, with the key its chain names, over the exact cell, receiving child, fork retry key, route name, fresh
+//! statement, with the key its chain names, over the exact cell, child, fork retry key, parent cut, child feed key, route name, fresh
 //! audience and ceiling extensions. A relaying host can then neither retarget the chain at another reservation nor
 //! change what the copy publishes, and replaying the consent can only repeat the same one-use publication.
 
@@ -25,6 +25,10 @@ pub struct CopyPublication {
     pub cell: CellName,
     pub child: [u8; 16],
     pub fork_retry_key: [u8; 32],
+    pub parent: [u8; 16],
+    pub position: u64,
+    pub time_micros: i64,
+    pub feed_key: Vec<u8>,
     pub name: Option<String>,
     pub audience: TenantSelectors,
     pub ceilings: ExplicitCeilings,
@@ -62,7 +66,8 @@ impl Signable for CopyPublication {
 }
 
 fn encode<'a>(encoder: &'a mut Writer, publication: &CopyPublication) -> &'a mut Writer {
-    encoder.array(6).str(publication.cell.as_str()).bytes(&publication.child).bytes(&publication.fork_retry_key);
+    encoder.array(10).str(publication.cell.as_str()).bytes(&publication.child).bytes(&publication.fork_retry_key)
+        .bytes(&publication.parent).u64(publication.position).i64(publication.time_micros).bytes(&publication.feed_key);
     match &publication.name {
         Some(name) => encoder.str(name),
         None => encoder.null(),
@@ -90,16 +95,20 @@ fn encode_selector<'a>(encoder: &'a mut Writer, selector: &TenantSelector) -> &'
 }
 
 fn decode(decoder: &mut Reader<'_>) -> Option<CopyPublication> {
-    if decoder.array()? != 6 {
+    if decoder.array()? != 10 {
         return None;
     }
     let cell = cell_name(decoder)?;
     let child = fixed_bytes::<16>(decoder)?;
     let fork_retry_key = fixed_bytes::<32>(decoder)?;
+    let parent = fixed_bytes::<16>(decoder)?;
+    let position = decoder.u64()?;
+    let time_micros = decoder.i64()?;
+    let feed_key = decoder.bytes()?.to_vec();
     let name = decode_name(decoder)?;
     let audience = decode_audience(decoder)?;
     let ceilings = decode_ceilings(decoder, &audience)?;
-    Some(CopyPublication { cell, child, fork_retry_key, name, audience, ceilings })
+    Some(CopyPublication { cell, child, fork_retry_key, parent, position, time_micros, feed_key, name, audience, ceilings })
 }
 
 fn decode_name(decoder: &mut Reader<'_>) -> Option<Option<String>> {
@@ -196,7 +205,8 @@ mod tests {
         let ceilings = ExplicitCeilings::declared(vec![ExplicitCeiling {
             identity: member, rights: ExtendedRights { erase: false, export: true },
         }], &audience).unwrap();
-        CopyPublication { cell, child: [1; 16], fork_retry_key: [2; 32], name: Some("copy".into()), audience, ceilings }
+        CopyPublication { cell, child: [1; 16], fork_retry_key: [2; 32], parent: [5; 16], position: 7, time_micros: 42,
+            feed_key: vec![6; 32], name: Some("copy".into()), audience, ceilings }
     }
 
     #[test]
@@ -211,7 +221,11 @@ mod tests {
         let retargeted = CopyPublication { fork_retry_key: [3; 32], ..publication() };
         let other_child = CopyPublication { child: [4; 16], ..publication() };
         let narrowed = CopyPublication { ceilings: ExplicitCeilings::NONE, ..publication() };
-        for other in [unnamed, retargeted, other_child, narrowed] {
+        let other_parent = CopyPublication { parent: [4; 16], ..publication() };
+        let other_position = CopyPublication { position: 8, ..publication() };
+        let other_time = CopyPublication { time_micros: 43, ..publication() };
+        let other_feed = CopyPublication { feed_key: vec![7; 32], ..publication() };
+        for other in [unnamed, retargeted, other_child, narrowed, other_parent, other_position, other_time, other_feed] {
             assert_eq!(other.open(&spki, &signed).unwrap_err().code, crate::errors::COPY_PUBLICATION);
         }
         let stranger = Client::from_seed([8; 32]);

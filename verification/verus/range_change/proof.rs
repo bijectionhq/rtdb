@@ -14,6 +14,8 @@ pub mod lookup;
 pub mod key_bounds;
 #[path = "../../../rust/crates/log/src/feed_key/selection.rs"]
 mod selection;
+#[path = "../../../rust/crates/value/src/birth.rs"]
+mod birth;
 #[path = "../../../rust/crates/typed/src/changes/told.rs"]
 mod told;
 

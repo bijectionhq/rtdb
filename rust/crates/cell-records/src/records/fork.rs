@@ -16,7 +16,7 @@ pub const ENDED_ATTACH_KEPT_MILLIS: i64 = 60 * 60 * 1000;
 /// against the reservation before retiring or dropping the child.
 ///
 /// This record outlives the fork, and no erase reaches it. So it never holds the filter or a digest of it: a filter can
-/// name row ids. The child's id, its parent, cut and feed key tell which fork is meant.
+/// name row ids. The target and the reservation digest in [`ForkDiscard`] tell which fork is meant.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ForkDiscardTarget {

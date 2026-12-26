@@ -1523,6 +1523,7 @@ mod tests {
             let proof = proof(&harness, &signer, cover);
             plane.attach_placed(PlacedAttach {
                 child, name: None, reservation: reservation.clone(), ceilings: Default::default(),
+                source: ForkSource { parent, cut: TerminalCut { position: 7, time_micros: None } }, feed_key: Vec::new(),
                 audience: PlacedAttachAudience::Inherited { audience: audience.clone(), proof },
             }, (relay, NodeId::new("node-relay"))).await.unwrap_err()
         };

@@ -40,6 +40,11 @@ mod threshold_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod versions;
 pub use chain_step::MAX_CHAIN_BYTES;
+
+/// Transport metadata carrying the encoded capability chain.
+pub const CAPABILITY_CHAIN_HEADER: &str = "x-rtdb-capability-chain";
+/// Byte budget of the header value, distinct from the decoded chain limit.
+pub const MAX_CAPABILITY_CHAIN_HEADER_BYTES: usize = 7_168;
 pub use narrowing::{DUE_TICKET_MICROS, MAX_LEAF_MICROS};
 pub use threshold_step::MAX_KEYS;
 pub use versions::RootVersions;

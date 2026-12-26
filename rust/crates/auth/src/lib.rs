@@ -54,7 +54,7 @@ pub use rtdb_trust::{
     rights::{Right, RightSet, WritePath, WriteUse},
 };
 
-pub const CAPABILITY_CHAIN_HEADER: &str = "x-rtdb-capability-chain";
+pub use rtdb_trust::capability::{CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES};
 
 /// A configured account's admitted read of one database, which only its authenticated [`Principal`] produces.
 pub struct ConfiguredRead {
@@ -97,7 +97,6 @@ impl ConfiguredFootprint {
     }
 }
 
-pub const MAX_CAPABILITY_CHAIN_HEADER_BYTES: usize = 7168;
 /// What an HTTP/2 server takes as the headers of one request. It is well above the bound of a chain, so that a chain which is
 /// too long, such as one with the most and the longest pool names, reaches the server and is refused as that.
 pub const MAX_REQUEST_HEADER_LIST_BYTES: u32 = 16 * 1024;

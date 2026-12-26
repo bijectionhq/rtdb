@@ -146,7 +146,7 @@ impl Order<'_> {
         let fence = receipt.fence.ok_or_else(|| Invalid::Malformed.anomaly())?;
         if let Fence::RetiredUnborn(bytes) = &fence {
             // An omitted wire key becomes the database id at birth.
-            let key = if self.feed_key.is_empty() { &self.child[..] } else { self.feed_key };
+            let key = rtdb_value::birth::feed_key(self.feed_key, &self.child);
             verify_unborn(bytes, self.cell, self.pool, self.child, key, expected.reservation, expected.decision)
                 .map_err(Invalid::anomaly)?;
         }

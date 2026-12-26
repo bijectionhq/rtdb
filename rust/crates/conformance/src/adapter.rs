@@ -798,7 +798,7 @@ impl Runner for Adapter {
             bound_to: Some(cell::fork_request::BoundTo::ParentsAudience(wire::Empty {})),
             retry_key: key.clone(),
             mode: cell::LifecycleMode::Order as i32,
-            parent_cut: Some(cut),
+            parent_cut: Some(cut.clone()),
             parent_seal: Some(seal),
             child_database_id: Bytes::copy_from_slice(id.as_bytes()),
             feed_key: Bytes::new(),
@@ -810,6 +810,8 @@ impl Runner for Adapter {
         }
         let request = self.request(cell::AttachRequest {
             child_database_id: Bytes::copy_from_slice(id.as_bytes()),
+            parent_cut: Some(cut),
+            feed_key: Bytes::new(),
             fork_retry_key: key,
             name: Some(name.clone()),
             tenant_disposition: None,

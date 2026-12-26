@@ -103,13 +103,13 @@ impl LifecycleActs {
             LifecycleAct::Fork { child, db, parent, cut_position, filter, window, custody_edep } => {
                 self.fork(parent, db, &child, cut_position, filter, window, custody_edep).await
             }
-            LifecycleAct::PrepareFork { retry_digest, parent, child, cut, evidence, filter, feed_key, window, expires_at, custody_edep, statement, audience, purpose } => {
+            LifecycleAct::PrepareFork { retry_digest, reservation, parent, child, cut, evidence, filter, feed_key, window, expires_at, custody_edep, statement, audience, purpose } => {
                 let (admitted, seed) = match self.fork_terms(parent, child, statement, audience).await {
                     Ok(terms) => terms,
                     Err(refused) => return Err(self.refused_fork(child, ForkSource { parent, cut }, refused).await),
                 };
                 self.prepare_fork(child, PreparedFork {
-                    retry_digest, parent, cut, evidence, filter, feed_key, window, expires_at, custody_edep, admitted, seed, purpose,
+                    retry_digest, reservation, parent, cut, evidence, filter, feed_key, window, expires_at, custody_edep, admitted, seed, purpose,
                 }).await
             }
             LifecycleAct::Attach { name, db } => self.attach(db, name.as_ref()).await,

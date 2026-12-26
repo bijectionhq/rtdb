@@ -189,6 +189,8 @@ pub enum LifecycleRequest {
     /// First phase of a two-phase fork (`PrepareFork` / `PrepareFilteredFork`): verifies parent cut evidence
     /// and cut time, arms reservation expiry, and prepares the unborn child without binding a pool name yet.
     PrepareFork {
+        /// The discard reservation derived from the fork's original wire key, independent of the issuing principal.
+        reservation: [u8; 32],
         custody_edep: Option<u64>,
         parent: Option<DatabaseName>,
         parent_db: Db,
@@ -209,6 +211,9 @@ pub enum LifecycleRequest {
     /// admits attaching it, claiming `ForkDisposition::Claimed -> Attaching -> Attached`.
     Attach {
         child: Db,
+        source: ForkSource,
+        /// The effective child key, including the default to its database id.
+        feed_key: Vec<u8>,
         name: Option<DatabaseName>,
         pool: Pool,
         placement: Pool,
@@ -533,7 +538,8 @@ impl LifecycleRequest {
                     h.update(bytes);
                 }
             }
-            Self::PrepareFork { parent_db, child, cut, evidence, filter, feed_key, history_window, statement, audience, purpose, .. } => {
+            Self::PrepareFork { reservation, parent_db, child, cut, evidence, filter, feed_key, history_window, statement, audience, purpose, .. } => {
+                h.update(reservation);
                 h.update(parent_db.0.as_bytes());
                 h.update(child.0.as_bytes());
                 json(&mut h, cut)?;
@@ -548,8 +554,11 @@ impl LifecycleRequest {
                 json(&mut h, audience)?;
                 json(&mut h, purpose)?;
             }
-            Self::Attach { child, reservation_receipt, audience, ceilings, .. } => {
+            Self::Attach { child, source, feed_key, reservation_receipt, audience, ceilings, .. } => {
                 h.update(child.0.as_bytes());
+                json(&mut h, source)?;
+                h.update((feed_key.len() as u64).to_be_bytes());
+                h.update(feed_key);
                 json(&mut h, reservation_receipt)?;
                 json(&mut h, audience)?;
                 if !ceilings.is_empty() {
@@ -641,6 +650,7 @@ pub enum LifecycleAct {
         window: Option<Duration>,
         expires_at: Millis,
         retry_digest: [u8; 32],
+        reservation: [u8; 32],
         /// As the request sent them. The act reads the parent's, so that a parent whose birth record is gone is refused
         /// where the refusal can be made final.
         statement: Option<rtdb_history::lineage::BirthStatement>,
@@ -1051,7 +1061,7 @@ mod operations;
 mod reads;
 mod refused;
 pub use admission::OwnOrder;
-pub(crate) use admission::FORK_RESERVATION_MILLIS;
+pub(super) use admission::another_reservation;
 pub use reads::DeskReads;
 pub(crate) use operations::AttachEnd;
 pub use refused::OrderRefused;

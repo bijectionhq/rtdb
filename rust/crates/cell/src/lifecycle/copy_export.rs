@@ -114,16 +114,18 @@ impl LifecycleDesk {
         let cell = self.cell();
         let realm = CellName::try_from(cell.as_str().to_owned()).map_err(|_| not_admitted())?;
         let fork_retry_key = ForkRetryKey::of_reservation(reservation).ok_or_else(not_admitted)?;
+        let prepared = records.named(cell, child).await.map_err(|_| not_admitted())?.map(|row| row.value).ok_or_else(not_admitted)?;
+        let source = prepared.fork_source.ok_or_else(not_admitted)?;
+        if !copy_export_step::has_birth(prepared.feed_key.len()) { return Err(not_admitted()); }
         let subject_key = CopyPublication {
             cell: realm.clone(), child: child.0.into_bytes(), fork_retry_key: fork_retry_key.wire_bytes(),
+            parent: source.parent.0.into_bytes(), position: source.cut.position,
+            time_micros: source.cut.time_micros.ok_or_else(not_admitted)?, feed_key: prepared.feed_key.clone(),
             name: name.map(|name| name.as_str().to_owned()), audience: audience.clone(), ceilings: ceilings.clone(),
         }.open(&proof.subject_public_key, &proof.signed_consent).map_err(|_| not_admitted())?;
         let member = proof.actor.member_in(&realm).ok_or_else(not_admitted)?;
         let incarnation = records.active_authority_incarnation(cell).await.map_err(|_| not_admitted())?;
 
-        let prepared = records.named(cell, child).await.map_err(|_| not_admitted())?.map(|row| row.value).ok_or_else(not_admitted)?;
-        let source = prepared.fork_source.ok_or_else(not_admitted)?;
-        if !copy_export_step::has_birth(prepared.feed_key.len()) { return Err(not_admitted()); }
         let binding = records.binding(cell, source.parent).await.map_err(|_| not_admitted())?.ok_or_else(not_admitted)?;
         if !binding.access.admits(Some(member)) { return Err(not_admitted()); }
         let pool = records.read_route(cell, source.parent).await.map_err(|_| not_admitted())?

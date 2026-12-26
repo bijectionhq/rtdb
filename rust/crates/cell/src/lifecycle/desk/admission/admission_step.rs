@@ -16,9 +16,7 @@ pub open spec fn ends_at(began: i64) -> int {
 
 }
 
-/// How long the reservation of a prepared fork stands.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) const FORK_RESERVATION_MILLIS: i64 = 5 * 60 * 1_000;
+use rtdb_value::birth::FORK_RESERVATION_MILLIS;
 
 /// The issue time up to which receipts may be gone. A pool without a watermark deleted none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -43,10 +41,10 @@ pub(super) fn filter_lacks_time(filtered: bool, timed: bool) -> bool {
 
 /// Whether a discard names another fork than the one that was reserved.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> same_feed && same_source,
+    ensures !out <==> same_feed && same_source && same_preparation,
 ))]
-pub(super) fn another_reservation(same_feed: bool, same_source: bool) -> bool {
-    !same_feed || !same_source
+pub(super) fn another_reservation(same_feed: bool, same_source: bool, same_preparation: bool) -> bool {
+    !same_feed || !same_source || !same_preparation
 }
 
 /// When the reservation of a fork ends that a keeper's clock saw begin at `began`. It never ends before it began.

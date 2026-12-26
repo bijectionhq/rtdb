@@ -96,6 +96,8 @@ External connectors submit data through RTDB's transaction surface and own upstr
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-value` owns passive values, time, identities, numeric text, error values, diagnostic JSON and generic schema framing.
+Its [birth](../../rust/crates/value/src/birth.rs) and [retry identity](../../rust/crates/value/src/retry_identity.rs) modules define the effective feed key, lifecycle windows and fixed-width administrative key codec.
+The cell owns the clock evidence, receipt cutoff and reservation decision.
 Its `claim` module owns the passive bounded claim footprint used by bound plans.
 Its `algebra` module owns the laws proved once for every type, and the functions that rest on them: `algebra::cut` is the one bisection that ordered lookups call, over a slice or over places that the owner reads itself.
 `algebra::heap` is the one heap of ordered runs that compaction and the ordered page merge call.

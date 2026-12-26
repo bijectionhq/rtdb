@@ -8,6 +8,10 @@ mod minted_step;
 mod footprint_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs"]
 mod admission_step;
+
+extern crate self as rtdb_value;
+#[path = "../../../rust/crates/value/src/birth.rs"]
+pub mod birth;
 #[path = "../../../rust/crates/net/src/net_step.rs"]
 mod net_step;
 #[path = "../../../rust/crates/xtql/src/ast_step.rs"]

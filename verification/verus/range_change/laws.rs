@@ -1,15 +1,15 @@
 // What a page tells of the requested ranges, whatever its caller reads. `collect_touches` calls the functions named here.
 use crate::key_bounds::KeyBounds;
 use crate::range_change::{Removed, RowErase, SeriesEdit, puts_range_again, requested, tells_series};
-use crate::selection::{birth, valid};
+use crate::{birth::feed_key, selection::valid};
 use vstd::prelude::*;
 
 verus! {
 
 /// Once a database has its feed key, a successor's name cannot change its routing.
 fn birth_is_stable(input: &[u8], parent: &[u8; 16], child: &[u8; 16]) {
-    let key = birth(input, parent);
-    let inherited = birth(key, child);
+    let key = feed_key(input, parent);
+    let inherited = feed_key(key, child);
     assert(inherited@ == key@);
     let unbounded = valid(KeyBounds { low: inherited, high: None });
     assert(unbounded == (input@.len() <= 64));

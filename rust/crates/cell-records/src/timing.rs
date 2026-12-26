@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 mod timing_step;
 use timing_step::{Cutoff, Fault};
 
-pub const RETRY_FOR: Duration = Duration::from_secs(24 * 3600);
+pub const RETRY_FOR: Duration = Duration::from_millis(rtdb_value::birth::LIFECYCLE_RETRY_MILLIS);
 pub const ACT_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The tick that a register read has to have answered by, with the clock that it is on.

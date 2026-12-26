@@ -43,7 +43,7 @@ fn fork_conflict(child: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_BOUND, format!(
         "{child} is already bound to another fork order. If that fork is not attached, its \
          reservation ends by itself at most {} minutes after it was made, and the id is spent then. Fork under another id",
-        crate::lifecycle::desk::FORK_RESERVATION_MILLIS / 60_000,
+        rtdb_value::birth::FORK_RESERVATION_MILLIS / 60_000,
     ))
 }
 
@@ -766,6 +766,8 @@ impl LifecycleActs {
             fork_reservation_pool: Some(self.pool.clone()),
             preparation: Some(rtdb_cell_records::records::ForkPreparation {
                 retry_digest: fork.retry_digest,
+                reservation: fork.reservation,
+                filtered: fork.filter.is_some(),
                 audience: fork.admitted.audience,
             }),
             audience_seed: Some(fork.seed),
@@ -822,7 +824,7 @@ impl LifecycleActs {
         })
     }
 
-    /// Discards a reserved fork that was never attached: verifies `(parent, cut, filtered, feed_key)`
+    /// Discards a reserved fork that was never attached: verifies the retry key and `(parent, cut, filtered, feed_key)`
     /// against the child's reservation, rejects if `Attach` already owns it, retires an unborn child
     /// (or verifies the birth and ends a born child by drop) under its turn, and records the discard
     /// fence before answering.
@@ -889,7 +891,7 @@ impl LifecycleActs {
             // too. No timer would end a birth record that is written now.
             Act::AskSpent =>
                 Told::Spent(self.heads.fork_id_spent(child).await? || self.heads.database_end(child).await?.is_some()),
-            Act::Name => self.discard_act_name(child, target, &expected_feed_key).await?,
+            Act::Name => self.discard_act_name(child, order, target, &expected_feed_key).await?,
             Act::Claim => self.discard_act_claim(child, order, target).await?,
             Act::Retire(claim) => match self.heads.retire_unborn(child, order, &expected_feed_key).await? {
                 RetireOutcome::Unborn(bytes) => Told::Fenced(claim, ForkDiscardFence::Unborn(bytes)),
@@ -900,7 +902,7 @@ impl LifecycleActs {
     }
 
     async fn discard_act_name(
-        &self, child: Db, target: &ForkDiscardTarget, expected_feed_key: &[u8],
+        &self, child: Db, order: ForkDiscard, target: &ForkDiscardTarget, expected_feed_key: &[u8],
     ) -> Result<discard_run::Told<Tagged<ForkDisposition>, DiscardedHead, ForkDiscardFence, Anomaly>> {
         use discard_run::Told;
         let expected_source = ForkSource { parent: target.parent, cut: target.cut };
@@ -914,8 +916,8 @@ impl LifecycleActs {
         if self.records.create_named(&self.cell, child, &named).await? == CasOutcome::Conflict {
             let recorded = self.records.named(&self.cell, child).await?.map(|tagged| tagged.value);
             if recorded.as_ref().is_none_or(|record| {
-                record.feed_key != expected_feed_key || record.fork_source != Some(expected_source)
-                    || record.fork_reservation_pool != named.fork_reservation_pool
+                record.fork_reservation_pool != named.fork_reservation_pool
+                    || crate::lifecycle::desk::another_reservation(record, order, target, expected_feed_key)
             }) {
                 return Ok(Told::Another);
             }

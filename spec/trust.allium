@@ -348,6 +348,8 @@ rule OidcConfersOnlyConfiguredAccess {
     -- A device response without a polling interval or with a zero interval uses five seconds.
     -- A slow_down response adds five seconds to the interval for that retry and every later poll.
     -- A principal's authority is exactly Configured or Capability; a claim such as `rtdb_workload_grant` confers nothing.
+    -- The x-rtdb-capability-chain metadata value admits at most 7168 encoded bytes.
+    -- Grant issuance, ingress and feed registrations share this bound before decoding.
     -- Authority beyond configured access, a typed table's included, arrives only as a capability chain from a registered root.
     -- A chain header has at most 7168 bytes. A longer one is refused LimitExceeded with the kind CapabilityChainBytes before it is read, and never as a failed login.
     when: OidcLoginAdmitted(login, principal)
@@ -1052,7 +1054,7 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Recording the provenance consumes the seated Permit with its original actor and root revision.
 -- The Copy reservation belongs to the stable assigned member and exact proved actor across leaf renewals.
 -- The placement authority reopens signed Export evidence against the published source birth, its immutable audience and its actual pool.
--- A fresh-audience Attach carries the client's consent, signed by the key its relayed chain names, to the exact cell, receiving child, fork retry key, name, fresh audience and explicit ceilings.
+-- A fresh-audience Attach carries the client's consent, signed by the key its relayed chain names, to the exact cell, receiving child, fork retry key, parent database, position, time, effective child feed key, name, fresh audience and explicit ceilings.
 -- The placement authority admits the relayed chain only for that signing key and only when the consent names exactly the requested publication, so a relaying host can neither retarget the chain at another reservation nor change what the copy publishes.
 -- The one-use publication permit binds the exact receiving child, reservation, name, fresh audience and explicit ceilings, so a replayed consent can only repeat the same publication.
 -- The old and fresh audience requests are exclusive and the fresh audience is used exactly as authorized.

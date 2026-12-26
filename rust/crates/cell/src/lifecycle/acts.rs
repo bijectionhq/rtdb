@@ -189,6 +189,8 @@ pub enum WriterSeat {
 pub struct PreparedFork {
     /// Identifies the authenticated order that owns this child, even after its receipt expires.
     pub retry_digest: [u8; 32],
+    /// What a discard must name, independent of the issuing principal.
+    pub reservation: [u8; 32],
     pub custody_edep: Option<u64>,
     pub parent: Db,
     pub cut: TerminalCut,

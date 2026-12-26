@@ -469,7 +469,9 @@ The caller holds the exclusive turn through publication of the directory, receip
 
 The host owns naming, token keys, suspension, custody, reservation evidence and the retention tier.
 RTDB checks the closing head and physical parentage before sealing the writer.
-A range split also checks distinct child identities and agreement between the requested filters and the host's reservation commitments.
+`Families::seal_split` requires a published writer and accepts live forks both before and after attachment.
+The directory excludes roots and retained restore copies, and the shared ledger excludes terminal forks.
+Every child must be distinct and match the original cut and filter commitment supplied by the host.
 An ancestor source must lie within the shared prefix through every intervening birth, using the same rule as inherited receipts.
 A failed check leaves the writer open.
 

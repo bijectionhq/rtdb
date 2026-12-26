@@ -517,6 +517,7 @@ impl LifecycleApi {
                 let now = self.now_millis();
                 let key = req.retry_key.receipt_key(caller.principal());
                 let cell_req = LifecycleRequest::PrepareFork {
+                    reservation: fork_discard_order(self.desk.cell(), &self.pool, child, &req.feed_key, req.retry_key.wire_bytes()).reservation,
                     parent: None,
                     parent_db,
                     child,
@@ -639,11 +640,12 @@ impl LifecycleApi {
                 let proof = caller_proof(capability, creator)?;
                 Self::require_own_name(capability, req.name.as_ref()).map_err(before)?;
                 let reservation = req.fork_retry_key.receipt_key(caller.principal());
-                // The order names no parent. A grant over one database attaches only a fork of that database.
+                // A database grant must cover both the requested parent and the recorded source.
                 if let Some(capability) = capability
                     && let Coverage::Database { id, .. } = capability.coverage()
                 {
                     let parent = Db(uuid::Uuid::from_bytes(*id));
+                    if req.source.parent != parent { return Err(before(Reason::Forbidden(Empty {}))); }
                     let fork = OwnOrder::Fork { parent, child: req.child };
                     let prepared = self.desk.records().named(self.desk.cell(), req.child).await.map_err(|error| before(refusal(&error)))?
                         .and_then(|record| record.value.fork_source);
@@ -667,6 +669,8 @@ impl LifecycleApi {
                 };
                 let request = rtdb_cell::lifecycle::placement::PlacedAttach {
                     child: req.child,
+                    source: req.source,
+                    feed_key: req.feed_key,
                     name: req.name,
                     reservation,
                     audience,

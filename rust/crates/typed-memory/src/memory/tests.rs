@@ -15143,15 +15143,29 @@ fn range_split_checks_every_physical_child_before_it_seals() {
     directory.begin().unwrap().birth(parent, None, db.head).unwrap();
     let a = directory.fork(&db, 1, KeptCopy { id: first, token_key: [2; 32] }, ForkShare::Branch(None)).unwrap();
     let b = directory.fork(&db, 1, KeptCopy { id: second, token_key: [3; 32] }, ForkShare::Branch(None)).unwrap();
+    directory.attach_fork(&a).unwrap();
     let target = |child, filter| SplitTarget {
         child, filter: [5; 32],
         reservation: Some(Reservation { source: closing, filter: Some([filter; 32]) }),
     };
-    assert!(matches!(db.seal_split(closing, None, &[target(first, 5), target(second, 6)]),
+    assert!(matches!(directory.seal_split(&mut db, closing, None, &[target(first, 5), target(second, 6)]),
         Err(SealError::WrongFilter(id)) if id == second));
-    assert!(matches!(db.seal_split(closing, None, &[target(first, 5), target([4; 16], 5)]),
-        Err(SealError::WrongCut(_))));
-    assert_eq!(db.seal_split(closing, None, &[target(first, 5), target(second, 5)]).unwrap(), first);
+    assert!(matches!(directory.seal_split(&mut db, closing, None, &[target(first, 6), target(second, 5)]),
+        Err(SealError::WrongFilter(id)) if id == first));
+    // A restore copy has the right physical birth but no fork reservation.
+    let copy = directory.restore(&mut db, closing, Some(KeptCopy { id: [4; 16], token_key: [4; 32] })).unwrap().copy.unwrap();
+    let mut ended = directory.fork(&db, 1, KeptCopy { id: [5; 16], token_key: [5; 32] }, ForkShare::Branch(None)).unwrap();
+    directory.attach_fork(&ended).unwrap();
+    let successor = directory.fork(&ended, 2, KeptCopy { id: [6; 16], token_key: [6; 32] }, ForkShare::Continue).unwrap();
+    let cut = ended.family_cut();
+    ended.seal_successor(cut, successor.id).unwrap();
+    for invalid in [copy.id, ended.id, [7; 16]] {
+        assert!(matches!(directory.seal_split(&mut db, closing, None, &[target(first, 5), target(invalid, 5)]),
+            Err(SealError::NotReserved(id)) if id == invalid));
+    }
+    assert!(matches!(directory.seal_split(&mut db, closing, None, &[target(first, 5), target(successor.id, 5)]),
+        Err(SealError::WrongCut(id)) if id == successor.id));
+    assert_eq!(directory.seal_split(&mut db, closing, None, &[target(first, 5), target(second, 5)]).unwrap(), first);
     assert!(db.restore(1, Timestamp(2)).is_err());
     assert_eq!((a.head, b.head), (2, 2));
 }
@@ -15182,8 +15196,8 @@ fn split_source_cannot_cross_the_earliest_intervening_birth() {
     };
     // Position two is within the writer's immediate birth but beyond the
     // middle member's birth. The matching root reservation cannot extend it.
-    assert!(writer.seal_split(closing, Some(divergent), &[target(late.id, divergent)]).is_err());
-    assert_eq!(writer.seal_split(closing, Some(shared), &[target(early.id, shared)]).unwrap(), early.id);
+    assert!(directory.seal_split(&mut writer, closing, Some(divergent), &[target(late.id, divergent)]).is_err());
+    assert_eq!(directory.seal_split(&mut writer, closing, Some(shared), &[target(early.id, shared)]).unwrap(), early.id);
 }
 
 #[test]

@@ -13,7 +13,6 @@ use rtdb_value::error::{AfterApply, ConflictKind, ForbiddenKind, Kind, OutcomeEf
 mod admission_step;
 
 use admission_step as step;
-pub(crate) use admission_step::FORK_RESERVATION_MILLIS;
 
 pub(super) enum ReceiptClaim {
     Ordinary(Option<Db>),
@@ -59,6 +58,18 @@ fn fork_receipt(receipt: Option<ReceiptRecord>, child: Db) -> ForkReceipt {
         Some(ReceiptRecord { outcome: None, fork_expires_at, .. }) => ForkReceipt::Unfinished { expires_at: fork_expires_at },
         Some(ReceiptRecord { outcome: Some(_), .. }) | None => ForkReceipt::Absent,
     }
+}
+
+/// The desk checks before admitting a receipt. The act checks again against the winner of the birth record CAS
+/// before it can claim the child. A discard that precedes preparation creates a record without a preparation.
+pub(in crate::lifecycle) fn another_reservation(
+    record: &rtdb_cell_records::records::NamedRecord, order: ForkDiscard, target: &ForkDiscardTarget, feed_key: &[u8],
+) -> bool {
+    step::another_reservation(
+        record.feed_key == feed_key,
+        record.fork_source == Some(ForkSource { parent: target.parent, cut: target.cut }),
+        record.preparation.is_none_or(|prepared| prepared.reservation == order.reservation && prepared.filtered == target.filtered),
+    )
 }
 
 impl LifecycleDesk {
@@ -339,7 +350,7 @@ impl LifecycleDesk {
         let home = request.receipt_home();
         let pool_ref = &pool;
         if let LifecycleRequest::PrepareFork {
-            parent_db, child, cut, evidence, filter, feed_key, history_window, custody_edep, statement, audience, purpose, ..
+            reservation, parent_db, child, cut, evidence, filter, feed_key, history_window, custody_edep, statement, audience, purpose, ..
         } = &request {
             if parent_db == child {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork requires a distinct child database").into());
@@ -360,6 +371,7 @@ impl LifecycleDesk {
                     let expires_at = self.prepare_fork_expiry(pool_ref, receipt_key, fingerprint, budget).await?;
                     self.dispatch(pool_ref, LifecycleAct::PrepareFork {
                         retry_digest,
+                        reservation: *reservation,
                         custody_edep: *custody_edep,
                         parent: *parent_db,
                         child: *child,
@@ -472,9 +484,8 @@ impl LifecycleDesk {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time").into());
                 }
                 let expected_feed_key = rtdb_log::feed_key::at_birth(&target.feed_key, db.0);
-                let expected_source = ForkSource { parent: target.parent, cut: target.cut };
-                if let Some(named) = self.records.named(&self.cell, *db).await?.map(|tagged| tagged.value)
-                    && step::another_reservation(named.feed_key == expected_feed_key, named.fork_source == Some(expected_source))
+                if let Some(named) = self.records.named(&self.cell, *db).await?
+                    && another_reservation(&named.value, *order, target, &expected_feed_key)
                 {
                     return Err(Anomaly::from_code(rtdb_log::errors::FORK_DISPOSITION, "The disposal names another fork reservation").into());
                 }
@@ -590,8 +601,8 @@ impl LifecycleDesk {
 
             let own = (held && created_fresh && !continued).then(|| act.clone().retried());
             let act = if created_fresh && !continued { act } else { act.retried() };
-            if let LifecycleRequest::Attach { child, name, placement, reservation_receipt, audience, ceilings, .. } = request_ref {
-                self.claim_attach(caller, pool_ref, *child, name.as_ref(), reservation_receipt, audience, ceilings, placement, export).await?;
+            if let LifecycleRequest::Attach { child, source, feed_key, name, placement, reservation_receipt, audience, ceilings, .. } = request_ref {
+                self.claim_attach(caller, pool_ref, *child, *source, feed_key, name.as_ref(), reservation_receipt, audience, ceilings, placement, export).await?;
                 return match self.complete_attach(pool_ref, *child, budget).await? {
                     AttachEnd::Published(outcome) => Ok(outcome),
                     AttachEnd::Nothing(why) => Err(why),

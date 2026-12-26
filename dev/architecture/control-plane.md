@@ -791,7 +791,12 @@ The caller sends replay or discard under separate parent authority in the select
 If a reservation appeared in another pool meanwhile, RTDB answers Unavailable before consulting the wrong receipt or accepting a discard. The caller asks Route again.
 The verifier checks both digests and the named reservation in the reply and in any unborn retirement. For an ended head the caller also checks the end and any sealed birth against the requested cut.
 A discard keeps only whether the fork has a filter, never the filter or a digest of it: its record and the terminal envelope of the child outlive the fork, and no erase reaches them.
-So a discard with another filter than its fork's is not refused. The child, its parent, cut and feed key name the fork.
+The preparation records the reservation digest and filter presence in the immutable birth record before writing the child image.
+Any authorized principal can supply the original fork retry key, even if a different principal prepared the child.
+The desk checks that digest, parent, cut, feed key and filter presence before admitting the discard receipt.
+Under the child turn the act checks the winning record again before claiming `Discarding`, so a conflicting order leaves Attach and expiry available.
+A discard that wins the birth record before preparation can fence the unborn child.
+A filtered fork requires a filter on discard, but its contents may differ.
 Before the child seals its birth, discard checks the registered birth image against its head and opens the image's inherited version.
 An `EndedBeforeBirthSeal` fence certifies that the child's checked drop ended at the physical position of that registered birth image.
 A birth with one deadline source projects reaction checkpoints at the version selected in its registered fold.
@@ -802,6 +807,10 @@ A retired certified parent cut is refused before fork dispatch.
 The Home composition port authenticates the judging Mark in the parent log, checks the current incarnation and every owner's floor, and resolves the time at that version.
 The child's birth binds the parent database, version, time and the certificate for the same incarnation.
 `Forked.at` names that certified version, and `Forked.birth.parent_certificate` carries its proof.
+Attach repeats the exact parent database, position, time and child feed key from Fork.
+An empty feed key means the child database id.
+Control checks those coordinates against the prepared birth before choosing a placement or returning a receipt, independently of any route discovery.
+The receipt fingerprint binds those coordinates, and the desk checks the birth before claiming or following a publication.
 Attach claims that reservation for its original principal and retry key, then publishes one route for the child.
 Attach installs a name binding only if the caller supplied a name.
 The adapter passes a typed child, fork retry key, optional name and grants to the placement path, and checks that the returned signed fork birth identifies the same child.

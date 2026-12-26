@@ -327,6 +327,7 @@ impl ForkDesk {
     pub async fn prepare(&self, parent_name: &str, child: Db, fork: PreparedFork) -> Result<(LifecycleOutcome, ReceiptKey)> {
         let order = self.order();
         let outcome = self.desk.admit(&self.caller, &order, order.issued_at_millis, LifecycleRequest::PrepareFork {
+            reservation: fork.reservation,
             statement: None, audience: None,
             parent: Some(DatabaseName::parse(parent_name)?),
             parent_db: fork.parent,
@@ -343,10 +344,13 @@ impl ForkDesk {
         Ok((outcome, order))
     }
 
-    pub async fn attach(&self, child: Db, name: &str, reservation_receipt: ReceiptKey) -> Result<LifecycleOutcome> {
+    pub async fn attach(
+        &self, child: Db, name: &str, reservation_receipt: ReceiptKey, source: rtdb_cell_records::records::ForkSource, feed_key: &[u8],
+    ) -> Result<LifecycleOutcome> {
         let order = self.order();
         self.desk.admit(&self.caller, &order, order.issued_at_millis, LifecycleRequest::Attach {
             child, name: Some(DatabaseName::parse(name)?), pool: self.pool.clone(), placement: self.pool.clone(),
+            source, feed_key: feed_key.to_vec(),
             reservation_receipt, audience: self.audience.clone(), ceilings: Default::default(),
         }).await.map_err(Into::into)
     }

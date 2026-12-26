@@ -14,6 +14,30 @@ use crate::{
     timestamp::Timestamp,
 };
 
+/// The part of an order digest carried beside its lifecycle issue stamp.
+pub fn lifecycle_nonce(identity: &[u8; 32]) -> [u8; 24] {
+    let (prefix, _) = identity.split_at(24);
+    let mut nonce = [0; 24];
+    nonce.copy_from_slice(prefix);
+    nonce
+}
+
+/// Fixed-width administrative key shared by Fork, Attach, DiscardFork and other lifecycle orders.
+/// The cell separately admits the unsigned issue stamp against its register clock.
+pub fn lifecycle_key(issued_at_millis: u64, nonce: [u8; 24]) -> [u8; 32] {
+    let mut bytes = [0; 32];
+    let (stamp, tail) = bytes.split_at_mut(8);
+    stamp.copy_from_slice(&crate::big_endian::encode(issued_at_millis));
+    tail.copy_from_slice(&nonce);
+    bytes
+}
+
+/// Decode the exact wire shape before applying clock policy.
+pub fn lifecycle_parts(bytes: &[u8]) -> Option<(u64, [u8; 24])> {
+    let (stamp, tail) = crate::big_endian::split(bytes)?;
+    Some((stamp, tail.try_into().ok()?))
+}
+
 pub const INVALID_RETRY_IDENTITY: Code = Code::new("rtdb/invalid-retry-identity", Kind::Incorrect(IncorrectKind::Invalid));
 
 /// How long a receipt whose key names no horizon of its own answers a retry, measured from its decision. No configuration
@@ -252,6 +276,18 @@ impl<'de> Deserialize<'de> for BoundedIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lifecycle_keys_require_the_entire_stamp_and_nonce() {
+        let issued = 0x0102_0304_0506_0708;
+        let mut identity = [9; 32];
+        identity[24..].fill(10);
+        let key = lifecycle_key(issued, lifecycle_nonce(&identity));
+        assert_eq!(&key[..8], &[1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(lifecycle_parts(&key), Some((issued, [9; 24])));
+        assert_eq!(lifecycle_parts(&key[..31]), None);
+        assert_eq!(lifecycle_parts(&[0; 33]), None);
+    }
 
     #[test]
     fn a_bounded_identity_carries_its_horizon_and_expires_exactly_there() {

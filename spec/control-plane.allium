@@ -2339,6 +2339,8 @@ rule AttachPublishesAReservedFork {
     -- The disposal of the parent waits until each of them is gone, and so do the records of the parent that a hosted caller lists its forks by.
     -- A parent cut uses an Exact batch seal checked at its authenticated physical position.
     -- A retired certified parent cut is refused before fork dispatch.
+    -- Clients and the cell use a 24-hour lifecycle retry horizon from issuance and a five-minute reservation from preparation.
+    -- Only the cell's watermark and preparation clock decide expiry. A client's issue time is a scheduling hint.
     -- The fork retry identity is a nonnegative big-endian Unix millisecond timestamp followed by a 24-byte nonce.
     -- The preparation records its admitted audience together with a digest of the principal, retry identity and full order fingerprint before writing a child image.
     -- Repeating the order or replaying a live birth requires that exact preparation, including the filter, feed key, custody dependency, seal, terms and purpose.
@@ -2353,6 +2355,11 @@ rule AttachPublishesAReservedFork {
     -- A reservation has no serving generation. A miss returns the ordinary parent route, never evidence that no fork stands.
     -- Replay and discard require separate parent lifecycle authority in the selected pool. A conflicting recorded pool refuses both before receipt lookup or admission.
     -- Both peers derive the discard reservation from the authenticated cell and reservation pool, child id, requested feed key and original fork retry key.
+    -- The preparation keeps that reservation digest and whether the fork has a filter in name-binding format 12.
+    -- Any principal authorized to discard the fork may supply that key.
+    -- Before taking the disposition, DiscardFork checks the reservation digest, parent, exact cut, feed key and filter presence against the preparation that won the birth record.
+    -- A mismatch leaves the disposition free for Attach, expiry or a correct discard.
+    -- If DiscardFork wins the birth record before any preparation it may still fence the unborn child.
     -- The reply must match this identity, reservation and decision. An unborn retirement must also name them, with the effective birth feed key.
     -- A DiscardFork that finds its fork ended by something else writes nothing. While the end is not finished it is refused as busy.
     -- Then it is refused BirthEndedUnborn or Gone with the cause where the birth record or the signed birth names the parent, the cut and the birth key of the order, and as a conflict where they name another fork.
@@ -2374,7 +2381,11 @@ rule AttachPublishesAReservedFork {
     -- The child projection checks that each inherited slot contains only the reaction purpose and its target is empty.
     -- A keyed lane whose wake is pending at that checkpoint keeps the wake and its cursor in the child. Its first page there says what is lost through the birth. Any other keyed lane was owed nothing and starts at the birth.
     -- The slots, the starts of the keyed lanes and the child origin precede the single reaction checkpoint in the Cold birth.
-    -- Cell.Attach decodes the reserved child, original fork retry key, optional name, and grants before dispatch.
+    -- Cell.Attach decodes the reserved child, exact timed parent cut, effective child feed key, original fork retry key, optional name and grants before dispatch.
+    -- An empty feed key selects the child database id, as it does on Fork.
+    -- Control compares the requested cut and feed with the prepared birth before placement or receipt replay, even when the caller skipped reservation discovery.
+    -- Both the first claim and a request following a standing claim require the same source and child feed.
+    -- Mismatched coordinates admit no publication and cannot replay a successful receipt.
     -- A successful reply must prove the fork birth of that child.
     -- An Attach of a child that its fork retry key did not fork is refused as one of an unknown child, whatever the grant covers: ForkNeverAdmitted, or ReceiptExpired for a key at or below the watermark of the pool that was asked.
     -- ForkNeverAdmitted does not end the fork: the caller's own Fork under the same key can still prepare the child. Its effect is MAY_HAVE_APPLIED for an unknown child and for somebody else's alike, so it does not tell which one it is.
@@ -2397,7 +2408,8 @@ rule AttachPublishesAReservedFork {
     -- Fork disposition format 11 serializes Attach, explicit discard and Expired by create-only CAS in the reservation pool.
     -- Expired bars publication while the expiry owner retires an unborn slot or drops an installed head.
     -- Discarding and Discarded retain the exact order and target: the parent, the cut, the birth feed key and whether the fork has a filter.
-    -- They and the terminal envelope of a discarded fork never hold the filter or a digest of it, since no erase reaches them and a filter can name row ids. A discard is told apart by the child, its parent, cut and feed key, so one that names another filter than its fork ends that fork.
+    -- They and the terminal envelope of a discarded fork never hold the filter or a digest of it, since no erase reaches them and a filter can name row ids.
+    -- A discard of a filtered fork may name another filter, but it must name one.
     -- A staging or expiry due observing Discarding resumes the same discard under the child turn.
     -- A generic unbound drop or an unrelated terminal head cannot supply the selected discard evidence.
     -- Physical settlement of a staging attempt confers no disposition or head authority.

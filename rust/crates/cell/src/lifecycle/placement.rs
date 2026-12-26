@@ -108,6 +108,8 @@ impl InstallationCreate {
 #[serde(deny_unknown_fields)]
 pub struct PlacedAttach {
     pub child: Db,
+    pub source: rtdb_cell_records::records::ForkSource,
+    pub feed_key: Vec<u8>,
     pub name: Option<DatabaseName>,
     pub reservation: ReceiptKey,
     pub audience: PlacedAttachAudience,

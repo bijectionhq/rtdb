@@ -368,6 +368,8 @@
 -- The immediate predecessor at or below the new cap must still be present, since its own cap is strictly smaller.
 -- Completeness of earlier compressed slots depends on faithful register persistence.
 -- A later rollback can discard a contained interval because newest matching evidence wins every future query.
+-- Every birth fixes one feed identity. An omitted key selects the database's own 16 bytes.
+-- Create, Fork, Attach and discard compare that exact identity, including on replay.
 -- Both carry the feed key, annex, cut, birth, restore and placement evidence over the same register.
 -- A different recorded pool precludes an annex-only retry by a stale writer.
 -- Writer-batch evidence authenticates the segment, batch span and chain under the segment signing key.
