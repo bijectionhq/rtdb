@@ -215,15 +215,14 @@ mod believed {
     /// The two bounds, or None where no key can lie between them: a standard map stops the program there.
     fn bounds<'k, K: Ord>(after: Option<&'k K>, through: Option<&'k K>) -> Option<(Bound<&'k K>, Bound<&'k K>)> {
         if !keyed_step::leaves_room(after.zip(through).map(|(after, through)| after >= through)) { return None; }
-        Some((bound(keyed_step::lower_edge(after.is_some()), after), bound(keyed_step::upper_edge(through.is_some()), through)))
+        Some((bound(keyed_step::lower_edge(after)), bound(keyed_step::upper_edge(through))))
     }
 
-    /// The bound that `edge` says of `key`.
-    fn bound<K>(edge: Edge, key: Option<&K>) -> Bound<&K> {
-        match (edge, key) {
-            (Edge::Past, Some(key)) => Bound::Excluded(key),
-            (Edge::Upto, Some(key)) => Bound::Included(key),
-            (Edge::Open, _) | (_, None) => Bound::Unbounded,
+    fn bound<K>(edge: Edge<K>) -> Bound<K> {
+        match edge {
+            Edge::Past(key) => Bound::Excluded(key),
+            Edge::Upto(key) => Bound::Included(key),
+            Edge::Open => Bound::Unbounded,
         }
     }
 

@@ -28,9 +28,9 @@ proof fn a_later_attempt_ends_no_earlier(one: i64, other: i64, bound: i64)
 }
 
 /// A search that ends at a key and one that goes on from it find each other key once. Every key lies below it, at it or above it.
-proof fn searches_that_meet_share_no_key(below: bool, at: bool, above: bool)
+proof fn searches_that_meet_share_no_key<K>(key: K, below: bool, at: bool, above: bool)
     requires below || at || above, !(below && at), !(at && above), !(below && above),
-    ensures keyed_step::ends_after(Edge::Upto, below, at) <==> !keyed_step::starts_before(Edge::Past, above, at),
+    ensures keyed_step::ends_after(Edge::Upto(key), below, at) <==> !keyed_step::starts_before(Edge::Past(key), above, at),
 {
 }
 

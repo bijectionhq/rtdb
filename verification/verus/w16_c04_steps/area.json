@@ -465,8 +465,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/keyed_step.rs",
-          "find": "Edge::Past } else",
-          "replace": "Edge::Upto } else"
+          "find": "Edge::Past(after)",
+          "replace": "Edge::Upto(after)"
         }
       ],
       "expect": [
@@ -482,8 +482,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/keyed_step.rs",
-          "find": "Edge::Upto } else",
-          "replace": "Edge::Past } else"
+          "find": "Edge::Upto(through)",
+          "replace": "Edge::Past(through)"
         }
       ],
       "expect": [

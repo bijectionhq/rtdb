@@ -62194,14 +62194,14 @@
         "w16_c04_keyed_lower_edge": {
           "function": "rtdb_value::keyed::keyed_step::lower_edge",
           "file": "rust/crates/value/src/keyed_step.rs",
-          "find": "Edge::Past } else",
-          "replace": "Edge::Upto } else"
+          "find": "Edge::Past(after)",
+          "replace": "Edge::Upto(after)"
         },
         "w16_c04_keyed_upper_edge": {
           "function": "rtdb_value::keyed::keyed_step::upper_edge",
           "file": "rust/crates/value/src/keyed_step.rs",
-          "find": "Edge::Upto } else",
-          "replace": "Edge::Past } else"
+          "find": "Edge::Upto(through)",
+          "replace": "Edge::Past(through)"
         },
         "w16_c06_units_anchor_length": {
           "function": "rtdb_value::unit_digest::unit_digest_step::anchor_length",
