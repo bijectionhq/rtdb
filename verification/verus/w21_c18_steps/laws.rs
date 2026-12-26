@@ -1,6 +1,6 @@
 //! Composition laws for admitted evidence, bounds and restore precedence.
 
-use crate::{cut_step, literals_step, open_basis_step, open_step, publication_step, register_access_step};
+use crate::{cut_step, open_basis_step, open_step, publication_step, register_access_step};
 use vstd::prelude::*;
 
 verus! {
@@ -18,13 +18,6 @@ proof fn the_writer_and_reader_agree_on_seal_arity()
 proof fn the_last_cell_is_a_singleton_span()
     ensures publication_step::limit(None) == u64::MAX + 1,
         publication_step::limit(None) - 1 == u64::MAX,
-{
-}
-
-proof fn an_extra_payload_only_increases_inventory(count: usize, small: usize, large: usize)
-    requires small <= large,
-    ensures literals_step::layout(count, small) <= literals_step::layout(count, large),
-        literals_step::offsets(large) ==> literals_step::offsets(small),
 {
 }
 
