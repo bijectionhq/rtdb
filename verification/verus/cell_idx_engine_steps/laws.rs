@@ -10,6 +10,19 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A peer can supply at most one witness and the next hop can receive only that exact admitted witness.
+fn peer_witness_delivery<W>(first: Option<W>, more: bool, spent: bool, routed: bool)
+    -> (out: Result<Option<W>, MissingRelease>)
+    ensures
+        out is Err <==> (first is None || more || !spent),
+        out is Ok && routed ==> out == Ok(first),
+        out is Ok && !routed ==> out == Ok(None),
+{
+    let unique = single_witness(first, more);
+    let checked = if spent { unique } else { None };
+    unary_delivery(routed, checked)
+}
+
 /// Restart key headers always correspond to a zero shared prefix in entry header packing.
 proof fn restart_header_has_zero_prefix(is_plus: bool)
     ensures

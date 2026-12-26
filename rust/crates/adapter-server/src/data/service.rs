@@ -674,8 +674,8 @@ fn relayed_reply<T>(
 pub(crate) fn relay_witness(metadata: &MetadataMap) -> Option<RelayWitness> {
     let values = metadata.get_all(GATEWAY_RELAY_WITNESS_HEADER);
     let mut values = values.iter();
-    let witness = parse_relay_witness_header(values.next()?.to_str().ok()?)?;
-    values.next().is_none().then_some(witness)
+    let first = values.next().and_then(|value| parse_relay_witness_header(value.to_str().ok()?));
+    service_step::single_witness(first, values.next().is_some())
 }
 
 /// Puts `witness` on a routed answer's response metadata, in place of any other.
@@ -1695,10 +1695,11 @@ impl DataService {
         &self, admitted: &Admitted, session: &RelaySession, egress: &StreamEgress, anchor: &RelayAnchor, metadata: &mut MetadataMap,
     ) -> Result<(), Status> {
         let witness = relay_witness(metadata).ok_or_else(relay_read_deadline)?;
-        let witness = RelayAnswer::new(session, witness, anchor, &self.0.monotonic)
-            .and_then(|answer| answer.admit(egress)).ok_or_else(relay_read_deadline)?;
+        let checked = RelayAnswer::new(session, witness, anchor, &self.0.monotonic)
+            .and_then(|answer| answer.admit(egress));
+        let send = service_step::unary_delivery(admitted.routed_delivery(), checked).map_err(|_| relay_read_deadline())?;
         metadata.remove(GATEWAY_RELAY_WITNESS_HEADER);
-        if service_step::relay_witness_forwards(admitted.routed_delivery(), true) {
+        if let Some(witness) = send {
             set_relay_witness(metadata, &witness)?;
         }
         Ok(())
@@ -2850,6 +2851,17 @@ mod tests {
         }
         let mut routed = pages(vec![page(Some(open))], true);
         assert_eq!(routed.next().await.unwrap().unwrap().relay_witness, Some(to_wire_witness(&open)));
+    }
+
+    #[test]
+    fn a_final_hop_checks_the_same_witness_as_a_forwarding_hop() {
+        use service_step::{MissingRelease, single_witness, unary_delivery};
+        for routed in [false, true] {
+            assert_eq!(unary_delivery::<u8>(routed, None), Err(MissingRelease));
+            assert_eq!(unary_delivery(routed, single_witness(Some(7), true)), Err(MissingRelease));
+        }
+        assert_eq!(unary_delivery(false, Some(7)), Ok(None));
+        assert_eq!(unary_delivery(true, Some(7)), Ok(Some(7)));
     }
 
     #[test]

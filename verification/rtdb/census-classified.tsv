@@ -1605,7 +1605,7 @@ rust/crates/adapter-server/src/data/adapter/publication.rs	target	shell	Checks t
 rust/crates/adapter-server/src/data/service.rs	admit	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	admit_controls	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	admit_needs	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-server/src/data/service.rs	admit_unary_relay_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	admit_unary_relay_witness	shell	Spends the live peer release on egress, strips the inbound metadata and forwards exactly the witness selected by unary_delivery
 rust/crates/adapter-server/src/data/service.rs	advertised_capabilities	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	at_writer	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	at_writer_for	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -1717,7 +1717,7 @@ rust/crates/adapter-server/src/data/service.rs	relay_plan_join_order	shell	thin 
 rust/crates/adapter-server/src/data/service.rs	relay_read_deadline	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	relay_submit	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	relay_to_peer	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-server/src/data/service.rs	relay_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	relay_witness	shell	Parses the first header and supplies the presence of a second header to single_witness
 rust/crates/adapter-server/src/data/service.rs	relayed	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	relayed_feed	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	relayed_reply	shell	turns an error of the reply into a status

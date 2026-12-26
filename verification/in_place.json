@@ -3433,7 +3433,9 @@
         "rtdb_adapter_server::data::service::service_step::relayed_page_database_matches": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::scan_permit_expired": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::sealed_read_charges_cursor": "rust/crates/adapter-server/src/data/service/service_step.rs",
+        "rtdb_adapter_server::data::service::service_step::single_witness": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::submit_frame_matches_session": "rust/crates/adapter-server/src/data/service/service_step.rs",
+        "rtdb_adapter_server::data::service::service_step::unary_delivery": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::writer_step::enter": "rust/crates/adapter-server/src/data/writer_step.rs",
         "rtdb_adapter_server::data::writer_step::needs": "rust/crates/adapter-server/src/data/writer_step.rs",
         "rtdb_adapter_server::data::writer_step::publication_verb": "rust/crates/adapter-server/src/data/writer_step.rs",
@@ -4774,6 +4776,24 @@
           "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
           "find": "{\n    same_database && same_epoch\n}",
           "replace": "{\n    same_database\n}"
+        },
+        "relay_uses_first_duplicate": {
+          "function": "rtdb_adapter_server::data::service::service_step::single_witness",
+          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "find": "if more { None } else { first }",
+          "replace": "first"
+        },
+        "relay_unchecked_final_hop": {
+          "function": "rtdb_adapter_server::data::service::service_step::unary_delivery",
+          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "find": "None => Err(MissingRelease),",
+          "replace": "None => if routed { Err(MissingRelease) } else { Ok(None) },"
+        },
+        "relay_discloses_to_client": {
+          "function": "rtdb_adapter_server::data::service::service_step::unary_delivery",
+          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "find": "Some(witness) => if forward { Ok(Some(witness)) } else { Ok(None) },",
+          "replace": "Some(witness) => Ok(Some(witness)),"
         },
         "service_step_witness_forwards_unrouted": {
           "function": "rtdb_adapter_server::data::service::service_step::relay_witness_forwards",

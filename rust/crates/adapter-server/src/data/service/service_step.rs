@@ -171,6 +171,35 @@ pub fn relay_witness_forwards(routed: bool, has_witness: bool) -> bool {
     routed && has_witness
 }
 
+/// A second header invalidates even a well-formed first witness.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> (more || first is None),
+        !more ==> out == first,
+))]
+pub fn single_witness<W>(first: Option<W>, more: bool) -> Option<W> {
+    if more { None } else { first }
+}
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct MissingRelease;
+
+/// The final hop must also have spent a release, even though its client receives no witness.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Err <==> checked is None,
+        out == Ok(None) <==> checked is Some && !routed,
+        checked is Some && routed ==> out == Ok(checked),
+))]
+pub fn unary_delivery<W>(routed: bool, checked: Option<W>) -> Result<Option<W>, MissingRelease> {
+    let forward = relay_witness_forwards(routed, checked.is_some());
+    match checked {
+        None => Err(MissingRelease),
+        Some(witness) => if forward { Ok(Some(witness)) } else { Ok(None) },
+    }
+}
+
 /// Selects the feed witness mode for a locally served change feed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

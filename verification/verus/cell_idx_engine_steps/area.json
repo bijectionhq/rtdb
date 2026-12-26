@@ -97,7 +97,10 @@
     "proof::laws::due_time_clamp_is_idempotent": "verification/verus/cell_idx_engine_steps/laws.rs",
     "proof::laws::certify_read_index_denies_direct": "verification/verus/cell_idx_engine_steps/laws.rs",
     "proof::laws::dispatch_group_codes_partition": "verification/verus/cell_idx_engine_steps/laws.rs",
-    "proof::laws::route_generation_is_monotone": "verification/verus/cell_idx_engine_steps/laws.rs"
+    "proof::laws::route_generation_is_monotone": "verification/verus/cell_idx_engine_steps/laws.rs",
+    "proof::service_step::single_witness": "rust/crates/adapter-server/src/data/service/service_step.rs",
+    "proof::service_step::unary_delivery": "rust/crates/adapter-server/src/data/service/service_step.rs",
+    "proof::laws::peer_witness_delivery": "verification/verus/cell_idx_engine_steps/laws.rs"
   },
   "controls": {
     "section_step_add_expiry_ignores_width": {
@@ -1388,6 +1391,57 @@
         {
           "file": "rust/crates/cell-records/src/records/records_step.rs",
           "function": "pool_key_is_data_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "relay_uses_first_duplicate": {
+      "defect": "Accepts a valid first witness even when a second follows.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "find": "if more { None } else { first }",
+          "replace": "first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "function": "single_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "relay_unchecked_final_hop": {
+      "defect": "Allows a final reply after peer release admission failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "find": "None => Err(MissingRelease),",
+          "replace": "None => if routed { Err(MissingRelease) } else { Ok(None) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "function": "unary_delivery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "relay_discloses_to_client": {
+      "defect": "Sends a peer witness to the final client.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "find": "Some(witness) => if forward { Ok(Some(witness)) } else { Ok(None) },",
+          "replace": "Some(witness) => Ok(Some(witness)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "function": "unary_delivery",
           "category": "postcondition not satisfied"
         }
       ]
