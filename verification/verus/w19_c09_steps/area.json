@@ -67,6 +67,36 @@
     "proof::laws::minutes_follow_the_time": "verification/verus/w19_c09_steps/laws.rs"
   },
   "controls": {
+    "w19_c09_capture_inherits_stop": {
+      "defect": "A new statement inherits a cancellation from its predecessor.",
+      "mutate": [{"file": "rust/crates/session/src/capture/capture_step.rs", "find": "Change::Begin => false,", "replace": "Change::Begin => previous,"}],
+      "expect": [{"file": "rust/crates/session/src/capture/capture_step.rs", "function": "is_stopped", "category": "postcondition not satisfied"}]
+    },
+    "w19_c09_capture_stops_writer": {
+      "defect": "A stop after submission reports the writer's work as cancelled.",
+      "mutate": [{"file": "rust/crates/session/src/capture/capture_step.rs", "find": "previous || has_work,", "replace": "true,"}],
+      "expect": [{"file": "rust/crates/session/src/capture/capture_step.rs", "function": "is_stopped", "category": "postcondition not satisfied"}]
+    },
+    "w19_c09_capture_loses_stop": {
+      "defect": "A held statement that was stopped no longer asks for a new transaction.",
+      "mutate": [{"file": "rust/crates/session/src/capture/capture_step.rs", "find": "Some(stopped) => stopped,", "replace": "Some(stopped) => false,"}],
+      "expect": [{"file": "rust/crates/session/src/capture/capture_step.rs", "function": "asks_anew", "category": "postcondition not satisfied"}]
+    },
+    "w19_c09_capture_renewed_stop": {
+      "defect": "A renewed snapshot reports a stop despite having no held read.",
+      "mutate": [{"file": "rust/crates/session/src/capture/capture_step.rs", "find": "None => false,", "replace": "None => true,"}],
+      "expect": [{"file": "rust/crates/session/src/capture/capture_step.rs", "function": "asks_anew", "category": "postcondition not satisfied"}]
+    },
+    "w19_c09_capture_second_stop_restarts": {
+      "defect": "The second stop starts new work and clears a previous stop.",
+      "mutate": [{"file": "verification/verus/w19_c09_steps/laws.rs", "find": "is_stopped(first, Change::Stop { has_work })", "replace": "is_stopped(first, Change::Begin)"}],
+      "expect": [{"file": "verification/verus/w19_c09_steps/laws.rs", "function": "a_second_stop_changes_nothing", "category": "assertion failed"}]
+    },
+    "w19_c09_capture_next_is_refused": {
+      "defect": "Beginning a statement is confused with refusing active work.",
+      "mutate": [{"file": "verification/verus/w19_c09_steps/laws.rs", "find": "is_stopped(previous, Change::Begin)", "replace": "is_stopped(previous, Change::Stop { has_work: true })"}],
+      "expect": [{"file": "verification/verus/w19_c09_steps/laws.rs", "function": "a_new_statement_was_not_stopped", "category": "assertion failed"}]
+    },
     "join_layout_drops_second_input": {
       "defect": "Count only the left schema or the previous hash pages.",
       "mutate": [

@@ -1,6 +1,7 @@
 //! Composition laws for the decisions used by the six production callers.
 
 use crate::{edep_step, encode_step, firing_step, join_key_step};
+use crate::capture_step::{Change, asks_anew, is_stopped};
 use crate::edep_step::Opening;
 use vstd::prelude::*;
 
@@ -66,6 +67,23 @@ proof fn rows_share_no_cell(i: int, j: int, key: int, other: int, width: int)
 {
     assert(i * width + width <= j * width) by (nonlinear_arith)
         requires i + 1 <= j, width > 0;
+}
+
+/// A repeated stop gives the same answer and a renewed snapshot never inherits the stop.
+fn a_second_stop_changes_nothing(previous: bool, has_work: bool) {
+    let first = is_stopped(previous, Change::Stop { has_work });
+    let again = is_stopped(first, Change::Stop { has_work });
+    let kept = asks_anew(Some(again));
+    let renewed = asks_anew(None);
+    assert(first == again);
+    assert(kept == (previous || has_work) && !renewed);
+}
+
+/// Starting work clears even a stop on the same held transaction.
+fn a_new_statement_was_not_stopped(previous: bool) {
+    let fresh = is_stopped(previous, Change::Begin);
+    let asks = asks_anew(Some(fresh));
+    assert(!fresh && !asks);
 }
 
 /// A time has one number of whole minutes, and a longer time never has fewer.

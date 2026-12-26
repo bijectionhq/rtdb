@@ -56643,6 +56643,8 @@
         "rtdb_session::admission::admission_step::visible_reads": "rust/crates/session/src/admission/admission_step.rs",
         "rtdb_session::analytical::slice_step::id_slices": "rust/crates/session/src/analytical/slice_step.rs",
         "rtdb_session::analytical::slice_step::slice_end": "rust/crates/session/src/analytical/slice_step.rs",
+        "rtdb_session::capture::capture_step::asks_anew": "rust/crates/session/src/capture/capture_step.rs",
+        "rtdb_session::capture::capture_step::is_stopped": "rust/crates/session/src/capture/capture_step.rs",
         "rtdb_session::connection::attached_connection::attached_connection_step::await_token_db_visibility": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
         "rtdb_session::connection::attached_connection::attached_connection_step::caller_issues_snapshot_token": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
         "rtdb_session::connection::attached_connection::attached_connection_step::check_open_vacant_reopen": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
@@ -56847,6 +56849,30 @@
         "rtdb_session::txn::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs"
       },
       "controls": {
+        "w19_c09_capture_inherits_stop": {
+          "function": "rtdb_session::capture::capture_step::is_stopped",
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "find": "Change::Begin => false,",
+          "replace": "Change::Begin => previous,"
+        },
+        "w19_c09_capture_stops_writer": {
+          "function": "rtdb_session::capture::capture_step::is_stopped",
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "find": "previous || has_work,",
+          "replace": "true,"
+        },
+        "w19_c09_capture_loses_stop": {
+          "function": "rtdb_session::capture::capture_step::asks_anew",
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "find": "Some(stopped) => stopped,",
+          "replace": "Some(stopped) => false,"
+        },
+        "w19_c09_capture_renewed_stop": {
+          "function": "rtdb_session::capture::capture_step::asks_anew",
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "find": "None => false,",
+          "replace": "None => true,"
+        },
         "a_conflict_after_a_read_resolves_again": {
           "function": "rtdb_session::txn::basis::resolves_again",
           "file": "rust/crates/session/src/txn/basis.rs",

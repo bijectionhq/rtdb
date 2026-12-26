@@ -5162,7 +5162,7 @@ rust/crates/session/src/analytical.rs	id_slices	verus	keep	r-w4-query	The parts 
 rust/crates/session/src/analytical/slice_step.rs	id_slices	verus	keep	r-w4-query	The parts of a parallel answer read each identity once (id_slices)	design	active
 rust/crates/session/src/capture.rs	read_restarts	verus	keep	r-w4-query	RTDB.Query: a read that loses a file restarts a bounded number of times, and any other failure is told at once [spec/read.allium; rtdb-session restart]	inferred	active
 rust/crates/session/src/capture.rs	w19_c09_steps	verus	keep	r-w1-core	W19-C09: Pure decisions for custody dependencies, query encoding, join layouts, held session reads, due firings and parks. (w19_c09_steps)	inferred	active
-rust/crates/session/src/capture/capture_step.rs	w19_c09_steps	verus	retire	r-w1-core	Wave 19 did not ship or mount this source. The required functions remain outstanding in w19_c09_steps/area.json.	design	retired
+rust/crates/session/src/capture/capture_step.rs	w19_c09_steps	verus	keep	r-w1-core	A held read stops only work still with the session, and no new statement or renewed snapshot inherits that stop (w19_c09_steps)	design	active
 rust/crates/session/src/capture/kind.rs	session_values	verus	keep	r-w1-core	When the time of a statement has run out, and whether a held read records claims.	design	active
 rust/crates/session/src/connection/attached_connection.rs	key_doubt	verus	keep	r-w4-query	A transaction under a client key that ends before its commit leaves the key open (key_doubt)	design	active
 rust/crates/session/src/connection/attached_connection.rs	segment_boundary	verus	keep	r-w2-fold	Caller encodes only read floors representable as signed transaction ids	design	active

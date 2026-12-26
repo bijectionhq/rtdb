@@ -1,4 +1,7 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod capture_step;
 mod kind;
+use capture_step::{Change, asks_anew, is_stopped};
 pub use kind::QueryCapture;
 
 use std::{pin::pin, sync::{Arc, Weak}};
@@ -115,7 +118,7 @@ impl HeldWatch {
     pub(crate) fn runs(&self, work: CancellationToken) {
         let mut watched = self.watched.lock();
         watched.work = Some(work);
-        watched.stopped = false;
+        watched.stopped = is_stopped(watched.stopped, Change::Begin);
     }
 
     /// The writer judges what it commits.
@@ -133,8 +136,11 @@ impl HeldWatch {
     /// of its open transaction is not to be read any more asks for a new transaction.
     pub fn of_transaction(&self, error: Anomaly) -> Anomaly {
         let snapshot = self.snapshot();
-        let stopped = snapshot == Snapshot::Kept && self.watched.lock().stopped;
-        snapshot.told_after(error, stopped)
+        let held_stop = match snapshot {
+            Snapshot::Kept => Some(self.watched.lock().stopped),
+            Snapshot::Renewed => None,
+        };
+        snapshot.told_after(error, asks_anew(held_stop))
     }
 
     /// Judges the transaction's read if that is due. An error says that the transaction must let it go now.
@@ -170,8 +176,8 @@ impl HeldWatch {
         let mut watched = self.watched.lock();
         if let Some(work) = &watched.work {
             work.cancel();
-            watched.stopped = true;
         }
+        watched.stopped = is_stopped(watched.stopped, Change::Stop { has_work: watched.work.is_some() });
     }
 }
 
@@ -247,3 +253,25 @@ impl<A> PartialEq for QueryCapture<A> {
 }
 
 impl<A> Eq for QueryCapture<A> {}
+
+#[cfg(test)]
+#[test]
+fn a_stop_belongs_only_to_the_running_statement() {
+    let watch = HeldWatch::new(rtdb_effects::system::monotonic(), CancellationToken::new());
+    let first = CancellationToken::new();
+    watch.runs(first.clone());
+    watch.stop();
+    watch.stop();
+    assert!(first.is_cancelled());
+    assert!(watch.watched.lock().stopped);
+    let cancelled = Anomaly::from_code(crate::errors::CONNECTION_CANCELLED, "cancelled");
+    assert_eq!(watch.of_transaction(cancelled).code, crate::errors::CONNECTION_CANCELLED);
+
+    let next = CancellationToken::new();
+    watch.runs(next.clone());
+    assert!(!watch.watched.lock().stopped);
+    watch.submits();
+    watch.stop();
+    assert!(!next.is_cancelled());
+    assert!(!watch.watched.lock().stopped);
+}

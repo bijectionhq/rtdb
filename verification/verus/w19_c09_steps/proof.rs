@@ -10,6 +10,8 @@ mod firing_step;
 mod join_key_step;
 #[path = "../../../rust/crates/query-operators/src/batch_join_step.rs"]
 mod batch_join_step;
+#[path = "../../../rust/crates/session/src/capture/capture_step.rs"]
+mod capture_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs"]
 mod parking_step;
 
