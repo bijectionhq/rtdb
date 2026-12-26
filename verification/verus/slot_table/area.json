@@ -11,8 +11,9 @@
   ],
   "required_functions": {
     "proof::cell::KeyCell::hash": "rust/crates/query-operators/src/flat_keys/cell.rs",
-    "proof::cell::place_word": "rust/crates/query-operators/src/flat_keys/cell.rs",
-    "proof::cell::plain_layout": "rust/crates/query-operators/src/flat_keys/cell.rs",
+    "proof::flat_keys_step::place_word": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+    "proof::flat_keys_step::is_flat": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+    "proof::flat_keys_step::fixed_hash": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
     "proof::laws::equal_cells_share_a_hash": "verification/verus/slot_table/laws.rs",
     "proof::slot_table::counted": "rust/crates/query-operators/src/slot_table.rs",
     "proof::slot_table::counted_one_more": "rust/crates/query-operators/src/slot_table.rs",
@@ -44,8 +45,8 @@
       "defect": "Give a missing field the same group hash contribution as a false field.",
       "mutate": [{
         "file": "rust/crates/query-operators/src/flat_keys/cell.rs",
-        "find": "Self::Null => 0x9e37_79b9_7f4a_7c15,",
-        "replace": "Self::Null => 0x1319_8a2e_0370_7344,"
+        "find": "Self::Null => fixed_hash(None),",
+        "replace": "Self::Null => fixed_hash(Some(false)),"
       }],
       "expect": [{
         "file": "rust/crates/query-operators/src/flat_keys/cell.rs",
@@ -56,12 +57,12 @@
     "flat_place_uses_zero": {
       "defect": "Store the first row as the reserved empty slot.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/flat_keys/cell.rs",
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
         "find": "Some((number as u32) + 1)",
         "replace": "Some(number as u32)"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/flat_keys/cell.rs",
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
         "function": "place_word",
         "category": "postcondition not satisfied"
       }]
@@ -69,13 +70,13 @@
     "flat_discards_metadata": {
       "defect": "Read an extension column under its physical layout alone.",
       "mutate": [{
-        "file": "rust/crates/query-operators/src/flat_keys/cell.rs",
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
         "find": "    rows == expected && same_type && metadata == 0",
         "replace": "    rows == expected && same_type"
       }],
       "expect": [{
-        "file": "rust/crates/query-operators/src/flat_keys/cell.rs",
-        "function": "plain_layout",
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "function": "is_flat",
         "category": "postcondition not satisfied"
       }]
     },

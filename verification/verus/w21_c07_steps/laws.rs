@@ -1,5 +1,6 @@
 //! Laws over the steps of a sort, a nested column, a set of anchors, a counter address and a key cell.
 
+use crate::{address::{self, Address}, flat_keys_step, order_step, trust_step};
 use std::cmp::Ordering;
 use vstd::{arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_division_less_than_divisor}, prelude::*, std_specs::cmp::OrdSpec};
 
@@ -22,6 +23,12 @@ proof fn a_ruled_out_type_stays_out(legs: order_step::Legs, class: order_step::L
 {
 }
 
+
+/// The fixed hash distinguishes the two truth values from each other and from an absent key.
+proof fn fixed_cells_never_share_a_hash(left: Option<bool>, right: Option<bool>)
+    ensures (flat_keys_step::fixed_word(left) == flat_keys_step::fixed_word(right)) == (left == right),
+{
+}
 
 /// The item and the row that a place of the elements picks lead back to it, and to no item outside the list.
 proof fn a_pick_names_one_place(place: int, items: int)

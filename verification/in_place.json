@@ -55759,8 +55759,14 @@
         "rtdb_query_operators::expressions::expressions_step::stage_span": "rust/crates/query-operators/src/expressions/expressions_step.rs",
         "rtdb_query_operators::expressions::expressions_step::window_end": "rust/crates/query-operators/src/expressions/expressions_step.rs",
         "rtdb_query_operators::flat_keys::cell::KeyCell::hash": "rust/crates/query-operators/src/flat_keys/cell.rs",
-        "rtdb_query_operators::flat_keys::cell::place_word": "rust/crates/query-operators/src/flat_keys/cell.rs",
-        "rtdb_query_operators::flat_keys::cell::plain_layout": "rust/crates/query-operators/src/flat_keys/cell.rs",
+        "rtdb_query_operators::flat_keys::flat_keys_step::fixed_hash": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "rtdb_query_operators::flat_keys::flat_keys_step::holds_cells": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "rtdb_query_operators::flat_keys::flat_keys_step::is_flat": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "rtdb_query_operators::flat_keys::flat_keys_step::is_missing": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "rtdb_query_operators::flat_keys::flat_keys_step::kind_stands": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "rtdb_query_operators::flat_keys::flat_keys_step::place_number": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "rtdb_query_operators::flat_keys::flat_keys_step::place_word": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "rtdb_query_operators::flat_keys::flat_keys_step::reads_nulls": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
         "rtdb_query_operators::flat_scan::integers_against": "rust/crates/query-operators/src/flat_scan.rs",
         "rtdb_query_operators::flat_scan::integers_beside": "rust/crates/query-operators/src/flat_scan.rs",
         "rtdb_query_operators::flat_scan::packed_against": "rust/crates/query-operators/src/flat_scan.rs",
@@ -56536,20 +56542,68 @@
         "flat_null_hashes_as_false": {
           "function": "rtdb_query_operators::flat_keys::cell::KeyCell::hash",
           "file": "rust/crates/query-operators/src/flat_keys/cell.rs",
-          "find": "Self::Null => 0x9e37_79b9_7f4a_7c15,",
-          "replace": "Self::Null => 0x1319_8a2e_0370_7344,"
+          "find": "Self::Null => fixed_hash(None),",
+          "replace": "Self::Null => fixed_hash(Some(false)),"
         },
         "flat_place_uses_zero": {
-          "function": "rtdb_query_operators::flat_keys::cell::place_word",
-          "file": "rust/crates/query-operators/src/flat_keys/cell.rs",
+          "function": "rtdb_query_operators::flat_keys::flat_keys_step::place_word",
+          "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
           "find": "Some((number as u32) + 1)",
           "replace": "Some(number as u32)"
         },
         "flat_discards_metadata": {
-          "function": "rtdb_query_operators::flat_keys::cell::plain_layout",
-          "file": "rust/crates/query-operators/src/flat_keys/cell.rs",
+          "function": "rtdb_query_operators::flat_keys::flat_keys_step::is_flat",
+          "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
           "find": "    rows == expected && same_type && metadata == 0",
           "replace": "    rows == expected && same_type"
+        },
+        "w21_c07_flat_fixed_hash": {
+          "function": "rtdb_query_operators::flat_keys::flat_keys_step::fixed_hash",
+          "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+          "find": "Some(true) => 0x243f_6a88_85a3_08d3,",
+          "replace": "Some(true) => 0x1319_8a2e_0370_7344,"
+        },
+        "w21_c07_flat_holds_cells": {
+          "function": "rtdb_query_operators::flat_keys::flat_keys_step::holds_cells",
+          "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+          "find": "!matches!(nothing, Some(true))",
+          "replace": "!matches!(nothing, Some(false))"
+        },
+        "w21_c07_flat_is_flat": {
+          "function": "rtdb_query_operators::flat_keys::flat_keys_step::is_flat",
+          "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+          "find": "    rows == expected && same_type && metadata == 0",
+          "replace": "    rows == expected && metadata == 0"
+        },
+        "w21_c07_flat_is_missing": {
+          "function": "rtdb_query_operators::flat_keys::flat_keys_step::is_missing",
+          "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+          "find": "matches!(valid, Some(false))",
+          "replace": "matches!(valid, Some(true))"
+        },
+        "w21_c07_flat_kind_stands": {
+          "function": "rtdb_query_operators::flat_keys::flat_keys_step::kind_stands",
+          "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+          "find": "!matches!(agrees, Some(false))",
+          "replace": "!matches!(agrees, Some(true))"
+        },
+        "w21_c07_flat_place_number": {
+          "function": "rtdb_query_operators::flat_keys::flat_keys_step::place_number",
+          "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+          "find": "word.wrapping_sub(1) as usize",
+          "replace": "word as usize"
+        },
+        "w21_c07_flat_place_word": {
+          "function": "rtdb_query_operators::flat_keys::flat_keys_step::place_word",
+          "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+          "find": "if number < u32::MAX as usize {",
+          "replace": "if number < u32::MAX as usize - 1 {"
+        },
+        "w21_c07_flat_reads_nulls": {
+          "function": "rtdb_query_operators::flat_keys::flat_keys_step::reads_nulls",
+          "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+          "find": "    missing != 0",
+          "replace": "    missing > 1"
         },
         "gather_omits_incoming": {
           "function": "rtdb_query_operators::batch_shape::gather_inventory",

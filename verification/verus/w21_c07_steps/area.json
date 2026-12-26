@@ -5,6 +5,7 @@
     "rust/crates/eval/src/run/column/nested.rs",
     "rust/crates/identity/src/trust.rs",
     "rust/crates/query-operators/src/flat_keys.rs",
+    "rust/crates/query-operators/src/flat_keys/cell.rs",
     "rust/crates/query-operators/src/sort/mod.rs"
   ],
   "flags": [
@@ -67,6 +68,127 @@
     "proof::laws::one_counter_has_one_tenure_and_actor": "verification/verus/w21_c07_steps/laws.rs"
   },
   "controls": {
+    "w21_c07_flat_place_word": {
+      "defect": "Refuse the last legal group number.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "find": "if number < u32::MAX as usize {",
+        "replace": "if number < u32::MAX as usize - 1 {"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "function": "place_word",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w21_c07_flat_place_number": {
+      "defect": "Read the packed word as the row without reversing the offset.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "find": "word.wrapping_sub(1) as usize",
+        "replace": "word as usize"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "function": "place_number",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w21_c07_flat_fixed_hash": {
+      "defect": "Send true to the fixed hash of false.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "find": "Some(true) => 0x243f_6a88_85a3_08d3,",
+        "replace": "Some(true) => 0x1319_8a2e_0370_7344,"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "function": "fixed_hash",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w21_c07_fixed_hash_collision": {
+      "defect": "Make the contract and implementation agree on a collision between true and false.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "find": "Some(true) => 0x243f_6a88_85a3_08d3u64,",
+        "replace": "Some(true) => 0x1319_8a2e_0370_7344u64,"
+      }, {
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "find": "Some(true) => 0x243f_6a88_85a3_08d3,",
+        "replace": "Some(true) => 0x1319_8a2e_0370_7344,"
+      }],
+      "expect": [{
+        "file": "verification/verus/w21_c07_steps/laws.rs",
+        "function": "fixed_cells_never_share_a_hash",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w21_c07_flat_is_missing": {
+      "defect": "Read a valid cell as absent.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "find": "matches!(valid, Some(false))",
+        "replace": "matches!(valid, Some(true))"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "function": "is_missing",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w21_c07_flat_is_flat": {
+      "defect": "Read an array under a different physical field type.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "find": "    rows == expected && same_type && metadata == 0",
+        "replace": "    rows == expected && metadata == 0"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "function": "is_flat",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w21_c07_flat_holds_cells": {
+      "defect": "Read values from a declared bottom type.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "find": "!matches!(nothing, Some(true))",
+        "replace": "!matches!(nothing, Some(false))"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "function": "holds_cells",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w21_c07_flat_kind_stands": {
+      "defect": "Bind a logical type that disagrees with the physical kind.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "find": "!matches!(agrees, Some(false))",
+        "replace": "!matches!(agrees, Some(true))"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "function": "kind_stands",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w21_c07_flat_reads_nulls": {
+      "defect": "Discard a validity mask containing a single missing cell.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "find": "    missing != 0",
+        "replace": "    missing > 1"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "function": "reads_nulls",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "w21_c07_order_refuses": {
       "defect": "Takes legs that can refuse for harmless ones.",
       "mutate": [

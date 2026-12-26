@@ -34,6 +34,8 @@ pub mod address;
 mod drop_step;
 #[path = "../../../rust/crates/eval/src/run/column/nested/nested_step.rs"]
 mod nested_step;
+#[path = "../../../rust/crates/query-operators/src/flat_keys/flat_keys_step.rs"]
+mod flat_keys_step;
 #[path = "../../../rust/crates/query-operators/src/sort/order_step.rs"]
 mod order_step;
 #[path = "../../../rust/crates/identity/src/trust/trust_step.rs"]

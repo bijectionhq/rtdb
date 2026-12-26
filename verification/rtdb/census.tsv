@@ -3222,8 +3222,9 @@ rust/crates/query-operators/src/expressions/lists.rs	rust/crates/query-operators
 rust/crates/query-operators/src/expressions/periods_tests.rs	rust/crates/query-operators	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/query-operators/src/expressions/project_page_tests.rs	rust/crates/query-operators	test	32	0	0	0	0	0	0	0	32	0	0	0	-
 rust/crates/query-operators/src/expressions/range_tests.rs	rust/crates/query-operators	test	7	0	0	0	0	0	0	0	7	0	0	0	-
-rust/crates/query-operators/src/flat_keys.rs	rust/crates/query-operators	kernel+test	11	0	0	0	0	4	0	4	2	1	0	0	-
-rust/crates/query-operators/src/flat_keys/cell.rs	rust/crates/query-operators	kernel	4	3	0	0	0	0	0	0	0	1	3	0	slot_table
+rust/crates/query-operators/src/flat_keys.rs	rust/crates/query-operators	kernel+test	12	0	0	0	0	1	0	7	3	1	0	0	-
+rust/crates/query-operators/src/flat_keys/cell.rs	rust/crates/query-operators	kernel	2	1	0	0	0	0	0	0	0	1	1	0	slot_table
+rust/crates/query-operators/src/flat_keys/flat_keys_step.rs	rust/crates/query-operators	kernel	8	8	0	0	0	0	0	0	0	0	8	0	slot_table;w21_c07_steps
 rust/crates/query-operators/src/flat_scan.rs	rust/crates/query-operators	kernel+test	5	0	4	0	0	0	0	0	1	0	4	0	-
 rust/crates/query-operators/src/frame_fill.rs	rust/crates/query-operators	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	frame_fill
 rust/crates/query-operators/src/group_admission.rs	rust/crates/query-operators	kernel	6	5	0	0	0	0	0	0	0	1	5	0	group_admission

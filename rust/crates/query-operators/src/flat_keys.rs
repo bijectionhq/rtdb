@@ -22,7 +22,10 @@ use crate::reduction::without_nullability;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cell;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod flat_keys_step;
 pub(crate) use cell::KeyCell;
+use flat_keys_step as step;
 
 impl KeyKind {
     pub(crate) fn of(logical: &LogicalType) -> Option<Self> {
@@ -41,11 +44,11 @@ impl Place {
     /// `None` for a number that does not fit.
     #[inline]
     pub(crate) fn new(number: usize) -> Option<Self> {
-        cell::place_word(number).and_then(NonZeroU32::new).map(Self)
+        step::place_word(number).and_then(NonZeroU32::new).map(Self)
     }
 
     #[inline]
-    pub(crate) fn number(self) -> usize { (self.0.get() - 1) as usize }
+    pub(crate) fn number(self) -> usize { step::place_number(self.0.get()) }
 }
 
 /// A place with the hash of its key, for a key that is long to compare or to hash again.
@@ -86,22 +89,23 @@ impl<'a> KeyColumn<'a> {
             KeyKind::Utf8 => Self::Utf8(array.as_any().downcast_ref()?),
             KeyKind::Binary => Self::Binary(array.as_any().downcast_ref()?),
         };
-        if logical.is_some_and(|logical| KeyKind::of(logical) != Some(kind)) { return None; }
+        if !step::kind_stands(logical.map(|logical| KeyKind::of(logical) == Some(kind))) { return None; }
         Some((Some(kind), cells))
     }
 
     #[inline]
     #[allow(clippy::indexing_slicing, reason = "`bind` admits a column only with a value for each row of its page.")]
     pub(crate) fn cell(self, row: usize) -> KeyCell<'a> {
+        let missing = |mask: Option<&NullBuffer>| step::is_missing(mask.map(|bits| bits.is_valid(row)));
         match self {
             Self::Nulls => KeyCell::Null,
-            Self::I64(_, Some(nulls)) if nulls.is_null(row) => KeyCell::Null,
+            Self::I64(_, nulls) if missing(nulls) => KeyCell::Null,
             Self::I64(values, _) => KeyCell::I64(values[row]),
-            Self::Bool(array) if array.is_null(row) => KeyCell::Null,
+            Self::Bool(array) if missing(array.nulls()) => KeyCell::Null,
             Self::Bool(array) => KeyCell::Bool(array.value(row)),
-            Self::Utf8(array) if array.is_null(row) => KeyCell::Null,
+            Self::Utf8(array) if missing(array.nulls()) => KeyCell::Null,
             Self::Utf8(array) => KeyCell::Bytes(array.value(row).as_bytes()),
-            Self::Binary(array) if array.is_null(row) => KeyCell::Null,
+            Self::Binary(array) if missing(array.nulls()) => KeyCell::Null,
             Self::Binary(array) => KeyCell::Bytes(array.value(row)),
         }
     }
@@ -114,18 +118,20 @@ fn integers<T: ArrowPrimitiveType<Native = i64>>(array: &dyn Array) -> Option<Ke
 /// The array of a column that is `len` flat cells of its declared type, and its logical type.
 pub(crate) fn flat(column: &Column, len: usize) -> Option<(&dyn Array, Option<&LogicalType>)> {
     let Column::Arrow { array, field, logical } = column else { return None };
-    if !cell::plain_layout(array.len(), len, array.data_type() == field.data_type(), field.metadata().len()) {
+    if !step::is_flat(array.len(), len, array.data_type() == field.data_type(), field.metadata().len()) {
         return None;
     }
     let logical = logical.as_ref();
-    if logical.is_some_and(|logical| matches!(without_nullability(logical), LogicalType::Nothing)) { return None; }
+    if !step::holds_cells(logical.map(|logical| matches!(without_nullability(logical), LogicalType::Nothing))) {
+        return None;
+    }
     Some((array.as_ref(), logical))
 }
 
 /// The values of a primitive array, and its nulls when it has any.
 pub(crate) fn words<T: ArrowPrimitiveType>(array: &dyn Array) -> Option<(&[T::Native], Option<&NullBuffer>)> {
     let array = array.as_any().downcast_ref::<PrimitiveArray<T>>()?;
-    Some((array.values(), array.nulls().filter(|nulls| nulls.null_count() > 0)))
+    Some((array.values(), array.nulls().filter(|nulls| step::reads_nulls(nulls.null_count()))))
 }
 
 #[cfg(test)]
@@ -148,9 +154,26 @@ mod tests {
         assert_ne!(KeyCell::Null.hash(), KeyCell::Bool(false).hash());
         assert_ne!(KeyCell::Bool(false).hash(), KeyCell::Bool(true).hash());
         assert_eq!(KeyCell::I64(-1).hash(), crate::slot_table::word_hash(u64::MAX));
-        assert!(cell::plain_layout(0, 0, true, 0));
-        assert!(!cell::plain_layout(1, 2, true, 0));
-        assert!(!cell::plain_layout(1, 1, false, 0));
-        assert!(!cell::plain_layout(1, 1, true, 1));
+        assert!(step::is_flat(0, 0, true, 0));
+        assert!(!step::is_flat(1, 2, true, 0));
+        assert!(!step::is_flat(1, 1, false, 0));
+        assert!(!step::is_flat(1, 1, true, 1));
+    }
+
+    #[test]
+    fn masks_and_supplied_types_can_each_refuse_a_direct_read() {
+        let mask = NullBuffer::from(vec![false, true]);
+        let values = [11, 12];
+        let column = KeyColumn::I64(&values, Some(&mask));
+        assert_eq!(column.cell(0), KeyCell::Null);
+        assert_eq!(column.cell(1), KeyCell::I64(12));
+        assert_eq!(KeyColumn::I64(&values, None).cell(0), KeyCell::I64(11));
+        assert!(!step::reads_nulls(0));
+        assert!(step::reads_nulls(1));
+        assert!(step::kind_stands(None) && step::holds_cells(None));
+        assert!(step::kind_stands(Some(true)) && step::holds_cells(Some(false)));
+        assert!(!step::kind_stands(Some(false)));
+        assert!(!step::holds_cells(Some(true)));
+        assert_eq!(step::place_number(0), u32::MAX as usize);
     }
 }
