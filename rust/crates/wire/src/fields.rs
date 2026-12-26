@@ -154,7 +154,7 @@ impl<E> Schemas<E> {
             {
                 let remaining = fields_rule::descend_depth(depth).ok_or(Fault::TooDeep)?;
                 let length = usize::try_from(decode_varint(&mut fields).map_err(Fault::Malformed)?).map_err(|_| Fault::TooLarge)?;
-                let (body, rest) = fields.split_at_checked(length).ok_or(Fault::Truncated)?;
+                let (body, rest) = fields_rule::nested_frame(fields, length).ok_or(Fault::Truncated)?;
                 let inner = self.check(body, &self.messages[nested], admits, remaining)?;
                 walked.memory = fields_rule::charge_each(walked.memory, inner.memory);
                 walked.too_many |= inner.too_many;
@@ -250,6 +250,16 @@ pub fn check<M: Name>(bytes: &[u8]) -> Result<(), Fault<'static, Infallible>> {
 mod tests {
     use super::*;
     use crate::{error::v1::Error, idle_owner::v1::{MarkReply, MarkRequest}};
+
+    #[test]
+    fn nested_frame_returns_only_the_declared_prefix() {
+        let bytes = [0x08, 0x01, 0x10, 0x02];
+        for width in 0..=bytes.len() {
+            assert_eq!(crate::fields_rule::nested_frame(&bytes, width), Some(bytes.split_at(width)));
+        }
+        assert_eq!(crate::fields_rule::nested_frame(&bytes, 5), None);
+        assert_eq!(crate::fields_rule::nested_frame(&bytes, usize::MAX), None);
+    }
 
     #[test]
     fn a_mark_with_a_field_that_the_build_does_not_have_is_refused_wherever_it_stands() {

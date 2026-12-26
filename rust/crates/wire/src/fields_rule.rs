@@ -206,3 +206,17 @@ pub fn count_step(prior: usize, most: usize) -> (usize, bool) {
     let next = prior.saturating_add(1);
     (next, next > most)
 }
+
+/// Partition the remaining input after the length varint without consuming a sibling field.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some) <==> width <= input@.len(),
+        out matches Some(pair) ==> pair.0@ == input@.subrange(0, width as int)
+            && pair.1@ == input@.subrange(width as int, input@.len() as int),
+))]
+pub fn nested_frame(input: &[u8], width: usize) -> Option<(&[u8], &[u8])> {
+    if width > input.len() {
+        return None;
+    }
+    Some(input.split_at(width))
+}

@@ -47,6 +47,17 @@ fn admission_proof_separation(is_local: bool)
     assert(p1 && !p2 && !p0);
 }
 
+/// Every valid boundary reconstructs the original bytes and fixes the next field's offset.
+fn nested_frame_round_trip(input: &[u8], width: usize) {
+    match crate::fields_rule::nested_frame(input, width) {
+        Some((child, rest)) => {
+            assert(child@.len() == width);
+            assert(child@ + rest@ =~= input@);
+        },
+        None => { assert(width > input@.len()); },
+    }
+}
+
 /// Depth 0 refuses further descent, and a positive depth strictly decreases.
 fn depth_zero_refuses_and_positive_decreases(depth: usize)
 {

@@ -39,7 +39,9 @@
     "proof::laws::message_type_distinguishes_map": "verification/verus/wire_rules/laws.rs",
     "proof::laws::sole_header_requires_exactly_one": "verification/verus/wire_rules/laws.rs",
     "proof::admission_rule::read_proof": "rust/crates/wire/src/admission_rule.rs",
-    "proof::laws::proof_round_trip": "verification/verus/wire_rules/laws.rs"
+    "proof::laws::proof_round_trip": "verification/verus/wire_rules/laws.rs",
+    "proof::fields_rule::nested_frame": "rust/crates/wire/src/fields_rule.rs",
+    "proof::laws::nested_frame_round_trip": "verification/verus/wire_rules/laws.rs"
   },
   "controls": {
     "field_kind_conflates_map_with_message": {
@@ -378,6 +380,57 @@
         {
           "file": "verification/verus/wire_rules/laws.rs",
           "function": "proof_round_trip",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "frame_rejects_last_child": {
+      "defect": "An exact final frame is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "if width > input.len()",
+          "replace": "if width >= input.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "function": "nested_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_steals_sibling": {
+      "defect": "The child takes all bytes through the end of its parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "Some(input.split_at(width))",
+          "replace": "Some(input.split_at(input.len()))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "function": "nested_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_contract_loses_tail": {
+      "defect": "The postcondition no longer fixes the remaining bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "&& pair.1@ == input@.subrange(width as int, input@.len() as int)",
+          "replace": "&& pair.1@.len() == input@.len() - width"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "nested_frame_round_trip",
           "category": "assertion failed"
         }
       ]
