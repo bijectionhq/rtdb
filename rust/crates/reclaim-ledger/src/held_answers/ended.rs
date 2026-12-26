@@ -34,6 +34,24 @@ pub(super) fn fate(cut: Option<u64>, floor: u64, purge: bool) -> Fate {
     }
 }
 
+/// A witness needs a signed time strictly after its cut.
+/// The largest signed floor expires every such witness, as does any larger floor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (position as int) < i64::MAX,
+    out matches Some((at, fence, lower)) ==> {
+        &&& at as int == position as int
+        &&& fence as int == position as int + 1
+        &&& lower as int == if floor as int > i64::MAX { i64::MAX as int } else { floor as int }
+        &&& (lower >= fence) <==> position < floor
+    },
+))]
+pub(super) fn lease_times(position: u64, floor: u64) -> Option<(i64, i64, i64)> {
+    if position >= i64::MAX as u64 { return None; }
+    let at = position as i64;
+    let lower = if floor > i64::MAX as u64 { i64::MAX } else { floor as i64 };
+    Some((at, at + 1, lower))
+}
+
 /// The floor refusal takes precedence even when a purge also changed the generation.
 #[derive(Clone, Copy)]
 pub(super) enum Redemption {

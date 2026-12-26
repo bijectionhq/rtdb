@@ -11,6 +11,7 @@
     "rust/crates/reclaim-ledger/src/held_answers.rs"
   ],
   "required_functions": {
+    "proof::ended::lease_times": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
     "proof::ended::fate": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
     "proof::laws::an_answer_that_stands_is_not_deleted": "verification/verus/ended_answers/laws.rs",
     "proof::laws::nothing_ended_is_left_behind": "verification/verus/ended_answers/laws.rs",
@@ -21,6 +22,40 @@
     "proof::laws::retired_answers_cannot_return": "verification/verus/ended_answers/laws.rs"
   },
   "controls": {
+    "a_lease_ends_at_its_own_cut": {
+      "defect": "The witness expires when the floor reaches its cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "Some((at, at + 1, lower))",
+          "replace": "Some((at, at, lower))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "function": "lease_times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_large_floor_revives_old_witnesses": {
+      "defect": "An unsigned floor above the signed range resets to zero and revives every witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "if floor > i64::MAX as u64 { i64::MAX }",
+          "replace": "if floor > i64::MAX as u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "function": "lease_times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_answer_at_the_floor_is_deleted": {
       "defect": "An answer whose cut is the floor is deleted.",
       "mutate": [

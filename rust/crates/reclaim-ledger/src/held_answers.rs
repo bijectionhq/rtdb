@@ -43,10 +43,9 @@ enum WitnessEnd {
 /// `position < floor`), ended by its loss (`Lease::observe` of a decided `Lost`), judged at its own cut (`Lease::usable`,
 /// which is its end's half there: `usable_pending_iff`). A cut past the lease's fence range is refused, never clamped.
 fn witness_usable(position: u64, floor: u64, found: bool) -> bool {
-    let Some(at) = i64::try_from(position).ok() else { return false };
-    let Some(fence) = at.checked_add(1) else { return false };
+    let Some((at, fence, lower)) = ended::lease_times(position, floor) else { return false };
     let lease = Lease::<WitnessEnd>::pending_at(fence)
-        .expire(WitnessedTime::at_least(i64::try_from(floor).unwrap_or(i64::MAX)), WitnessEnd::Lapsed);
+        .expire(WitnessedTime::at_least(lower), WitnessEnd::Lapsed);
     let lease = if found { lease } else { lease.observe(Verdict::Decided(WitnessEnd::Lost)) };
     lease.usable(WitnessedTime::at_most(at))
 }
@@ -493,7 +492,10 @@ mod tests {
         assert!(!witness_usable(4, 5, false));
         assert!(!witness_usable(u64::MAX, 0, true));
         assert!(!witness_usable(i64::MAX as u64, 0, true), "no fence past the range");
-        assert!(!witness_usable(i64::MAX as u64 - 1, u64::MAX, true), "a floor past the range ends every lease");
+        let last = i64::MAX as u64 - 1;
+        assert!(witness_usable(last, last, true));
+        assert!(!witness_usable(last, last + 1, true));
+        assert!(!witness_usable(last, u64::MAX, true), "a floor past the range ends every lease");
     }
 
     #[tokio::test]
