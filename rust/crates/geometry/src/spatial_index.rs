@@ -11,6 +11,7 @@ use geometry::{
             Preparation,
             PreparedGeometry,
         },
+        valid_measure,
         CoverPredicate,
         MAX_POINT_DISTANCE_METRES,
     },
@@ -68,7 +69,7 @@ const _: () = assert!(cells::ID_BITS + 4 < 64);
 pub fn point_key(point: &Pos, accuracy: Option<f64>) -> Result<i64, AccuracyRefusal> {
     let class = match accuracy {
         None => UNKNOWN_CLASS,
-        Some(radius) if radius.is_finite() && radius >= 0.0 => class_of(&ACCURACY_BOUNDS, radius) as u8,
+        Some(radius) if valid_measure(radius.to_bits()) => class_of(&ACCURACY_BOUNDS, radius) as u8,
         Some(_) => return Err(AccuracyRefusal),
     };
     Ok(key(class, cells::leaf_of(*point)))

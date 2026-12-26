@@ -19,6 +19,7 @@ mod latitudes;
 pub(crate) mod reach;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod predicates_step;
+pub(crate) use predicates_step::valid_measure;
 use predicates_step::{Band, BoxShape};
 pub use places::Classification;
 pub use reach::{distance_reach, distance_slack, CoverPredicate, MAX_POINT_DISTANCE_METRES};
@@ -455,7 +456,7 @@ pub fn classify_circle(
     work: &mut GeometryWork,
 ) -> Result<Classification, GeometryRefusal> {
     work.charge(1)?;
-    if !predicates_step::valid_measure(radius_m.is_finite(), radius_m < 0.0) {
+    if !valid_measure(radius_m.to_bits()) {
         return Err(crate::invalid("Radius must be finite non-negative metres"));
     }
     let accuracy = match asked(accuracy_m) {

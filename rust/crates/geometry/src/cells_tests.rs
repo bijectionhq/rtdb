@@ -503,6 +503,24 @@ fn signed_cover_nominates_empty_equality_and_closed_aliases() -> anyhow::Result<
 }
 
 #[test]
+fn point_accuracy_and_radius_admit_the_same_binary64_words() {
+    use crate::{predicates::classify_circle, spatial_index::point_key, spatial_read::Predicate};
+
+    let point = [1.0, 0.0];
+    for metres in [
+        0.0, -0.0, f64::from_bits(1), -f64::from_bits(1), f64::MAX, f64::MIN,
+        f64::INFINITY, f64::NEG_INFINITY, f64::NAN, -f64::NAN,
+    ] {
+        let admitted = metres.is_finite() && metres >= 0.0;
+        assert_eq!(point_key(&point, Some(metres)).is_ok(), admitted);
+        assert_eq!(classify_circle(point, None, point, metres, &mut work()).is_ok(), admitted);
+        for name in ["within_distance", "nearest"] {
+            assert_eq!(Predicate::parse(name, Some(metres), false).is_ok(), admitted);
+        }
+    }
+}
+
+#[test]
 fn bounded_nearest_and_distance_seek_the_same_unknown_accuracy_keys() -> anyhow::Result<()> {
     use crate::spatial_index::point_key;
     use crate::spatial_read::Predicate;

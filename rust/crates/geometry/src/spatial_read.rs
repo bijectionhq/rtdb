@@ -59,7 +59,7 @@ pub use crate::predicates::Classification;
 
 impl Predicate {
     pub fn parse(name: &str, radius_m: Option<f64>, reported_center: bool) -> Result<Self> {
-        if radius_m.is_some_and(|radius| !radius.is_finite() || radius < 0.0) {
+        if radius_m.is_some_and(|radius| !predicates::valid_measure(radius.to_bits())) {
             return Err(invalid("Radius must be finite and nonnegative"));
         }
         if name != "nearest" && reported_center {

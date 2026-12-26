@@ -26,6 +26,11 @@ pub(crate) enum Band {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: spatial_distance = RTDB.Query.Binary64.finiteNonnegative
+pub open spec fn valid_measure_spec(bits: u64) -> bool {
+    bits <= 9218868437227405311 || bits == 9223372036854775808
+}
+
 pub(crate) open spec fn no_width(equal: bool, from_east_end: bool, to_west_end: bool) -> bool {
     equal || (from_east_end && to_west_end)
 }
@@ -107,11 +112,10 @@ pub(crate) fn may_be_cut(geographic: bool, area: bool) -> bool {
     geographic && area
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (finite && !negative),
-))]
-pub(crate) fn valid_measure(finite: bool, negative: bool) -> bool {
-    finite && !negative
+/// Radius and accuracy admit finite sign-clear words and the other encoding of zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == valid_measure_spec(bits)))]
+pub(crate) fn valid_measure(bits: u64) -> bool {
+    bits < 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000
 }
 
 /// Whether a longitude lies past the turns next to the first. Only a geographic frame has turns.

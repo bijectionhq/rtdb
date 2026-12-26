@@ -5,5 +5,12 @@
     "find": "bits < 9218868437227405312",
     "replace": "bits <= 9218868437227405312",
     "theorem": "link_valid_distance_spec"
+  },
+  {
+    "name": "a_radius_excludes_negative_zero",
+    "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "find": "bits <= 9218868437227405311 || bits == 9223372036854775808",
+    "replace": "bits <= 9218868437227405311",
+    "theorem": "link_valid_measure_spec"
   }
 ]

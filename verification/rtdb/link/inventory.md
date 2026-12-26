@@ -12,7 +12,7 @@ Area owners can register additional links as the source definitions and projecti
 
 | Verus area | Lean reference and spec surface | Emitter fit and mappings | Foreign contracts or differential |
 | --- | --- | --- | --- |
-| `spatial_distance` | `Query.Binary64.finiteNonnegative` over `typed/src/query/answer_admission.rs` | Distance words map to naturals. Both signed zeros are admitted and every admitted word decodes as finite. | Spatial reads and joins project the supplied radius or measured distance with `to_bits`. Computing the distance and comparing it to the radius are separate obligations. |
+| `spatial_distance` | `Query.Binary64.finiteNonnegative` over `typed/src/query/answer_admission.rs` and `geometry/src/predicates/predicates_step.rs` | Distance, radius and accuracy words map to naturals. Both signed zeros are admitted and every admitted word decodes as finite. | Spatial reads and joins project the supplied radius or measured distance with `to_bits`. Computing the distance and comparing it to the radius are separate obligations. |
 | `whole_answer` | `Query.Aggregates.combine` and `Query.Semantics.sliceEnd` over typed groups and windows | Signed subtotals map to optional mathematical integers. Page offsets, sizes and lengths are naturals. | Verus checks the signed 128-bit range and the last delivered index. Callers project null and integer fragments, validate positive page size and locate a cursor key in the same complete order. |
 | `column_cell` | `Read.ValueColumns.cellInLayout`, `absentCell`, `ordinaryBinary`, `sameExtent` and `noSelection` over `columnar/src/{cell_step,selection_step}.rs` | Row indices and lengths are naturals. `admitted_cell_reads` applies `Reads` at each admitted row. `mask_reuse_iff_no_hidden_bits` compares the raw and valid bit counts. | Arrow supplies type equality, null status, extension membership and mask counts for the same slice. Leg selection and decoding are separate obligations. |
 | `asked_dues` | `Erase.AskedDues` over the cell's `asked_dues_step.rs` | The request size and limit are naturals. A live route cannot skip the departure check. Only disposal excuses the founder comparison. A missing birth is distinct from a skipped read. A frame review needs coverage, kinship or a terminal head after disposal. | `pool-due-move.json` binds the asking pool, request size, ledger membership and review evidence. The store supplies the head and lineage records. |
@@ -423,7 +423,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`sketch_drop`](areas/sketch_drop/Equivalences.lean) | `link_stale`, `link_raised` |
 | [`slice_winner`](areas/slice_winner/Equivalences.lean) | `link_outranks`, `link_wins` |
 | [`source_region`](areas/source_region/Equivalences.lean) | `link_purges`, `link_carried_ready` |
-| [`spatial_distance`](areas/spatial_distance/Equivalences.lean) | `link_valid_distance_spec` |
+| [`spatial_distance`](areas/spatial_distance/Equivalences.lean) | `link_valid_distance_spec`, `link_valid_measure_spec` |
 | [`sql_precedence`](areas/sql_precedence/Equivalences.lean) | `link_power`, `link_binds`, `right_floor`, `right_operand`, `json_chain` |
 | [`sql_resolution_candidate`](areas/sql_resolution_candidate/Equivalences.lean) | `link_counter_sum_is_bounded` |
 | [`sql_scoping`](areas/sql_scoping/Equivalences.lean) | `link_scoping` |

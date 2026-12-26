@@ -6,6 +6,8 @@
     "rust/crates/host/src/config/bounded.rs",
     "rust/crates/cell-due/src/due_runner/row_deadlines.rs",
     "rust/crates/geometry/src/predicates.rs",
+    "rust/crates/geometry/src/spatial_index.rs",
+    "rust/crates/geometry/src/spatial_read.rs",
     "rust/crates/adapter-api/src/typed/append.rs"
   ],
   "flags": [
@@ -727,13 +729,30 @@
         }
       ]
     },
+    "radius_includes_infinity": {
+      "defect": "The finite upper boundary includes positive infinity.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "find": "bits < 0x7ff0_0000_0000_0000",
+          "replace": "bits <= 0x7ff0_0000_0000_0000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
+          "function": "valid_measure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w14_c04_predicates_valid_measure": {
       "defect": "Admits a negative radius.",
       "mutate": [
         {
           "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
-          "find": "    finite && !negative",
-          "replace": "    finite"
+          "find": "    bits < 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000",
+          "replace": "    (bits & 0x7fff_ffff_ffff_ffff) < 0x7ff0_0000_0000_0000"
         }
       ],
       "expect": [

@@ -2156,7 +2156,7 @@ rust/crates/geometry/src/cells/cover.rs	rust/crates/geometry	kernel	3	2	0	0	0	0	
 rust/crates/geometry/src/cells/curve.rs	rust/crates/geometry	kernel	8	8	0	0	0	0	0	0	0	0	8	0	cell_curve
 rust/crates/geometry/src/cells/faces.rs	rust/crates/geometry	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	cell_faces
 rust/crates/geometry/src/cells/id.rs	rust/crates/geometry	kernel	8	8	0	0	0	0	0	0	0	0	8	0	cell_curve;cells_reaching;spatial_candidates;spatial_key
-rust/crates/geometry/src/cells_tests.rs	rust/crates/geometry	test	23	0	0	0	0	0	0	0	23	0	0	0	-
+rust/crates/geometry/src/cells_tests.rs	rust/crates/geometry	test	24	0	0	0	0	0	0	0	24	0	0	0	-
 rust/crates/geometry/src/centroid.rs	rust/crates/geometry	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
 rust/crates/geometry/src/construction.rs	rust/crates/geometry	kernel+test	9	0	0	0	0	4	0	0	4	1	0	0	-
 rust/crates/geometry/src/encounters.rs	rust/crates/geometry	kernel+test	20	0	0	0	0	11	0	0	8	1	0	0	-
@@ -2196,7 +2196,7 @@ rust/crates/geometry/src/predicates/evaluation_step.rs	rust/crates/geometry	kern
 rust/crates/geometry/src/predicates/latitudes.rs	rust/crates/geometry	kernel	11	10	0	0	0	0	0	0	0	1	10	0	box_latitudes
 rust/crates/geometry/src/predicates/operation.rs	rust/crates/geometry	kernel	6	0	0	0	0	4	0	0	0	2	0	0	-
 rust/crates/geometry/src/predicates/places.rs	rust/crates/geometry	kernel	11	10	0	0	0	0	0	0	0	1	10	0	box_latitudes;box_sides;box_tree;cover_reach;shape_answers
-rust/crates/geometry/src/predicates/predicates_step.rs	rust/crates/geometry	kernel	14	12	0	0	0	0	0	0	0	2	12	0	w14_c04_steps
+rust/crates/geometry/src/predicates/predicates_step.rs	rust/crates/geometry	kernel	14	11	1	0	0	0	0	0	0	2	12	0	w14_c04_steps
 rust/crates/geometry/src/predicates/prepared.rs	rust/crates/geometry	kernel+test	40	0	0	3	0	2	0	27	7	1	0	0	-
 rust/crates/geometry/src/predicates/prepared/prepared_step.rs	rust/crates/geometry	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w15_c07_steps
 rust/crates/geometry/src/predicates/reach.rs	rust/crates/geometry	kernel+test	8	5	0	0	0	0	0	0	2	1	5	0	cover_reach;shape_answers

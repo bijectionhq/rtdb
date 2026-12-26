@@ -3450,12 +3450,14 @@ rust/crates/geometry/src/spatial_index.rs	cell_curve	verus	keep	r-w4-query	The l
 rust/crates/geometry/src/spatial_index.rs	cover_reach	verus	keep	r-w4-query	A cover reaches every row that a test by distance accepts (cover_reach)	inferred	active
 rust/crates/geometry/src/spatial_index.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	inferred	active
 rust/crates/geometry/src/spatial_index.rs	spatial_key	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): the key ranges that a spatial read seeks hold a key of every shape whose cover has a leaf in common with its own	inferred	active
+rust/crates/geometry/src/spatial_index.rs	w14_c04_steps	verus	keep	r-w1-core	Spatial radius and accuracy use the finite nonnegative distance domain (w14_c04_steps)	inferred	active
 rust/crates/geometry/src/spatial_index/sought.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	design	active
 rust/crates/geometry/src/spatial_key.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	inferred	active
 rust/crates/geometry/src/spatial_key.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	design	active
 rust/crates/geometry/src/spatial_key.rs	spatial_key	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): the key ranges that a spatial read seeks hold a key of every shape whose cover has a leaf in common with its own, and empty equality seeks exactly the empty key	design	active
 rust/crates/geometry/src/spatial_read.rs	cover_reach	verus	keep	r-w4-query	A cover reaches every row that a test by distance accepts (cover_reach)	inferred	active
 rust/crates/geometry/src/spatial_read.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	inferred	active
+rust/crates/geometry/src/spatial_read.rs	w14_c04_steps	verus	keep	r-w1-core	Spatial radius and accuracy use the finite nonnegative distance domain (w14_c04_steps)	inferred	active
 rust/crates/geometry/src/spatial_read/selection.rs	cover_reach	verus	keep	r-w4-query	The chosen cover reaches every bounded nearest result and scans the place for disjoint matches (cover_reach)	design	active
 rust/crates/geometry/src/spatial_tree.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
 rust/crates/geometry/src/spatial_tree.rs	w17_c02_steps	verus	keep	r-w1-core	W17-C02: Pure decisions for flush turns, packed trees, index sections, recovery shipments, followed reads and minted keys. (w17_c02_steps)	inferred	active

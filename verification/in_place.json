@@ -37812,8 +37812,8 @@
         "w14_c04_predicates_valid_measure": {
           "function": "rtdb_geometry::predicates::predicates_step::valid_measure",
           "file": "rust/crates/geometry/src/predicates/predicates_step.rs",
-          "find": "    finite && !negative",
-          "replace": "    finite"
+          "find": "    bits < 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000",
+          "replace": "    (bits & 0x7fff_ffff_ffff_ffff) < 0x7ff0_0000_0000_0000"
         },
         "w14_c08_geodesy_after_term": {
           "function": "rtdb_geometry::geodesy::geodesy_step::after_term",
