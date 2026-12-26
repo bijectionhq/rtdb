@@ -9372,6 +9372,8 @@ rust/crates/keys/src/family_head/recovery/verified.rs	verify_cell_cut	shell	Bind
 rust/crates/keys/src/family_head/recovery/verified.rs	verify_fenced_database_cut	shell	Checks the requested publication with manifest_selected before asking the writer fence and the verified cut for their proofs.
 rust/crates/keys/src/family_head/recovery/verified.rs	verify_latest_cell_cut	shell	Wraps verify_cell_cut only when manifest_selected confirms its digest against the witness.
 rust/crates/query-operators/src/keys/selection.rs	select_key_span	shell	Opens contiguous Arrow sources under share_span, funds extend_charge and materializes views or compact copies under compact_views and retained_bytes.
+rust/crates/query-operators/src/materialized.rs	find	shell	Follows the parent chosen by binding_step and gives the nearest plan comparison to replay_binding, rendering the two distinct refusals.
+rust/crates/query-operators/src/materialized.rs	write	shell	Polls the input and carries out route_page, writing the buffered prefix, crossing page and unread suffix in order on spill.
 rust/crates/session/src/connection/open_write.rs	apply	shell	passes the call on with its own arguments
 rust/crates/session/src/connection/open_write.rs	apply_returning	shell	record_returning takes the staged result intact and updates the read marker. The staged SQL validation remains open.
 rust/crates/session/src/connection/open_write.rs	new	shell	initializes a newly staged write with no client observation

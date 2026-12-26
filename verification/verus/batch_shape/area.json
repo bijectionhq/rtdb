@@ -47,6 +47,9 @@
     "proof::batch_shape::joined_width": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::unnest_width": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::full": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::binding_step": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::replay_binding": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::route_page": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::coalesce": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::cross_pair": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::gather_inventory": "rust/crates/query-operators/src/batch_shape.rs",
@@ -59,6 +62,26 @@
     "proof::batch_shape::key_scratch": "rust/crates/query-operators/src/batch_shape.rs"
   },
   "controls": {
+    "replay_reads_shadowed_parent": {
+      "defect": "An inner name match is ignored when the outer scope is present.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"if name == wanted { return BindingStep::Check(binding); }","replace":"if name == wanted && parent.is_none() { return BindingStep::Check(binding); }"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"binding_step","category":"postcondition not satisfied"}]
+    },
+    "replay_accepts_foreign_definition": {
+      "defect": "The nearest matching name replays a different relation.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"if same_plan { Ok(binding) } else { Err(mismatch) }","replace":"Ok(binding)"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"replay_binding","category":"postcondition not satisfied"}]
+    },
+    "replay_reuses_previous_charge": {
+      "defect": "The buffered prefix forgets the charge of its newest page.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"Some(next) => ReplayPage::Buffer(page, next),","replace":"Some(next) => ReplayPage::Buffer(page, held),"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"route_page","category":"postcondition not satisfied"}]
+    },
+    "replay_buffers_crossing_page": {
+      "defect": "The page crossing the replay budget stays in memory.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"None => ReplayPage::Spill(page),","replace":"None => ReplayPage::Buffer(page, held),"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"route_page","category":"postcondition not satisfied"}]
+    },
     "key_discounts_large_buffer": {
       "defect": "A small owner reservation masks a large retained Arrow buffer.",
       "mutate": [{"file":"rust/crates/query-operators/src/keys/selection/selection_step.rs","find":"if charged > largest { charged } else { largest }","replace":"if charged > largest { charged } else { charged }"}],

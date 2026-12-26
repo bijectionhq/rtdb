@@ -73546,6 +73546,9 @@
         "rtdb_query_operators::batch_keys_step::use_select_keys_compaction": "rust/crates/query-operators/src/batch_keys_step.rs",
         "rtdb_query_operators::batch_shape::BatchShape::admits_dates": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::BatchShape::merge": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::binding_step": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::replay_binding": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::route_page": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::coalesce": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::cross_pair": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::estimate_distinct": "rust/crates/query-operators/src/batch_shape.rs",
@@ -74566,6 +74569,30 @@
           "file": "rust/crates/query-operators/src/batch_shape.rs",
           "find": "{ rows >= 100 }",
           "replace": "{ rows > 100 }"
+        },
+        "replay_reads_shadowed_parent": {
+          "function": "rtdb_query_operators::batch_shape::binding_step",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "if name == wanted { return BindingStep::Check(binding); }",
+          "replace": "if name == wanted && parent.is_none() { return BindingStep::Check(binding); }"
+        },
+        "replay_accepts_foreign_definition": {
+          "function": "rtdb_query_operators::batch_shape::replay_binding",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "if same_plan { Ok(binding) } else { Err(mismatch) }",
+          "replace": "Ok(binding)"
+        },
+        "replay_reuses_previous_charge": {
+          "function": "rtdb_query_operators::batch_shape::route_page",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "Some(next) => ReplayPage::Buffer(page, next),",
+          "replace": "Some(next) => ReplayPage::Buffer(page, held),"
+        },
+        "replay_buffers_crossing_page": {
+          "function": "rtdb_query_operators::batch_shape::route_page",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "None => ReplayPage::Spill(page),",
+          "replace": "None => ReplayPage::Buffer(page, held),"
         },
         "coalesce_loses_prefix": {
           "function": "rtdb_query_operators::batch_shape::coalesce",

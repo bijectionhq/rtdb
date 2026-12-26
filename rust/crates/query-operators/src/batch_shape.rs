@@ -143,6 +143,35 @@ pub(crate) fn gather_extent(buffered: usize, incoming: usize) -> Option<(usize, 
     }
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum BindingStep<B, P> {
+    Check(B),
+    Search(P),
+    Missing,
+}
+
+/// The first name match shadows every outer binding, even if its definition differs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if name@ == wanted@ { BindingStep::Check(binding) }
+        else { match parent { Some(p) => BindingStep::Search(p), None => BindingStep::Missing } },
+))]
+pub(crate) fn binding_step<B, P>(name: &str, wanted: &str, binding: B, parent: Option<P>) -> BindingStep<B, P> {
+    if name == wanted { return BindingStep::Check(binding); }
+    match parent {
+        Some(outer) => BindingStep::Search(outer),
+        None => BindingStep::Missing,
+    }
+}
+
+/// A mismatched definition is a refusal at the matched scope.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if same_plan { Ok(binding) } else { Err(mismatch) },
+))]
+pub(crate) fn replay_binding<B, E>(binding: B, same_plan: bool, mismatch: E) -> Result<B, E> {
+    if same_plan { Ok(binding) } else { Err(mismatch) }
+}
+
 /// Buffered rows and bytes are charged together, including the descriptor of every page.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -173,6 +202,35 @@ pub(crate) fn retain_page(held: ReplaySize, page: ReplaySize, header: usize, lim
     let rows = held.rows.saturating_add(page.rows);
     let bytes = held.bytes.saturating_add(page.bytes).saturating_add(header);
     if rows > limit.rows || bytes > limit.bytes { None } else { Some(ReplaySize { rows, bytes }) }
+}
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ReplayPage<T> {
+    Buffer(T, ReplaySize),
+    Spill(T),
+}
+
+/// The crossing page is the first unbuffered page and must be written with the prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Spill <==> (
+        (limit.rows < usize::MAX && held.rows + size.rows > limit.rows)
+        || (limit.bytes < usize::MAX && held.bytes + size.bytes + header > limit.bytes)
+    ),
+    out matches ReplayPage::Spill(crossing) ==> crossing == page,
+    out matches ReplayPage::Buffer(kept, next) ==> (
+        kept == page
+        && next.rows == (if held.rows + size.rows > usize::MAX { usize::MAX as int } else { held.rows + size.rows })
+        && next.bytes == (if held.bytes + size.bytes + header > usize::MAX {
+            usize::MAX as int
+        } else { held.bytes + size.bytes + header })
+    ),
+))]
+pub(crate) fn route_page<T>(page: T, held: ReplaySize, size: ReplaySize, header: usize, limit: ReplaySize) -> ReplayPage<T> {
+    match retain_page(held, size, header, limit) {
+        Some(next) => ReplayPage::Buffer(page, next),
+        None => ReplayPage::Spill(page),
+    }
 }
 
 /// The indexed page and its exact successor, or end of input.
@@ -355,10 +413,22 @@ mod expansion_tests {
     }
 
     #[test]
+    fn a_shadowing_definition_cannot_fall_through_to_an_outer_replay() {
+        assert_eq!(binding_step("q", "q", 2, Some(1)), BindingStep::Check(2));
+        assert_eq!(binding_step("Q", "q", 2, Some(1)), BindingStep::Search(1));
+        assert_eq!(binding_step("Q", "q", 2, None::<u8>), BindingStep::Missing);
+        assert_eq!(replay_binding(2, false, 7), Err(7));
+        assert_eq!(replay_binding(2, true, 7), Ok(2));
+    }
+
+    #[test]
     fn replay_charges_empty_pages_and_spills_after_either_limit() {
         let held = ReplaySize { rows: 4, bytes: 120 };
         let limit = ReplaySize { rows: 7, bytes: 200 };
         let page = ReplaySize { rows: 3, bytes: 64 };
+        assert_eq!(route_page(42, held, page, 16, limit), ReplayPage::Buffer(42, limit));
+        assert_eq!(route_page(43, held, page, 17, limit), ReplayPage::Spill(43));
+        assert_eq!(route_page(44, limit, page, 0, limit), ReplayPage::Spill(44));
         assert_eq!(retain_page(held, page, 16, limit), Some(limit));
         assert_eq!(retain_page(held, page, 17, limit), None);
         assert_eq!(retain_page(held, ReplaySize { rows: 4, ..page }, 16, limit), None);

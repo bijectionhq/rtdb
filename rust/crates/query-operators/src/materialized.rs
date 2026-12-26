@@ -8,7 +8,7 @@ use rtdb_plan::{MaterializedBinding, Schema};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
-    batch_shape::{ReplaySize, replay_page, retain_page},
+    batch_shape::{BindingStep, ReplayPage, ReplaySize, binding_step, replay_binding, replay_page, route_page},
     invalid,
     spill::{SpillFile, SpillReader, SpillWriter},
 };
@@ -56,17 +56,18 @@ impl BindingScope {
     }
 
     fn find(&self, definition: &MaterializedBinding) -> Result<&ReplayBinding> {
-        let mut scope = Some(self);
-        while let Some(current) = scope {
-            if current.binding.definition.name == definition.name {
-                if current.binding.definition.relation != definition.relation {
-                    return Err(invalid(crate::errors::MATERIALIZED_BINDING, "Reference definition differs from its lexical binding"));
+        let mut current = self;
+        loop {
+            let binding = current.binding.as_ref();
+            match binding_step(&binding.definition.name, &definition.name, binding, current.parent.as_deref()) {
+                BindingStep::Search(parent) => current = parent,
+                BindingStep::Missing => return Err(invalid(crate::errors::MISSING_RELATION, format!("Can't find relation '{}'", definition.name))),
+                BindingStep::Check(found) => {
+                    return replay_binding(found, found.definition.relation == definition.relation, crate::errors::MATERIALIZED_BINDING)
+                        .map_err(|code| invalid(code, "Reference definition differs from its lexical binding"));
                 }
-                return Ok(&current.binding);
             }
-            scope = current.parent.as_deref();
         }
-        Err(invalid(crate::errors::MISSING_RELATION, format!("Can't find relation '{}'", definition.name)))
     }
 }
 
@@ -120,13 +121,16 @@ impl ReplayBinding {
         let mut held = ReplaySize { rows: 0, bytes: 0 };
         while let Some(batch) = self.next_batch(&mut input).await? {
             let page = ReplaySize { rows: batch.len, bytes: batch.working_set_bytes(memory)? };
-            if let Some(next) = retain_page(held, page, std::mem::size_of::<ColumnBatch>(), limit) {
-                buffered.push(batch)?;
-                held = next;
-                continue;
-            }
+            let crossing = match route_page(batch, held, page, std::mem::size_of::<ColumnBatch>(), limit) {
+                ReplayPage::Buffer(kept, next) => {
+                    buffered.push(kept)?;
+                    held = next;
+                    continue;
+                }
+                ReplayPage::Spill(crossing) => crossing,
+            };
             let mut writer = self.context.create_spill().await?;
-            for batch in buffered.into_iter().chain(std::iter::once(batch)) {
+            for batch in buffered.into_iter().chain(std::iter::once(crossing)) {
                 self.context.check_cancelled()?;
                 writer.write_columns(batch, Arc::clone(&schema), memory).await?;
             }
