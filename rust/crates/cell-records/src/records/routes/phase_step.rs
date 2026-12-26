@@ -163,10 +163,52 @@ pub(super) fn page_position(first: u64, offset: u64) -> Option<u64> {
     if offset > u64::MAX - first { None } else { Some(first + offset) }
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: route_feed
+pub(super) enum Delivery { Skip, Gap, Append, Last }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: route_feed = RTDB.Cell.RouteFeed.expired
+pub(super) open spec fn expired_spec(cursor: nat, floor: nat) -> bool {
+    cursor + 1 < floor
+}
+
+// lean-link: route_feed = RTDB.Cell.RouteFeed.delivery
+pub(super) open spec fn delivery_spec(
+    cursor: nat, expected: nat, position: nat, tip: nat, emitted: nat, limit: nat,
+) -> Delivery {
+    if position <= cursor { Delivery::Skip }
+    else if position != expected { Delivery::Gap }
+    else if position == tip || emitted + 1 == limit { Delivery::Last }
+    else { Delivery::Append }
+}
+
+}
+
 /// Only the exclusive cursor's successor needs to survive retention.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> after + 1 < floor))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == expired_spec(after as nat, floor as nat),
+    out <==> after + 1 < floor,
+))]
 pub(super) fn cursor_expired(after: u64, floor: u64) -> bool {
     floor > 0 && after < floor - 1
+}
+
+/// An archived page can start before the cursor. Every later entry must be the one expected,
+/// including an entry that would fill the page or reach the observed journal tip.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == delivery_spec(after as nat, expected as nat, position as nat, tip as nat, emitted as nat, limit as nat),
+    (out is Append || out is Last) <==> after < position && position == expected,
+))]
+pub(super) fn deliver(after: u64, expected: u64, position: u64, tip: u64, emitted: usize, limit: usize) -> Delivery {
+    if position <= after { return Delivery::Skip; }
+    if position != expected { return Delivery::Gap; }
+    if position == tip || (limit > 0 && emitted == limit - 1) { return Delivery::Last; }
+    Delivery::Append
 }
 
 #[derive(Clone, Copy)]
@@ -201,4 +243,16 @@ fn the_exclusive_cursor_can_resume_one_before_the_floor() {
     assert_eq!(resume(4, 5, 6, 0), Resume::Empty);
     assert_eq!(resume(7, 5, 6, 0), Resume::Ahead);
     assert_eq!(resume(u64::MAX, u64::MAX, u64::MAX, 1), Resume::Empty);
+}
+
+#[cfg(test)]
+#[test]
+fn only_the_expected_position_can_complete_a_page() {
+    assert_eq!(deliver(4, 5, 4, 6, 0, 1), Delivery::Skip);
+    assert_eq!(deliver(4, 5, 6, 6, 0, 1), Delivery::Gap);
+    assert_eq!(deliver(4, 5, 5, 6, 0, 1), Delivery::Last);
+    assert_eq!(deliver(4, 5, 5, 6, 0, 2), Delivery::Append);
+    assert_eq!(deliver(4, 6, 5, 6, 1, 2), Delivery::Gap);
+    assert_eq!(deliver(4, 6, 6, 6, 1, 3), Delivery::Last);
+    assert_eq!(deliver(4, 6, 6, 7, 1, 2), Delivery::Last);
 }

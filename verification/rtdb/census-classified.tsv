@@ -4458,6 +4458,7 @@ rust/crates/cell-records/src/records/routes/appender.rs	retire	shell	extracts th
 rust/crates/cell-records/src/records/routes/appender.rs	shape	shell	projects the wire reply to its status and any retirement position
 rust/crates/cell-records/src/records/routes/appender.rs	submit	shell	the authority's dispatch decides; each answer is carried out
 rust/crates/cell-records/src/records/routes/appender.rs	tenure_moved	shell	formats the pool name in the tenure change refusal
+rust/crates/cell-records/src/records/routes/feed.rs	route_gap	shell	reads the current floor for cursor_expired and returns the floor or the missing position for retry
 rust/crates/cell-records/src/records/routes/transition.rs	act	shell	Dispatches each route write to its corresponding journal action constructor.
 rust/crates/cell-records/src/records/routes/transition.rs	commit_route_intent	shell	Delegates to the appender or commits one intent against the settled tip.
 rust/crates/cell-records/src/records/routes/transition.rs	entry	shell	Builds the event and reference delta after checking the phase and generation against the journal action.

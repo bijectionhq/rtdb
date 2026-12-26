@@ -15,6 +15,8 @@
   "required_functions": {
     "proof::phase_step::resume": "rust/crates/cell-records/src/records/routes/phase_step.rs",
     "proof::phase_step::cursor_expired": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "proof::phase_step::deliver": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "proof::laws::first_surviving_position_starts_the_page": "verification/verus/route_phase/laws.rs",
     "proof::phase_step::phase_after": "rust/crates/cell-records/src/records/routes/phase_step.rs",
     "proof::phase_step::counted": "rust/crates/cell-records/src/records/routes/phase_step.rs",
     "proof::phase_step::pool_takes": "rust/crates/cell-records/src/records/routes/phase_step.rs",
@@ -40,6 +42,40 @@
         {
           "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
           "function": "resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "route_skips_a_gap": {
+      "defect": "A later position advances the feed past a missing entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "if position != expected { return Delivery::Gap; }",
+          "replace": "if position < expected { return Delivery::Gap; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "function": "deliver",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "route_passes_page_limit": {
+      "defect": "A feed waits until the next entry to stop at the page bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "limit > 0 && emitted == limit - 1",
+          "replace": "limit > 0 && emitted == limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "function": "deliver",
           "category": "postcondition not satisfied"
         }
       ]

@@ -45,16 +45,19 @@ impl ControlRecords {
         let mut changes = Vec::new();
         while let Some(page) = pages.try_next().await? {
             let Some(page) = page else { return self.route_gap(cell, pool, after, expected).await };
-            for entry in page.into_entries().filter(|entry| entry.position > after) {
-                if entry.position != expected {
-                    return self.route_gap(cell, pool, after, expected).await;
+            for entry in page.into_entries() {
+                match phase_step::deliver(after.0, expected.0, entry.position.0, tip.0, changes.len(), limit) {
+                    phase_step::Delivery::Skip => continue,
+                    phase_step::Delivery::Gap => return self.route_gap(cell, pool, after, expected).await,
+                    phase_step::Delivery::Last => {
+                        changes.push(entry);
+                        return Ok(RouteChanges::Page(changes));
+                    }
+                    phase_step::Delivery::Append => {
+                        changes.push(entry);
+                        expected = expected.next();
+                    }
                 }
-                let position = entry.position;
-                changes.push(entry);
-                if changes.len() == limit || position == tip {
-                    return Ok(RouteChanges::Page(changes));
-                }
-                expected = expected.next();
             }
         }
         self.route_gap(cell, pool, after, expected).await

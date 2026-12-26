@@ -1,0 +1,23 @@
+[
+  {
+    "name": "expire_the_first_surviving_position",
+    "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "find": "    cursor + 1 < floor\n",
+    "replace": "    cursor + 1 <= floor\n",
+    "theorem": "link_expired_spec"
+  },
+  {
+    "name": "accept_a_jump_to_the_tip",
+    "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "find": "else if position != expected { Delivery::Gap }",
+    "replace": "else if position < expected { Delivery::Gap }",
+    "theorem": "link_delivery_spec"
+  },
+  {
+    "name": "take_one_more_than_the_limit",
+    "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "find": "position == tip || emitted + 1 == limit",
+    "replace": "position == tip || emitted == limit",
+    "theorem": "link_delivery_spec"
+  }
+]
