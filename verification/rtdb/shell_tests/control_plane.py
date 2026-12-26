@@ -748,6 +748,15 @@ class ControlPlaneShellTests(ShellCase):
             ("pending due tickets are signed only from the projected page",
              "for due in page.rows {",
              ("for due in traversal.rows {",)),
+            ("only unrestricted readers receive the captured deadline cut and its opening",
+             "page_step::deadline_progress(raw_progress, page.cut, page.time_micros)",
+             ("page_step::deadline_progress(true, page.cut, page.time_micros)",)),
+            ("a stale pending cursor confirms the reader before naming the expired cut",
+             "self.confirm_reader(database, admitted, &pool, &reader_scope).await?;\n                return Err(cursor_expired",
+             ("return Err(cursor_expired",)),
+            ("pending due delivery confirms both the capture and the admitted reader scope",
+             "let page = capture.clear(page).await.map_err(capture_error)?;\n        self.confirm_reader(database, admitted, &pool, &reader_scope).await?;",
+             ("let page = capture.clear(page).await.map_err(capture_error)?;",)),
         ):
             self.check_rejected_replacements("pending-dues-scope", law, original, mutants)
 

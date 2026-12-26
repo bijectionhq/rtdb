@@ -40,6 +40,17 @@ impl BoundHeads {
         }
     }
 
+    /// Reopen the original question after a read, before minting the release or reporting a stale cursor.
+    pub(super) async fn confirm_reader(
+        &self, id: uuid::Uuid, admitted: AdmittedDatabase, pool: &str, scope: &ReaderScope,
+    ) -> Reply<()> {
+        let (current, current_pool, current_scope) = self.sealed_read_scope(id).await?;
+        if !page_step::same_reader(current == admitted, in_pool(&current_pool, pool), &current_scope == scope) {
+            return Err(Reason::Unavailable(Empty {}));
+        }
+        Ok(())
+    }
+
     /// Mints the release of one sealed page of `id` under the caller's current authority, once the page's own post-read
     /// checks hold: a capability's Read permit at the current root observation, or a configured account's current
     /// grant on the database's published name.
@@ -175,10 +186,7 @@ impl BoundHeads {
         };
         let response = sealed.clear_family(&decoded.work, response).await.map_err(|error| refusal(&error))?;
         self.heads.access.confirm_sealed_hold(reader, &pool, admitted).await.map_err(sealed_error())?;
-        let (_, current_pool, current_scope) = self.sealed_read_scope(id).await?;
-        if !in_pool(&current_pool, &pool) || current_scope != scope {
-            return Err(Reason::Unavailable(Empty {}));
-        }
+        self.confirm_reader(id, admitted, &pool, &scope).await?;
         if pin.is_some() { self.archive_pin(request, &pool, sealed.head(), pin.as_ref()).await?; }
         let release = self.sealed_read_release(id).await?;
         Ok((response, interests, release))
@@ -206,7 +214,7 @@ impl BoundHeads {
         let selection = Selection { tables: vec![oid], windows: vec![owner.cells] };
         let after = Version(request.after);
         let target = Version(range_step::target(request.through, u64::MAX));
-        if owner.hint.is_none_or(|hint| hint == rtdb_value::coord::HOME_OWNER)
+        if page_step::may_advance_home(owner.hint, rtdb_value::coord::HOME_OWNER)
             && self.heads.access.advance_idle_owner_time(pool, &archive, after, target).await.map_err(archive_refusal)?
         {
             archive = self.heads.access.open_owner_archive(reader, pool, admitted).await.map_err(sealed_error())?;
@@ -220,9 +228,7 @@ impl BoundHeads {
         if archive.terminal() {
             self.heads.access.confirm_sealed_hold(reader, pool, admitted).await.map_err(sealed_error())?;
         }
-        if self.sealed_read_scope(id).await? != (admitted, pool.to_owned(), scope.clone()) {
-            return Err(Reason::Unavailable(Empty {}));
-        }
+        self.confirm_reader(id, admitted, pool, scope).await?;
         if pin.is_some() {
             let current = self.heads.access.open_owner_archive(reader, pool, admitted).await.map_err(sealed_error())?;
             self.archive_pin(request, pool, current.home(), pin.as_ref()).await?;

@@ -105,9 +105,7 @@ impl BoundHeads {
                 current_scope: Some(current),
             }));
         }
-        if self.sealed_read_scope(id).await? != (admitted, pool, scope) {
-            return Err(Reason::Unavailable(Empty {}));
-        }
+        self.confirm_reader(id, admitted, &pool, &scope).await?;
         let release = self.sealed_read_release(id).await?;
         Ok((proto::PendingOwnerCounterWakesPage { wakes, continuation }, release))
     }

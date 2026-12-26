@@ -18,7 +18,8 @@ impl BoundHeads {
         let id = uuid::Uuid::from_bytes(request.database.0);
         let queries = request.queries;
         let (admitted, pool, scope) = self.sealed_read_scope(id).await?;
-        if scope != ReaderScope::Unrestricted && queries.iter().flat_map(|query| query.query.predicates()).any(|predicate| predicate.every_place()) {
+        let every = queries.iter().flat_map(|query| query.query.predicates()).any(|predicate| predicate.every_place());
+        if !page_step::snapshot_allowed(scope == ReaderScope::Unrestricted, every) {
             return Err(Reason::Unauthorized(Default::default()));
         }
         let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
@@ -93,9 +94,7 @@ impl BoundHeads {
         // released by the authority confirmed then.
         let current = async {
             self.heads.access.confirm_sealed_hold(reader, &pool, admitted).await.map_err(sealed_error())?;
-            if self.sealed_read_scope(id).await? != (admitted, pool, scope) {
-                return Err(Reason::Unavailable(Empty {}));
-            }
+            self.confirm_reader(id, admitted, &pool, &scope).await?;
             let release = self.sealed_read_release(id).await?;
             let page = sealed.clear_family(&request.work, page).await.map_err(|error| refusal(&error))?;
             Ok((page, release))

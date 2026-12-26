@@ -1160,6 +1160,7 @@ rust/crates/adapter-server/src/cell/heads/route/footprint.rs	told_bound	shell	gi
 rust/crates/adapter-server/src/cell/heads/route/fork_attachable.rs	fork_attachable	shell	Renders the attach state returned by HeadAccess, withholding unknown states, then renews the release for the returned pool and birth key
 rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	counter_archive	shell	opens the owner archive through the installed sealed reader and maps the storage error
 rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	incomplete	shell	constructs the typed IncompleteHistory refusal for an unreadable wake cursor or binding
+rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	pending_owner_counter_wakes	shell	Opens and seals archive cursors under counter_reach, counter_writer and counter_resume, then checks the serving epoch and confirm_reader before release
 rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	wake_page	shell	unpacks the scope and reads the home tenure due time only on the visit selected by owner_counters_step::visits_home
 rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	watch_wakes	shell	reads admitted scopes and owner archives, forwarding reader, pool, visit budget, writer and recovery clipping to owner_counters_step
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	admit	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
@@ -1178,7 +1179,6 @@ rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	check_interest	she
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	check_snapshot	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	current_binding	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	cursor_account	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
-rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	database	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	floor_raised	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	floors	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	floors_for	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
@@ -1323,6 +1323,7 @@ rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	pending_capture
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	reaction_debt	shell	reads the debt between two checks of the scope and asks cut_time
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	read_armed_deadlines	shell	lists, judges and carries one page of armed deadlines, and asks timer_selected and due_micros
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	read_fired_deadlines	shell	lists, judges and carries one page of fired deadlines
+rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	read_pending_row_dues	shell	Authenticates the selected cursor or watermark through resumes, projects deadline_progress and cut_opens, then confirms the captured reader before delivery
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	reads	shell	asks for the feed right once per database
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	reopen_pending_dues	shell	words the refusal of an expired token
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	selection_binding	shell	digests the pool, database and scope of a request
@@ -1336,13 +1337,16 @@ rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	archive_pin	sh
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	archive_refusal	shell	needs_cut_certificate decides which refusal is worded
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	below_archive_floor	shell	words the expiry of a cursor with what end_below_floor answers
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	configured_sealed_binding	shell	asks for the binding with the grants of the caller
+rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	confirm_reader	shell	Reopens the requested id and passes its binding, in_pool and exact scope comparisons to same_reader
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	cut_refusal	shell	words the refusal by the kind of the anomaly
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	definition	shell	reads one feed definition; open callees: read_feed_definition (database/src/feeds/definitions.rs), applied_position (database/src/feeds/adapter_changes.rs)
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	opened_at	shell	opens one cut and words its error
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	page_head	shell	is_certified_seat decides; takes the live head or opens that of the archive
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	render_owner_page	shell	page_head gives the head; projects the page and attaches the proof of the certificate
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	seal_positioned_page	shell	owes the page nothing, since its reader attaches the opening or the certificate
+rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	sealed_changes_read	shell	Checks feed visibility and beyond_terminal before the range read, renders the registry frontier and exact openings, then confirms the hold, reader and pin before release
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	sealed_error	shell	passes the call on with its own arguments; open callees: sealed_refusal (this file)
+rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	sealed_owner_changes	shell	Opens one archive under reads_owner and is_below_floor, refreshes it under may_advance_home and confirms the reader and pin after projecting the certified selection
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	sealed_read_release	shell	mints the release under the authority that the caller has now
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	sealed_read_scope	shell	stands_without_epoch decides; confirms the capability or the configured binding
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	sealed_refusal	shell	archive_told decides; words each answer
@@ -1352,6 +1356,7 @@ rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	unopened	shell
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	unsealable	shell	words the refusal of one cut
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	wire_cut	shell	cut_time decides the time; copies the cut
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	wire_pin	shell	puts each value in the field that names it; open callees: wire_cut (this file)
+rust/crates/adapter-server/src/cell/heads/route/sealed_read.rs	sealed_snapshot_read	shell	Reads under snapshot_allowed and sealed_cut, projects the exact opening or refusal and clears the page after the hold and confirm_reader checks
 rust/crates/adapter-server/src/cell/heads/route/unjudged.rs	page	shell	updates the locked set from the page using prune_before_page, recent, follow_name and named_again and logs reported databases after unlocking
 rust/crates/adapter-server/src/cell/lifecycle.rs	admin_refusal	shell	asks each group of refusals in turn
 rust/crates/adapter-server/src/cell/lifecycle.rs	admit	shell	needed and gate decide; asks the capability what it covers

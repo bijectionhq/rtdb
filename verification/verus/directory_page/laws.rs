@@ -2,8 +2,30 @@ use vstd::prelude::*;
 
 use crate::page_step::{beyond_terminal, history_goes_on, history_opens, resumes, room, sealed_cut, PENDING_CURSOR, PENDING_WATERMARK};
 use crate::page_step::{HistoryQuestion, restored_cuts, unsealable_anchor};
+use crate::page_step::{deadline_progress, may_advance_home, same_reader, snapshot_allowed};
 
 verus! {
+
+pub(crate) fn a_scoped_read_neither_spans_all_places_nor_discloses_the_cut(position: u64, time: Option<i64>) {
+    let every = snapshot_allowed(false, true);
+    let through = deadline_progress(false, position, time);
+    assert(!every && through is None);
+}
+
+pub(crate) fn a_moved_or_rescoped_reader_never_confirms(pool: bool, scope: bool) {
+    let replaced = same_reader(false, pool, scope);
+    let current = same_reader(true, pool, scope);
+    assert(!replaced);
+    assert(current <==> pool && scope);
+}
+
+pub(crate) fn distinct_owners_cannot_both_request_home_time(hint: u32, a: u32, b: u32)
+    requires a != b,
+{
+    let first = may_advance_home(Some(hint), a);
+    let second = may_advance_home(Some(hint), b);
+    assert(!(first && second));
+}
 
 /// Only a seal request can carry an instant into its unsealable answer.
 pub(crate) fn a_history_refusal_preserves_the_named_cut(position: u64, time_micros: Option<i64>) {

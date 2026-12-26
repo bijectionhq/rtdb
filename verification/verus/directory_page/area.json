@@ -15,6 +15,13 @@
   ],
   "required_functions": {
     "proof::page_step::sealed_cut": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+    "proof::page_step::same_reader": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+    "proof::page_step::snapshot_allowed": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+    "proof::page_step::may_advance_home": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+    "proof::page_step::deadline_progress": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+    "proof::laws::a_scoped_read_neither_spans_all_places_nor_discloses_the_cut": "verification/verus/directory_page/laws.rs",
+    "proof::laws::a_moved_or_rescoped_reader_never_confirms": "verification/verus/directory_page/laws.rs",
+    "proof::laws::distinct_owners_cannot_both_request_home_time": "verification/verus/directory_page/laws.rs",
     "proof::page_step::beyond_terminal": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
     "proof::page_step::room": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
     "proof::page_step::history_opens": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
@@ -31,6 +38,26 @@
     "proof::laws::a_token_has_one_use": "verification/verus/directory_page/laws.rs"
   },
   "controls": {
+    "a_different_database_releases_the_page": {
+      "defect": "A different binding passes because its pool and reader scope agree.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/page_step.rs","find":"    same_database && same_pool && same_scope\n","replace":"    same_pool && same_scope\n"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/page_step.rs","function":"same_reader","category":"postcondition not satisfied"}]
+    },
+    "a_scoped_snapshot_spans_every_place": {
+      "defect": "An every-place predicate authorizes itself.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/page_step.rs","find":"    unrestricted || !every_place\n","replace":"    unrestricted || every_place\n"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/page_step.rs","function":"snapshot_allowed","category":"postcondition not satisfied"}]
+    },
+    "a_foreign_hint_advances_home": {
+      "defect": "A read directed at another owner asks Home to advance.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/page_step.rs","find":"        Some(owner) => owner == home,","replace":"        Some(owner) => owner != home,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/page_step.rs","function":"may_advance_home","category":"postcondition not satisfied"}]
+    },
+    "a_scoped_deadline_reader_sees_progress": {
+      "defect": "The page discloses a cut to a reader that may see only some rows.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/page_step.rs","find":"    if unrestricted { Some((position, time)) } else { None }","replace":"    Some((position, time))"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/page_step.rs","function":"deadline_progress","category":"postcondition not satisfied"}]
+    },
     "history_invents_genesis": {
       "defect": "Asking for the latest restore or the floors is answered as asking for position zero.",
       "mutate": [{

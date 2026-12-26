@@ -69,7 +69,7 @@ impl BoundHeads {
         let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let read = self.heads.access.reaction_debt(reader, &pool, admitted, &request.place).await
             .map_err(sealed_changes::sealed_error())?;
-        if self.sealed_read_scope(database).await? != (admitted, pool, scope) { return Err(Reason::Unavailable(Empty {})); }
+        self.confirm_reader(database, admitted, &pool, &scope).await?;
         let (read, closure) = read.split();
         let cut = read.through;
         let release = self.sealed_read_release(database).await?;
@@ -125,13 +125,13 @@ impl BoundHeads {
             Err(PendingRowDuesError::Restored(mark)) => {
                 let restored = PendingRowDuesResponse::Restored(mark.map(|mark| (mark.cap, mark.at, mark.cap_time_micros)));
                 let restored = capture.clear(restored).await.map_err(capture_error)?;
-                if self.sealed_read_scope(database).await? != (admitted, pool, reader_scope) { return Err(Reason::Unavailable(Empty {})); }
+                self.confirm_reader(database, admitted, &pool, &reader_scope).await?;
                 let release = self.sealed_read_release(database).await?;
                 return Ok((restored, release));
             }
             Err(PendingRowDuesError::CursorExpired { last_restore }) => {
                 capture.clear(()).await.map(drop).map_err(capture_error)?;
-                if self.sealed_read_scope(database).await? != (admitted, pool, reader_scope) { return Err(Reason::Unavailable(Empty {})); }
+                self.confirm_reader(database, admitted, &pool, &reader_scope).await?;
                 return Err(cursor_expired(database_id, FeedEnd::Anew { at: resumed_cut }, None,
                 last_restore.map_or(MissedRestores::Never, |mark| MissedRestores::Last(ExpiredRestore {
                     cap: mark.cap.0, at: mark.at.0, cap_time: mark.cap_time_micros.map(Timestamp),
@@ -139,7 +139,8 @@ impl BoundHeads {
             }
             Err(error) => return Err(capture_error(error)),
         };
-        let through = raw_progress.then_some(proto::Cut { database_id, position: Some(page.cut), time_micros: page.time_micros });
+        let through = page_step::deadline_progress(raw_progress, page.cut, page.time_micros)
+            .map(|(position, time_micros)| proto::Cut { database_id, position: Some(position), time_micros });
         let (sealed, frame, inherited) = match through.as_ref().filter(|cut| due_step::cut_opens(cut.position)) {
             None => (None, None, None),
             Some(cut) => match OpenedEnd::of(page.opening, cut)? {
@@ -182,7 +183,7 @@ impl BoundHeads {
             frame, inherited,
         });
         let page = capture.clear(page).await.map_err(capture_error)?;
-        if self.sealed_read_scope(database).await? != (admitted, pool, reader_scope) { return Err(Reason::Unavailable(Empty {})); }
+        self.confirm_reader(database, admitted, &pool, &reader_scope).await?;
         let release = self.sealed_read_release(database).await?;
         Ok((page, release))
     }

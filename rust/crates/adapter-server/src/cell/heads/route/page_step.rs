@@ -23,11 +23,41 @@ pub(super) enum SealedCut {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Answers <==> floor <= at <= terminal,
     out is Unsealable <==> at > terminal,
+    out is Retired <==> at <= terminal && at < floor,
 ))]
 pub(super) fn sealed_cut(at: u64, floor: u64, terminal: u64) -> SealedCut {
     if at > terminal { return SealedCut::Unsealable; }
     if at < floor { return SealedCut::Retired; }
     SealedCut::Answers
+}
+
+/// A terminal snapshot has no writer authority to substitute for unrestricted Read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!every_place || unrestricted)))]
+pub(super) fn snapshot_allowed(unrestricted: bool, every_place: bool) -> bool {
+    unrestricted || !every_place
+}
+
+/// A successful read does not survive a change of binding, pool or reader scope.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_database && same_pool && same_scope)))]
+pub(super) fn same_reader(same_database: bool, same_pool: bool, same_scope: bool) -> bool {
+    same_database && same_pool && same_scope
+}
+
+/// Only an unhinted read or one asking for Home may request a new Home time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (hint is None || hint == Some(home))))]
+pub(super) fn may_advance_home(hint: Option<u32>, home: u32) -> bool {
+    match hint {
+        None => true,
+        Some(owner) => owner == home,
+    }
+}
+
+/// A scoped deadline page reports no raw progress and therefore carries no opening for it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if unrestricted { Some((position, time)) } else { None }),
+))]
+pub(super) fn deadline_progress(unrestricted: bool, position: u64, time: Option<i64>) -> Option<(u64, Option<i64>)> {
+    if unrestricted { Some((position, time)) } else { None }
 }
 
 /// The bound of a range of changes that lies above the terminal cut of a sealed database, if one does.
@@ -196,6 +226,26 @@ pub(super) fn token_resumes(same_question: bool, after: usize) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scoped_snapshot_never_opens_every_place_or_discloses_raw_progress() {
+        assert!(snapshot_allowed(false, false));
+        assert!(!snapshot_allowed(false, true));
+        assert!(snapshot_allowed(true, true));
+        assert_eq!(deadline_progress(false, 8, Some(10)), None);
+        assert_eq!(deadline_progress(true, 0, None), Some((0, None)));
+    }
+
+    #[test]
+    fn a_page_requires_the_same_database_pool_and_reader() {
+        assert!(same_reader(true, true, true));
+        assert!(!same_reader(false, true, true));
+        assert!(!same_reader(true, false, true));
+        assert!(!same_reader(true, true, false));
+        assert!(may_advance_home(None, 0));
+        assert!(may_advance_home(Some(0), 0));
+        assert!(!may_advance_home(Some(1), 0));
+    }
 
     #[test]
     fn a_missing_watch_never_sends_a_capability_to_name_resolution() {

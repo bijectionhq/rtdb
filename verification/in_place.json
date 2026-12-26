@@ -3746,6 +3746,10 @@
         "rtdb_adapter_server::cell::heads::route::owner_feed_step::same_owner_authority": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::owner_feed_step::unauthorized_masked_as_unknown": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::page_step::beyond_terminal": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+        "rtdb_adapter_server::cell::heads::route::page_step::deadline_progress": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+        "rtdb_adapter_server::cell::heads::route::page_step::may_advance_home": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+        "rtdb_adapter_server::cell::heads::route::page_step::same_reader": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+        "rtdb_adapter_server::cell::heads::route::page_step::snapshot_allowed": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
         "rtdb_adapter_server::cell::heads::route::page_step::history_access": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
         "rtdb_adapter_server::cell::heads::route::page_step::history_goes_on": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
         "rtdb_adapter_server::cell::heads::route::page_step::history_opens": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
@@ -4574,6 +4578,30 @@
           "file": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
           "find": "((marker, cap_time), (cap, cap_time))",
           "replace": "((cap, cap_time), (marker, cap_time))"
+        },
+        "a_different_database_releases_the_page": {
+          "function": "rtdb_adapter_server::cell::heads::route::page_step::same_reader",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+          "find": "    same_database && same_pool && same_scope\n",
+          "replace": "    same_pool && same_scope\n"
+        },
+        "a_scoped_snapshot_spans_every_place": {
+          "function": "rtdb_adapter_server::cell::heads::route::page_step::snapshot_allowed",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+          "find": "    unrestricted || !every_place\n",
+          "replace": "    unrestricted || every_place\n"
+        },
+        "a_foreign_hint_advances_home": {
+          "function": "rtdb_adapter_server::cell::heads::route::page_step::may_advance_home",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+          "find": "        Some(owner) => owner == home,",
+          "replace": "        Some(owner) => owner != home,"
+        },
+        "a_scoped_deadline_reader_sees_progress": {
+          "function": "rtdb_adapter_server::cell::heads::route::page_step::deadline_progress",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+          "find": "    if unrestricted { Some((position, time)) } else { None }",
+          "replace": "    Some((position, time))"
         },
         "a_cut_above_the_terminal_answers": {
           "function": "rtdb_adapter_server::cell::heads::route::page_step::sealed_cut",

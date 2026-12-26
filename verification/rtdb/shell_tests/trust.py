@@ -1228,6 +1228,15 @@ class TrustShellTests(ShellCase):
 
     def test_heads_release_mutants(self):
         for law, original, mutant in (
+            ("the sealed reader reopens the same database, pool and scope",
+             "current == admitted, in_pool(&current_pool, pool), &current_scope == scope",
+             "true, in_pool(&current_pool, pool), &current_scope == scope"),
+            ("the sealed reader reopens the same database, pool and scope",
+             "current == admitted, in_pool(&current_pool, pool), &current_scope == scope",
+             "current == admitted, true, &current_scope == scope"),
+            ("the sealed reader reopens the same database, pool and scope",
+             "current == admitted, in_pool(&current_pool, pool), &current_scope == scope",
+             "current == admitted, in_pool(&current_pool, pool), true"),
             ("only a stated end is signed and released under its covered birth",
              "birth_key_digest(db, &birth_key)", "birth_key_digest(db, &[])"),
             ("only a stated end is signed and released under its covered birth",

@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"],
+      "require": {
+        "only unrestricted readers receive the captured deadline cut and its opening": "(?s)let raw_progress = reader_scope == ReaderScope::Unrestricted;.*?let through = page_step::deadline_progress\\(raw_progress, page\\.cut, page\\.time_micros\\)\\s*\\.map\\(\\|\\(position, time_micros\\)\\| proto::Cut \\{ database_id, position: Some\\(position\\), time_micros \\}\\);\\s*let \\(sealed, frame, inherited\\) = match through\\.as_ref\\(\\)\\.filter\\(\\|cut\\| due_step::cut_opens\\(cut\\.position\\)\\) \\{\\s*None => \\(None, None, None\\),\\s*Some\\(cut\\) => match OpenedEnd::of\\(page\\.opening, cut\\)\\?",
+        "a stale pending cursor confirms the reader before naming the expired cut": "capture\\.clear\\(\\(\\)\\)\\.await\\.map\\(drop\\)\\.map_err\\(capture_error\\)\\?;\\s*self\\.confirm_reader\\(database, admitted, &pool, &reader_scope\\)\\.await\\?;\\s*return Err\\(cursor_expired\\(database_id, FeedEnd::Anew \\{ at: resumed_cut \\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
@@ -21,7 +28,7 @@
         "a watermark is read back only under the selection it was issued for (R78)": "if !token_resumes\\(&watermark\\.selection_digest == binding, watermark\\.after\\.len\\(\\)\\) \\{ return Err\\(invalid_cursor\\(\\)\\); \\}",
         "a pending continuation or watermark is opened only through its authenticated envelope": "let payload = tokens\\.open_pending_dues\\(bytes\\)\\.await\\.map_err\\(\\|_\\| reopen_pending_dues\\(\\)\\)\\?;",
         "a pending continuation or watermark leaves through its authenticated envelope": "\\.seal_pending_dues\\(&payload\\)\\.map\\(Bytes::from\\)",
-        "pending due delivery confirms both the capture and the admitted reader scope": "let page = capture\\.clear\\(page\\)\\.await\\.map_err\\(capture_error\\)\\?;\\s*if self\\.sealed_read_scope\\(database\\)\\.await\\? != \\(admitted, pool, reader_scope\\)",
+        "pending due delivery confirms both the capture and the admitted reader scope": "let page = capture\\.clear\\(page\\)\\.await\\.map_err\\(capture_error\\)\\?;\\s*self\\.confirm_reader\\(database, admitted, &pool, &reader_scope\\)\\.await\\?;",
         "pending due tickets are signed only from the projected page": "for due in page\\.rows \\{\\s*dues\\.push\\(watch\\.wire_row_due\\(&self\\.heads, &self\\.principal, due, page\\.lineage\\)\\?\\);"
       }
     },

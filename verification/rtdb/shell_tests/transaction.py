@@ -727,7 +727,7 @@ class TransactionShellTests(ShellCase):
             (reconstruction, "state.deadlines = DeadlineSlots::from_rows(restored);", ("",)),
             (reconstruction, "ReactionDebtChange::between(row, &before, next)", ("None",)),
             (hosted_scope, "rtdb_typed::submit::reaction::require_read_scope(Some(&scope)).map_err(|_| Reason::Forbidden(Empty {}))?;", ("",)),
-            (hosted_scope, "if self.sealed_read_scope(database).await? != (admitted, pool, scope)", ("if false",)),
+            (hosted_scope, "self.confirm_reader(database, admitted, &pool, &scope).await?;", ("",)),
             (custody, "let roots = read.roots;", ("let roots = unverified_roots;",)),
             (custody, "through: head.cut(), slots_root: roots.slots", ("through: current_cut, slots_root: roots.slots",)),
             (custody, "        read.confirm().await?;\n", ("",)),

@@ -59,7 +59,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
       ],
       "require": {
-        "hosted admits unrestricted visibility before reading and rechecks the database's scope before delivering": "(?s)async fn reaction_debt\\(.*?self\\.sealed_read_scope\\(database\\)\\.await\\?;\\s*rtdb_typed::submit::reaction::require_read_scope\\(Some\\(&scope\\)\\)\\.map_err\\(\\|_\\| Reason::Forbidden\\(Empty \\{\\}\\)\\)\\?;.*?self\\.heads\\.access\\.reaction_debt\\(reader, &pool, admitted, &request\\.place\\)\\.await.*?if self\\.sealed_read_scope\\(database\\)\\.await\\? != \\(admitted, pool, scope\\)",
+        "hosted admits unrestricted visibility before reading and rechecks the database's scope before delivering": "(?s)async fn reaction_debt\\(.*?self\\.sealed_read_scope\\(database\\)\\.await\\?;\\s*rtdb_typed::submit::reaction::require_read_scope\\(Some\\(&scope\\)\\)\\.map_err\\(\\|_\\| Reason::Forbidden\\(Empty \\{\\}\\)\\)\\?;.*?self\\.heads\\.access\\.reaction_debt\\(reader, &pool, admitted, &request\\.place\\)\\.await.*?self\\.confirm_reader\\(database, admitted, &pool, &scope\\)\\.await\\?;",
         "the wire cut uses the database identity and cut of the selected holder": "let \\(read, closure\\) = read\\.split\\(\\);\\s*let cut = read\\.through;\\s*let release = self\\.sealed_read_release\\(database\\)\\.await\\?;\\s*Ok\\(\\(closure\\.over\\(proto::ReactionDebtObservation \\{\\s*through: Some\\(proto::Cut \\{\\s*database_id: Bytes::copy_from_slice\\(read\\.holder\\.0\\.as_bytes\\(\\)\\), position: Some\\(cut\\.basis\\.position\\(\\)\\)"
       }
     },
