@@ -2432,6 +2432,19 @@ theorem slice_is_a_range (offset : Nat) (fetch : Option Nat) (rows : List α) :
     show (rows.drop offset).take count = (rows.drop (min offset rows.length)).take (min count (rows.length - offset))
     rw [start, ← List.take_take, all]
 
+/-- The exclusive upper bound used by a list cursor, including its last short page. -/
+def sliceEnd (offset width length : Nat) : Nat := min (offset + width) length
+
+theorem slice_by_end (offset width : Nat) (rows : List α) :
+    slice offset (some width) rows =
+      (rows.drop (sliceStart offset rows.length)).take
+        (sliceEnd offset width rows.length - sliceStart offset rows.length) := by
+  have count : sliceLength offset (some width) rows.length =
+      sliceEnd offset width rows.length - sliceStart offset rows.length := by
+    simp only [sliceLength, sliceEnd, sliceStart]
+    omega
+  rw [slice_is_a_range, count]
+
 /-- The slice of a page and the rows after it: the page's own slice, then the slice of the rest by what the page leaves of
 the offset and the count. Rust `RowSlice::take` steps through its pages so (Verus area `row_slice`, whose spec states
 the same law over sequences; link area `row_slice` proves the numbers equal). -/
@@ -2861,6 +2874,7 @@ end KeyFilter
 #print axioms a_sort_is_dropped
 #print axioms a_limit_is_dropped
 #print axioms slice_is_a_range
+#print axioms slice_by_end
 #print axioms slice_append
 #print axioms fused_bounds
 #print axioms a_dropped_limit_is_enough

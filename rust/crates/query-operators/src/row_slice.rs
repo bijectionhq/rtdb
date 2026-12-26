@@ -34,6 +34,12 @@ pub open spec fn slice_start(offset: nat, len: nat) -> nat {
     if offset <= len { offset } else { len }
 }
 
+/// Exclusive end of a bounded list page.
+// lean-link: row_slice = RTDB.Query.Semantics.sliceEnd
+pub open spec fn page_end_spec(offset: nat, width: nat, len: nat) -> nat {
+    if offset + width <= len { offset + width } else { len }
+}
+
 /// How many of `len` rows the slice keeps.
 // lean-link: row_slice = RTDB.Query.Semantics.sliceLength
 pub open spec fn slice_length(offset: nat, fetch: Option<nat>, len: nat) -> nat {
@@ -178,6 +184,7 @@ pub(crate) fn page_width(requested: usize) -> usize {
 /// The same exclusive end for materialized, packed, computed and integer-series pages.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == page_end_spec(offset as nat, width as nat, len as nat),
         out == (if offset + width < len { offset + width } else { len as int }),
         offset <= len ==> offset <= out <= len,
         offset < len && width > 0 ==> offset < out,

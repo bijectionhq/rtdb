@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_list_page_ends_at_its_width",
+    "file": "rust/crates/query-operators/src/row_slice.rs",
+    "find": "    if offset + width <= len { offset + width } else { len }",
+    "replace": "    if width <= len { width } else { len }",
+    "theorem": "link_page_end_spec"
+  },
+  {
     "name": "a_page_past_the_offset_wraps",
     "file": "rust/crates/query-operators/src/row_slice.rs",
     "find": "    if count <= gone { 0 } else { (count - gone) as nat }",
