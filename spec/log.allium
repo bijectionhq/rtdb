@@ -420,6 +420,9 @@
 -- Saving signed open votes is optional. Before fencing RTDB waits at most 250 ms and retains at most 16 segment entries.
 -- A verified keeper quorum or certified writer commit establishes commitment. A signature alone cannot settle a new decision.
 -- The verified reply preserves KeeperQuorum, CertifiedWriter or SignedOnly so a caller can require keeper votes.
+-- A required quorum is sought in the current segment's latest acknowledgement and then in its retained vote entry.
+-- Only verified votes for the batch or a later batch within the same segment and the 64-link proof limit can satisfy it.
+-- A writer commit inside that path does not stop the search.
 -- Supplied invalid votes invalidate the proof even if the writer signed a commit.
 -- Every seal advances exactly one version from the selected open head. An ended head cannot reopen.
 -- Seals, control-only writes and restore exposure carry the floor and both collection fields.

@@ -952,6 +952,8 @@ class ProtocolsShellTests(ShellCase):
             ("an applied reply never leaves without its own proved frame",
              "Some(decision) if decision.salt.len() == 32 => Ok(()),", "_ if true => Ok(()),"),
             ("a fresh erase faults rather than replying without evidence",
+             "if requirement == CommitRequirement::KeeperQuorum && seal.is_none() {", "if false {"),
+            ("a fresh erase faults rather than replying without evidence",
              "if !receipt.replayed && !seal.as_ref().is_some_and(SealedFrame::shows_commit) {", "if false {"),
             ("a live segment opens the requested frame under its original batch seal",
              "log.retained_frame(segment, at, segment_end).await?",

@@ -10,6 +10,7 @@ use rtdb_log::{fenced_end, no_writer};
 use rtdb_log::write_anomaly;
 use logkeeper_contract::Refusal;
 use rtdb_log::{sealed_frame::{CommittedTip, SealedFrame}, writer_seal::WriterSeal};
+use rtdb_history::commit_proof::CommitRequirement;
 use rtdb_tx::transact::{Receipt, GuardedWrite};
 use rtdb_typed::submit::AdapterHandoff;
 use rtdb_typed::submit::{self as adapter, AdapterWriter};
@@ -189,7 +190,7 @@ impl WriteView<'_> {
             let through = state.stream.version(state.head)?;
             let cut = rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), through.0);
             if let Some(frame) = self.original_home_frame(cut, state.head, HomeFrameLookup::Acknowledged, None).await? {
-                let shown = self.commit_shown(frame).await?;
+                let shown = self.commit_shown(frame, CommitRequirement::Standard).await?;
                 if shown.witness.seal.is_some_and(|seal| seal.commit >= state.head) {
                     return Ok(Some(CommittedTip { seal: shown.witness, frame: Some(shown.frame), through }));
                 }
@@ -232,11 +233,11 @@ impl WriteView<'_> {
     /// `receipt` with its own frame and that frame's inclusion proof under the original seal of the batch holding it
     /// ([`Self::adapter_exact_seal`]). A key whose answer was erased or undone has the frame at its position when the log or
     /// its archive still holds one ([`Self::erased_decision`]). No frame for any other answer that recorded none.
-    pub(super) async fn submit_seal(&self, receipt: Receipt) -> AfterApply<(Receipt, Option<SealedFrame>)> {
+    pub(super) async fn submit_seal(&self, receipt: Receipt, requirement: CommitRequirement) -> AfterApply<(Receipt, Option<SealedFrame>)> {
         let seal = match &receipt.adapter {
             Some(adapter::Evidence::Unrecorded(adapter::Refusal::RetryUnverifiable { position })) =>
-                Box::pin(self.erased_decision(*position)).await,
-            _ => Box::pin(self.adapter_exact_seal(&receipt)).await?,
+                Box::pin(self.erased_decision(*position, requirement)).await,
+            _ => Box::pin(self.adapter_exact_seal(&receipt, requirement)).await?,
         };
         Ok((receipt, seal))
     }
@@ -245,12 +246,12 @@ impl WriteView<'_> {
     /// decision was recorded there, under a commitment nobody can open once the salt went with the receipt.
     /// The position alone is already the definite answer, so a frame that cannot be read is left out and never fails it. A
     /// decision of an in-process caller signs no commitment and has nothing to show.
-    async fn erased_decision(&self, position: rtdb_value::coord::Version) -> Option<SealedFrame> {
+    async fn erased_decision(&self, position: rtdb_value::coord::Version, requirement: CommitRequirement) -> Option<SealedFrame> {
         let at = self.cut_lsn(position).ok()?;
         let cut = rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), position.0);
         let found = async {
             match self.original_home_frame(cut, at, HomeFrameLookup::Retained, None).await? {
-                Some(frame) if frame.signs_decision() => self.commit_shown(frame).await.map(Some),
+                Some(frame) if frame.signs_decision() => self.commit_shown(frame, requirement).await.map(Some),
                 _ => Ok(None),
             }
         }.await;
@@ -262,7 +263,7 @@ impl WriteView<'_> {
 
     /// A caller-supplied receipt is a nomination. Only the durable Home row
     /// can select a frame, including after a checkpoint replaced the writer.
-    pub(super) async fn reopen_adapter_frame(&self, receipt: &Receipt) -> AfterApply<Option<SealedFrame>> {
+    pub(super) async fn reopen_adapter_frame(&self, receipt: &Receipt, requirement: CommitRequirement) -> AfterApply<Option<SealedFrame>> {
         if !opens_frame(receipt) { return Ok(None); }
         let stored = self.current_tx_status(&receipt.key, None).await?
             .answer(&self.database.current_receipts().await?)??;
@@ -272,7 +273,7 @@ impl WriteView<'_> {
         if submit_step::claims_other_admission(receipt.admission.is_some(), stored.admission != receipt.admission) {
             return Err(super::missing_receipt().into());
         }
-        self.adapter_exact_seal(&stored).await
+        self.adapter_exact_seal(&stored, requirement).await
     }
 
     /// The receipt supplies the original frame position for both the live lookup and the packed archive.
@@ -284,7 +285,7 @@ impl WriteView<'_> {
     /// (`Archive::evidence_bound`). `rtdb.adapter/cut-retired` therefore answers only a call that outlived the horizon of
     /// a receipt it had already read.
     /// The receipt stands, so every failure here says that the write may have applied.
-    pub async fn adapter_exact_seal(&self, receipt: &Receipt) -> AfterApply<Option<SealedFrame>> {
+    pub async fn adapter_exact_seal(&self, receipt: &Receipt, requirement: CommitRequirement) -> AfterApply<Option<SealedFrame>> {
         if !opens_frame(receipt) { return Ok(None); }
         let lookup = if receipt.replayed { HomeFrameLookup::Retained } else { HomeFrameLookup::Acknowledged };
         let at = self.cut_lsn(receipt.basis.version())?;
@@ -299,7 +300,7 @@ impl WriteView<'_> {
         }
         let found = self.original_home_frame(receipt.basis, at, lookup, head.time).await;
         let seal = match found {
-            Ok(Some(frame)) => Some(self.commit_shown(frame).await?),
+            Ok(Some(frame)) => Some(self.commit_shown(frame, requirement).await?),
             missing => {
                 // Below the floor a missing frame is a collected one, whichever way the lookup noticed.
                 rtdb_fold_persisted::read::require_retained_cut(
@@ -309,6 +310,9 @@ impl WriteView<'_> {
                 missing?
             }
         };
+        if requirement == CommitRequirement::KeeperQuorum && seal.is_none() {
+            return Err(Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The frame needed for a keeper quorum proof is unavailable").into());
+        }
         if !receipt.replayed && !seal.as_ref().is_some_and(SealedFrame::shows_commit) {
             return Err(Anomaly::from_code(crate::errors::SUBMIT_UNSEALED, "No signature here shows this adapter submit's batch committed").into());
         }

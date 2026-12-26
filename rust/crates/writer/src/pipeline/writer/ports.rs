@@ -11,6 +11,7 @@ use rtdb_log::{DatabaseLog, FreshProbe, region_answer::RegionServed, restorable_
     writer_seal::WriterSeal};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HistoryPinState, PinClass};
+use rtdb_history::commit_proof::CommitRequirement;
 use rtdb_tx::publication::{Part, PartKey, PublicationId, StoredPartBody};
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneGuard}},
@@ -68,7 +69,7 @@ pub(super) enum WriterControl {
     KeeperTime(Reply<rtdb_log::KeeperTime>),
     AdapterWriter(Reply<AdapterWriter>),
     AdapterTipSeal(Reply<Option<CommittedTip>>),
-    ReopenAdapterFrame { receipt: Receipt, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
+    ReopenAdapterFrame { receipt: Receipt, requirement: CommitRequirement, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
     ExactSeal { position: u64, reply: Reply<Option<WriterSeal>> },
     AdapterCutEvidence { position: u64, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
     ReadCutOpening { position: u64, parked: Option<Box<DatabaseLog>>, reply: Reply<Option<crate::cut_evidence::CutOpening>> },
@@ -172,6 +173,7 @@ pub(super) enum AfterCutControl {
     },
     PublishParts {
         admission: PublicationAdmission,
+        requirement: CommitRequirement,
         id: PublicationId,
         manifest: [u8; 32],
         tail: Option<Part>,
@@ -453,8 +455,8 @@ impl WriterControl {
 
     async fn exec_adapter_seals(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
-            Self::ReopenAdapterFrame { receipt, reply } => {
-                let result = db.write_view().reopen_adapter_frame(&receipt).await.map_err(Anomaly::from);
+            Self::ReopenAdapterFrame { receipt, requirement, reply } => {
+                let result = db.write_view().reopen_adapter_frame(&receipt, requirement).await.map_err(Anomaly::from);
                 finish(db, status, reply, result);
             }
             Self::ExactSeal { position, reply } => {
@@ -764,11 +766,11 @@ impl AfterCutControl {
                 let result = db.stage_stored_part(admission, &id, key, expected, body, staging_limit, &visibility).await;
                 finish(db, status, reply, result);
             }
-            Self::PublishParts { admission, id, manifest, tail, within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, adoption, looked_up, reply } => {
+            Self::PublishParts { admission, requirement, id, manifest, tail, within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, adoption, looked_up, reply } => {
                 let result = async {
                     let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, adoption, Some(looked_up)).await?;
                     // The publication seals its receipt as a typed submit's (SHARD-v2 R37).
-                    db.write_view().submit_seal(receipt).await.map_err(Anomaly::from)
+                    db.write_view().submit_seal(receipt, requirement).await.map_err(Anomaly::from)
                 }.await;
                 finish(db, status, reply.into_reply(), result);
             }
@@ -891,13 +893,13 @@ impl WriterHandle {
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.publish_publication_with_edep(admission, id, manifest, tail, within, visibility, turn, false, None, None, None, None).await
+        self.publish_publication_with_edep(admission, CommitRequirement::Standard, id, manifest, tail, within, visibility, turn, false, None, None, None, None).await
     }
 
     /// Orders Publish with the client stamp committed into the manifest's decision.
     /// Hosted requests for a dedicated turn require its configured support on fresh ordering.
     pub async fn publish_publication_with_edep(
-        &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
+        &self, admission: PublicationAdmission, requirement: CommitRequirement, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn,
         require_turn_support: bool, custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
@@ -912,7 +914,7 @@ impl WriterHandle {
         loop {
             let mut applied = self.watch_applied();
             let result = self.call_publication(|reply| AfterCutControl::PublishParts {
-                admission, id: id.clone(), manifest, tail: tail.clone(), within, visibility: visibility.clone(),
+                admission, requirement, id: id.clone(), manifest, tail: tail.clone(), within, visibility: visibility.clone(),
                 turn: turn.clone(), require_turn_support, custody_edep, write_admission: write_admission.clone(),
                 generation_lease: generation_lease.clone(), adoption: probes.evidence(),
                 looked_up: Arc::clone(&looked_up), reply,
@@ -1097,8 +1099,8 @@ impl WriterHandle {
     }
 
     /// Opens a retained Home decision after comparing the nominated receipt with the durable row.
-    pub async fn reopen_adapter_frame(&self, receipt: Receipt) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
-        self.call_control(|reply| WriterControl::ReopenAdapterFrame { receipt, reply }).await
+    pub async fn reopen_adapter_frame(&self, receipt: Receipt, requirement: CommitRequirement) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+        self.call_control(|reply| WriterControl::ReopenAdapterFrame { receipt, requirement, reply }).await
     }
 
     pub async fn exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {

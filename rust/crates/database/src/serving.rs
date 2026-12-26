@@ -1550,7 +1550,7 @@ impl HostedDatabase {
 
     pub async fn adapter_publish(
         &self, writer: rtdb_typed::submit::AdapterWriter, grant: Option<rtdb_typed::submit::SubmitGrant>,
-        request: Option<rtdb_value::hash::Digest>,
+        request: Option<rtdb_value::hash::Digest>, requirement: rtdb_history::commit_proof::CommitRequirement,
         id: rtdb_tx::publication::PublicationId,
         manifest: rtdb_value::hash::Digest, terminal: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: rtdb_value::labels::DecisionVisibility,
@@ -1562,7 +1562,7 @@ impl HostedDatabase {
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let admission = rtdb_writer::publication::PublicationAdmission { writer, grant, request };
         self.serve_keyed(cancellation, self.handle.publish_publication(
-            admission, id, manifest, terminal, within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader,
+            admission, requirement, id, manifest, terminal, within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader,
         )).await
     }
 
@@ -1581,9 +1581,10 @@ impl HostedDatabase {
     }
 
     pub async fn recorded_adapter_answer(
-        &self, principal: &[u8; 32], retry_key: &rtdb_value::retry_identity::RetryIdentity, cancellation: &CancellationToken,
+        &self, principal: &[u8; 32], retry_key: &rtdb_value::retry_identity::RetryIdentity,
+        requirement: rtdb_history::commit_proof::CommitRequirement, cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        cancellation.run_until_cancelled(self.handle.recorded_adapter_answer(principal, retry_key)).await.ok_or_else(interrupted)?
+        cancellation.run_until_cancelled(self.handle.recorded_adapter_answer(principal, retry_key, requirement)).await.ok_or_else(interrupted)?
     }
 
     /// The writer's evidence of its committed tip, with its segment's genesis; `None` where this node does not write the

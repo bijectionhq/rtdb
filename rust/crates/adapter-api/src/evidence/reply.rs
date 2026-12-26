@@ -11,7 +11,8 @@ use rtdb_history::lineage::{Birth, DatabaseClass};
 pub use rtdb_history::writer_evidence::CommitEvidence;
 use rtdb_history::writer_evidence::{admit_segment, attests, check};
 use rtdb_typed::submit::decision::{Binding, Outcome, RefusalClass, commitment};
-use rtdb_value::{coord::DatabaseId, error::Result, hash::Digest, retry_identity::RetryIdentity};
+use rtdb_value::{coord::DatabaseId, error::Result};
+use super::request::DecisionRequest;
 
 use super::certificate::{AppliedOpening, exact_frame_at, required, told_cut};
 use crate::cell::v1 as cell;
@@ -148,10 +149,10 @@ impl<'a> ReplyVerifier<'a> {
         Ok(birth)
     }
 
-    /// Verifies that the request with digest `request`, which `principal` sent under `retry_key`, was decided with exactly
+    /// Verifies that the request `principal` sent was decided with exactly
     /// the outcome `applied` states.
     ///
-    /// All three come from the caller: `request` from [`super::request`] over what it sent, and `principal` from
+    /// Use [`DecisionRequest`] over the original request, including the proof it requires, and `principal` from
     /// [`rtdb_trust::receipt_namespace::of`] its own stable identity. A decision of another request under the same key, and
     /// one of another principal, are refused.
     ///
@@ -160,14 +161,14 @@ impl<'a> ReplyVerifier<'a> {
     /// adding or dropping any of them is refused. A reply without an Exact seal, its frame or its decision opening is refused.
     /// So is one that claims to be original (`replayed` false) and is not shown committed.
     pub fn applied(
-        &self, applied: &proto::Applied, principal: &[u8; 32], request: &Digest, retry_key: &RetryIdentity,
+        &self, applied: &proto::Applied, principal: &[u8; 32], request: &DecisionRequest,
     ) -> Result<Commitment> {
         let malformed = |_| Invalid::Malformed.anomaly();
         let evidence = crate::typed::outcome::applied(DatabaseId(self.database), applied).map_err(malformed)?;
         let admission = applied.write_admission.as_ref().map(prost::Message::encode_to_vec);
         self.decision(
             &applied.sealed, &applied.frame, &applied.cut, &applied.decision, applied.commit.as_ref(), applied.replayed,
-            principal, request, retry_key,
+            principal, request,
             &Outcome::Applied { evidence: &evidence, admission: admission.as_deref() },
         )
     }
@@ -176,14 +177,14 @@ impl<'a> ReplyVerifier<'a> {
     /// not certified. The decision is proved as for [`Self::applied`]. That the reply is late, and the bound it names, are
     /// RTDB's word. The caller may settle its send as applied, and must not report the erase as acknowledged in time.
     pub fn erased_late(
-        &self, late: &proto::ErasedLate, principal: &[u8; 32], request: &Digest, retry_key: &RetryIdentity,
+        &self, late: &proto::ErasedLate, principal: &[u8; 32], request: &DecisionRequest,
     ) -> Result<Commitment> {
         let applied = required(&late.applied)?;
         if applied.erasures.is_empty() { return Err(Invalid::Malformed.anomaly()); }
-        self.applied(applied, principal, request, retry_key)
+        self.applied(applied, principal, request)
     }
 
-    /// Verifies that the request with digest `request`, which `principal` sent under `retry_key`, was recorded as refused,
+    /// Verifies that the request `principal` sent was recorded as refused,
     /// and returns the class of the refusal. The caller may then settle that send, and only that one, as not applied: a retry
     /// under the same key returns this decision, and another request under it has another digest.
     ///
@@ -191,7 +192,7 @@ impl<'a> ReplyVerifier<'a> {
     /// site and the work report are RTDB's word. As for [`Self::applied`], one that is not a replay must be shown committed.
     /// A refusal without a recorded cut has no record to prove and is refused here.
     pub fn refused(
-        &self, reply: &proto::SubmitReply, principal: &[u8; 32], request: &Digest, retry_key: &RetryIdentity,
+        &self, reply: &proto::SubmitReply, principal: &[u8; 32], request: &DecisionRequest,
     ) -> Result<(RefusalClass, Commitment)> {
         let Some(proto::submit_reply::Outcome::Refusal(refusal)) = &reply.outcome else { return Err(Invalid::Malformed.anomaly()) };
         if reply.database_id.as_ref() != self.database { return Err(Invalid::Identity.anomaly()); }
@@ -199,7 +200,7 @@ impl<'a> ReplyVerifier<'a> {
         let evidence = required(&reply.refusal_evidence)?;
         let opened = self.decision(
             &evidence.sealed, &evidence.frame, &refusal.recorded_cut, &evidence.decision, evidence.commit.as_ref(),
-            evidence.replayed, principal, request, retry_key,
+            evidence.replayed, principal, request,
             &Outcome::Refused(class),
         )?;
         Ok((class, opened))
@@ -272,13 +273,12 @@ impl<'a> ReplyVerifier<'a> {
         }
     }
 
-    /// Verifies that the frame at `cut` is a certified writer's and commits to `outcome` of `request`, sent by `principal`
-    /// under `retry_key`.
+    /// Verifies the certified writer's decision, then enforces the proof requirement of the original request.
     #[allow(clippy::too_many_arguments)]
     fn decision(
         &self, sealed: &Option<proto::SealEvidence>, frame: &Option<proto::FrameEvidence>, cut: &Option<proto::Cut>,
         opening: &Option<proto::DecisionEvidence>, commit: Option<&proto::CommitEvidence>, replayed: bool,
-        principal: &[u8; 32], request: &Digest, retry_key: &RetryIdentity, outcome: &Outcome<'_>,
+        principal: &[u8; 32], request: &DecisionRequest, outcome: &Outcome<'_>,
     ) -> Result<Commitment> {
         type Opened = (SealedFrame, AppliedOpening);
         let ((_, opened), evidence) = check(
@@ -290,8 +290,8 @@ impl<'a> ReplyVerifier<'a> {
             |(frame, _): &Opened| self.admit_writer(frame),
             || {
                 let salt = <[u8; 32]>::try_from(required(opening)?.salt.as_ref()).map_err(|_| Invalid::Malformed.anomaly())?;
-                let key = rtdb_typed::submit::receipt_key(principal, retry_key);
-                commitment(&Binding { salt, request: *request }, &key, outcome).ok_or_else(|| Invalid::Malformed.anomaly())
+                let key = rtdb_typed::submit::receipt_key(principal, request.key());
+                commitment(&Binding { salt, request: request.digest() }, &key, outcome).ok_or_else(|| Invalid::Malformed.anomaly())
             },
             |(frame, _): &Opened| {
                 let proof = super::commit::from_wire(commit).map_err(Invalid::anomaly)?;
@@ -299,6 +299,11 @@ impl<'a> ReplyVerifier<'a> {
             },
             replayed, Invalid::Ack.anomaly(), Invalid::Downgrade.anomaly(),
         )?;
+        if request.requirement == rtdb_history::commit_proof::CommitRequirement::KeeperQuorum
+            && evidence != CommitEvidence::KeeperQuorum
+        {
+            return Err(Invalid::Downgrade.anomaly());
+        }
         Ok(Commitment { opened, evidence })
     }
 

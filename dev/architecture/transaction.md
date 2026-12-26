@@ -82,7 +82,7 @@ Replay recomputes the commitment from the opened record, and `agrees_with_header
 Every Submit and Publish reply that states a commit carries its own frame under that frame's Exact seal, and the salt in `Applied.decision`.
 There is no weaker form of that reply: a node without the proof answers a refusal whose effect is unsettled.
 The caller supplies the rest of the opening: its receipt namespace, its retry key and the [digest of the request](../../rust/crates/adapter-api/src/evidence/request.rs) it sent.
-That digest leaves out the fields a retry can change: the routing name, the writer epoch, the speculative generation, the queue turn, the lease, the expected epochs and the work report.
+That digest leaves out the fields a retry can change: the routing name, the writer epoch, the speculative generation, the queue turn, the lease, the expected epochs, the work report and the proof requirement.
 A retry must repeat every other field, or its replayed reply does not verify.
 The batch digest cannot stand in for it, since it covers the resolved frame and the caller cannot rebuild that from its request.
 `rtdb_adapter_api::evidence::reply::ReplyVerifier::applied` rebuilds the outcome from the reply and checks the writer certificate, the seal, the frame, the cut and the commitment.
@@ -90,7 +90,13 @@ A stated part that differs from the recorded one, an added part and a missing pa
 Each verified `Commitment` pairs its opening with the strongest checked evidence, including on recorded refusals and late erases.
 `committed()` accepts either a certified writer's commit or votes from a keeper quorum.
 `keeper_quorum()` requires the votes, which take precedence when both sources verify.
-A signed replay without proof of commit returns `SignedOnly` and satisfies neither requirement.
+By default a signed replay without proof of commit returns `SignedOnly` and satisfies neither requirement.
+Set `require_keeper_quorum` on a Submit or Publish request to require independent evidence for every recorded decision, including PublishPages.
+Keep `DecisionRequest::submit` or `DecisionRequest::publish` from the exact request sent and supply it to `ReplyVerifier`.
+The verifier rejects weaker evidence even if the request lost its flag in transit or the reply claims a replay.
+An unavailable proof leaves the outcome unsettled.
+Retry the same key to ask again, optionally with a different proof requirement.
+A removed answer still returns `AnswerErased` and unrecorded outcomes still carry no proof.
 A malformed proof fails verification regardless of the other evidence.
 An erased answer keeps the same evidence on its optional signed frame, without tying it to a key.
 A recorded refusal carries the same proof in `SubmitReply.refusal_evidence`, and `ReplyVerifier::refused` returns its signed class.

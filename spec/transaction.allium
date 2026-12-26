@@ -2515,10 +2515,15 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- A recorded typed decision signs a salted commitment to its receipt key and outcome in its frame header, and its receipt row holds the salt.
 -- Redacting the row removes the salt, so the header that remains discloses nothing about the outcome.
 -- Replay refuses a record whose recorded outcome does not recompute its header's commitment.
--- Apart from its seal and frame, the reply of an exact retry is a function of the receipt row and the caller's projection: it is equal before and after the record is trimmed, the writer is replaced or the state is recovered from a checkpoint.
+-- Apart from its seal, frame and commit evidence, the recorded outcome of an exact retry is a function of the receipt row and the caller's projection: it is equal before and after the record is trimmed, the writer is replaced or the state is recovered from a checkpoint.
 -- Every Submit and Publish reply that states a commit carries its frame, that frame's Exact seal and the salt of its signed decision; no request can ask for less.
 -- The verifier returns the strongest checked commit evidence with every opened decision, including recorded refusals and late erases.
 -- KeeperQuorum requires votes for the batch or a linked later batch and takes precedence over CertifiedWriter.
+-- Submit and Publish (also PublishPages) can require_keeper_quorum on each attempt, independently of the signed request digest and retry identity.
+-- Every recorded decision on such an attempt requires verified keeper votes, even a replay, a recorded refusal or a late erase.
+-- An unavailable quorum proof leaves the outcome unsettled and the same key eligible for inquiry.
+-- The caller checks the requirement from its own request so a stripped flag or writer-only substitution cannot downgrade a reply.
+-- A removed answer remains AnswerErased, and an unrecorded answer still makes no commitment claim.
 -- CertifiedWriter requires a certified commit reaching the frame, directly or through a linked seal or successor.
 -- SignedOnly can open a replay but cannot establish a new decision or satisfy either commit requirement.
 -- Contradictory or invalid evidence refuses the reply even when another commit source would suffice.

@@ -250,7 +250,7 @@ fn refused_submit(database: DatabaseId, recorded_at: Option<proto::Cut>, refusal
 }
 
 /// Lower a typed submission for the bound writer's log. Its rows are decoded by table; each put names one.
-/// A floor requires the ordered control port.
+/// A floor or a requirement for keeper votes needs the ordered control port.
 pub fn lower_data_submit(
     writer: &WriterBinding,
     request: &proto::SubmitRequest,
@@ -259,7 +259,9 @@ pub fn lower_data_submit(
 ) -> Result<tx::Submit, DataSubmitError> {
     let frame = submit(request, wire_bytes)?;
     let append_bytes = frame.append_bytes.ok_or(DataSubmitError::EnvelopeExceeded)?;
-    if native_step::ordered_frame(frame.client_admission_tag.is_some(), frame.generation_lease.is_some(), request.expect_epochs.is_some()) {
+    if native_step::ordered_frame(
+        frame.client_admission_tag.is_some(), frame.generation_lease.is_some(), request.expect_epochs.is_some(), request.require_keeper_quorum,
+    ) {
         return Err(DataSubmitError::RequiresOrderedControl);
     }
     if frame.database != writer.database {
@@ -274,7 +276,7 @@ pub fn lower_data_submit(
 
 /// Decode a part under a publication target that admission has already decoded.
 pub fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes: usize, memory: &Arc<MemoryBudget>) -> Result<Part, DataSubmitError> {
-    if request.expect_epochs.is_some() {
+    if request.expect_epochs.is_some() || request.require_keeper_quorum {
         return Err(DataSubmitError::RequiresOrderedControl);
     }
     let append_bytes = append::framing(request, wire_bytes, AppendMode::PublicationPart)?.bytes;
@@ -318,6 +320,7 @@ pub struct SubmitOrder {
     pub basis: Option<SpeculativeGeneration>,
     pub reserve_dedicated_turn_before: Option<Timestamp>,
     pub report_work: bool,
+    pub commit_requirement: rtdb_history::commit_proof::CommitRequirement,
     pub custody_edep: Option<u64>,
     pub client_admission_tag: Option<ClientAdmissionTag>,
     pub generation_lease: Option<GenerationLease>,
@@ -338,6 +341,7 @@ impl DecodedSubmit {
             basis: frame.basis,
             reserve_dedicated_turn_before: request.reserve_dedicated_turn_before_micros.map(Timestamp),
             report_work: request.report_work,
+            commit_requirement: rtdb_history::commit_proof::CommitRequirement::for_reply(request.require_keeper_quorum),
             custody_edep,
             client_admission_tag: frame.client_admission_tag,
             generation_lease: frame.generation_lease,
@@ -1161,6 +1165,12 @@ mod tests {
             assert_eq!(wire.rows.len(), 2);
             let binding = WriterBinding { database, db_log, epoch: WriterEpoch(4) };
             assert_eq!(lower_data_submit(&binding, &wire, wire.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap(), submit);
+            let strict = proto::SubmitRequest { require_keeper_quorum: true, ..wire.clone() };
+            let memory = rtdb_budget::memory::MemoryBudget::new(1 << 26);
+            let order = DecodedSubmit::decode(&strict, strict.encoded_len(), &memory).unwrap().order.unwrap();
+            assert_eq!(order.commit_requirement, rtdb_history::commit_proof::CommitRequirement::KeeperQuorum);
+            assert!(matches!(lower_data_submit(&binding, &strict, strict.encoded_len(), &memory), Err(DataSubmitError::RequiresOrderedControl)));
+            assert!(matches!(lower_publication_part(&strict, strict.encoded_len(), &memory), Err(DataSubmitError::RequiresOrderedControl)));
             let guarded = proto::SubmitRequest {
                 expect_epochs: Some(proto::EpochExpectation { catalog: Some(7), ..Default::default() }),
                 ..wire

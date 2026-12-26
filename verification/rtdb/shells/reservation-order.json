@@ -119,7 +119,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "the database adapter passes a Publish's turn to the writer (SHARD-v2 R40)": "self\\.writes\\.publish_publication_with_edep\\(admission, id, manifest, terminal\\.cloned\\(\\), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader\\)\\.await\\?"
+        "the database adapter passes a Publish's turn to the writer (SHARD-v2 R40)": "self\\.writes\\.publish_publication_with_edep\\(admission, requirement, id, manifest, terminal\\.cloned\\(\\), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader\\)\\.await\\?"
       }
     },
     {
@@ -127,7 +127,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)": "loop\\s+\\{\\s+let\\s+mut\\s+applied\\s+=\\s+self\\.watch_applied\\(\\);\\s+let\\s+result\\s+=\\s+self\\.call_publication\\(\\|reply\\|\\s+AfterCutControl::PublishParts\\s+\\{\\s+admission,\\s+id:\\s+id\\.clone\\(\\),\\s+manifest,\\s+tail:\\s+tail\\.clone\\(\\),\\s+within,\\s+visibility:\\s+visibility\\.clone\\(\\),\\s+turn:\\s+turn\\.clone\\(\\),\\s+require_turn_support,\\s+custody_edep,\\s+write_admission:\\s+write_admission\\.clone\\(\\),\\s+generation_lease:\\s+generation_lease\\.clone\\(\\),\\s+adoption:\\s+probes\\.evidence\\(\\),\\s+looked_up:\\s+Arc::clone\\(&looked_up\\),\\s+reply,\\s+\\}\\)\\.await;\\s+match\\s+result\\s+\\{\\s+Err\\(error\\) if super::Reordering::looks_up\\(&error\\) => self\\.look_up\\(&mut reordering, &looked_up, error\\)\\.await\\?,\\s*Err\\(error\\)\\s+=>\\s+self\\.reorder\\(\\&mut\\s+reordering,\\s+\\&mut\\s+applied,\\s+error\\)\\.await\\?,",
+        "the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)": "loop\\s+\\{\\s+let\\s+mut\\s+applied\\s+=\\s+self\\.watch_applied\\(\\);\\s+let\\s+result\\s+=\\s+self\\.call_publication\\(\\|reply\\|\\s+AfterCutControl::PublishParts\\s+\\{\\s+admission,\\s+requirement,\\s+id:\\s+id\\.clone\\(\\),\\s+manifest,\\s+tail:\\s+tail\\.clone\\(\\),\\s+within,\\s+visibility:\\s+visibility\\.clone\\(\\),\\s+turn:\\s+turn\\.clone\\(\\),\\s+require_turn_support,\\s+custody_edep,\\s+write_admission:\\s+write_admission\\.clone\\(\\),\\s+generation_lease:\\s+generation_lease\\.clone\\(\\),\\s+adoption:\\s+probes\\.evidence\\(\\),\\s+looked_up:\\s+Arc::clone\\(&looked_up\\),\\s+reply,\\s+\\}\\)\\.await;\\s+match\\s+result\\s+\\{\\s+Err\\(error\\) if super::Reordering::looks_up\\(&error\\) => self\\.look_up\\(&mut reordering, &looked_up, error\\)\\.await\\?,\\s*Err\\(error\\)\\s+=>\\s+self\\.reorder\\(\\&mut\\s+reordering,\\s+\\&mut\\s+applied,\\s+error\\)\\.await\\?,",
         "the writer decides a Publish under the turn it queued (SHARD-v2 R40)": "let\\s+receipt\\s+=\\s+db\\.publish_publication_ordered\\(admission,\\s+\\&id,\\s+manifest,\\s+tail\\.as_ref\\(\\),\\s+within,\\s+visibility,\\s+turn,\\s+require_turn_support,\\s+custody_edep,\\s+write_admission,\\s+generation_lease,\\s+adoption,\\s+Some\\(looked_up\\)\\)\\.await\\?;"
       }
     },

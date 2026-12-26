@@ -16,13 +16,29 @@ use logkeeper_contract::{BatchSeal, HeldVotes, EvidenceVerifier, Lsn, Predecesso
 use crate::certificate::{Invalid, MAX_GENESIS_BYTES, verify_writer};
 use crate::writer_evidence::{BatchEnd, CommitEvidence, Continuation, VerifiedSeal, shown};
 
+/// The proof a caller requires for this attempt. Never part of the durable decision or retry identity.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CommitRequirement {
+    /// A certified writer or keeper quorum for a new decision. A replay may return a signed opening alone.
+    #[default]
+    Standard,
+    /// Only a verified keeper quorum suffices, even on replay.
+    KeeperQuorum,
+}
+
+impl CommitRequirement {
+    pub fn for_reply(require_keeper_quorum: bool) -> Self {
+        if require_keeper_quorum { Self::KeeperQuorum } else { Self::Standard }
+    }
+}
+
 /// The most later seals one proof carries. A writer's unacknowledged batches are far fewer.
 pub const MAX_LINKS: usize = 64;
 
 /// The most bytes of keeper votes one proof carries. A quorum's votes with their certificate chains take a few kilobytes.
 pub const MAX_HELD_BYTES: usize = 64 << 10;
 
-/// The seals past a batch that show its commit. Empty when the batch's own seal does.
+/// Additional commit evidence. Keeper votes can accompany a seal that already commits the batch.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CommitProof {
     /// Later seals of the batch's segment, each linking onto the one before.

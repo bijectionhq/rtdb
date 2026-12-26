@@ -9,13 +9,44 @@
 //! be added to the wire without a choice here.
 
 use prost::Message;
-use rtdb_value::hash::Digest;
+use rtdb_history::{certificate::Invalid, commit_proof::CommitRequirement};
+use rtdb_value::{error::Result, hash::Digest, retry_identity::RetryIdentity};
 
 use crate::data::v1 as proto;
 
 const SUBMIT: &[u8] = b"rtdb/request/submit/v1\0";
 const PUBLISH: &[u8] = b"rtdb/request/publish/v1\0";
 const _: () = assert!(rtdb_value::framing::apart(SUBMIT, PUBLISH));
+
+/// What the caller must keep to verify one recorded reply. The attempt chooses its proof requirement
+/// independently of the signed digest, so dropping a request flag cannot downgrade the caller's check.
+#[derive(Clone, Debug)]
+pub struct DecisionRequest {
+    digest: Digest,
+    key: RetryIdentity,
+    pub(super) requirement: CommitRequirement,
+}
+
+impl DecisionRequest {
+    pub fn submit(request: &proto::SubmitRequest) -> Result<Self> {
+        let key = crate::typed::retry_key_from_wire(request.retry_identity.as_ref()).map_err(|_| Invalid::Malformed.anomaly())?;
+        Ok(Self::detached(submit_digest(request), key, request.require_keeper_quorum))
+    }
+
+    pub fn publish(request: &proto::PublishRequest) -> Result<Self> {
+        let key = request.target.as_ref().and_then(|target| target.publication_identity.as_ref());
+        let key = crate::typed::retry_key_from_wire(key).map_err(|_| Invalid::Malformed.anomaly())?;
+        Ok(Self::detached(publish_digest(request), key, request.require_keeper_quorum))
+    }
+
+    /// Reconstruct the expectation from the caller's retained inputs, never from the reply.
+    pub fn detached(digest: Digest, key: RetryIdentity, require_keeper_quorum: bool) -> Self {
+        Self { digest, key, requirement: CommitRequirement::for_reply(require_keeper_quorum) }
+    }
+
+    pub fn digest(&self) -> Digest { self.digest }
+    pub fn key(&self) -> &RetryIdentity { &self.key }
+}
 
 /// The digest of a Submit request, without its attempt fields.
 pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
@@ -42,6 +73,7 @@ pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
         dedicated_turn: Default::default(),
         reserve_dedicated_turn_before_micros: Default::default(),
         generation_lease: Default::default(),
+        require_keeper_quorum: false,
         expect_epochs: Default::default(),
     })
 }
@@ -66,6 +98,7 @@ pub fn publish_digest(request: &proto::PublishRequest) -> Digest {
         dedicated_turn: Default::default(),
         reserve_dedicated_turn_before_micros: Default::default(),
         generation_lease: Default::default(),
+        require_keeper_quorum: false,
     })
 }
 
@@ -86,13 +119,14 @@ mod tests {
             custody_edep: Some(3), within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
         };
         let digest = submit_digest(&request);
-        let attempts: [fn(&mut proto::SubmitRequest); 8] = [
+        let attempts: [fn(&mut proto::SubmitRequest); 9] = [
             |request| request.database = "renamed".into(),
             |request| request.bound = Some(proto::submit_request::Bound::of(Some(9))),
             |request| request.basis_generation = Some(Default::default()),
             |request| request.report_work = true,
             |request| request.dedicated_turn = Some(Default::default()),
             |request| request.reserve_dedicated_turn_before_micros = Some(4),
+            |request| request.require_keeper_quorum = true,
             |request| request.generation_lease = Bytes::from_static(b"lease"),
             |request| request.expect_epochs = Some(Default::default()),
         ];
@@ -134,11 +168,12 @@ mod tests {
             manifest: Bytes::from_static(&[2; 32]), within: Some(proto::HistoryWindow::open()), ..Default::default()
         };
         let digest = publish_digest(&request);
-        let attempts: [fn(&mut proto::PublishRequest); 5] = [
+        let attempts: [fn(&mut proto::PublishRequest); 6] = [
             |request| request.target.as_mut().unwrap().database = "renamed".into(),
             |request| request.target.as_mut().unwrap().bound = Some(proto::publication_target::Bound::WriterEpoch(3)),
             |request| request.dedicated_turn = Some(Default::default()),
             |request| request.reserve_dedicated_turn_before_micros = Some(4),
+            |request| request.require_keeper_quorum = true,
             |request| request.generation_lease = Bytes::from_static(b"lease"),
         ];
         for attempt in attempts {

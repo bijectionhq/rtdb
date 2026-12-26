@@ -325,11 +325,11 @@ impl Origin {
 
     /// A typed submit's reply carries its own frame under the original seal of the batch holding it.
     async fn reply(self, database: &WriterCore, result: Result<Answer>) {
-        let Self::Typed { reply, .. } = self else {
+        let Self::Typed { reply, options, .. } = self else {
             return self.reply_sync(database, result);
         };
         let sealed = match result {
-            Ok(answer) => database.write_view().submit_seal(answer.into_receipt()).await.map_err(Anomaly::from),
+            Ok(answer) => database.write_view().submit_seal(answer.into_receipt(), options.commit_requirement).await.map_err(Anomaly::from),
             Err(error) => Err(error),
         };
         Self::send_live(database, reply, sealed);
@@ -1060,6 +1060,7 @@ impl WriterHandle {
             let mut applied = self.watch_applied();
             let (decided, progress) = oneshot::channel();
             let attempt = AdapterSubmitOptions {
+                commit_requirement: options.commit_requirement,
                 serving_scope: options.serving_scope.clone(),
                 require_dedicated_turn: options.require_dedicated_turn,
                 basis_generation: options.basis_generation,

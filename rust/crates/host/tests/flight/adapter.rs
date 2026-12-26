@@ -601,6 +601,12 @@ async fn bound_submit_replays_the_receipt_on_the_successor() {
     };
     let original = client.submit(vec![applied.clone()]).await.unwrap().pop().unwrap();
     let Some(Outcome::Applied(original)) = original.outcome else { panic!("expected an applied Submit, got {:?}", original.outcome) };
+    let strict = proto::SubmitRequest { require_keeper_quorum: true, ..applied.clone() };
+    let retried = client.submit(vec![strict]).await.unwrap().pop().unwrap();
+    let Some(Outcome::Applied(checked)) = retried.outcome else { panic!("expected a proved replay") };
+    assert!(checked.replayed);
+    assert_eq!(checked.cut, original.cut);
+    assert!(!checked.commit.unwrap().held.is_empty());
     seat.handle().adapter_handoff(Some(epoch)).await.unwrap();
 
     let running = running.restart().await;
@@ -2928,11 +2934,15 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let before = client.client.lookup_reaction_layout(request).await.unwrap().into_inner();
         assert_eq!(before.layout_generation, initial.layout_generation);
         assert_eq!(publication_count(&running.server, None).await, 0);
-        let publish = proto::PublishRequest { target: Some(target(3)), manifest: first.manifest, within: Some(proto::HistoryWindow::open()), ..Default::default() };
+        let publish = proto::PublishRequest {
+            target: Some(target(3)), manifest: first.manifest, within: Some(proto::HistoryWindow::open()),
+            require_keeper_quorum: true, ..Default::default()
+        };
         let request = client.request(publish.clone());
         let Some(submit_reply::Outcome::Applied(applied)) = client.client.publish(request).await.unwrap().into_inner().outcome else {
             panic!("expected an applied unary publication");
         };
+        assert!(!applied.commit.unwrap().held.is_empty());
         let unary_cut = applied.cut.unwrap();
         let request = client.request(publish);
         assert!(matches!(client.client.publish(request).await.unwrap().into_inner().outcome,

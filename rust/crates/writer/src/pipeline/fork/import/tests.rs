@@ -3,6 +3,7 @@
 use std::num::NonZeroU64;
 
 use futures::StreamExt;
+use rtdb_history::commit_proof::CommitRequirement;
 use rtdb_domain::names::CellName;
 use rtdb_keys::family_head::{
     FamilyAddress, FamilyHeader, HeadIdentity,
@@ -545,7 +546,7 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
     assert_eq!(timers.0.lock().unwrap().len(), 1);
     assert_eq!(receipts[0].basis.version(), Version(offset + 2));
     assert_eq!(receipts[1].basis.version(), Version(offset + 3));
-    let frame = first.write_view().adapter_exact_seal(&receipts[0]).await.unwrap().unwrap();
+    let frame = first.write_view().adapter_exact_seal(&receipts[0], CommitRequirement::Standard).await.unwrap().unwrap();
     frame.verify().unwrap();
     assert_eq!(frame.position().unwrap(), Lsn(2));
     let packet = frame.witness.seal.unwrap();
@@ -583,7 +584,7 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
     let terminal = typed(REPLACEMENT, 5, vec![material(b"terminal")]);
     let closed = pair(&cell, &mut second, &terminal, 6).await;
     assert_eq!(closed[0].basis.version(), Version(offset + 13));
-    let live = second.write_view().adapter_exact_seal(&closed[0]).await.unwrap().unwrap();
+    let live = second.write_view().adapter_exact_seal(&closed[0], CommitRequirement::Standard).await.unwrap().unwrap();
     live.verify().unwrap();
     assert_eq!(live.position().unwrap(), Lsn(13));
     let end = live.witness.seal.unwrap();
@@ -609,7 +610,7 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
     ) {
         cell.reach(writer.head().cut().system_time.0 + 1);
         let claimed = writer.apply_transaction(claim).await.unwrap();
-        let seal = writer.write_view().adapter_exact_seal(&claimed).await.unwrap().unwrap();
+        let seal = writer.write_view().adapter_exact_seal(&claimed, CommitRequirement::Standard).await.unwrap().unwrap();
         assert_eq!(seal.position().unwrap(), Lsn(at));
         cell.reach(claimed.system_time.0 + 1);
         drop(writer.apply_transaction(mark).await.unwrap());
@@ -633,7 +634,7 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
         let auth = first.apply_transaction(&authorization).await.unwrap();
         assert_eq!(auth.basis, receipts[0].basis);
         assert_eq!(armed.0.lock().unwrap().len(), 1);
-        let single = first.write_view().adapter_exact_seal(&auth).await.unwrap().unwrap();
+        let single = first.write_view().adapter_exact_seal(&auth, CommitRequirement::Standard).await.unwrap().unwrap();
         single.verify().unwrap();
         let packet = single.witness.seal.unwrap();
         assert_eq!((packet.previous_last, packet.last), (Lsn(1), Lsn(2)));
@@ -694,7 +695,7 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
         let retry = third.apply_transaction(&terminal).await.unwrap();
         assert!(retry.replayed);
         assert_eq!(retry.basis.version(), Version(offset + 17));
-        let live = third.write_view().adapter_exact_seal(&retry).await.unwrap().unwrap();
+        let live = third.write_view().adapter_exact_seal(&retry, CommitRequirement::Standard).await.unwrap().unwrap();
         live.verify().unwrap();
         let packet = live.witness.seal.unwrap();
         assert_eq!((packet.previous_last, packet.last), (Lsn(16), Lsn(17)));

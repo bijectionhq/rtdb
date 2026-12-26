@@ -7905,7 +7905,7 @@ async fn submitted_exactly(
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let receipt = writer.writes()
         .adapter_submit(epoch, [4; 32], request.clone(), rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
-    let sealed = writer.write_view().adapter_exact_seal(&receipt).await.map_err(rtdb_value::error::Anomaly::from);
+    let sealed = writer.write_view().adapter_exact_seal(&receipt, rtdb_history::commit_proof::CommitRequirement::Standard).await.map_err(rtdb_value::error::Anomaly::from);
     (receipt, sealed)
 }
 

@@ -139,7 +139,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "a recorded answer carries the frame of its whole receipt": "pub async fn recorded_adapter_answer\\([\\s\\S]*?let receipt = self\\.writes\\.tx_status\\(&rtdb_typed::submit::receipt_key\\(principal, retry_key\\)\\)\\.await\\?;\\s*let frame = self\\.writes\\.reopen_adapter_frame\\(receipt\\.clone\\(\\)\\)\\.await\\?;\\s*Ok\\(\\(adapter_answer\\(receipt\\), frame\\)\\)"
+        "a recorded answer carries the frame of its whole receipt": "pub async fn recorded_adapter_answer\\([\\s\\S]*?let receipt = self\\.writes\\.tx_status\\(&rtdb_typed::submit::receipt_key\\(principal, retry_key\\)\\)\\.await\\?;\\s*let frame = self\\.writes\\.reopen_adapter_frame\\(receipt\\.clone\\(\\), requirement\\)\\.await\\?;\\s*Ok\\(\\(adapter_answer\\(receipt\\), frame\\)\\)"
       }
     },
     {

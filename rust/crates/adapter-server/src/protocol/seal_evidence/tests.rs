@@ -375,7 +375,7 @@ fn quorum_proof(trust: &TestIdentities, segment: &SegmentGenesis, at: Lsn, chain
 
 #[test]
 fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outcome() {
-    use rtdb_adapter_api::evidence::reply::ReplyVerifier;
+    use rtdb_adapter_api::evidence::{reply::ReplyVerifier, request::DecisionRequest};
     use rtdb_typed::submit::{self as tx, decision};
     use rtdb_value::{coord::{Cut, DatabaseId, LogCut, LogId}, retry_identity::RetryIdentity, timestamp::Timestamp};
 
@@ -383,7 +383,13 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
     let segment = genesis(&signer, 1, Predecessor::Empty);
     let database = DatabaseId(segment.db.db.0.to_be_bytes());
     let retry = RetryIdentity::perpetual([5; 16]).unwrap();
-    let (binding, principal) = (decision::Binding { salt: [4; 32], request: [7; 32] }, [3; 32]);
+    let mut sent = proto::SubmitRequest {
+        retry_identity: Some(rtdb_adapter_api::typed::retry_key_to_wire(&retry)), ..Default::default()
+    };
+    let request = DecisionRequest::submit(&sent).unwrap();
+    sent.require_keeper_quorum = true;
+    let strict = DecisionRequest::submit(&sent).unwrap();
+    let (binding, principal) = (decision::Binding { salt: [4; 32], request: request.digest() }, [3; 32]);
     let cut = Cut::new(database.0, 2);
     let evidence = tx::Evidence::Applied {
         head: tx::Head { cut: LogCut { log: LogId::of(database), through: cut.version() }, time: Some(Timestamp(2)) },
@@ -413,7 +419,7 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
 
     let trust = TestIdentities::new();
     let verifier = ReplyVerifier::new("cell", database.0, &trust);
-    let check = |verifier: &ReplyVerifier<'_>, applied: &proto::Applied| verifier.applied(applied, &principal, &binding.request, &retry);
+    let check = |verifier: &ReplyVerifier<'_>, applied: &proto::Applied| verifier.applied(applied, &principal, &request);
     let writer = check(&verifier, &honest).unwrap();
     assert_eq!(writer.evidence(), CommitEvidence::CertifiedWriter);
     assert!(writer.keeper_quorum().is_err());
@@ -422,6 +428,11 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
     let batch = decode(honest.sealed.as_ref().unwrap(), None).unwrap().1.unwrap();
     let mut held = honest.clone();
     held.commit = Some(quorum_proof(&trust, &segment, batch.last, batch.chain));
+    assert!(verifier.applied(&honest, &principal, &strict).is_err());
+    assert_eq!(verifier.applied(&held, &principal, &strict).unwrap().evidence(), CommitEvidence::KeeperQuorum);
+    assert!(verifier.erased_late(
+        &proto::ErasedLate { applied: Some(honest.clone()), acknowledge_by_micros: None }, &principal, &strict,
+    ).is_err());
     let quorum = check(&verifier, &held).unwrap();
     assert_eq!(quorum.evidence(), CommitEvidence::KeeperQuorum);
     assert_eq!(quorum.keeper_quorum().unwrap().version, 2);
@@ -441,19 +452,20 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
     assert_eq!(signed_only.opening().version, 2);
     assert!(signed_only.committed().is_err());
     assert!(check(&verifier, &replay).unwrap().keeper_quorum().is_err());
+    assert!(verifier.applied(&replay, &principal, &strict).is_err());
     replay.commit = held.commit.clone();
     assert_eq!(check(&verifier, &replay).unwrap().keeper_quorum().unwrap().version, 2);
 
     let mut oversized = honest.clone();
     oversized.sealed.as_mut().unwrap().genesis = vec![0; rtdb_history::certificate::MAX_GENESIS_BYTES + 1].into();
     assert!(check(&verifier, &oversized).is_err(), "a genesis past the bound is not decoded");
-    assert!(verifier.applied(&honest, &principal, &[8; 32], &retry).is_err(), "another request under the same key");
-    assert!(verifier.applied(&honest, &[2; 32], &binding.request, &retry).is_err(), "another principal's decision");
+    assert!(verifier.applied(&honest, &principal, &DecisionRequest::detached([8; 32], retry.clone(), false)).is_err(), "another request under the same key");
+    assert!(verifier.applied(&honest, &[2; 32], &request).is_err(), "another principal's decision");
     let other_key = RetryIdentity::perpetual([8; 16]).unwrap();
-    assert!(verifier.applied(&honest, &principal, &binding.request, &other_key).is_err(), "another retry key");
+    assert!(verifier.applied(&honest, &principal, &DecisionRequest::detached(binding.request, other_key, false)).is_err(), "another retry key");
     assert!(check(&ReplyVerifier::new("other", database.0, &trust), &honest).is_err());
     let late = |applied: Option<proto::Applied>| verifier.erased_late(
-        &proto::ErasedLate { applied, acknowledge_by_micros: Some(5) }, &principal, &binding.request, &retry,
+        &proto::ErasedLate { applied, acknowledge_by_micros: Some(5) }, &principal, &request,
     );
     assert_eq!(late(Some(honest.clone())).unwrap().committed().unwrap().version, 2, "a late erase proves the same decision");
     assert_eq!(late(Some(held)).unwrap().keeper_quorum().unwrap().version, 2);
@@ -529,7 +541,7 @@ fn a_batch_counts_as_committed_only_under_a_signed_commit_that_reaches_it() {
 #[test]
 fn a_recorded_refusal_settles_only_the_request_it_answers() {
     use proto::refusal::{self, Reason, outside_window::Side};
-    use rtdb_adapter_api::evidence::reply::ReplyVerifier;
+    use rtdb_adapter_api::evidence::{reply::ReplyVerifier, request::DecisionRequest};
     use rtdb_typed::submit::{self as tx, decision};
     use rtdb_value::{coord::DatabaseId, retry_identity::RetryIdentity};
 
@@ -537,7 +549,15 @@ fn a_recorded_refusal_settles_only_the_request_it_answers() {
     let segment = genesis(&signer, 1, Predecessor::Empty);
     let database = DatabaseId(segment.db.db.0.to_be_bytes());
     let retry = RetryIdentity::perpetual([5; 16]).unwrap();
-    let (binding, principal) = (decision::Binding { salt: [4; 32], request: [7; 32] }, [3; 32]);
+    let mut sent = proto::PublishRequest {
+        target: Some(proto::PublicationTarget {
+            publication_identity: Some(rtdb_adapter_api::typed::retry_key_to_wire(&retry)), ..Default::default()
+        }), ..Default::default()
+    };
+    let request = DecisionRequest::publish(&sent).unwrap();
+    sent.require_keeper_quorum = true;
+    let strict = DecisionRequest::publish(&sent).unwrap();
+    let (binding, principal) = (decision::Binding { salt: [4; 32], request: request.digest() }, [3; 32]);
     let signed = decision::commitment(
         &binding, &tx::receipt_key(&principal, &retry), &decision::Outcome::Refused(decision::RefusalClass::OutsideLate),
     ).unwrap();
@@ -552,16 +572,18 @@ fn a_recorded_refusal_settles_only_the_request_it_answers() {
     };
     let trust = TestIdentities::new();
     let verifier = ReplyVerifier::new("cell", database.0, &trust);
-    let check = |reply: &proto::SubmitReply| verifier.refused(reply, &principal, &binding.request, &retry);
+    let check = |reply: &proto::SubmitReply| verifier.refused(reply, &principal, &request);
     let (class, opened) = check(&honest).unwrap();
     assert_eq!(opened.evidence(), CommitEvidence::CertifiedWriter);
     let mut held = honest.clone();
     held.refusal_evidence.as_mut().unwrap().commit = Some(quorum_proof(&trust, &segment, Lsn(3), chain_base(segment.id())));
+    assert!(verifier.refused(&honest, &principal, &strict).is_err());
+    assert_eq!(verifier.refused(&held, &principal, &strict).unwrap().1.evidence(), CommitEvidence::KeeperQuorum);
     assert_eq!(check(&held).unwrap().1.keeper_quorum().unwrap().version, 2);
     assert_eq!((class, opened.committed().unwrap().version), (decision::RefusalClass::OutsideLate, 2));
-    assert!(verifier.refused(&honest, &principal, &[8; 32], &retry).is_err(), "another request under the same key");
-    assert!(verifier.refused(&honest, &[2; 32], &binding.request, &retry).is_err(), "another principal");
-    assert!(verifier.refused(&honest, &principal, &binding.request, &RetryIdentity::perpetual([8; 16]).unwrap()).is_err());
+    assert!(verifier.refused(&honest, &principal, &DecisionRequest::detached([8; 32], retry.clone(), false)).is_err(), "another request under the same key");
+    assert!(verifier.refused(&honest, &[2; 32], &request).is_err(), "another principal");
+    assert!(verifier.refused(&honest, &principal, &DecisionRequest::detached(binding.request, RetryIdentity::perpetual([8; 16]).unwrap(), false)).is_err());
     let restated = |cut: proto::Cut, side| proto::SubmitReply {
         outcome: Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::recorded(cut, window(side)))), ..honest.clone()
     };

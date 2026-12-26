@@ -420,6 +420,10 @@ message SubmitRequest {
   // How many conditions the request has: the entries of guards, fence_claims and expect_global together. A request that lost one of them
   // would write without it, so one that holds another number is refused. Zero, or absent, says that there is none.
   uint64 conditions = 40;
+  // Require independently verifiable keeper votes for a recorded decision, including on retry.
+  // This affects the reply only. Missing evidence leaves the attempt unsettled, even if it applied.
+  // Verify the votes independently before accepting. A removed answer remains AnswerErased.
+  bool require_keeper_quorum = 41;
 }
 
 message PublicationTarget {
@@ -542,6 +546,8 @@ message PublishRequest {
   bytes generation_lease = 20;
   // How many entries expect_global has, as in SubmitRequest.conditions. The terminal part counts its own.
   uint64 conditions = 21;
+  // As in SubmitRequest, also for PublishPages.
+  bool require_keeper_quorum = 22;
 }
 
 // Commitment to the canonical SubmitReply, including its original commit version,
@@ -644,9 +650,8 @@ message Applied {
   // same either way. It may choose whether to compare the cut with a watermark,
   // and never whether the commit is accepted.
   bool replayed = 17;
-  // Shows the cut committed when sealed.seal's own commit position is below it.
-  // Absent when that seal reaches the cut, which is so for every original
-  // reply, and when RTDB can no longer show it.
+  // Additional evidence, required with held votes when require_keeper_quorum is set,
+  // even when the seal already commits the cut.
   CommitEvidence commit = 18;
 }
 

@@ -28,7 +28,7 @@ pub(crate) enum Debit {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(crate) open spec fn frame_control(tag: bool, lease: bool, epochs: bool) -> bool { tag || lease || epochs }
+pub(crate) open spec fn frame_control(tag: bool, lease: bool, epochs: bool, quorum: bool) -> bool { tag || lease || epochs || quorum }
 pub(crate) open spec fn transaction_control(fences: bool, custody: bool) -> bool { fences || custody }
 }
 
@@ -40,10 +40,10 @@ pub(crate) fn lease_absent(length: usize) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == frame_control(tag, lease, epochs),
+    ensures out == frame_control(tag, lease, epochs, quorum),
 ))]
-pub(crate) fn ordered_frame(tag: bool, lease: bool, epochs: bool) -> bool {
-    tag || lease || epochs
+pub(crate) fn ordered_frame(tag: bool, lease: bool, epochs: bool, quorum: bool) -> bool {
+    tag || lease || epochs || quorum
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -278,6 +278,7 @@ pub fn submit_to_wire(
         dedicated_turn: None,
         reserve_dedicated_turn_before_micros: None,
         report_work: false,
+        require_keeper_quorum: false,
         fence_claims: Vec::new(),
         incarnation: Some(proto::submit_request::Incarnation::of(None)),
         expect_epochs: None,

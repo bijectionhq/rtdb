@@ -189,13 +189,14 @@ impl DatabaseHandle {
     }
 
     pub(crate) async fn publish_publication(
-        &self, admission: PublicationAdmission, id: PublicationId, manifest: Digest, terminal: Option<&Part>, within: Option<HistoryWindow>,
+        &self, admission: PublicationAdmission, requirement: rtdb_history::commit_proof::CommitRequirement,
+        id: PublicationId, manifest: Digest, terminal: Option<&Part>, within: Option<HistoryWindow>,
         visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn, require_turn_support: bool, custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(AdapterReceipt, Option<SealedFrame>)> {
-        let (receipt, seal) = self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader).await?;
+        let (receipt, seal) = self.writes.publish_publication_with_edep(admission, requirement, id, manifest, terminal.cloned(), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader).await?;
         Ok((adapter_answer(receipt), seal))
     }
 
@@ -209,9 +210,10 @@ impl DatabaseHandle {
     /// not that an erase in it was acknowledged in time.
     pub async fn recorded_adapter_answer(
         &self, principal: &[u8; 32], retry_key: &rtdb_value::retry_identity::RetryIdentity,
+        requirement: rtdb_history::commit_proof::CommitRequirement,
     ) -> Result<(AdapterReceipt, Option<SealedFrame>)> {
         let receipt = self.writes.tx_status(&rtdb_typed::submit::receipt_key(principal, retry_key)).await?;
-        let frame = self.writes.reopen_adapter_frame(receipt.clone()).await?;
+        let frame = self.writes.reopen_adapter_frame(receipt.clone(), requirement).await?;
         Ok((adapter_answer(receipt), frame))
     }
 

@@ -278,6 +278,7 @@ impl WriteCall {
         &self, target: PublicationTarget, request: proto::PublishRequest,
         tag: Option<ClientAdmissionTag>, generation_lease: Option<GenerationLease>, memory: &Arc<MemoryBudget>,
     ) -> Result<proto::SubmitReply, WriteStatus> {
+        let requirement = rtdb_history::commit_proof::CommitRequirement::for_reply(request.require_keeper_quorum);
         let request_digest = rtdb_adapter_api::evidence::request::publish_digest(&request);
         let PublishOrder {
             epoch, manifest, within, turn, reserve_dedicated_turn_before, custody_edep, terminal, change, writer, id,
@@ -287,7 +288,7 @@ impl WriteCall {
         let principal = id.principal;
         let retry_key = id.receipt_key();
         let published = self.attachment().adapter_publish(
-            append_as(&change, &writer, epoch), submit_grant(&self.principal), Some(request_digest),
+            append_as(&change, &writer, epoch), submit_grant(&self.principal), Some(request_digest), requirement,
             id, manifest, terminal.as_ref(), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, self.descendant_reader.clone(), &self.cancellation,
         )
             .await;
@@ -304,7 +305,7 @@ impl WriteCall {
                 return Err(ended);
             }
         };
-        let mut result = self.submit_receipt(writer.database, &receipt, exact).await
+        let mut result = self.submit_receipt(writer.database, &receipt, exact, requirement).await
             .map_err(left_open)?;
         self.add_conflict_reservation(writer.epoch.0, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut result).await
             .map_err(left_open)?;

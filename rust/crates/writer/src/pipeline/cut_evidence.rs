@@ -4,6 +4,7 @@ use rtdb_reclaim_ledger::{collection::{TrimEvidence, TrimRefusal}, seal_archive:
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, SegmentRetirementProbe, TrimBasis, log_error, segment_log::{commitment::StoredFrame, log_exhausted, next}};
 use rtdb_log::{sealed_frame::{SealedBirth, SealedFrame}, writer_seal::WriterSeal};
+use rtdb_history::commit_proof::CommitRequirement;
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_fold_core::ancestry::Ancestor;
 use rtdb_fold_persisted::history::evidence::{archived_birth, archived_frame, segment_frame};
@@ -68,6 +69,8 @@ use packs::{ArchivedPacks, PacksOwed};
 pub(crate) use packs::{FullEvidence, PackSpan, RolledEvidence, evidence_has_room, packs_due, spent_past_limit, takes_reserve};
 #[cfg(verus_keep_ghost)]
 pub(crate) use packs::obligations;
+
+enum VoteSource { Live, Stored }
 
 pub(super) enum HomeFrameLookup<'a> {
     Retained,
@@ -335,14 +338,15 @@ impl WriteView<'_> {
         }.find(state).await
     }
 
-    /// `frame` with what shows it committed, when its own seal does not: that seal signed again by a writer that still holds
-    /// the segment's key, later seals that link onto it, the writer of the segment that continues it, or the keeper votes
-    /// stored before its segment was fenced.
-    /// The frame comes back as it was when no signature here reaches it, also when a way could not be read. It then shows no
-    /// commit, which says nothing about whether the record committed.
-    pub(super) async fn commit_shown(&self, mut frame: SealedFrame) -> Result<SealedFrame> {
+    /// Standard replies take the first proof that reaches the record, or return the frame unchanged if none does.
+    /// A quorum request must return checked votes even if the seal already commits this frame.
+    pub(super) async fn commit_shown(&self, mut frame: SealedFrame, requirement: CommitRequirement) -> Result<SealedFrame> {
         let at = frame.position()?;
         let sealed = frame.witness.seal.ok_or_else(invalid_evidence)?;
+        if requirement == CommitRequirement::KeeperQuorum {
+            frame.commit = self.quorum_proof(&frame.witness.genesis, &sealed, at).await?;
+            return Ok(frame);
+        }
         let port = ShownPort { view: self, genesis: &frame.witness.genesis, sealed, again: None, proof: Default::default(), end: sealed };
         let Ok((shown, port)) = drive(lent(shown_run::begin(at.0), port), |(ask, mut port)| async move {
             let told = port.answer(ask).await.unwrap_or_else(shown_run::Told::Failed);
@@ -361,6 +365,49 @@ impl WriteView<'_> {
         Ok(frame)
     }
 
+    /// Never stop at a writer commitment before reaching the voted batch. A stand may already have moved past
+    /// the link budget, so a usable set in the register gets a chance even when there are local votes.
+    async fn quorum_proof(
+        &self, genesis: &SegmentGenesis, seal: &BatchSeal, at: Lsn,
+    ) -> Result<rtdb_history::commit_proof::CommitProof> {
+        use rtdb_history::{commit_proof::{CommitProof, MAX_HELD_BYTES, MAX_LINKS}, writer_evidence::CommitEvidence};
+
+        let unavailable = || Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "No keeper quorum proof is available for this decision");
+        let seat = self.database.db_log.seat().ok_or_else(unavailable)?;
+        let segment = SegmentRef::new(genesis.clone());
+        let stand = seat.stand();
+        let mut links = None;
+        for source in [VoteSource::Live, VoteSource::Stored] {
+            let kept = match source {
+                VoteSource::Live if stand.segment.id == segment.id => stand.latest_votes(),
+                VoteSource::Live => None,
+                VoteSource::Stored => seat.log.kept_votes(&segment).await.map_err(log_error)?,
+            };
+            let Some(kept) = kept.filter(|kept| kept.last >= seal.last) else { continue };
+            let mut bytes = Vec::new();
+            kept.votes.put(&mut bytes);
+            if bytes.len() > MAX_HELD_BYTES { continue; }
+            if kept.last > seal.last && links.is_none() {
+                let later = self.seals_past(seal.last, MAX_LINKS).await?;
+                links = Some(later.into_iter().map_while(|later| later.seal.filter(|_| later.genesis == *genesis))
+                    .collect::<Vec<_>>());
+            }
+            let Some(path) = Self::vote_path(kept.last, seal, links.as_deref().unwrap_or_default()) else { continue };
+            let proof = CommitProof { links: path.to_vec(), successor: None, held: Some(kept.votes) };
+            return match proof.verify(genesis, seal, at, seat.log.verifier.as_ref()) {
+                Ok(CommitEvidence::KeeperQuorum) => Ok(proof),
+                _ => Err(invalid_evidence()),
+            };
+        }
+        Err(unavailable())
+    }
+
+    /// The prefix ending at the voted batch. The caller still has to verify its seals and the votes.
+    fn vote_path<'b>(last: Lsn, seal: &BatchSeal, links: &'b [BatchSeal]) -> Option<&'b [BatchSeal]> {
+        let ends: Vec<u64> = links.iter().map(|link| link.last.0).collect();
+        links.get(..shown_run::links_to_votes(last.0, seal.last.0, &ends)?)
+    }
+
     /// The stored votes that hold the batch `seal` seals, with how many of the later `links` lead to the batch they were kept
     /// for. `None` when none are stored or they do not verify.
     async fn held_votes(
@@ -368,13 +415,8 @@ impl WriteView<'_> {
     ) -> std::result::Result<Option<(usize, HeldVotes)>, Refusal> {
         let segment = SegmentRef::new(genesis.clone());
         let Some(kept) = log.kept_votes(&segment).await? else { return Ok(None) };
-        let ends: Vec<u64> = links.iter().map(|link| link.last.0).collect();
-        let counted = || {
-            let between = shown_run::links_to_votes(kept.last.0, seal.last.0, &ends)?;
-            kept.votes.check(&segment, seal, links.get(..between)?, log.verifier.as_ref())?;
-            Some(between)
-        };
-        Ok(counted().map(|between| (between, kept.votes)))
+        let Some(path) = Self::vote_path(kept.last, seal, links) else { return Ok(None) };
+        Ok(kept.votes.check(&segment, seal, path, log.verifier.as_ref()).map(|_| (path.len(), kept.votes)))
     }
 
     /// The seals of the batches after `after`, in order, from the keepers of the segment that holds the next record or

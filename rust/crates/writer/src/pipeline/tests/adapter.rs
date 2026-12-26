@@ -1,4 +1,5 @@
 use rtdb_value::coord::HOME_OWNER;
+use rtdb_history::commit_proof::CommitRequirement;
 use rtdb_value::labels::DecisionVisibility;
 use bytes::Bytes;
 use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
@@ -3641,7 +3642,7 @@ async fn an_erase_that_names_more_than_its_units_withholds_its_receipt_from_ever
         let retried = submit(&mut writer, epoch, erase).await;
         if withheld {
             assert_eq!(retried.adapter, Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: first.basis.version() })));
-            let (_, frame) = writer.write_view().submit_seal(retried).await.unwrap();
+            let (_, frame) = writer.write_view().submit_seal(retried, CommitRequirement::Standard).await.unwrap();
             assert!(frame.as_ref().is_some_and(|frame| frame.signs_decision() && frame.shows_commit()));
             frame_sealed_exactly(frame, first.basis.position());
         } else {
@@ -4482,7 +4483,7 @@ async fn an_undone_key_stays_used_through_nested_restores_and_compaction() {
             let answer = submit(&mut writer, epoch, request.clone()).await;
             assert_eq!(answer.adapter, Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: recorded.basis.version() })),
                 "rewritten: {rewritten}");
-            let (_, frame) = writer.write_view().submit_seal(answer).await.unwrap();
+            let (_, frame) = writer.write_view().submit_seal(answer, CommitRequirement::Standard).await.unwrap();
             frame_sealed_exactly(frame, recorded.basis.position());
         }
         let kept = submit(&mut writer, epoch, requests[0].clone()).await;
@@ -4927,6 +4928,56 @@ async fn a_deadline_append_every_keeper_refused_is_not_applied_and_its_retry_lan
 }
 
 #[tokio::test]
+async fn a_quorum_request_reaches_past_writer_commits_and_refuses_a_missing_ledger() {
+    use rtdb_history::writer_evidence::CommitEvidence;
+    use rtdb_value::error::Anomaly;
+
+    for scoped in [false, true] {
+        let cell = Cell::new();
+        let (mut writer, epoch) = if scoped {
+            let (_, mut writer, _) = super::seated::restorable(&cell).await;
+            let epoch = define_rows(&cell, &mut writer).await;
+            (writer, epoch)
+        } else {
+            cell.create(DATABASE).await;
+            writer_with_history(&cell).await
+        };
+        let request = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
+        let receipt = submit(&mut writer, epoch, request.clone()).await;
+        let check = |frame: rtdb_log::sealed_frame::SealedFrame| {
+            let seal = frame.witness.seal.unwrap();
+            let at = frame.position().unwrap();
+            assert_eq!(frame.commit.verify(
+                &frame.witness.genesis, &seal, at, cell.logs.verifier().as_ref(),
+            ).unwrap(), CommitEvidence::KeeperQuorum);
+        };
+        let exact = writer.write_view().adapter_exact_seal(&receipt, CommitRequirement::KeeperQuorum).await.unwrap().unwrap();
+        assert!(exact.witness.seal.unwrap().commit >= exact.position().unwrap());
+        assert!(exact.commit.links.is_empty());
+        check(exact);
+
+        let next = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"later")]);
+        submit(&mut writer, epoch, next).await;
+        let retry = submit(&mut writer, epoch, request).await;
+        assert!(retry.replayed);
+        let linked = writer.write_view().adapter_exact_seal(&retry, CommitRequirement::KeeperQuorum).await.unwrap().unwrap();
+        assert!(!linked.commit.links.is_empty());
+        check(linked);
+
+        assert!(matches!(writer.seat_lifecycle().roll_past_cut().await.unwrap(), crate::Roll::InPlace(_)));
+        let retained = writer.write_view().adapter_exact_seal(&retry, CommitRequirement::KeeperQuorum).await;
+        if scoped {
+            check(retained.unwrap().unwrap());
+        } else {
+            let error = Anomaly::from(retained.unwrap_err());
+            assert!(error.prior_use_unknown());
+            assert_eq!(error.code, crate::errors::SEAL_UNAVAILABLE);
+            assert!(writer.write_view().adapter_exact_seal(&retry, CommitRequirement::Standard).await.unwrap().is_some());
+        }
+    }
+}
+
+#[tokio::test]
 async fn an_exact_submit_opens_the_original_frame_after_the_commit_beacon() {
     use logkeeper_contract::WriteError;
     use logkeeper_testkit::{FaultLog, LogCall};
@@ -4942,7 +4993,7 @@ async fn an_exact_submit_opens_the_original_frame_after_the_commit_beacon() {
 
     // The writer proves its own acknowledged record from memory, so the keepers' refusal waits for the read below.
     faults.inject(LogCall::Read, WriteError::Definite(logkeeper_contract::Refusal::NotFound));
-    let (receipt, recent) = writer.write_view().submit_seal(receipt).await.unwrap();
+    let (receipt, recent) = writer.write_view().submit_seal(receipt, CommitRequirement::Standard).await.unwrap();
     let recent = recent.unwrap();
     assert_eq!(faults.pending(LogCall::Read), 1, "a fresh reply reads no keeper");
     recent.verify().unwrap();
@@ -4951,7 +5002,7 @@ async fn an_exact_submit_opens_the_original_frame_after_the_commit_beacon() {
 
     // An evicted record costs a keeper read and changes no answer.
     writer.recent_frames.clear();
-    let (receipt, sealed) = writer.write_view().submit_seal(receipt).await.unwrap();
+    let (receipt, sealed) = writer.write_view().submit_seal(receipt, CommitRequirement::Standard).await.unwrap();
     assert_eq!(faults.pending(LogCall::Read), 0);
     assert_eq!(sealed.as_ref().unwrap().frame, recent.frame);
     assert_eq!(sealed, writer.write_view().adapter_cut_evidence(receipt.basis.position()).await.unwrap());
@@ -4975,7 +5026,7 @@ async fn queued_typed_submits_share_one_batch_and_each_keeps_its_receipt_and_exa
     assert!(matches!(first.adapter, Some(Evidence::Applied { .. })) && matches!(second.adapter, Some(Evidence::Applied { .. })));
     assert_eq!((first.key.clone(), second.key.clone()), keys);
     assert_eq!(second.basis.position(), first.basis.position() + 1, "decided in arrival order at consecutive positions");
-    let reopened = pipeline.reopen_adapter_frame(first.clone()).await.unwrap().unwrap();
+    let reopened = pipeline.reopen_adapter_frame(first.clone(), CommitRequirement::Standard).await.unwrap().unwrap();
     assert_eq!(reopened.frame, first_seal.as_ref().unwrap().frame);
     for wrong in [
         Receipt { key: second.key.clone(), ..first.clone() },
@@ -4983,7 +5034,7 @@ async fn queued_typed_submits_share_one_batch_and_each_keeps_its_receipt_and_exa
         Receipt { system_time: second.system_time, ..first.clone() },
         Receipt { basis: second.basis, ..first.clone() },
     ] {
-        assert!(pipeline.reopen_adapter_frame(wrong).await.unwrap_err().prior_use_unknown());
+        assert!(pipeline.reopen_adapter_frame(wrong, CommitRequirement::Standard).await.unwrap_err().prior_use_unknown());
     }
     let (first_frame, second_frame) = (first_seal.clone().unwrap().frame, second_seal.clone().unwrap().frame);
     assert_eq!(second_frame.path.index, first_frame.path.index + 1, "each reply proves its own frame of the batch");
@@ -5028,7 +5079,7 @@ async fn checkpoint_inquiry_recovers_the_unanswered_member_and_rejects_reordered
     );
     let retained = successor.anchored_receipt(&key, None, Place::Home, wanted(&request)).await.unwrap();
     assert!(retained.same_recorded_decision(&replay));
-    let opened = successor.reopen_adapter_frame(retained).await.unwrap().unwrap();
+    let opened = successor.reopen_adapter_frame(retained, CommitRequirement::Standard).await.unwrap().unwrap();
     assert_eq!(opened.frame, left.frame);
     assert_eq!(opened.witness.genesis, left.witness.genesis);
     assert!(opened.witness.seal.unwrap().reseals(&left.witness.seal.unwrap()));
@@ -6005,7 +6056,7 @@ async fn a_clamped_add_replays_the_committed_delta_and_exact_seal() {
     assert_eq!(adds.as_slice(), &[AddResult { mutation_ordinal: 0, effective_delta: 1 }], "the largest part of the delta inside the bounds");
     assert_eq!(counter_of(&writer, b"counter").await, Some(5));
     let at = applied.basis.position();
-    let seal = frame_sealed_exactly(writer.write_view().adapter_exact_seal(&applied).await.unwrap(), at);
+    let seal = frame_sealed_exactly(writer.write_view().adapter_exact_seal(&applied, CommitRequirement::Standard).await.unwrap(), at);
 
     let exhausted = submission(&cell, &writer, 3, vec![], vec![clamped()]);
     let zero = submit(&mut writer, epoch, exhausted).await;
@@ -6019,7 +6070,7 @@ async fn a_clamped_add_replays_the_committed_delta_and_exact_seal() {
     assert_eq!(writer.head().cut(), head);
     assert_eq!(replayed.basis, applied.basis);
     assert_eq!(replayed.adapter, applied.adapter);
-    let original = frame_sealed_exactly(writer.write_view().adapter_exact_seal(&replayed).await.unwrap(), at);
+    let original = frame_sealed_exactly(writer.write_view().adapter_exact_seal(&replayed, CommitRequirement::Standard).await.unwrap(), at);
     assert_eq!((original.last, original.chain), (seal.last, seal.chain));
 }
 
@@ -6086,7 +6137,7 @@ async fn a_submit_asking_for_an_exact_seal_always_gets_one_for_the_batch_it_ends
     for retry in 1..=3 {
         let write = submission(&cell, &writer, retry, vec![], vec![put_value(b"k", b"v")]);
         let receipt = submit(&mut writer, epoch, write).await;
-        let seal = frame_sealed_exactly(writer.write_view().adapter_exact_seal(&receipt).await.unwrap(), receipt.basis.position());
+        let seal = frame_sealed_exactly(writer.write_view().adapter_exact_seal(&receipt, CommitRequirement::Standard).await.unwrap(), receipt.basis.position());
         assert_eq!(seal.last.0, receipt.basis.position(), "the original seal of the batch it ends");
     }
 }
@@ -6145,16 +6196,16 @@ async fn a_resend_after_its_batch_left_the_writers_segment_answers_the_same_exac
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
     let applied = submit(&mut writer, epoch, write.clone()).await;
-    let first = writer.write_view().adapter_exact_seal(&applied).await.unwrap().expect("a fresh submit is sealed");
+    let first = writer.write_view().adapter_exact_seal(&applied, CommitRequirement::Standard).await.unwrap().expect("a fresh submit is sealed");
     let mut changed = applied.clone();
     changed.system_time.0 += 1;
     let Some(Evidence::Applied { head, .. }) = &mut changed.adapter else { panic!("applied submit") };
     head.time = Some(changed.system_time);
-    assert!(Anomaly::from(writer.write_view().adapter_exact_seal(&changed).await.unwrap_err()).prior_use_unknown());
+    assert!(Anomaly::from(writer.write_view().adapter_exact_seal(&changed, CommitRequirement::Standard).await.unwrap_err()).prior_use_unknown());
     let mut changed = applied.clone();
     let Some(Evidence::Applied { batch_digest, .. }) = &mut changed.adapter else { panic!("applied submit") };
     batch_digest[0] ^= 1;
-    assert!(writer.write_view().reopen_adapter_frame(&changed).await.is_err());
+    assert!(writer.write_view().reopen_adapter_frame(&changed, CommitRequirement::Standard).await.is_err());
 
     drop(writer);
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -6165,7 +6216,7 @@ async fn a_resend_after_its_batch_left_the_writers_segment_answers_the_same_exac
         "the reopened writer no longer holds the batch, and the keepers serve the seal stored with it");
     let resent = submit(&mut writer, epoch, write).await;
     assert!(resent.replayed && resent.basis == applied.basis, "{resent:?}");
-    assert_eq!(writer.write_view().reopen_adapter_frame(&resent).await.unwrap(), Some(first), "the kept seal answers");
+    assert_eq!(writer.write_view().reopen_adapter_frame(&resent, CommitRequirement::Standard).await.unwrap(), Some(first), "the kept seal answers");
 }
 
 #[tokio::test]
@@ -6177,11 +6228,11 @@ async fn a_deposed_writer_reopens_no_frame_once_its_lease_lapses() {
     let applied = submit(&mut writer, epoch, write).await;
     tokio::time::sleep(std::time::Duration::from_millis(150)).await;
     assert!(!writer.db_log.seat().unwrap().has_head_lease());
-    assert!(writer.write_view().reopen_adapter_frame(&applied).await.unwrap().is_some(), "the register still names the writer");
+    assert!(writer.write_view().reopen_adapter_frame(&applied, CommitRequirement::Standard).await.unwrap().is_some(), "the register still names the writer");
 
     let _successor = cell.writer(DATABASE, 2).await;
     assert!(writer.seat.phase.serving().is_some(), "the writer has not learned of its successor");
-    let refused = Anomaly::from(writer.write_view().reopen_adapter_frame(&applied).await.unwrap_err());
+    let refused = Anomaly::from(writer.write_view().reopen_adapter_frame(&applied, CommitRequirement::Standard).await.unwrap_err());
     assert_eq!(refused.code.name, "rtdb/no-writer");
     assert!(refused.prior_use_unknown());
 }
@@ -6239,10 +6290,10 @@ async fn a_resend_after_a_rolled_submit_recovers_the_original_batch_seal() {
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let resent = submit(&mut writer, epoch, write).await;
     assert!(resent.replayed && resent.basis == applied.basis, "{resent:?}");
-    let taken = writer.write_view().adapter_exact_seal(&resent).await.unwrap();
+    let taken = writer.write_view().adapter_exact_seal(&resent, CommitRequirement::Standard).await.unwrap();
     let seal = frame_sealed_exactly(taken.clone(), applied.basis.position());
     assert_eq!(seal.last.0, applied.basis.position(), "the batch the submit ended");
-    assert_eq!(writer.write_view().adapter_exact_seal(&resent).await.unwrap(), taken, "every resend returns the original batch seal");
+    assert_eq!(writer.write_view().adapter_exact_seal(&resent, CommitRequirement::Standard).await.unwrap(), taken, "every resend returns the original batch seal");
 }
 
 #[tokio::test]

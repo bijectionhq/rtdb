@@ -28,9 +28,9 @@ proof fn opening_requires_a_position(at: u64)
         feed::plan(false, Some(at)) is Skip,
 {}
 
-proof fn unordered_submit_has_no_control_inputs(tag: bool, lease: bool, epochs: bool, fences: bool, custody: bool)
-    requires !native::frame_control(tag, lease, epochs), !native::transaction_control(fences, custody),
-    ensures !tag && !lease && !epochs && !fences && !custody,
+proof fn unordered_submit_has_no_control_inputs(tag: bool, lease: bool, epochs: bool, quorum: bool, fences: bool, custody: bool)
+    requires !native::frame_control(tag, lease, epochs, quorum), !native::transaction_control(fences, custody),
+    ensures !tag && !lease && !epochs && !quorum && !fences && !custody,
 {}
 
 proof fn read_provenance_agrees(origin: u64, named: bool, present: bool)

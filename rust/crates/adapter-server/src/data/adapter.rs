@@ -1317,6 +1317,7 @@ impl WriteCall {
             decided: Some(decided),
             span,
             request: Some(order.request),
+            commit_requirement: order.commit_requirement,
             epochs: expected_epochs.clone(),
             append,
         };
@@ -1331,7 +1332,7 @@ impl WriteCall {
             Ok(answer) => answer,
             Err(error) => {
                 if rtdb_database::errors::erase_acknowledged_late(&error) {
-                    return Ok(self.erased_late(writer.database, &principal, &retry_key, &error).await);
+                    return Ok(self.erased_late(writer.database, &principal, &retry_key, &error, order.commit_requirement).await);
                 }
                 if error.prior_use_unknown() {
                     return Ok(indeterminate_submit(unsettled_write_reason(writer.database, &error)));
@@ -1346,7 +1347,7 @@ impl WriteCall {
         };
         // Failure to disclose an ordered receipt cannot justify refusing a pin
         // or stamping a new refusal at the current head.
-        let mut reply = match self.submit_receipt(writer.database, &receipt, exact).await {
+        let mut reply = match self.submit_receipt(writer.database, &receipt, exact, order.commit_requirement).await {
             Ok(reply) => reply,
             Err(reason) => return Ok(indeterminate_submit(reason)),
         };
@@ -1361,11 +1362,12 @@ impl WriteCall {
     /// decision cannot be read back the submit stays unsettled, and a retry under the key asks again.
     async fn erased_late(
         &self, database: DatabaseId, principal: &[u8; 32], retry_key: &rtdb_value::retry_identity::RetryIdentity, late: &Anomaly,
+        requirement: rtdb_history::commit_proof::CommitRequirement,
     ) -> SubmitResult {
         use crate::protocol::status::indeterminate_submit;
 
-        let recorded = match self.attachment().recorded_adapter_answer(principal, retry_key, &self.cancellation).await {
-            Ok((receipt, exact)) => self.submit_receipt(database, &receipt, exact).await,
+        let recorded = match self.attachment().recorded_adapter_answer(principal, retry_key, requirement, &self.cancellation).await {
+            Ok((receipt, exact)) => self.submit_receipt(database, &receipt, exact, requirement).await,
             Err(error) => match error.kind {
                 // The erase withheld its own answer, which would tell of the rows it erased. Every retry hears the same.
                 Kind::Conflict(rtdb_value::error::ConflictKind::RetryUnverifiable { position }) =>
@@ -1449,8 +1451,16 @@ impl WriteCall {
     async fn submit_receipt(
         &self, database: DatabaseId, receipt: &rtdb_typed::submit::AdapterReceipt,
         exact: Option<rtdb_log::sealed_frame::SealedFrame>,
+        requirement: rtdb_history::commit_proof::CommitRequirement,
     ) -> Outcome<SubmitResult> {
-        match receipt_submit(database, receipt)? {
+        let result = receipt_submit(database, receipt)?;
+        if requirement == rtdb_history::commit_proof::CommitRequirement::KeeperQuorum
+            && matches!(result, SubmitResult::Applied(_) | SubmitResult::Refused { recorded_at: Some(_), .. })
+            && (receipt.decision.is_none() || exact.as_ref().is_none_or(|frame| frame.commit.held.is_none()))
+        {
+            return Err(Reason::Unavailable(proto::Empty {}));
+        }
+        match result {
             SubmitResult::Applied(applied) => {
                 let cut = applied.cut.clone().ok_or(Reason::Unavailable(proto::Empty {}))?;
                 let (sealed, frame, commit) = frame_sealed_exactly(exact, &cut)?;

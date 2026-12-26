@@ -520,6 +520,10 @@ An absent, late or evicted set leaves only the evidence the writer can supply.
 Contradictory votes fail verification even alongside a valid signed commit.
 Only the first two results can establish a new decision.
 `ReplyVerifier` preserves the strength in the verified reply so a caller can require `keeper_quorum()`.
+For `require_keeper_quorum`, the writer considers the live stand's latest acknowledgement and then the segment's stored votes.
+It follows at most 64 later seals of that same segment through any intervening writer commits.
+The exact batch needs no links.
+Logkeeper checks the votes against that segment and chain, and the reply verifier repeats the check using the caller's trust anchors.
 All seals and direct edits advance one version from an open head.
 Exposing a private restore may skip intermediate private versions, but the new head belongs to the same database and pool and its version increases strictly.
 A terminal head cannot be reopened.

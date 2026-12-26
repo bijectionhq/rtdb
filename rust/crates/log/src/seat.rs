@@ -305,6 +305,9 @@ impl Stand {
         }
     }
 
+    /// Snapshot of this stand's latest append votes, to be checked against the requested batch.
+    pub fn latest_votes(&self) -> Option<KeptVotes> { lock(&self.votes).clone() }
+
     pub(crate) fn observed_reply(&self, claim: AppendExpectation) {
         let mut retained = lock(&self.retained_claims);
         // Historical observation cannot discharge an unknown opening on a later recovery attempt.
@@ -1688,7 +1691,7 @@ impl Seat {
 
     async fn store_votes(&self, stand: &Stand) {
         let Some((log, _)) = self.settlement_origin.get() else { return };
-        let kept = lock(&stand.votes).clone();
+        let kept = stand.latest_votes();
         if let Some(kept) = kept { log.keep_votes(&stand.segment, &kept).await; }
     }
 

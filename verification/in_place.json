@@ -3635,8 +3635,8 @@
         "w13_c10_native_ordered_frame": {
           "function": "rtdb_adapter_server::protocol::native::native_step::ordered_frame",
           "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
-          "find": "    tag || lease || epochs\n}",
-          "replace": "    tag || epochs\n}"
+          "find": "    tag || lease || epochs || quorum\n}",
+          "replace": "    tag || epochs || quorum\n}"
         },
         "w13_c10_native_ordered_transaction": {
           "function": "rtdb_adapter_server::protocol::native::native_step::ordered_transaction",

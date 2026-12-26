@@ -273,13 +273,13 @@
         "rust/crates/writer/src/pipeline/adapter_submit.rs"
       ],
       "require": {
-        "a reply behind a recorded receipt fails only with an unknown outcome": "async fn submit_seal\\(&self, receipt: Receipt\\) -> AfterApply<\\(Receipt, Option<SealedFrame>\\)> \\{[\\s\\S]*?async fn reopen_adapter_frame\\(&self, receipt: &Receipt\\) -> AfterApply<Option<SealedFrame>> \\{",
+        "a reply behind a recorded receipt fails only with an unknown outcome": "async fn submit_seal\\(&self, receipt: Receipt, requirement: CommitRequirement\\) -> AfterApply<\\(Receipt, Option<SealedFrame>\\)> \\{[\\s\\S]*?self\\.adapter_exact_seal\\(&receipt, requirement\\)[\\s\\S]*?async fn reopen_adapter_frame\\(&self, receipt: &Receipt, requirement: CommitRequirement\\) -> AfterApply<Option<SealedFrame>> \\{",
         "a fresh exact submit faults rather than replying without evidence": "if !receipt\\.replayed && !seal\\.as_ref\\(\\)\\.is_some_and\\(SealedFrame::shows_commit\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SUBMIT_UNSEALED,[^\\n]*\\)\\.into\\(\\)\\);\\s*\\}\\s*Ok\\(seal\\)",
         "exact retrieval falls back from the writer to the keeper holding the cut": "match\\s+seat\\.writer\\.committed_seal_holding\\(at\\)\\.await\\s+\\{\\s+Ok\\(seal\\)\\s+=>\\s+return\\s+sealed\\(seal\\),[\\s\\S]*?match seat\\.log\\.seal_holding_on\\(holding, at, holding_end\\)\\.await \\{\\s+Ok\\(rtdb_log::HistoryRead::Held\\(seal\\)\\) => sealed\\(seal\\),\\s+Ok\\(rtdb_log::HistoryRead::Released\\(_\\) \\| rtdb_log::HistoryRead::Uncommitted\\) => \\{\\s+Ok\\(self\\.kept_cut\\(at\\)\\.await\\?\\.map\\(\\|cut\\| cut\\.witness\\)\\)\\s+\\}\\s+Ok\\(rtdb_log::HistoryRead::Lost\\(loss\\)\\) => Err\\(loss\\.into_anomaly\\(\\)\\),\\s+Err\\(error\\) => failed\\(error\\),",
-        "reopening derives the original receipt from the durable Home row": "(?s)fn reopen_adapter_frame\\(.*?self\\.current_tx_status\\(&receipt\\.key, None\\).*?!stored\\.same_recorded_decision\\(receipt\\).*?stored\\.admission != receipt\\.admission.*?self\\.adapter_exact_seal\\(&stored\\)\\.await",
+        "reopening derives the original receipt from the durable Home row": "(?s)fn reopen_adapter_frame\\(.*?self\\.current_tx_status\\(&receipt\\.key, None\\).*?!stored\\.same_recorded_decision\\(receipt\\).*?stored\\.admission != receipt\\.admission.*?self\\.adapter_exact_seal\\(&stored, requirement\\)\\.await",
         "exact submit retries use the original receipt position": "let\\s+lookup\\s*=\\s*if\\s+receipt\\.replayed\\s*\\{\\s*HomeFrameLookup::Retained\\s*\\}\\s*else\\s*\\{\\s*HomeFrameLookup::Acknowledged\\s*\\};\\s*let at = self\\.cut_lsn\\(receipt\\.basis\\.version\\(\\)\\)\\?;[\\s\\S]*?answer\\.matches_recorded_head\\(head\\)[\\s\\S]*?let found = self\\.original_home_frame\\(receipt\\.basis, at, lookup, head\\.time\\)\\.await;",
         "only an applied batch or a signed refusal opens its frame": "fn opens_frame\\(receipt: &Receipt\\) -> bool \\{\\s*receipt\\.decision\\.is_some\\(\\) \\|\\| matches!\\(receipt\\.adapter, Some\\(adapter::Evidence::Applied \\{ \\.\\. \\}\\)\\)\\s*\\}",
-        "a local frame cannot be substituted for a retained Xact opening": "pub async fn adapter_exact_seal\\(&self, receipt: &Receipt\\) -> AfterApply<Option<SealedFrame>> \\{\\s*if !opens_frame\\(receipt\\) \\{ return Ok\\(None\\); \\}"
+        "a local frame cannot be substituted for a retained Xact opening": "pub async fn adapter_exact_seal\\(&self, receipt: &Receipt, requirement: CommitRequirement\\) -> AfterApply<Option<SealedFrame>> \\{\\s*if !opens_frame\\(receipt\\) \\{ return Ok\\(None\\); \\}"
       }
     },
     {
@@ -296,7 +296,7 @@
         "rust/crates/writer/src/pipeline/cut_evidence.rs"
       ],
       "require": {
-        "a fresh erase faults rather than replying without evidence": "pub\\s+async\\s+fn\\s+adapter_exact_seal\\(&self,\\s*receipt:\\s*&Receipt\\)\\s*->\\s*AfterApply<Option<SealedFrame>>\\s*\\{\\s*if\\s+!opens_frame\\(receipt\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s*let\\s+lookup\\s*=\\s*if\\s+receipt\\.replayed\\s*\\{\\s*HomeFrameLookup::Retained\\s*\\}\\s*else\\s*\\{\\s*HomeFrameLookup::Acknowledged\\s*\\};\\s*let at = self\\.cut_lsn\\(receipt\\.basis\\.version\\(\\)\\)\\?;[\\s\\S]*?answer\\.matches_recorded_head\\(head\\)[\\s\\S]*?let found = self\\.original_home_frame\\(receipt\\.basis, at, lookup, head\\.time\\)\\.await;\\s*let seal = match found \\{\\s*Ok\\(Some\\(frame\\)\\) => Some\\(self\\.commit_shown\\(frame\\)\\.await[^\\n]*\\s*missing => \\{(?:(?!\\n    \\})[\\s\\S])*?require_retained_cut\\((?:(?!\\n    \\})[\\s\\S])*?missing\\?\\s*\\}\\s*\\};\\s*if !receipt\\.replayed && !seal\\.as_ref\\(\\)\\.is_some_and\\(SealedFrame::shows_commit\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::SUBMIT_UNSEALED,"
+        "a fresh erase faults rather than replying without evidence": "pub\\s+async\\s+fn\\s+adapter_exact_seal\\(&self,\\s*receipt:\\s*&Receipt,\\s*requirement:\\s*CommitRequirement\\)\\s*->\\s*AfterApply<Option<SealedFrame>>\\s*\\{\\s*if\\s+!opens_frame\\(receipt\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s*let\\s+lookup\\s*=\\s*if\\s+receipt\\.replayed\\s*\\{\\s*HomeFrameLookup::Retained\\s*\\}\\s*else\\s*\\{\\s*HomeFrameLookup::Acknowledged\\s*\\};\\s*let at = self\\.cut_lsn\\(receipt\\.basis\\.version\\(\\)\\)\\?;[\\s\\S]*?answer\\.matches_recorded_head\\(head\\)[\\s\\S]*?let found = self\\.original_home_frame\\(receipt\\.basis, at, lookup, head\\.time\\)\\.await;\\s*let seal = match found \\{\\s*Ok\\(Some\\(frame\\)\\) => Some\\(self\\.commit_shown\\(frame, requirement\\)\\.await[^\\n]*\\s*missing => \\{(?:(?!\\n    \\})[\\s\\S])*?require_retained_cut\\((?:(?!\\n    \\})[\\s\\S])*?missing\\?\\s*\\}\\s*\\};\\s*if requirement == CommitRequirement::KeeperQuorum && seal\\.is_none\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SEAL_UNAVAILABLE,[^\\n]*\\)\\.into\\(\\)\\);\\s*\\}\\s*if !receipt\\.replayed && !seal\\.as_ref\\(\\)\\.is_some_and\\(SealedFrame::shows_commit\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::SUBMIT_UNSEALED,"
       }
     },
     {
@@ -618,7 +618,7 @@
         "rust/crates/writer/src/pipeline/adapter_submit.rs"
       ],
       "require": {
-        "a tip that states versions is a committed frame at the head": "pub async fn committed_tip\\([\\s\\S]*?original_home_frame\\(cut, state\\.head, HomeFrameLookup::Acknowledged, None\\)\\.await\\?[\\s\\S]*?self\\.commit_shown\\(frame\\)\\.await\\?;\\s*if shown\\.witness\\.seal\\.is_some_and\\(\\|seal\\| seal\\.commit >= state\\.head\\)"
+        "a tip that states versions is a committed frame at the head": "pub async fn committed_tip\\([\\s\\S]*?original_home_frame\\(cut, state\\.head, HomeFrameLookup::Acknowledged, None\\)\\.await\\?[\\s\\S]*?self\\.commit_shown\\(frame, CommitRequirement::Standard\\)\\.await\\?;\\s*if shown\\.witness\\.seal\\.is_some_and\\(\\|seal\\| seal\\.commit >= state\\.head\\)"
       }
     },
     {

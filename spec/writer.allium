@@ -77,6 +77,9 @@
 -- Across any finite sequence of installed successors a covered receipt retains its slot even when rollback or erasure masks the decision.
 -- A bounded horizon can expire from the trusted floor alone, otherwise unavailable row evidence cannot establish absence.
 -- A pending or unreadable frame is not a negative receipt observation.
+-- The writer carries a Submit or Publish attempt's proof requirement through reordering, joined retries and late erase inquiry.
+-- A request for keeper votes bypasses writer-only proof search and requires verified votes even if the seal itself reaches the recorded cut.
+-- Failure to supply those votes after a decision leaves the outcome unsettled without changing the receipt.
 -- Changing flush age or inflight erase policy shares the same immutable cache inputs and budgets.
 -- Commit diagnostics use monotonic elapsed time and never enter a log record or decision.
 -- Queue wait includes channel backpressure and ends at the first ordering attempt.
