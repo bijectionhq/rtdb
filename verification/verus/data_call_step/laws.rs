@@ -4,6 +4,18 @@ use crate::call_step::{carried, enters_scoped, leaves, page_witness, reads_parke
 
 verus! {
 
+pub(crate) fn recovery_requires_a_named_writer(database: bool, named: bool, epoch: u64, challenge: usize) {
+    let out = crate::call_step::recovery_request(database, named, epoch, challenge);
+    assert(out is Accept ==> database && named && epoch > 0 && challenge == 32);
+    assert(!database ==> out is Database);
+}
+
+pub(crate) fn an_empty_label_never_wildcards_a_cursor(bound: usize, revision: usize) {
+    let selector = crate::call_step::coverage_selector(true, 32, 0, bound);
+    let resume = crate::call_step::coverage_resume(false, revision);
+    assert(selector && !resume);
+}
+
 /// A member's own delivery and cutoff stay together on the way back to ingress.
 pub(crate) fn routed_member_keeps_its_delivery<C, D>(cutoff: C, delivery: D) {
     let out = crate::call_step::family_witness(true, Some(cutoff), Some(delivery));

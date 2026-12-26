@@ -12,10 +12,16 @@ impl DataService {
         let request = self.unary_request(request, UnaryBudget::Read(2))?;
         let body = &request.body;
         let database = crate::protocol::decode::data::database(&body.database_id)?;
-        crate::protocol::fields::require(database != DatabaseId::default(), "A recovery certificate read requires a nonzero database UUID")?;
-        crate::protocol::fields::require(!body.database.is_empty(), "A recovery certificate read requires the database name")?;
-        crate::protocol::fields::require(body.expected_writer_epoch > 0, "A recovery certificate read requires a positive writer epoch")?;
-        crate::protocol::fields::require(body.challenge.len() == 32, "A recovery certificate read requires a 32-byte challenge")?;
+        use call_step::RecoveryRequest;
+        match call_step::recovery_request(
+            database != DatabaseId::default(), !body.database.is_empty(), body.expected_writer_epoch, body.challenge.len(),
+        ) {
+            RecoveryRequest::Database => return Err(invalid_request_status("A recovery certificate read requires a nonzero database UUID")),
+            RecoveryRequest::Name => return Err(invalid_request_status("A recovery certificate read requires the database name")),
+            RecoveryRequest::Epoch => return Err(invalid_request_status("A recovery certificate read requires a positive writer epoch")),
+            RecoveryRequest::Challenge => return Err(invalid_request_status("A recovery certificate read requires a 32-byte challenge")),
+            RecoveryRequest::Accept => {}
+        }
 
         rtdb_auth::require_unrestricted_read(&request.admitted.principal().reader_scope(&body.database)).map_err(pre)?;
         self.unary_writer_read(

@@ -1762,6 +1762,8 @@ rust/crates/adapter-server/src/data/service/globals.rs	released_globals	shell	ta
 rust/crates/adapter-server/src/data/service/globals.rs	resumed_cursor	shell	reads the two fields of a cursor from the wire
 rust/crates/adapter-server/src/data/service/globals.rs	subscribe_global_changes	shell	admits the request, places it and opens the stream; open callees: at_writer (this service), global_page and released_globals (this file)
 rust/crates/adapter-server/src/data/service/globals.rs	subscribed_keys	shell	asks page_fits and keys_are_distinct about the named keys
+rust/crates/adapter-server/src/data/service/index_coverage.rs	valid_selector	shell	projects the decoded scope, preparation label bound and optional full cursor echo into coverage_selector and coverage_resume
+rust/crates/adapter-server/src/data/service/index_coverage.rs	watch_index_coverage	shell	decodes database and table, calls valid_selector before unary_writer_read and obtains a release for the writer's coverage reply
 rust/crates/adapter-server/src/data/service/page_release.rs	attach	shell	writes the witness into the metadata, if there is one; open callees: set_relay_witness (adapter-server/src/data/service.rs)
 rust/crates/adapter-server/src/data/service/page_release.rs	check_serving	shell	runs the two serving checks in turn; open callees: check_replica_delivery (adapter-server/src/data/service.rs), check_read (adapter-server/src/data/service.rs)
 rust/crates/adapter-server/src/data/service/page_release.rs	release_page	shell	runs the serving checks around the read of the authority and hands the page over; open callees: check_replica_delivery (adapter-server/src/data/service.rs), check_read (adapter-server/src/data/service.rs)
@@ -1769,6 +1771,7 @@ rust/crates/adapter-server/src/data/service/publication.rs	abandon	shell	passes 
 rust/crates/adapter-server/src/data/service/publication.rs	admit_publication_part	shell	adapts a stage RPC to unary_request and publication with local and peer calls
 rust/crates/adapter-server/src/data/service/publication.rs	admit_publish	shell	decodes the unary envelope, client admission tag and generation lease before handoff
 rust/crates/adapter-server/src/data/service/publication.rs	publish	shell	passes the admitted publish call to publication with local and tonic handlers
+rust/crates/adapter-server/src/data/service/recovery.rs	read_recovery_certificate	shell	maps recovery_request failures to invalid requests, checks unrestricted read at admission and binding, then forwards or returns the writer's refusal or unavailable response
 rust/crates/adapter-server/src/data/service/unary.rs	refusal	shell	wraps Refusal::for_verb before handoff in a gRPC status
 rust/crates/adapter-server/src/data/service/unary.rs	relay_effect	shell	asks effect_for about unavailability after handoff
 rust/crates/adapter-server/src/data/service/unary.rs	relay_unary	shell	forwards the admitted request under run_until and returns relayed_reply

@@ -2221,12 +2221,13 @@ class TransactionShellTests(ShellCase):
         shell = "section-coverage"
         self.check_rejected_replacements(
             shell, "Watch admits the same diagnostic label lengths as Prepare",
-            "scope.lease_owner.len() <= StageLease::MAX_OWNER_BYTES",
-            ("(1..=StageLease::MAX_OWNER_BYTES).contains(&scope.lease_owner.len())", "true"))
+            "scope.lease_owner.len(), StageLease::MAX_OWNER_BYTES",
+            ("if scope.lease_owner.is_empty() { usize::MAX } else { scope.lease_owner.len() }, StageLease::MAX_OWNER_BYTES", "0, StageLease::MAX_OWNER_BYTES",
+             "scope.lease_owner.len(), usize::MAX"))
         self.check_rejected_replacements(
             shell, "Watch binds the entire selector to its echoed cursor scope",
-            "after.scope.as_ref() == Some(scope) && after.revision.len() == 32",
-            ("after.revision.len() == 32",))
+            "after.scope.as_ref() == Some(scope), after.revision.len()",
+            ("true, after.revision.len()", "after.scope.as_ref() == Some(scope), 32"))
         self.check_rejected_replacements(
             shell, "Watch validates the selector before opening the writer route",
             "if !valid_selector(scope, body.after.as_ref()) {",

@@ -6,6 +6,8 @@
     "rust/crates/adapter-server/src/data/service/family.rs",
     "rust/crates/adapter-server/src/data/service/fences.rs",
     "rust/crates/adapter-server/src/data/service/globals.rs",
+    "rust/crates/adapter-server/src/data/service/index_coverage.rs",
+    "rust/crates/adapter-server/src/data/service/recovery.rs",
     "rust/crates/adapter-server/src/data/service/owner_counters.rs"
   ],
   "flags": [
@@ -14,6 +16,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::call_step::recovery_request": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::call_step::coverage_selector": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::call_step::coverage_resume": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::laws::recovery_requires_a_named_writer": "verification/verus/data_call_step/laws.rs",
+    "proof::laws::an_empty_label_never_wildcards_a_cursor": "verification/verus/data_call_step/laws.rs",
     "proof::call_step::family_witness": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::laws::routed_member_keeps_its_delivery": "verification/verus/data_call_step/laws.rs",
     "proof::laws::direct_family_read_has_no_relay": "verification/verus/data_call_step/laws.rs",
@@ -39,6 +46,42 @@
     "proof::laws::no_unknown_lane_is_interactive": "verification/verus/data_call_step/laws.rs"
   },
   "controls": {
+    "skip_writer_epoch": {
+      "defect": "A challenge with no writer epoch reaches recovery.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "find": "if epoch == 0 { return RecoveryRequest::Epoch; }",
+        "replace": ""
+      }],
+      "expect": [{"file": "rust/crates/adapter-server/src/data/service/call_step.rs", "function": "recovery_request", "category": "postcondition not satisfied"}]
+    },
+    "short_recovery_challenge": {
+      "defect": "A truncated challenge is accepted.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "find": "if challenge != 32 { return RecoveryRequest::Challenge; }",
+        "replace": "if challenge > 32 { return RecoveryRequest::Challenge; }"
+      }],
+      "expect": [{"file": "rust/crates/adapter-server/src/data/service/call_step.rs", "function": "recovery_request", "category": "postcondition not satisfied"}]
+    },
+    "require_a_lease_label": {
+      "defect": "Watch rejects the empty diagnostic label admitted by Prepare.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "find": "    declared && identity == 32 && owner <= bound\n",
+        "replace": "    declared && identity == 32 && owner != 0 && owner <= bound\n"
+      }],
+      "expect": [{"file": "rust/crates/adapter-server/src/data/service/call_step.rs", "function": "coverage_selector", "category": "postcondition not satisfied"}]
+    },
+    "resume_another_scope": {
+      "defect": "A cursor for another index is accepted with a full revision.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "find": "    same_scope && revision == 32\n",
+        "replace": "    revision == 32\n"
+      }],
+      "expect": [{"file": "rust/crates/adapter-server/src/data/service/call_step.rs", "function": "coverage_resume", "category": "postcondition not satisfied"}]
+    },
     "family_root_substitution": {
       "defect": "A routed member page takes the root's witness instead of the member's.",
       "mutate": [{

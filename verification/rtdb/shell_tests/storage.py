@@ -780,6 +780,13 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
 
+    def test_recovery_read_admission_keeps_the_callers_epoch_and_challenge(self):
+        self.check_rejected_replacements(
+            "recovery-certificate",
+            "disabled recovery reads check the request, exact bound authority and unrestricted scope before admitting unavailability",
+            "body.expected_writer_epoch, body.challenge.len()",
+            ("1, body.challenge.len()", "body.expected_writer_epoch, 32"))
+
     def test_checked_recovery_image_mutants(self):
         for law, original, mutant in (
             ("both registered regional readbacks and the keeper tenure precede signing",

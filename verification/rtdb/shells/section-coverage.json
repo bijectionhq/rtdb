@@ -157,8 +157,8 @@
         "rust/crates/adapter-server/src/data/service/index_coverage.rs"
       ],
       "require": {
-        "Watch admits the same diagnostic label lengths as Prepare": "fn valid_selector\\([^}]+?scope\\.lease_owner\\.len\\(\\) <= StageLease::MAX_OWNER_BYTES",
-        "Watch binds the entire selector to its echoed cursor scope": "after\\.is_none_or\\(\\|after\\| after\\.scope\\.as_ref\\(\\) == Some\\(scope\\) && after\\.revision\\.len\\(\\) == 32\\)",
+        "Watch admits the same diagnostic label lengths as Prepare": "fn valid_selector\\([^}]+?\\{\\s*call_step::coverage_selector\\(\\s*declared_identifier\\(&scope\\.index\\), scope\\.identity\\.len\\(\\), scope\\.lease_owner\\.len\\(\\), StageLease::MAX_OWNER_BYTES,\\s*\\) && after\\.is_none_or",
+        "Watch binds the entire selector to its echoed cursor scope": "after\\.is_none_or\\(\\|after\\| call_step::coverage_resume\\(after\\.scope\\.as_ref\\(\\) == Some\\(scope\\), after\\.revision\\.len\\(\\)\\)\\)\\s*\\}",
         "Watch validates the selector before opening the writer route": "if !valid_selector\\(scope, body\\.after\\.as_ref\\(\\)\\) \\{[^}]+?\\}\\s*self\\.unary_writer_read\\(\\s*WriterRead::WatchIndexCoverage, request,"
       }
     },

@@ -151,6 +151,58 @@ pub(super) fn enters_scoped(cross_pool: bool, scoped: bool) -> bool { !cross_poo
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (0 < limit <= most)))]
 pub(super) fn page_fits(limit: usize, most: usize) -> bool { 0 < limit && limit <= most }
 
+/// Which field fails first, in wire admission order.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum RecoveryRequest {
+    Database,
+    Name,
+    Epoch,
+    Challenge,
+    Accept,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: data_call_step = RTDB.Read.DataAdmission.recovery
+pub(super) open spec fn recovery_request_spec(database: bool, named: bool, epoch: u64, challenge: usize) -> bool {
+    database && named && epoch > 0 && challenge == 32
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Accept) == recovery_request_spec(database, named, epoch, challenge),
+    out is Database <==> !database,
+    out is Name <==> database && !named,
+    out is Epoch <==> database && named && epoch == 0,
+    out is Challenge <==> database && named && epoch > 0 && challenge != 32,
+))]
+pub(super) fn recovery_request(database: bool, named: bool, epoch: u64, challenge: usize) -> RecoveryRequest {
+    if !database { return RecoveryRequest::Database; }
+    if !named { return RecoveryRequest::Name; }
+    if epoch == 0 { return RecoveryRequest::Epoch; }
+    if challenge != 32 { return RecoveryRequest::Challenge; }
+    RecoveryRequest::Accept
+}
+
+/// The lease owner is a diagnostic label, which may be empty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (declared && identity == 32 && owner <= bound),
+))]
+// lean-link: data_call_step = RTDB.Read.DataAdmission.selector
+pub(super) fn coverage_selector(declared: bool, identity: usize, owner: usize, bound: usize) -> bool {
+    declared && identity == 32 && owner <= bound
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (same_scope && revision == 32),
+))]
+// lean-link: data_call_step = RTDB.Read.DataAdmission.resume
+pub(super) fn coverage_resume(same_scope: bool, revision: usize) -> bool {
+    same_scope && revision == 32
+}
+
 /// What a cursor of a counter sweep was sealed for, against the sweep that presents it.
 #[derive(Clone, Copy)]
 pub(super) struct Sweep {
@@ -277,6 +329,17 @@ pub(super) fn lane_named(values: Values, known: bool) -> LaneNamed {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_refuses_the_first_bad_field_and_requires_a_full_challenge() {
+        assert_eq!(recovery_request(false, false, 0, 0), RecoveryRequest::Database);
+        assert_eq!(recovery_request(true, false, 0, 0), RecoveryRequest::Name);
+        assert_eq!(recovery_request(true, true, 0, 0), RecoveryRequest::Epoch);
+        for bytes in [0, 31, 33] {
+            assert_eq!(recovery_request(true, true, 1, bytes), RecoveryRequest::Challenge);
+        }
+        assert_eq!(recovery_request(true, true, 1, 32), RecoveryRequest::Accept);
+    }
 
     #[test]
     fn only_a_routed_page_with_a_cutoff_names_a_witness_source() {

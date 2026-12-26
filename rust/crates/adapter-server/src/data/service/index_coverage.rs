@@ -45,10 +45,9 @@ fn valid_selector(
     scope: &proto::IndexCoverageScope,
     after: Option<&proto::IndexCoverageCursor>,
 ) -> bool {
-    declared_identifier(&scope.index)
-        && scope.identity.len() == 32
-        && scope.lease_owner.len() <= StageLease::MAX_OWNER_BYTES
-        && after.is_none_or(|after| after.scope.as_ref() == Some(scope) && after.revision.len() == 32)
+    call_step::coverage_selector(
+        declared_identifier(&scope.index), scope.identity.len(), scope.lease_owner.len(), StageLease::MAX_OWNER_BYTES,
+    ) && after.is_none_or(|after| call_step::coverage_resume(after.scope.as_ref() == Some(scope), after.revision.len()))
 }
 
 #[cfg(test)]
@@ -94,6 +93,10 @@ mod tests {
 
         assert!(valid_selector(&empty, Some(&cursor)));
         assert!(!valid_selector(&scope(1), Some(&cursor)));
+        assert!(!valid_selector(&empty, Some(&proto::IndexCoverageCursor { scope: None, ..cursor.clone() })));
+        let mut malformed_identity = empty.clone();
+        malformed_identity.identity = vec![2; 33].into();
+        assert!(!valid_selector(&malformed_identity, None));
         let malformed = proto::IndexCoverageCursor {
             revision: vec![4; 31].into(),
             ..cursor

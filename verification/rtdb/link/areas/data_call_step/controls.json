@@ -1,0 +1,23 @@
+[
+  {
+    "name": "recovery_without_a_writer",
+    "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "find": "database && named && epoch > 0 && challenge == 32",
+    "replace": "database && named && challenge == 32",
+    "theorem": "link_recovery_request_spec"
+  },
+  {
+    "name": "reject_the_longest_label",
+    "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "find": "out == (declared && identity == 32 && owner <= bound)",
+    "replace": "out == (declared && identity == 32 && owner < bound)",
+    "theorem": "link_coverage_selector"
+  },
+  {
+    "name": "reuse_a_cursor_across_scopes",
+    "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "find": "out == (same_scope && revision == 32)",
+    "replace": "out == (revision == 32)",
+    "theorem": "link_coverage_resume"
+  }
+]
