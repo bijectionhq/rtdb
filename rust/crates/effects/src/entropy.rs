@@ -3,6 +3,8 @@
 //! itself is `bijection_effects::Entropy`.
 
 use bijection_effects::Entropy as _;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 /// Returns `true` when executing inside a [`crate::deterministic::DeterministicEffects::block_on`]
 /// thread scope.
@@ -46,7 +48,13 @@ pub fn uuid_from(entropy: &dyn bijection_effects::Entropy) -> Result<[u8; 16], b
     Ok(uuid_v4(bytes))
 }
 
-fn uuid_v4(mut bytes: [u8; 16]) -> [u8; 16] {
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@[6] == (input@[6] & 0x0fu8) | 0x40u8,
+    out@[8] == (input@[8] & 0x3fu8) | 0x80u8,
+    forall|i: int| 0 <= i < 16 && i != 6 && i != 8 ==> #[trigger] out@[i] == input@[i],
+))]
+fn uuid_v4(input: [u8; 16]) -> [u8; 16] {
+    let mut bytes = input;
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     bytes

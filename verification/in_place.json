@@ -17818,6 +17818,7 @@
     },
     "rust/crates/effects": {
       "in_part": [
+        "rust/crates/effects/src/entropy.rs",
         "rust/crates/effects/src/plaintext_hold.rs"
       ],
       "left_out": {
@@ -17847,6 +17848,7 @@
         "rtdb_effects::guidance_step::afl_bucket": "rust/crates/effects/src/guidance_step.rs",
         "rtdb_effects::guidance_step::clamp_deduper_capacity": "rust/crates/effects/src/guidance_step.rs",
         "rtdb_effects::guidance_step::clamp_max_visits": "rust/crates/effects/src/guidance_step.rs",
+        "rtdb_effects::entropy::uuid_v4": "rust/crates/effects/src/entropy.rs",
         "rtdb_effects::guidance_step::corpus_should_truncate": "rust/crates/effects/src/guidance_step.rs",
         "rtdb_effects::guidance_step::deduper_observe_step": "rust/crates/effects/src/guidance_step.rs",
         "rtdb_effects::guidance_step::deduper_should_evict": "rust/crates/effects/src/guidance_step.rs",
@@ -17866,6 +17868,18 @@
         "rtdb_effects::plan::lent::lent": "rust/crates/effects/src/plan/lent.rs"
       },
       "controls": {
+        "a_uuid_drops_one_random_bit": {
+          "function": "rtdb_effects::entropy::uuid_v4",
+          "file": "rust/crates/effects/src/entropy.rs",
+          "find": "bytes[8] = (bytes[8] & 0x3f) | 0x80;",
+          "replace": "bytes[8] = (bytes[8] & 0x1f) | 0x80;"
+        },
+        "a_uuid_overwrites_an_unrelated_octet": {
+          "function": "rtdb_effects::entropy::uuid_v4",
+          "file": "rust/crates/effects/src/entropy.rs",
+          "find": "bytes[6] = (bytes[6] & 0x0f) | 0x40;",
+          "replace": "bytes[6] = (bytes[6] & 0x0f) | 0x40; bytes[7] = 0;"
+        },
         "a_hold_loses_its_last_nanosecond": {
           "function": "rtdb_effects::plaintext_hold::fits_nanos",
           "file": "rust/crates/effects/src/plaintext_hold.rs",
