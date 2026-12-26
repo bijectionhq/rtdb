@@ -19,6 +19,10 @@ macro_rules! require {
     };
 }
 
+mod checkpoint;
+pub use checkpoint::{MirrorDirectory, Opening, Restored, Rotation, initialize};
+mod writer;
+pub use writer::{Installed, Recovery, SingleWriter};
 mod local;
 pub use local::LocalDatabase;
 

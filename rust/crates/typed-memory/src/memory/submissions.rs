@@ -5,6 +5,18 @@ use super::erase_turn::EraseTurn;
 use super::submissions_step;
 use rtdb_typed::generation_floor::GenerationLease;
 
+impl SubmitOrder {
+    pub(crate) fn unticketed(self) -> Result<Evidence, Refusal> {
+        match self {
+            SubmitOrder::Settled(evidence) => Ok(evidence),
+            SubmitOrder::RecordedRefusal { cause, .. } => Ok(Evidence::Refused(cause)),
+            SubmitOrder::Refused(cause) | SubmitOrder::Conflict { refusal: cause, .. } => Err(cause),
+            SubmitOrder::Deferred { until } => Err(Refusal::ReservationDeferred { until }),
+            SubmitOrder::ReservationRefused(_) => unreachable!("an attempt without a ticket needs no reservation"),
+        }
+    }
+}
+
 impl MemoryDatabase {
     /// Applies the hosted binding proposal horizon at each local commit.
     /// Forks inherit the window, and restoring a retained cut leaves the window in force.
@@ -16,13 +28,7 @@ impl MemoryDatabase {
     }
 
     pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp) -> Result<Evidence, Refusal> {
-        match self.submit_ordered(request, principal, visibility, time, &reservation::Order::default()) {
-            SubmitOrder::Settled(evidence) => Ok(evidence),
-            SubmitOrder::RecordedRefusal { cause, .. } => Ok(Evidence::Refused(cause)),
-            SubmitOrder::Refused(cause) | SubmitOrder::Conflict { refusal: cause, .. } => Err(cause),
-            SubmitOrder::Deferred { until } => Err(Refusal::ReservationDeferred { until }),
-            SubmitOrder::ReservationRefused(_) => unreachable!("an attempt without a ticket needs no reservation"),
-        }
+        self.submit_ordered(request, principal, visibility, time, &reservation::Order::default()).unticketed()
     }
 
     /// Probe under the same exclusive ordering owner as submit. The optional

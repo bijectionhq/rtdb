@@ -382,6 +382,14 @@ fn decode_history(input: &mut &[u8], opening: &Opening, lineage: &Lineage, row_i
 }
 
 impl MaterializedSnapshot {
+    /// A concurrent checkpoint must not silently collect past a cut the live
+    /// writer can still grant while the frozen roots are being copied.
+    pub(crate) fn require_collected(&self, retained: Version) -> Result<()> {
+        let head = self.history.get(&self.head).ok_or_else(invalid)?;
+        if self.pins.floor(self.head, &head.state) != retained.0 { return Err(invalid()); }
+        Ok(())
+    }
+
     /// Encode a standalone checkpoint. Linked families require coordinated recovery.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         let mut bytes = MAGIC.to_vec();

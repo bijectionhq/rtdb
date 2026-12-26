@@ -816,37 +816,43 @@ Mutating a detached snapshot never advances the live writer.
 An outer storage error differs from a native refusal, which can itself have a durable receipt.
 
 Use a trusted private directory on a filesystem with exclusive locks, atomic same-directory rename and working file and directory sync.
-This profile targets small databases.
-Each durable decision writes and syncs one authenticated full-history image, so write cost scales with retained data and WAL space grows until explicit checkpoint.
+The [incremental writer](../../rust/crates/typed-memory/src/durable/writer.rs) authenticates each decision and any host metadata under its database, key and WAL sequence.
+An ordinary submit stores the decided changes and collection evidence.
+A retry with no new effect needs no write.
+The WAL grows until explicit checkpoint.
+Only the [checkpoint](../../rust/crates/typed-memory/src/durable/checkpoint.rs) writes a full retained image for a standalone database.
+The standalone checkpoint format is `RTDBWAL2`.
+The engine rejects older directories and never upgrades them in place.
 Checkpoint before dropping old WAL bytes and allow room for a second copy during recovery.
 Images are authenticated, plaintext, and retain old data until collection and checkpoint.
 There is no protection against rollback of a directory, replicated durability, distributed family erasure, background expiry service or automatic failover.
 A process that loses a barrier must reopen and retry with the same key.
 After failed creation, inspect the directory before choosing a new one.
 
-Embedders with an existing transaction envelope can supply their own decision payload and directory port.
-On an independent database, call `submit_ordered_recording` on a detached snapshot.
-Keep `DecidedSubmit::encode` for each positioned decision, including refusals.
-Install it with `install_decided` at the matching predecessor on both the live writer and recovery.
+An independent installation supplies a locked `Directory`, policy targets and a `Recovery` projection.
+Open the checkpoint with `Restored::read` and give its coverage and engine to `SingleWriter::recover`.
+Recovery validates complete frames, checks the installed position and ancestry, and rewrites the surviving suffix before serving.
+Discard the entire candidate on a failed opening.
+The installation controls authorization, custody, host metadata, scheduling and media bindings.
+
+Inside the writer lock, call `witness` with the clock lower bound before admission.
+The first decision carries the clock effect, including retired receipt keys and any changed register.
+Call `flush` before returning from every turn, even a refusal.
+For a group, withhold all replies until `end_group` succeeds.
+On a detached snapshot call `submit_ordered_recording`.
+Give each positioned decision, its proposal, a collection target and any post-decision clock to `SingleWriter::submit`.
 The record exposes the exact submitted custody cover, including an observed zero, for projecting host metadata.
-When no position was taken, use `journal_refused_pins` on the original writer with that proposal and request identity.
-If present, journal and install this in-place settlement using `install_register` at the same head.
-For other pin and cursor operations take `register_basis` before the edit and call `journal_register` afterwards, even on refusal.
+The submission, any intervening clock update and its effective collection cut and clamp share one WAL entry.
+Use `refused` for stationary pin settlements, `register` for other pin and cursor operations, `fire` for deadline slots, `collect` for explicit collection and `answers` for recorded reads.
+Protect answer bodies and fused inputs like a snapshot.
 A changed register costs one bounded register image and includes end-of-commit acknowledgements.
-The receiver uses `install_register` without replaying a request or renewing a grant.
 Full and materialized snapshots use version 11 and preserve live grants through their warning interval.
 
-Fold each higher clock witness with `journal_clock` and `install_clock`, including turns with no other decision.
-The record names retired receipt keys and carries the changed register if a hold or fence expired.
-Record the deadline slot changes from `journal_firing` at that witness and apply them with `install_firing`.
-Use `journal_collection` after a positioned decision and for explicit collection.
-Keep the submission, any intervening clock update and its collection in one atomic entry.
-`install_collection` checks the effective cut and clamp before retiring history.
-The host can choose the target and schedule checkpoints without reconstructing the register or the effective floor.
-Do not publish replies or expose installed changes before the group crosses its barrier.
-For recorded reads, sync the opaque record from `MemoryDatabase::journal_answers` before returning handles.
-Replay it with `restore_journal_answers` at the issuing head, before replaying later submissions.
-The record covers the returned answers and fused inputs and needs the same protection and erasure policy as a snapshot.
-The same log, mirrored group barrier, checkpoint codec, torn-tail rule, replay stamp and synced replacement govern them.
-Embedders own only the domain payload, installation metadata, access and custody policy, scheduling and media bindings.
+The blocking standalone checkpoint saves the full history and replaces the WAL only after the checkpoint name is durable.
+A host can collect to the effective floor and use a `MirrorDirectory` for a concurrent materialized checkpoint.
+Capture frozen roots and coverage together with `start_rotation`.
+Copy immutable host state and install the checkpoint outside the turn, then always call `finish_rotation` under the lock.
+Each decision after capture crosses both file barriers until the directory sync settles the new WAL name.
+Failure before the rename leaves the original WAL active.
+An uncertain rename stops the writer until reopen.
 The hosted database shares the typed judge and retention semantics and uses its own replicated storage.

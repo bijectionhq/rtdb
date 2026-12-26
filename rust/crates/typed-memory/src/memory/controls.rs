@@ -212,3 +212,34 @@ impl MemoryDatabase {
         Ok(self.apply_collection(observed))
     }
 }
+
+/// Bind the whole journal entry, including opaque host metadata and stationary effects,
+/// to its database, key and WAL sequence. Each inner decision also checks its own predecessor.
+struct JournalDigest;
+impl TokenPayload for JournalDigest {
+    const PURPOSE: &'static str = "rtdb.typed-memory/journal/v1";
+    const MAX_BYTES: usize = 32;
+    fn invalid() -> Anomaly { invalid() }
+}
+
+impl MemoryDatabase {
+    /// The commitment observed independently after live installation and recovery.
+    /// The envelope authenticates stationary decisions that share this ancestry.
+    pub(crate) fn journal_ancestry(&self) -> Digest { self.state.ancestry.0 }
+
+    pub(crate) fn seal_entry(&self, sequence: u64, body: &mut Vec<u8>) -> Result<()> {
+        self.require_live()?;
+        let tag = TokenSealer::new(self.id).seal::<JournalDigest>(sequence, &self.key, &Sha256::digest(&*body))?;
+        body.extend_from_slice(&tag.into_bytes());
+        Ok(())
+    }
+
+    pub(crate) fn open_entry<'a>(&self, sequence: u64, bytes: &'a [u8]) -> Result<&'a [u8]> {
+        self.require_live()?;
+        let end = bytes.len().checked_sub(JournalDigest::MAX_SEALED_BYTES).ok_or_else(invalid)?;
+        let (body, tag) = bytes.split_at(end);
+        let expected = TokenSealer::new(self.id).open::<JournalDigest>(sequence, &self.key, tag)?;
+        if expected.as_slice() != &Sha256::digest(body)[..] { return Err(invalid()); }
+        Ok(body)
+    }
+}

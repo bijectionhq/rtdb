@@ -7,19 +7,18 @@ use std::{
 
 use rtdb_history::history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor};
 use rtdb_typed::{
-    changes::ChangeCursor, generation_floor::GenerationLease, query::Query, reservation::Order, read::{AnswerWitness, ReadRefusal, WorkClock},
+    changes::ChangeCursor, generation_floor::GenerationLease, query::Query, reservation::Order, read::{ReadRefusal, WorkClock},
     submit::{Evidence, Refusal, Submit},
 };
 use rtdb_value::{
     coord::{TimedCut, Version}, error::Anomaly, hash::Digest,
-    labels::{DecisionVisibility, ReaderScope}, timestamp::Timestamp,
+    labels::{DecisionVisibility, ReaderScope}, lapse::WitnessedLower, timestamp::Timestamp,
 };
-use sha2::{Digest as _, Sha256};
 
-use super::{Checkpoint, Directory, Stamp, invalid, wal::{Log, Medium, Stop}};
+use super::{Directory, Opening, Restored, SingleWriter, checkpoint::save_full, invalid, wal::Medium};
 use crate::memory::{CursorPin, MemoryDatabase, MemoryRead, ReadOptions, SubmitOrder};
 
-const FORMAT: &[u8; 8] = b"RTDBWAL1";
+const FORMAT: &[u8; 8] = b"RTDBWAL2";
 
 impl Medium for File {
     type Error = io::Error;
@@ -52,16 +51,6 @@ impl Locked {
         lock.try_lock().map_err(io::Error::from)?;
         Ok(Self { root, _lock: lock })
     }
-
-    fn save(&self, database: &MemoryDatabase, sequence: u64) -> io::Result<()> {
-        let image = database.export_full_snapshot_bytes().map_err(io::Error::other)?;
-        self.install(FORMAT, Checkpoint {
-            database: database.cut().basis.database_id(),
-            host_key: [0; 32],
-            metadata: &sequence.to_le_bytes(),
-            image: &image,
-        })
-    }
 }
 
 impl Directory for Locked {
@@ -90,29 +79,12 @@ impl Directory for Locked {
 }
 
 struct Writer {
-    log: Log<File>,
+    journal: SingleWriter<File>,
     directory: Locked,
 }
 
-fn stamp(database: &MemoryDatabase, image: &[u8]) -> Stamp {
-    Stamp { position: database.cut().basis.version().0, digest: Sha256::digest(image).into() }
-}
-
-impl Writer {
-    fn publish(&mut self, current: &mut MemoryDatabase, candidate: MemoryDatabase) -> io::Result<()> {
-        let image = candidate.export_full_snapshot_bytes().map_err(io::Error::other)?;
-        self.log.decide(stamp(&candidate, &image), &image).map_err(|reason| match reason {
-            Stop::File(error) => error,
-            Stop::Exhausted => io::Error::other("WAL sequence exhausted"),
-            Stop::Stopped | Stop::Injected => io::Error::other("WAL stopped"),
-        })?;
-        *current = candidate;
-        Ok(())
-    }
-}
-
-/// An isolated writer. Durable decisions log a complete authenticated image
-/// before publishing it. Use for small databases and checkpoint regularly.
+/// An isolated writer. Each durable turn journals only its incremental effects.
+/// Explicit checkpoints keep all retained history and retire the covered WAL.
 /// A failed barrier leaves the outcome uncertain and requires a fresh open.
 pub struct LocalDatabase {
     database: MemoryDatabase,
@@ -139,35 +111,22 @@ impl LocalDatabase {
         let file = private_file(&directory.root.join("wal"))?;
         file.sync_all()?;
         directory.sync_directory()?;
-        directory.save(&database, 0)?;
-        Ok(Self { database, writer: Some(Writer { log: Log::opened(file, 0), directory }) })
+        save_full(&directory, FORMAT, &database, 0)?;
+        Ok(Self { database, writer: Some(Writer { journal: SingleWriter::created(file), directory }) })
     }
 
     pub fn open(dir: impl AsRef<Path>, id: [u8; 16], key: [u8; 32]) -> io::Result<Self> {
         let directory = Locked::acquire(dir.as_ref(), false)?;
         let bytes = fs::read(directory.root.join("checkpoint.bin"))?;
-        let checkpoint = Checkpoint::read(FORMAT, &bytes)?;
-        require!(checkpoint.database == id && checkpoint.host_key == [0; 32], "wrong local database");
-        let sequence = u64::from_le_bytes(checkpoint.metadata.try_into().map_err(|_| invalid("invalid sequence"))?);
-        let decode = |image: &[u8]| -> io::Result<MemoryDatabase> {
-            let database = MemoryDatabase::from_full_snapshot_bytes(key, image).map_err(io::Error::other)?;
-            require!(database.cut().basis.database_id() == id, "wrong local image");
-            Ok(database)
-        };
-        let mut database = decode(checkpoint.image)?;
+        let Restored { mut database, sequence, .. } = Restored::read(FORMAT, &bytes, Opening::Independent { id, key })?;
         let file = OpenOptions::new().read(true).write(true).open(directory.root.join("wal"))?;
         let length = file.metadata()?.len();
-        let log = directory.recover::<io::Error>(file, length, sequence, |image| {
-            let next = decode(image)?;
-            require!(next.cut().basis.version() >= database.cut().basis.version(), "regressing WAL");
-            database = next;
-            Ok(stamp(&database, image))
-        })?;
-        Ok(Self { database, writer: Some(Writer { log, directory }) })
+        let journal = SingleWriter::recover(&directory, file, length, sequence, &mut database)?;
+        Ok(Self { database, writer: Some(Writer { journal, directory }) })
     }
 
     fn ready(&self) -> io::Result<()> {
-        if self.writer.as_ref().is_some_and(|writer| writer.log.stopped()) {
+        if self.writer.as_ref().is_some_and(|writer| writer.journal.stopped()) {
             return Err(io::Error::other("uncertain write, reopen local database"));
         }
         Ok(())
@@ -181,13 +140,12 @@ impl LocalDatabase {
         Ok(self.database.fork_snapshot())
     }
 
-    fn decide<T>(&mut self, apply: impl FnOnce(&mut MemoryDatabase) -> T) -> io::Result<T> {
+    fn register<T>(&mut self, apply: impl FnOnce(&mut MemoryDatabase) -> Result<T, Anomaly>) -> io::Result<Result<T, Anomaly>> {
         self.ready()?;
-        let Some(writer) = &mut self.writer else { return Ok(apply(&mut self.database)) };
-        let mut candidate = self.database.fork_snapshot();
-        let answer = apply(&mut candidate);
-        writer.publish(&mut self.database, candidate)?;
-        Ok(answer)
+        match &mut self.writer {
+            Some(writer) => writer.journal.register(&mut self.database, &[], apply),
+            None => Ok(apply(&mut self.database)),
+        }
     }
 
     /// Read at a retained cut and keep any recorded answers for later guards.
@@ -207,18 +165,11 @@ impl LocalDatabase {
         options: ReadOptions, now: Timestamp, clock: Option<WorkClock<'_>>,
     ) -> io::Result<Result<MemoryRead, ReadRefusal>> {
         self.ready()?;
-        if let Some(writer) = &mut self.writer && options.witness == AnswerWitness::Recorded {
-            let candidate = self.database.fork_snapshot();
-            let result = candidate.read_with_options(queries, at, scope, budget, options, now, clock).await;
-            if let Ok(read) = &result
-                && (read.recorded_answers.iter().any(Option::is_some)
-                    || read.fuse_records.values().flatten().any(Option::is_some))
-            {
-                writer.publish(&mut self.database, candidate)?;
-            }
-            return Ok(result);
+        let result = self.database.read_with_options(queries, at, scope, budget, options, now, clock).await;
+        if let Some(writer) = &mut self.writer && let Ok(read) = &result {
+            writer.journal.answers(&mut self.database, read)?;
         }
-        Ok(self.database.read_with_options(queries, at, scope, budget, options, now, clock).await)
+        Ok(result)
     }
 
     /// The outer error is storage. The inner outcome is exactly the native judge's,
@@ -226,7 +177,7 @@ impl LocalDatabase {
     pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp)
         -> io::Result<Result<Evidence, Refusal>>
     {
-        self.decide(|db| db.submit(request, principal, visibility, time))
+        Ok(self.order(request, principal, visibility, time, None)?.unticketed())
     }
 
     /// Submit with custody evidence issued for this database. The lease and the
@@ -235,55 +186,95 @@ impl LocalDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility,
         time: Timestamp, lease: &GenerationLease,
     ) -> io::Result<SubmitOrder> {
-        self.decide(|db| db.submit_ordered_with_erasure(
-            request, principal, visibility, time, &Order::default(), None, Some(lease),
-        ))
+        self.order(request, principal, visibility, time, Some(lease))
+    }
+
+    fn order(
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility,
+        time: Timestamp, lease: Option<&GenerationLease>,
+    ) -> io::Result<SubmitOrder> {
+        self.ready()?;
+        let Some(writer) = &mut self.writer else {
+            return Ok(self.database.submit_ordered_with_erasure(request, principal, visibility, time, &Order::default(), None, lease));
+        };
+        let mut proposal = self.database.fork_snapshot();
+        let (answer, record) = proposal.submit_ordered_recording(
+            request, principal, visibility, time, &Order::default(), None, lease, None,
+        ).map_err(|_| invalid("unrequested epoch refusal"))?;
+        if let Some(record) = record {
+            let floor = self.database.retained_floor();
+            writer.journal.submit(&mut self.database, &record, proposal, None, floor, &[])?;
+        } else {
+            writer.journal.refused(&mut self.database, &proposal, &principal, &request.retry_key)?;
+        }
+        Ok(answer)
     }
 
     pub fn pin_feed(&mut self, request: FeedPinRequest, principal: &[u8], terms: PinTerms, time: Timestamp)
         -> io::Result<Result<TimedCut, Anomaly>>
     {
-        self.decide(|db| db.pin_feed(request, principal, terms, time))
+        self.register(|db| db.pin_feed(request, principal, terms, time))
     }
 
     pub fn release_feed_pin(&mut self, client: u64, principal: &[u8], time: Timestamp)
         -> io::Result<Result<(), Anomaly>>
     {
-        self.decide(|db| db.release_feed_pin(client, principal, time))
+        self.register(|db| db.release_feed_pin(client, principal, time))
     }
 
     /// Fold an externally witnessed lower bound. Commit timestamps never expire a hold.
     pub fn witness_time(&mut self, lower: Timestamp) -> io::Result<()> {
-        self.decide(|db| db.witness_time(lower))
+        self.ready()?;
+        if let Some(writer) = &mut self.writer {
+            writer.journal.witness(&mut self.database, WitnessedLower::from_persisted_widened(lower))?;
+            writer.journal.flush(&mut self.database)
+        } else {
+            self.database.witness_time(lower);
+            self.database.reclaim_expired_receipts();
+            Ok(())
+        }
     }
 
     /// Fold the witness and fire every due deadline in one journal decision.
     /// Firing can change a slot without advancing the head position.
     pub fn fire_due_deadlines(&mut self, witnessed: Timestamp) -> io::Result<Result<(), Anomaly>> {
-        self.decide(|db| db.fire_due_deadlines(witnessed))
+        self.ready()?;
+        let Some(writer) = &mut self.writer else {
+            let reply = self.database.fire_due_deadlines(witnessed);
+            self.database.reclaim_expired_receipts();
+            return Ok(reply);
+        };
+        writer.journal.witness(&mut self.database, WitnessedLower::from_persisted_widened(witnessed))?;
+        let reply = writer.journal.fire(&mut self.database)?;
+        writer.journal.flush(&mut self.database)?;
+        Ok(reply)
     }
 
     pub fn reclaim(&mut self, requested: Version) -> io::Result<Result<RaisedFloor<TimedCut>, Anomaly>> {
-        self.decide(|db| db.reclaim(requested))
+        self.ready()?;
+        match &mut self.writer {
+            Some(writer) => writer.journal.collect(&mut self.database, requested),
+            None => Ok(self.database.reclaim(requested)),
+        }
     }
 
     pub fn enroll_cursor(&mut self, cursor: ChangeCursor, client: u64, principal: &[u8], time: Timestamp, account: Option<PinAccount>)
         -> io::Result<Result<CursorPin, Anomaly>>
     {
-        self.decide(|db| db.enroll_cursor(cursor, client, principal, time, account))
+        self.register(|db| db.enroll_cursor(cursor, client, principal, time, account))
     }
 
     pub fn advance_cursor_pin(&mut self, pin: &mut CursorPin, cursor: ChangeCursor, time: Timestamp)
         -> io::Result<Result<(), Anomaly>>
     {
         let mut next = pin.stage_advance();
-        let result = self.decide(|db| db.advance_cursor_pin(&mut next, cursor, time))?;
+        let result = self.register(|db| db.advance_cursor_pin(&mut next, cursor, time))?;
         if result.is_ok() { *pin = next; }
         Ok(result)
     }
 
     pub fn release_cursor_pin(&mut self, pin: CursorPin, time: Timestamp) -> io::Result<Result<(), Anomaly>> {
-        self.decide(|db| db.release_cursor_pin(pin, time))
+        self.register(|db| db.release_cursor_pin(pin, time))
     }
 
     /// Settle the checkpoint name before discarding any WAL byte. A crash
@@ -291,18 +282,14 @@ impl LocalDatabase {
     pub fn checkpoint(&mut self) -> io::Result<()> {
         self.ready()?;
         let Some(writer) = &mut self.writer else { return Err(io::ErrorKind::Unsupported.into()) };
-        let sequence = writer.log.sequence();
-        writer.log.stop();
-        writer.directory.save(&self.database, sequence)?;
-        let file = writer.directory.replace("wal", |_| Ok(()))?;
-        writer.log = Log::opened(file, sequence);
-        Ok(())
+        writer.journal.checkpoint(&self.database, &writer.directory, FORMAT)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_typed::read::AnswerWitness;
     use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName}, submit::Mutation};
     use rtdb_value::{coord::{DatabaseId, LogId}, retry_identity::RetryIdentity};
 
@@ -367,6 +354,49 @@ mod tests {
         assert_eq!(db.snapshot()?.cut(), cut);
         drop(db);
         assert_eq!(LocalDatabase::open(&path, ID, KEY)?.snapshot()?.cut(), cut);
+        fs::remove_dir_all(path)
+    }
+
+    #[test]
+    fn a_clock_entry_keeps_no_row_image_and_retries_with_no_change_do_not_write() -> io::Result<()> {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut db = LocalDatabase::create(&path, ID, KEY)?;
+        let _ = submit(&mut db);
+        let wal = path.join("wal");
+        let complete = fs::read(&wal)?;
+        let _ = submit(&mut db);
+        assert_eq!(fs::read(&wal)?, complete);
+        db.checkpoint()?;
+        db.witness_time(Timestamp(17))?;
+        let witness = fs::read(&wal)?;
+        assert!(!witness.is_empty());
+        assert!(!witness.windows(5).any(|bytes| bytes == b"items"));
+        db.witness_time(Timestamp(16))?;
+        assert_eq!(fs::read(&wal)?, witness);
+        let snapshot = db.snapshot()?.export_full_snapshot_bytes().map_err(io::Error::other)?;
+        assert!(witness.len() < snapshot.len());
+        drop(db);
+        let reopened = LocalDatabase::open(&path, ID, KEY)?;
+        assert_eq!(reopened.snapshot()?.export_full_snapshot_bytes().map_err(io::Error::other)?, snapshot);
+        drop(reopened);
+        fs::remove_dir_all(path)
+    }
+
+    #[test]
+    fn a_failed_stationary_barrier_fences_the_writer_and_its_handles() -> io::Result<()> {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut db = LocalDatabase::create(&path, ID, KEY)?;
+        let _ = submit(&mut db);
+        db.writer.as_mut().unwrap().journal.simulate_sync(1, true);
+        assert!(db.witness_time(Timestamp(10)).is_err());
+        assert!(db.snapshot().is_err());
+        assert!(db.witness_time(Timestamp(11)).is_err());
+        assert!(db.checkpoint().is_err());
+        drop(db);
+        let mut reopened = LocalDatabase::open(&path, ID, KEY)?;
+        reopened.witness_time(Timestamp(11))?;
+        assert_eq!(reopened.snapshot()?.storage_witness(), Some(Timestamp(11)));
+        drop(reopened);
         fs::remove_dir_all(path)
     }
 

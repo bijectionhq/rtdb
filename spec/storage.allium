@@ -1,4 +1,11 @@
 -- allium: 3
+-- Standalone and installation writers use one incremental decision format.
+-- Each entry binds its entire payload and any host metadata to the database, key and WAL sequence.
+-- The live and recovering writer decode the same record and check the same position and ancestry.
+-- A clock may already have been folded for live admission. Recovery installs it before the other effects of its entry.
+-- Only a checkpoint serializes all retained history. Replaying a receipt alone consumes no WAL sequence.
+-- A concurrent checkpoint mirrors every decision after its capture until the WAL name is durable.
+-- An uncertain rename stops the writer even if the old and new WAL were both synced.
 -- An incremental writer records clock advances even on turns that allocate no position.
 -- A clock decision retires exactly its listed receipts and installs any resulting register change at the recorded witness.
 -- A register decision binds the previous register, including stationary acknowledgements. A firing binds the affected slots.
