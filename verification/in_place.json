@@ -74970,6 +74970,9 @@
         "rtdb_query_operators::batch_shape::spill_distinct": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::unnest_run": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::unnest_width": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batches_step::unnest_input": "rust/crates/query-operators/src/batches_step.rs",
+        "rtdb_query_operators::batches_step::child_span": "rust/crates/query-operators/src/batches_step.rs",
+        "rtdb_query_operators::batches_step::expansion": "rust/crates/query-operators/src/batches_step.rs",
         "rtdb_query_operators::batches_step::child_number": "rust/crates/query-operators/src/batches_step.rs",
         "rtdb_query_operators::batches_step::estimate_needed": "rust/crates/query-operators/src/batches_step.rs",
         "rtdb_query_operators::batches_step::field_charge": "rust/crates/query-operators/src/batches_step.rs",
@@ -78559,6 +78562,24 @@
           "file": "rust/crates/query-operators/src/scalar_key_step.rs",
           "find": "    signed8 as i64\n",
           "replace": "    0\n"
+        },
+        "unnest_loses_column_position": {
+          "function": "rtdb_query_operators::batches_step::unnest_input",
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "Some(at) => UnnestInput::Column(at),\n        None if list",
+          "replace": "Some(at) => UnnestInput::Column(0),\n        None if list"
+        },
+        "unnest_rebases_child": {
+          "function": "rtdb_query_operators::batches_step::child_span",
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "Some((owner, start, end - start))",
+          "replace": "Some((owner, 0, end - start))"
+        },
+        "unnest_retries_empty_expansion": {
+          "function": "rtdb_query_operators::batches_step::expansion",
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "if nonempty(rows) { Expansion::Emit(batch) } else { Expansion::Skip }",
+          "replace": "if nonempty(rows) { Expansion::Emit(batch) } else { Expansion::Evaluate }"
         },
         "w19_c15_batches_child_number": {
           "function": "rtdb_query_operators::batches_step::child_number",

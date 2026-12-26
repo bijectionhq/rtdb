@@ -23874,6 +23874,8 @@ rust/crates/query-operators/src/batch_join.rs	without_rows_or	shell	thin batch h
 rust/crates/query-operators/src/batch_join.rs	write_spilled_build	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	write_spilled_probe	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batches.rs	build	shell	Feeds the right cursor into BatchKeyIndex and opens the left-side seen index
+rust/crates/query-operators/src/batches.rs	expand_expression	shell	Adapts captured Arrow ranges through child_span and scalar list or set payloads through nonempty. Packs the values, writes the skip, pad or numbered append from unnest_run and reserves field_charge and child_growth before handing the runs to expand_evaluated_lists.
+rust/crates/query-operators/src/batches.rs	new	shell	Constructs the cursors from their supplied inputs, shapes and context. DISTINCT opens its empty index and hash layout. UNNEST projects the column position and list tag into unnest_input.
 rust/crates/query-operators/src/batches.rs	observing	shell	Reports the union-all columnar flag and returns the cursor unchanged
 rust/crates/query-operators/src/batches.rs	partition	shell	Writes existing pages as seeds and streams the pending batch and unread input into a separate partition source
 rust/crates/query-operators/src/batches.rs	prepare	shell	Buffers both inputs with side_budget and hands buffered inputs to the in-memory builder or partition writer

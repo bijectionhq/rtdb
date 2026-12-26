@@ -1,4 +1,4 @@
-use crate::{BatchInput, BatchShape, batches_step, join_sides, row_slice::RowSlice};
+use crate::{BatchInput, BatchShape, batches_step::{self, Expansion, UnnestInput}, join_sides, row_slice::RowSlice};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -330,7 +330,7 @@ impl BatchCursor for BatchSet {
 
 pub struct BatchUnnest {
     input: BoxBatchCursor,
-    position: Option<usize>,
+    source: UnnestInput,
     expr: Expr,
     schema: Schema,
     shape: BatchShape,
@@ -344,7 +344,8 @@ impl BatchUnnest {
         ordinality: Option<String>, outer: bool, execution: ExpressionExecution,
     ) -> Self {
         let position = match &expr { Expr::Column { id, .. } => schema.position(*id), _ => None };
-        Self { input: input.batches, position, expr, schema, shape: input.shape, ordinality, outer, execution }
+        let source = batches_step::unnest_input(position, matches!(expr, Expr::List(_)));
+        Self { input: input.batches, source, expr, schema, shape: input.shape, ordinality, outer, execution }
     }
 }
 
@@ -354,21 +355,24 @@ impl BatchCursor for BatchUnnest {
         let context = Arc::clone(&self.execution.context);
         while let Some(batch) = poll_nested_batch(self.input.as_mut()).await? {
             let ordinality = self.ordinality.as_deref();
-            let output = if let Some(position) = self.position {
-                crate::unnest::expand_list(&batch, position, ordinality, self.outer, context.as_ref())?
-            } else if matches!(self.expr, Expr::List(_)) {
-                let (column, owner) = match crate::expressions::lists::numeric_constructor(&self.expr, &self.schema, &batch, &self.execution).await? {
-                    Some(column) => column,
-                    None => self.execution.eval_expr_column(&self.expr, &self.schema, &batch)?,
-                };
-                let expanded = crate::unnest::expand_list_column(&batch, (&column, &owner), ordinality, self.outer, context.as_ref())?;
-                Some(expanded.ok_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::LIST_RESULT, "An Arrow list constructor produced an unreadable list"))?)
-            } else {
-                None
+            let output = match self.source {
+                UnnestInput::Column(position) => {
+                    crate::unnest::expand_list(&batch, position, ordinality, self.outer, context.as_ref())?
+                }
+                UnnestInput::Constructor => {
+                    let (column, owner) = match crate::expressions::lists::numeric_constructor(&self.expr, &self.schema, &batch, &self.execution).await? {
+                        Some(column) => column,
+                        None => self.execution.eval_expr_column(&self.expr, &self.schema, &batch)?,
+                    };
+                    let expanded = crate::unnest::expand_list_column(&batch, (&column, &owner), ordinality, self.outer, context.as_ref())?;
+                    Some(expanded.ok_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::LIST_RESULT, "An Arrow list constructor produced an unreadable list"))?)
+                }
+                UnnestInput::Evaluate => None,
             };
-            if let Some(output) = output {
-                if batches_step::nonempty(output.len) { return Ok(Some(output)); }
-                continue;
+            match batches_step::expansion(output.map(|page| (page.len, page))) {
+                Expansion::Emit(page) => return Ok(Some(page)),
+                Expansion::Skip => continue,
+                Expansion::Evaluate => {}
             }
             if let Some(output) = self.expand_expression(&batch).await? {
                 return Ok(Some(output));
@@ -406,12 +410,14 @@ impl BatchUnnest {
             )? {
                 OverlayValue::Arrow(binding) => {
                     let span = binding.list_cell().and_then(|(cell, backing)| {
-                        cell.sequence_range().map(|(field, array, rows)| (field, array, rows, backing))
+                        cell.sequence_range().and_then(|(field, array, rows)| {
+                            batches_step::child_span((field, array, backing), rows.start, rows.end)
+                        })
                     });
-                    if let Some((field, array, rows, backing)) = span.filter(|(_, _, rows, _)| !rows.is_empty()) {
+                    if let Some(((field, array, backing), start, len)) = span {
                         let bytes = batches_step::field_charge(field.size()).ok_or_else(size_error)?;
                         let reservation = memory.reserve(bytes)?;
-                        Some(batch_from_packed_list(array.slice(rows.start, rows.len()), Arc::new(field.clone()), reservation, Some(Arc::clone(backing)))?)
+                        Some(batch_from_packed_list(array.slice(start, len), Arc::new(field.clone()), reservation, Some(Arc::clone(backing)))?)
                     } else {
                         None
                     }
@@ -423,7 +429,7 @@ impl BatchUnnest {
                         Value::Set(items) => items,
                         _ => return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "UNNEST requires a list or set value")),
                     };
-                    if elements.is_empty() {
+                    if !batches_step::nonempty(elements.len()) {
                         None
                     } else {
                         let (column, custody) = pack_evaluated_column(&elements, memory)?;

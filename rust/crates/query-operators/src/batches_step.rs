@@ -33,6 +33,71 @@ pub(crate) fn nonempty(rows: usize) -> bool {
     rows != 0
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum UnnestInput {
+    Column(usize),
+    Constructor,
+    Evaluate,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match position {
+        Some(at) => UnnestInput::Column(at),
+        None => if list { UnnestInput::Constructor } else { UnnestInput::Evaluate },
+    },
+))]
+pub(crate) fn unnest_input(position: Option<usize>, list: bool) -> UnnestInput {
+    match position {
+        Some(at) => UnnestInput::Column(at),
+        None if list => UnnestInput::Constructor,
+        None => UnnestInput::Evaluate,
+    }
+}
+
+/// Keep the backing owner together with the exact nonempty slice.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> end <= start,
+    out matches Some((source, offset, length)) ==> source == owner && offset == start
+        && length > 0 && offset + length == end,
+))]
+pub(crate) fn child_span<T>(owner: T, start: usize, end: usize) -> Option<(T, usize, usize)> {
+    if start < end { Some((owner, start, end - start)) } else { None }
+}
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Expansion<T> { Emit(T), Skip, Evaluate }
+
+/// An empty expansion is final for this page. Only an unavailable path needs row evaluation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match page {
+        Some((rows, batch)) => if rows > 0 { Expansion::Emit(batch) } else { Expansion::Skip },
+        None => Expansion::Evaluate,
+    },
+))]
+pub(crate) fn expansion<T>(page: Option<(usize, T)>) -> Expansion<T> {
+    match page {
+        Some((rows, batch)) => if nonempty(rows) { Expansion::Emit(batch) } else { Expansion::Skip },
+        None => Expansion::Evaluate,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn unnest_preserves_the_child_origin_and_evaluates_only_a_miss() {
+    assert_eq!(unnest_input(Some(7), false), UnnestInput::Column(7));
+    assert_eq!(unnest_input(None, true), UnnestInput::Constructor);
+    assert_eq!(unnest_input(None, false), UnnestInput::Evaluate);
+    assert_eq!(child_span(4, 7, 9), Some((4, 7, 2)));
+    assert_eq!(child_span(4, 9, 9), None);
+    assert_eq!(child_span(4, 9, 7), None);
+    assert_eq!(expansion(Some((2, 4))), Expansion::Emit(4));
+    assert_eq!(expansion(Some((0, 4))), Expansion::Skip);
+    assert_eq!(expansion::<u8>(None), Expansion::Evaluate);
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> estimates(seen, rows),
 ))]

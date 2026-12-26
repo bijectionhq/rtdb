@@ -28,6 +28,9 @@
     "proof::write_step::next_offset": "rust/crates/format/src/parquet/write_step.rs",
     "proof::write_step::flush_due": "rust/crates/format/src/parquet/write_step.rs",
     "proof::write_step::remaining_rows": "rust/crates/format/src/parquet/write_step.rs",
+    "proof::batches_step::unnest_input": "rust/crates/query-operators/src/batches_step.rs",
+    "proof::batches_step::child_span": "rust/crates/query-operators/src/batches_step.rs",
+    "proof::batches_step::expansion": "rust/crates/query-operators/src/batches_step.rs",
     "proof::batches_step::skip_pages": "rust/crates/query-operators/src/batches_step.rs",
     "proof::batches_step::nonempty": "rust/crates/query-operators/src/batches_step.rs",
     "proof::batches_step::estimate_needed": "rust/crates/query-operators/src/batches_step.rs",
@@ -84,6 +87,21 @@
     "proof::laws::an_issuer_is_reported_at_most_once": "verification/verus/w19_c15_steps/laws.rs"
   },
   "controls": {
+    "unnest_loses_column_position": {
+      "defect": "A bound list always reads the first input column.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batches_step.rs","find":"Some(at) => UnnestInput::Column(at),\n        None if list","replace":"Some(at) => UnnestInput::Column(0),\n        None if list"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batches_step.rs","function":"unnest_input","category":"postcondition not satisfied"}]
+    },
+    "unnest_rebases_child": {
+      "defect": "A slice with an offset reads the prefix of the backing array.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batches_step.rs","find":"Some((owner, start, end - start))","replace":"Some((owner, 0, end - start))"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batches_step.rs","function":"child_span","category":"postcondition not satisfied"}]
+    },
+    "unnest_retries_empty_expansion": {
+      "defect": "A completed page with no output is evaluated again.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batches_step.rs","find":"if nonempty(rows) { Expansion::Emit(batch) } else { Expansion::Skip }","replace":"if nonempty(rows) { Expansion::Emit(batch) } else { Expansion::Evaluate }"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batches_step.rs","function":"expansion","category":"postcondition not satisfied"}]
+    },
     "w19_c15_write_valid_group_size": {
       "defect": "Accepts only zero-sized row groups.",
       "mutate": [
