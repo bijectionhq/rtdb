@@ -18,6 +18,8 @@ mod ingress_call_step;
 mod pool_relay_step;
 #[path = "../../../rust/crates/adapter-api/src/pool_relay/route_step.rs"]
 mod route_step;
+#[path = "../../../rust/crates/wire/src/pool_rule.rs"]
+mod pool_rule;
 mod laws;
 
 fn main() {}

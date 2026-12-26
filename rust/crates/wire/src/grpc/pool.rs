@@ -111,5 +111,14 @@ mod tests {
             assert_eq!(take_target(request.metadata_mut()).unwrap_err().code(), tonic::Code::InvalidArgument);
             assert!(request.metadata().get_bin(POOL_TARGET_HEADER).is_some());
         }
+        let invalid = PoolTarget { pool: String::new(), authorized_pool: Some(owner.as_str().to_owned()) };
+        request.metadata_mut().insert_bin(POOL_TARGET_HEADER, MetadataValue::from_bytes(&invalid.encode_to_vec()));
+        assert_eq!(take_target(request.metadata_mut()).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert!(request.metadata().get_bin(POOL_TARGET_HEADER).is_some());
+
+        target_owner_feed(&mut request, &owner, &owner);
+        target(&mut request, &owner);
+        assert_eq!(take_target(request.metadata_mut()).unwrap(), PoolRoute { pool: owner, authorized_pool: None });
+        assert!(request.metadata().get_bin(POOL_TARGET_HEADER).is_none());
     }
 }

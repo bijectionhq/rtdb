@@ -6,6 +6,7 @@ use crate::ingress_step::{slot_action, Slot};
 use crate::table::{is_mutating, is_repeatable, work, Verb};
 use crate::route_step::{PoolRpc, ingress_only, owner_feed, pool_feature};
 use crate::pool_relay_step as relay;
+use crate::pool_rule::{check_sole_header, read_selector, selector_fields, Selector};
 
 verus! {
 
@@ -39,6 +40,54 @@ fn path_bytes_authorize_home(
         assert(internal <==> relay::member(path@, relay::paths(private)));
         assert(feature == Some(true) <==> path@ == private.1@ || relay::member(path@, relay::paths(exchanges)));
         assert(route is Ok <==> relay::member(path@, relay::paths(feeds)) || relay::member(path@, relay::paths(exchanges)));
+    }
+}
+
+/// M59 at the decoded field boundary.
+/// An explicit home remains a claim even if it equals the destination.
+/// The certificate must authorize the original claim, and only a crossing needs the relay feature.
+fn selector_authority(
+    path: &[u8], owners: (&[u8], &[u8]), private: (&[u8], &[u8]), members: (&[u8], &[u8]),
+    target: u64, home: Option<u64>, extra: Option<(u64, Option<u64>)>,
+) {
+    let selector = match home {
+        None => Selector::Direct(target),
+        Some(pool) => Selector::Through { destination: target, home: pool },
+    };
+    let fields = selector_fields(selector);
+    let single = check_sole_header(Some(fields), extra);
+    assert(single is Ok <==> extra is None);
+    if let Ok((named, claim)) = single {
+        let parsed = match claim {
+            None => None,
+            Some(pool) => Some(Ok::<u64, ()>(pool)),
+        };
+        let opened = read_selector(named, parsed);
+        assert(opened is Ok);
+        if let Ok(route) = opened {
+            let (destination, authorized) = selector_fields(route);
+            assert(destination == target && authorized == home);
+            if relay::owner_paths(owners, private, members) && relay::family_paths(private, members) {
+                let rpc = crate::route_step::classify(path, owners, private, members);
+                let internal = ingress_only(rpc);
+                let feature = pool_feature(rpc, false, true);
+                let trust = authorizing_pool(internal, feature.is_some(), &destination, authorized.as_ref());
+                assert(trust is Ok <==> !relay::member(path@, relay::paths(private)) && (
+                    home is None || relay::member(path@, relay::paths(owners)) || relay::member(path@, relay::paths(members))
+                ));
+                if let Ok(pool) = trust {
+                    let required = crate::ingress_step::relay_requirement(*pool != destination, feature);
+                    match home {
+                        None => assert(*pool == target && required is None),
+                        Some(origin) => {
+                            assert(*pool == origin);
+                            assert(required is None <==> origin == target);
+                            assert(origin != target ==> required == Some(relay::member(path@, relay::paths(members))));
+                        },
+                    }
+                }
+            }
+        }
     }
 }
 
