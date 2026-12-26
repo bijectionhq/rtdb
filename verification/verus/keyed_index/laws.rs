@@ -1,7 +1,7 @@
 //! Laws of the indexes that stand beside a map.
 
 use crate::{
-    keyed::{Contained, EmptyGroup, Grouped, Members, Rows, Stored},
+    keyed::{Contained, EmptyGroup, Grouped, Members, Rows, Stored, set_enter, set_leave, set_probe},
     keyed_index::{Noted, _VERUS_VERIFIED_relist, listed, no_empty_list, notes, relist, renote},
 };
 use std::collections::BTreeSet;
@@ -86,6 +86,38 @@ pub proof fn standard_leave<S: Ord, T: Stored<S>>(before: BTreeSet<S>, after: BT
     assert(obeys_cmp::<&S>());
     lemma_btree_set_remove_ensures_if_obeys_cmp_concrete_eq(&before, &after, &<T as Stored<S>>::stored(item), removed);
     standard_membership_frame(before, after, item, false);
+}
+
+/// A borrowed probe sees the same entry an owned key replaces.
+/// Taking the entry back succeeds even for a duplicate and leaves every other caller's name alone.
+fn standard_enter_then_leave<S: Ord, T: Stored<S>>(
+    set: &mut BTreeSet<S>, key: S, probe: &S, Ghost(item): Ghost<T>,
+) -> (answers: (bool, bool, bool))
+    requires
+        obeys_cmp::<S>(), obeys_cmp_concrete_eq::<S>(), btree_set_inv(old(set)),
+        key == <T as Stored<S>>::stored(item), *probe == key,
+    ensures
+        btree_set_inv(final(set)),
+        answers.0 == old(set).has(item),
+        answers.1 == !answers.0,
+        answers.2,
+        forall|other: T| #[trigger] final(set).has(other) == (old(set).has(other) && other != item),
+{
+    let ghost before = *set;
+    let found = set_probe(set, probe);
+    proof { standard_holds(before, item, found); }
+    let fresh = set_enter(set, key);
+    proof { standard_enter(before, *set, item, fresh); }
+    let ghost entered = *set;
+    let removed = set_leave(set, probe);
+    proof {
+        standard_leave(entered, *set, item, removed);
+        assert(entered.has(item));
+        assert forall|other: T| #[trigger] set.has(other) == (old(set).has(other) && other != item) by {
+            assert(entered.has(other) == (old(set).has(other) || other == item));
+        }
+    }
+    (found, fresh, removed)
 }
 
 /// The calendar and the marks say of every key what its entry says.

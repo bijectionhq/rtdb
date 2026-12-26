@@ -93888,6 +93888,9 @@
         "rtdb_value::keyed::keyed_step::upper_edge": "rust/crates/value/src/keyed_step.rs",
         "rtdb_value::keyed::map_probe": "rust/crates/value/src/keyed.rs",
         "rtdb_value::keyed::map_replace": "rust/crates/value/src/keyed.rs",
+        "rtdb_value::keyed::set_enter": "rust/crates/value/src/keyed.rs",
+        "rtdb_value::keyed::set_leave": "rust/crates/value/src/keyed.rs",
+        "rtdb_value::keyed::set_probe": "rust/crates/value/src/keyed.rs",
         "rtdb_value::keyed_index::least_times": "rust/crates/value/src/keyed_index.rs",
         "rtdb_value::keyed_index::list_under": "rust/crates/value/src/keyed_index.rs",
         "rtdb_value::keyed_index::relist": "rust/crates/value/src/keyed_index.rs",
@@ -97345,6 +97348,24 @@
           "file": "rust/crates/value/src/keyed.rs",
           "find": "    map.insert(key, made)\n}",
           "replace": "    map.insert(key, made);\n    None\n}"
+        },
+        "keyed_set_probe_inverted": {
+          "function": "rtdb_value::keyed::set_probe",
+          "file": "rust/crates/value/src/keyed.rs",
+          "find": "    set.contains(key)\n}",
+          "replace": "    !set.contains(key)\n}"
+        },
+        "keyed_set_enter_inverted": {
+          "function": "rtdb_value::keyed::set_enter",
+          "file": "rust/crates/value/src/keyed.rs",
+          "find": "    set.insert(key)\n}",
+          "replace": "    !set.insert(key)\n}"
+        },
+        "keyed_set_leave_only_reads": {
+          "function": "rtdb_value::keyed::set_leave",
+          "file": "rust/crates/value/src/keyed.rs",
+          "find": "    set.remove(key)\n}",
+          "replace": "    set.contains(key)\n}"
         },
         "w16_c04_keyed_is_new": {
           "function": "rtdb_value::keyed::keyed_step::is_new",

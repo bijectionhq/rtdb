@@ -83,6 +83,11 @@
           "file": "verification/verus/one_table/laws.rs",
           "function": "standard_get",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/one_table/laws.rs",
+          "function": "standard_read_after_replace",
+          "category": "assertion failed"
         }
       ]
     },
@@ -99,6 +104,11 @@
         {
           "file": "verification/verus/one_table/laws.rs",
           "function": "standard_set",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/one_table/laws.rs",
+          "function": "standard_read_after_replace",
           "category": "postcondition not satisfied"
         }
       ]

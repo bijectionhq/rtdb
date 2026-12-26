@@ -5,7 +5,7 @@
 //! The Verus areas `one_table` and `keyed_index` prove [`change_one`] and [`alter`], respectively.
 //!
 //! Their standard collection laws derive lookup, insertion and set removal from the vstd operation contracts.
-//! The map laws compose the same insert and lookup that the standard adapter runs.
+//! The map and set laws compose the same edits and lookups that the standard adapters run.
 //! They require a valid tree and a lawful order in which only identical keys tie.
 //! Applying these laws to an adapter still requires those premises and faithful conversion of the caller's key.
 //! Ordered range search and the persistent collections remain premises as well.
@@ -17,7 +17,10 @@
 use std::ops::Bound;
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(verus_keep_ghost)]
-use vstd::{prelude::*, std_specs::btree::{btree_map_get_ensures, btree_map_insert_ensures}};
+use vstd::{prelude::*, std_specs::btree::{
+    btree_map_get_ensures, btree_map_insert_ensures,
+    btree_set_contains_ensures, btree_set_insert_ensures, btree_set_remove_ensures,
+}};
 
 #[cfg(not(verus_keep_ghost))]
 mod erased {
@@ -245,6 +248,27 @@ pub(crate) fn map_replace<K: Ord, V>(map: &mut BTreeMap<K, V>, key: K, made: V) 
     map.insert(key, made)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures btree_set_contains_ensures(set, key, out),
+))]
+pub(crate) fn set_probe<S: Ord>(set: &BTreeSet<S>, key: &S) -> bool {
+    set.contains(key)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures btree_set_insert_ensures(old(set), final(set), key, out),
+))]
+pub(crate) fn set_enter<S: Ord>(set: &mut BTreeSet<S>, key: S) -> bool {
+    set.insert(key)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures btree_set_remove_ensures(old(set), final(set), key, out),
+))]
+pub(crate) fn set_leave<S: Ord>(set: &mut BTreeSet<S>, key: &S) -> bool {
+    set.remove(key)
+}
+
 /// How a lookup or membership key maps to a stored key in a map or set of [`believed`].
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
@@ -336,9 +360,9 @@ mod believed {
 
     impl<S, T> Members<T> for BTreeSet<S>
     where S: Ord, T: KeyOf<S> {
-        fn holds(&self, item: &T) -> bool { item.with_ref(|k| self.contains(k)) }
-        fn enter(&mut self, item: T) -> bool { self.insert(item.into_stored()) }
-        fn leave(&mut self, item: &T) -> bool { item.with_ref(|k| self.remove(k)) }
+        fn holds(&self, item: &T) -> bool { item.with_ref(|k| super::set_probe(self, k)) }
+        fn enter(&mut self, item: T) -> bool { super::set_enter(self, item.into_stored()) }
+        fn leave(&mut self, item: &T) -> bool { item.with_ref(|k| super::set_leave(self, k)) }
     }
 
     impl<S, T> Members<T> for imbl::OrdSet<S>

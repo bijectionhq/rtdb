@@ -12,6 +12,10 @@
     "alloc::collections::btree::set::BTreeSet::none": "rust/crates/value/src/keyed.rs",
     "alloc::collections::btree::set::BTreeSet::is_none": "rust/crates/value/src/keyed.rs",
     "proof::keyed::alter": "rust/crates/value/src/keyed.rs",
+    "proof::keyed::set_probe": "rust/crates/value/src/keyed.rs",
+    "proof::keyed::set_enter": "rust/crates/value/src/keyed.rs",
+    "proof::keyed::set_leave": "rust/crates/value/src/keyed.rs",
+    "proof::laws::standard_enter_then_leave": "verification/verus/keyed_index/laws.rs",
     "proof::laws::standard_group_starts_empty": "verification/verus/keyed_index/laws.rs",
     "proof::laws::standard_membership_frame": "verification/verus/keyed_index/laws.rs",
     "proof::laws::standard_holds": "verification/verus/keyed_index/laws.rs",
@@ -27,6 +31,74 @@
     "proof::laws::a_row_is_found_where_it_counts": "verification/verus/keyed_index/laws.rs"
   },
   "controls": {
+    "a_standard_probe_inverts_the_tree_result": {
+      "defect": "The stored-key probe inverts the library membership answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "find": "    set.contains(key)\n}",
+          "replace": "    !set.contains(key)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "function": "set_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_standard_insert_inverts_freshness": {
+      "defect": "The stored-key insert reports a duplicate as fresh.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "find": "    set.insert(key)\n}",
+          "replace": "    !set.insert(key)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "function": "set_enter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_standard_remove_only_reads": {
+      "defect": "A standard set says it found the key and leaves the entry behind.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "find": "    set.remove(key)\n}",
+          "replace": "    set.contains(key)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "function": "set_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_probe_cannot_remove_the_entry_just_inserted": {
+      "defect": "The borrowed key is reported absent on removal immediately after insertion.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "find": "        answers.2,",
+          "replace": "        !answers.2,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "standard_enter_then_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_lookup_reverses_membership": {
       "defect": "The caller reads absence as presence.",
       "mutate": [
@@ -40,6 +112,11 @@
         {
           "file": "verification/verus/keyed_index/laws.rs",
           "function": "standard_holds",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "standard_enter_then_leave",
           "category": "postcondition not satisfied"
         }
       ]
@@ -58,6 +135,11 @@
           "file": "verification/verus/keyed_index/laws.rs",
           "function": "standard_enter",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "standard_enter_then_leave",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -75,6 +157,11 @@
           "file": "verification/verus/keyed_index/laws.rs",
           "function": "standard_leave",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "standard_enter_then_leave",
+          "category": "assertion failed"
         }
       ]
     },
