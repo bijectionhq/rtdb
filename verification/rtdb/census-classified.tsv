@@ -24226,6 +24226,7 @@ rust/crates/tx/src/transact/entry.rs	settled_entry	shell	thin transaction-entry 
 rust/crates/tx/src/transact/entry.rs	submit_digest	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
 rust/crates/tx/src/transact/entry.rs	trust_only_entry	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
 rust/crates/tx/src/transact/entry.rs	writes_edep	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
+rust/crates/tx/src/transact/outcome.rs	adapter_bytes	shell	preserves the adapter arm and freezes its generated protobuf bytes
 rust/crates/tx/src/transact/outcome.rs	adapter_message	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	adopt_frame	shell	decodes one message and refuses it by a typed anomaly
 rust/crates/tx/src/transact/outcome.rs	check_carried	shell	compares a value with its own round trip through the codec

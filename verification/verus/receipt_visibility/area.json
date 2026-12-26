@@ -206,8 +206,8 @@
     "proof::submessage::next_row": "rust/crates/value/src/submessage.rs",
     "proof::submessage::prefix_bound": "rust/crates/value/src/submessage.rs",
     "proof::storage::stored": "verification/verus/receipt_visibility/storage.rs",
-    "alloc::vec::Vec::length": "verification/verus/receipt_visibility/storage.rs",
-    "alloc::vec::Vec::emit": "verification/verus/receipt_visibility/storage.rs",
+    "alloc::vec::Vec::length": "rust/crates/tx/src/transact/answer_writer.rs",
+    "alloc::vec::Vec::emit": "rust/crates/tx/src/transact/answer_writer.rs",
     "proof::answer::open_decision": "rust/crates/tx/src/transact/answer.rs",
     "proof::refusal_label::lookup": "rust/crates/tx/src/transact/refusal_label.rs",
     "proof::refusal_label::declared": "rust/crates/tx/src/transact/refusal_label.rs",
@@ -2513,6 +2513,40 @@
         {
           "file": "rust/crates/tx/src/transact/answer_writer.rs",
           "function": "append_adapter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nested_length": {
+      "defect": "Discard the nested payload length.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "find": "fn length(&self) -> usize { self.len() }",
+          "replace": "fn length(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "function": "length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nested_emit": {
+      "defect": "Discard the nested payload emit.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "find": "out.extend_from_slice(self.as_slice());",
+          "replace": "let _ = out;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "function": "emit",
           "category": "postcondition not satisfied"
         }
       ]

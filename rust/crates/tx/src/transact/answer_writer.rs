@@ -128,7 +128,10 @@ impl<'a> Decision<Vec<u8>, Packed<'a>> {
 // The native interpreter supplies generated message codecs for the three
 // leaves. The proofs below quantify over their exact byte images.
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-use prost::Message as Image;
+pub(super) trait Image {}
+
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+impl Image for Vec<u8> {}
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
@@ -147,6 +150,19 @@ pub(super) trait Nested: Image {
         ensures final(out)@ == old(out)@ + self.contents(),
     ))]
     fn emit(&self, out: &mut Vec<u8>);
+}
+
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+verus! {
+impl Image for Vec<u8> {
+    open spec fn contents(&self) -> Seq<u8> { self@ }
+}
+}
+
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+impl Nested for Vec<u8> {
+    fn length(&self) -> usize { self.len() }
+    fn emit(&self, out: &mut Vec<u8>) { out.extend_from_slice(self.as_slice()); }
 }
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]

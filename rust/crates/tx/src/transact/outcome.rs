@@ -266,14 +266,12 @@ fn encode_tx(tx: &ResolvedTransact, include_metadata: bool) -> Result<Vec<u8>> {
     }).ok_or_else(|| Anomaly::from_code(crate::errors::RECORD_ENCODING, "Cannot encode the declared transaction length"))
 }
 
-// The nested adapter and deadline messages remain generated. Their
-// byte counts and writes are the leaf contracts of the answer proof.
-/// Believed of the code that `prost` generates, which has no proof here: a message has one encoding while nothing changes it,
-/// `encoded_len` is its length, and `encode_raw` appends it whole and changes no byte before it.
-/// `a_nested_message_is_appended_in_its_declared_length` tests it.
-impl<M: Message> answer_writer::Nested for M {
-    fn length(&self) -> usize { self.encoded_len() }
-    fn emit(&self, out: &mut Vec<u8>) { self.encode_raw(out); }
+// Freeze each generated payload once so sizing and emission share the same bytes.
+fn adapter_bytes(message: answer::Adapter<proto::adapter_evidence::Applied, proto::AdapterRefusal>) -> answer::Adapter<Vec<u8>> {
+    match message {
+        answer::Adapter::Applied(body) => answer::Adapter::Applied(body.encode_to_vec()),
+        answer::Adapter::Refused(body) => answer::Adapter::Refused(body.encode_to_vec()),
+    }
 }
 
 /// Both durable owners borrow the key and any failed guard ordinals.
@@ -291,8 +289,8 @@ pub(super) fn receipt_writer(
     let answer = answer_writer::Writer {
         outcome: decision(&receipt.outcome)?,
         erasure: receipt.erasure.map(|time| time.0),
-        adapter: if include_adapter { receipt.adapter.as_ref().map(adapter_message).transpose()? } else { None },
-        cancelled_deadlines: receipt.cancelled_deadlines.iter().map(cancelled_deadline).collect(),
+        adapter: if include_adapter { receipt.adapter.as_ref().map(adapter_message).transpose()?.map(adapter_bytes) } else { None },
+        cancelled_deadlines: receipt.cancelled_deadlines.iter().map(|row| cancelled_deadline(row).encode_to_vec()).collect(),
     };
     let length = answer.receipt_len(origin).ok_or_else(|| {
         Anomaly::from_code(crate::errors::RECORD_ENCODING, "The receipt exceeds this platform's size limit")
@@ -867,10 +865,10 @@ mod tests {
                     ..Default::default()
                 };
                 let mut out = vec![0xfe, 0x01, 0x80];
-                for _ in 0..2 { applied.emit(&mut out); }
-                refused.emit(&mut out);
                 let (one, none) = (applied.encode_to_vec(), refused.encode_to_vec());
-                assert_eq!((applied.length(), refused.length()), (one.len(), none.len()));
+                for _ in 0..2 { one.emit(&mut out); }
+                none.emit(&mut out);
+                assert_eq!((one.length(), none.length()), (applied.encoded_len(), refused.encoded_len()));
                 assert_eq!(out, [&[0xfe, 0x01, 0x80][..], &one, &one, &none].concat());
                 assert_eq!(proto::adapter_evidence::Applied::decode(&one[..]).unwrap(), applied);
             }

@@ -3829,7 +3829,7 @@ rust/crates/tx/src/transact/adapter_resolve/witness_line.rs	rust/crates/tx	kerne
 rust/crates/tx/src/transact/answer.rs	rust/crates/tx	kernel	8	0	8	0	0	0	0	0	0	0	8	0	-
 rust/crates/tx/src/transact/answer_replay.rs	rust/crates/tx	kernel+test	9	0	0	1	0	6	0	0	1	1	0	0	-
 rust/crates/tx/src/transact/answer_replay/ranked.rs	rust/crates/tx	kernel	15	0	0	4	0	11	0	0	0	0	0	0	-
-rust/crates/tx/src/transact/answer_writer.rs	rust/crates/tx	kernel	15	0	15	0	0	0	0	0	0	0	15	0	-
+rust/crates/tx/src/transact/answer_writer.rs	rust/crates/tx	kernel	17	2	15	0	0	0	0	0	0	0	17	0	receipt_lifetime;receipt_visibility
 rust/crates/tx/src/transact/candidate.rs	rust/crates/tx	kernel+test	126	0	0	8	0	0	0	107	9	2	0	0	-
 rust/crates/tx/src/transact/candidate/counted_row.rs	rust/crates/tx	kernel	1	0	1	0	0	0	0	0	0	0	1	0	-
 rust/crates/tx/src/transact/candidate/segment_steps.rs	rust/crates/tx	kernel	1	1	0	0	0	0	0	0	0	0	1	0	segment_steps
@@ -3862,7 +3862,7 @@ rust/crates/tx/src/transact/keyed_row.rs	rust/crates/tx	kernel	2	0	1	0	0	0	0	0	0
 rust/crates/tx/src/transact/left_counts.rs	rust/crates/tx	kernel+test	5	0	0	1	0	2	0	0	1	1	0	0	-
 rust/crates/tx/src/transact/one_step.rs	rust/crates/tx	kernel+test	5	2	0	0	0	0	0	0	3	0	2	0	one_step
 rust/crates/tx/src/transact/opened.rs	rust/crates/tx	kernel	12	0	0	3	0	9	0	0	0	0	0	0	-
-rust/crates/tx/src/transact/outcome.rs	rust/crates/tx	kernel+test	73	0	0	1	0	5	1	30	36	0	0	2	-
+rust/crates/tx/src/transact/outcome.rs	rust/crates/tx	kernel+test	72	0	0	1	0	3	1	31	36	0	0	0	-
 rust/crates/tx/src/transact/outcome/outcome_step.rs	rust/crates/tx	kernel	7	6	0	0	0	0	0	0	0	1	6	0	w14_c08_steps
 rust/crates/tx/src/transact/peer.rs	rust/crates/tx	kernel+test	10	0	0	0	0	3	0	0	7	0	0	0	-
 rust/crates/tx/src/transact/peer/part.rs	rust/crates/tx	kernel	2	2	0	0	0	0	0	0	0	0	2	0	forwarded_part

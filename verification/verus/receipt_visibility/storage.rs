@@ -58,17 +58,6 @@ pub(super) fn kept(origin: recorded::Origin<'_>, answer: &[u8], fields: Fields) 
     fields.encode(n, write)
 }
 
-/// A concrete implementation witnesses the nested contract independently
-/// of the generated interpreter. The two owners below work for every
-/// implementation of the same contract.
-impl answer_writer::Image for Vec<u8> {
-    open spec fn contents(&self) -> Seq<u8> { self@ }
-}
-impl answer_writer::Nested for Vec<u8> {
-    fn length(&self) -> usize { self.len() }
-    fn emit(&self, out: &mut Vec<u8>) { out.extend_from_slice(self.as_slice()); }
-}
-
 fn stored<A: Nested, R: Nested, C: Nested>(
     origin: recorded::Origin<'_>, fields: Fields, value: &Writer<'_, A, R, C>,
 ) -> (out: Option<Vec<u8>>)
