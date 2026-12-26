@@ -5,16 +5,23 @@ use vstd::prelude::*;
 
 verus! {
 
-proof fn publication_needs_both_clocks(now: i64, expiry: i64, tick: u128, until: u128, revoked: bool)
-    requires copy_export_step::allowed(
-        copy_export_step::unexpired(now, expiry) && copy_export_step::fresh(tick, until), revoked),
-    ensures now < expiry, tick < until, !revoked,
+proof fn publication_needs_both_clocks(now: i64, expiry: i64, tick: u128, until: u128, lost: bool, revoked: bool)
+    requires copy_export_step::allowed(copy_export_step::live_observation(
+        copy_export_step::unexpired(now, expiry) && copy_export_step::fresh(tick, until), lost), revoked),
+    ensures now < expiry, tick < until, !lost, !revoked,
 {
 }
 
-proof fn retargeting_cannot_preserve_consent(name: bool, receipt: bool, principal: bool, key: Option<bool>)
-    requires copy_export_step::bound(true, name, receipt), copy_export_step::assigned(principal, key),
-    ensures !copy_export_step::bound(true, name, !receipt), !copy_export_step::assigned(!principal, key),
+proof fn retargeting_cannot_preserve_consent(
+    child: bool, name: bool, receipt: bool, audience: bool, ceilings: bool, principal: bool, key: Option<bool>,
+)
+    requires copy_export_step::consented(child, name, receipt, audience, ceilings), copy_export_step::assigned(principal, key),
+    ensures
+        child, name, receipt, audience, ceilings,
+        !copy_export_step::consented(child, name, !receipt, audience, ceilings),
+        !copy_export_step::consented(child, name, receipt, !audience, ceilings),
+        !copy_export_step::consented(child, name, receipt, audience, !ceilings),
+        !copy_export_step::assigned(!principal, key),
 {
 }
 

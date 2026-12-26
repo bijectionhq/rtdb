@@ -50,6 +50,32 @@ inductive Access where
   | restricted (audience : List Member) (ceilings : List (Member × Nat))
   deriving DecidableEq, Repr
 
+/-- Equality observations between the signed Copy publication and the one being attached. -/
+def samePublication (child name receipt audience ceilings : Bool) : Prop :=
+  child = true ∧ name = true ∧ receipt = true ∧ audience = true ∧ ceilings = true
+
+theorem consent_keeps_restricted_access (child name receipt : Bool)
+    (signed requested : List Member) (signedRights requestedRights : List (Member × Nat))
+    (h : samePublication child name receipt (decide (signed = requested)) (decide (signedRights = requestedRights))) :
+    Access.restricted signed signedRights = Access.restricted requested requestedRights := by
+  obtain ⟨_, _, _, sameAudience, sameRights⟩ := h
+  rw [of_decide_eq_true sameAudience, of_decide_eq_true sameRights]
+
+/-- A capability identity must also match the assigned key.
+Local and OIDC actors have no separate key comparison. -/
+def copyOwner (principal : Bool) (key : Option Bool) : Prop :=
+  principal = true ∧ (key = none ∨ key = some true)
+
+def liveObservation (within lost : Bool) : Prop := within = true ∧ lost = false
+
+def copyAllowed (live revoked : Bool) : Prop := live = true ∧ revoked = false
+
+theorem copy_requires_current_evidence (within lost revoked : Bool) (live : Bool)
+    (observed : live = true ↔ liveObservation within lost) (claim : copyAllowed live revoked) :
+    within = true ∧ lost = false ∧ revoked = false := by
+  obtain ⟨timely, current⟩ := observed.mp claim.1
+  exact ⟨timely, current, claim.2⟩
+
 def Access.admits : Access → Option Member → Bool
   | .hidden, _ => false
   | .unrestricted, _ => true

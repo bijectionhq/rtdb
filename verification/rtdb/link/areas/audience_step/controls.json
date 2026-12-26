@@ -1,5 +1,40 @@
 [
   {
+    "name": "a_copy_may_replace_its_consented_ceilings",
+    "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+    "find": "receipt && child && name && audience && ceilings",
+    "replace": "receipt && child && name && audience",
+    "theorem": "link_consented"
+  },
+  {
+    "name": "a_copy_may_change_the_consented_audience",
+    "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+    "find": "receipt && child && name && audience && ceilings",
+    "replace": "receipt && child && name && ceilings",
+    "theorem": "link_consented"
+  },
+  {
+    "name": "a_different_key_can_use_the_assigned_members_consent",
+    "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+    "find": "principal && key != Some(false)",
+    "replace": "principal && key != Some(true)",
+    "theorem": "link_assigned"
+  },
+  {
+    "name": "a_lost_observation_remains_live_until_expiry",
+    "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+    "find": "!lost && within",
+    "replace": "within",
+    "theorem": "link_live_observation"
+  },
+  {
+    "name": "a_current_copy_survives_revocation",
+    "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+    "find": "live && !revoked",
+    "replace": "live",
+    "theorem": "link_allowed"
+  },
+  {
     "name": "pool_ignores_child_key",
     "file": "rust/crates/cell-records/src/records/fork_step.rs",
     "find": "if source && key { pool } else { None }",

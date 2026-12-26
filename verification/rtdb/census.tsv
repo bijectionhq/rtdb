@@ -819,7 +819,8 @@ rust/crates/cell/src/lifecycle/awaited_births_step.rs	rust/crates/cell	kernel	8	
 rust/crates/cell/src/lifecycle/birth_deadlines.rs	rust/crates/cell	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
 rust/crates/cell/src/lifecycle/birth_deadlines/tests.rs	rust/crates/cell	test	20	0	0	0	0	0	0	0	20	0	0	0	-
 rust/crates/cell/src/lifecycle/caller_step.rs	rust/crates/cell	kernel	3	1	0	0	0	0	0	0	0	2	1	0	desk_caller
-rust/crates/cell/src/lifecycle/copy_export.rs	rust/crates/cell	kernel+test	7	0	0	2	0	3	0	1	1	0	0	0	-
+rust/crates/cell/src/lifecycle/copy_export.rs	rust/crates/cell	kernel+test	7	0	0	2	0	1	0	3	1	0	0	0	-
+rust/crates/cell/src/lifecycle/copy_export_step.rs	rust/crates/cell	kernel	8	4	4	0	0	0	0	0	0	0	8	0	w26_c15_steps
 rust/crates/cell/src/lifecycle/desk.rs	rust/crates/cell	kernel	50	0	0	5	0	2	0	32	0	11	0	0	-
 rust/crates/cell/src/lifecycle/desk/admission.rs	rust/crates/cell	kernel	31	0	0	0	0	6	0	23	0	2	0	0	-
 rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs	rust/crates/cell	kernel	6	6	0	0	0	0	0	0	0	0	6	0	w16_c03_steps

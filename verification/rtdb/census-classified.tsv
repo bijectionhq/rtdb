@@ -6056,9 +6056,9 @@ rust/crates/cell/src/lifecycle/acts/wake.rs	wake_unfinished	shell	gives each end
 rust/crates/cell/src/lifecycle/awaited_births.rs	reading	shell	Folds the ages of current reviews under the gauge lock with count_birth and oldest.
 rust/crates/cell/src/lifecycle/awaited_births.rs	reviewed	shell	Updates the locked birth map and evicts the youngest when needs_eviction holds.
 rust/crates/cell/src/lifecycle/awaited_births.rs	stands	shell	Compares the elapsed review age with the configured review lifetime.
-rust/crates/cell/src/lifecycle/copy_export.rs	claim	shell	Rechecks the retained grant roots, clocks and terminal revocations under the claim snapshot
+rust/crates/cell/src/lifecycle/copy_export.rs	claim	shell	checks the retained roots and supplies both clocks, observation loss and snapshot revocations to may_publish under authz-copy-publication
 rust/crates/cell/src/lifecycle/copy_export.rs	not_admitted	shell	constructs ACCESS_DENIED for copy publication
-rust/crates/cell/src/lifecycle/copy_export.rs	source	shell	Checks the consented audience and ceilings alongside the bound child, name and reservation
+rust/crates/cell/src/lifecycle/copy_export.rs	source	shell	passes the five exact equality observations to same_target and returns only the permitted source under authz-copy-publication
 rust/crates/cell/src/lifecycle/desk.rs	account_records	shell	makes the account records over its own Cell and store
 rust/crates/cell/src/lifecycle/desk.rs	as_control	shell	stands decides
 rust/crates/cell/src/lifecycle/desk.rs	base_rebuilds	shell	rebuilds_base decides

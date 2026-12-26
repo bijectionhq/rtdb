@@ -18790,11 +18790,23 @@
           "find": "    tick < until\n",
           "replace": "    tick <= until\n"
         },
+        "w26_c15_copy_export_audience": {
+          "function": "rtdb_cell::lifecycle::copy_export::copy_export_step::same_target",
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "find": "    child && name && receipt && audience && ceilings\n",
+          "replace": "    child && name && receipt && ceilings\n"
+        },
+        "w26_c15_copy_export_ceilings": {
+          "function": "rtdb_cell::lifecycle::copy_export::copy_export_step::same_target",
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "find": "    child && name && receipt && audience && ceilings\n",
+          "replace": "    child && name && receipt && audience\n"
+        },
         "w26_c15_copy_export_same_target": {
           "function": "rtdb_cell::lifecycle::copy_export::copy_export_step::same_target",
           "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "find": "    child && name && receipt\n",
-          "replace": "    child && name\n"
+          "find": "    child && name && receipt && audience && ceilings\n",
+          "replace": "    child && name && audience && ceilings\n"
         },
         "w26_c16_control_entries_age_allows": {
           "function": "rtdb_cell::peer::control_entries::control_entries_step::age_allows",

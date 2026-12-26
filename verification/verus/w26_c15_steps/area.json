@@ -78,13 +78,47 @@
     "proof::laws::a_full_prefix_leaves_only_the_excess": "verification/verus/w26_c15_steps/laws.rs"
   },
   "controls": {
+    "w26_c15_copy_export_audience": {
+      "defect": "Accepts a different audience.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "find": "    child && name && receipt && audience && ceilings\n",
+          "replace": "    child && name && receipt && ceilings\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "function": "same_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_copy_export_ceilings": {
+      "defect": "Accepts different ceiling extensions.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "find": "    child && name && receipt && audience && ceilings\n",
+          "replace": "    child && name && receipt && audience\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "function": "same_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w26_c15_copy_export_same_target": {
       "defect": "Allows a different reservation.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "find": "    child && name && receipt\n",
-          "replace": "    child && name\n"
+          "find": "    child && name && receipt && audience && ceilings\n",
+          "replace": "    child && name && audience && ceilings\n"
         }
       ],
       "expect": [

@@ -67,10 +67,10 @@ impl CopyAttachPermit {
     pub(crate) fn source(
         &self, child: Db, name: Option<&DatabaseName>, reservation: &ReceiptKey, audience: &TenantSelectors, ceilings: &ExplicitCeilings,
     ) -> Result<&ExportedSource> {
-        if !copy_export_step::same_target(self.child == child, self.name.as_ref() == name, self.reservation == *reservation)
-            || self.audience != *audience
-            || self.ceilings != *ceilings
-        {
+        if !copy_export_step::same_target(
+            self.child == child, self.name.as_ref() == name, self.reservation == *reservation,
+            self.audience == *audience, self.ceilings == *ceilings,
+        ) {
             return Err(not_admitted());
         }
         Ok(&self.source)
@@ -83,9 +83,11 @@ impl CopyAttachPermit {
             return Err(not_admitted());
         }
         records.claim_with_terminal_revocations(cell, |snapshot| {
-            if self.wall.now() >= self.expires_at || self.monotonic.now() >= self.fresh_until || self.current.observed().is_err()
-                || self.revocations.iter().any(|digest| snapshot.get(digest).is_some())
-            {
+            let within = copy_export_step::before_expiry(self.wall.now().as_micros(), self.expires_at.as_micros())
+                && copy_export_step::proof_fresh(self.monotonic.now().as_nanos(), self.fresh_until.as_nanos());
+            let live = copy_export_step::observation_live(within, within && self.current.observed().is_err());
+            let revoked = live && self.revocations.iter().any(|digest| snapshot.get(digest).is_some());
+            if !copy_export_step::may_publish(live, revoked) {
                 return Err(not_admitted());
             }
             Ok(self.source)
@@ -235,6 +237,8 @@ mod tests {
         let widened = ExplicitCeilings::declared(vec![rtdb_domain::tenant::ExplicitCeiling {
             identity: key, rights: rtdb_domain::tenant::ExtendedRights { erase: false, export: true },
         }], &keyed).unwrap();
+        let other_receipt = ReceiptKey { key: "another".into(), ..reservation.clone() };
+        assert!(permit.source(child, Some(&name), &other_receipt, &audience, &none).is_err());
         assert!(permit.source(child, Some(&name), &reservation, &audience, &widened).is_err());
         assert!(permit.source(child, Some(&other_name), &reservation, &audience, &none).is_err());
         assert!(permit.source(child, Some(&name), &reservation, &other, &none).is_err());
@@ -242,6 +246,12 @@ mod tests {
         assert_eq!(permit.source(child, Some(&name), &reservation, &audience, &none).unwrap(), &source);
         assert_eq!(permit.claim(&records, &cell).await.unwrap(), source);
 
+        let mut expired = create();
+        expired.expires_at = wall.now();
+        assert_eq!(expired.claim(&records, &cell).await.unwrap_err().code, rtdb_cell_records::errors::ACCESS_DENIED);
+        let mut stale = create();
+        stale.fresh_until = monotonic.now();
+        assert_eq!(stale.claim(&records, &cell).await.unwrap_err().code, rtdb_cell_records::errors::ACCESS_DENIED);
         let queued = create();
         records.revoke_principal(&cell, [5; 32]).await.unwrap();
         assert_eq!(queued.claim(&records, &cell).await.unwrap_err().code, rtdb_cell_records::errors::ACCESS_DENIED);

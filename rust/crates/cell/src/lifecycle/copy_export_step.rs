@@ -8,10 +8,12 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn bound(child: bool, name: bool, receipt: bool) -> bool {
-    receipt && child && name
+// lean-link: audience_step = RTDB.Cell.FixedAudience.samePublication
+pub open spec fn consented(child: bool, name: bool, receipt: bool, audience: bool, ceilings: bool) -> bool {
+    receipt && child && name && audience && ceilings
 }
 
+// lean-link: audience_step = RTDB.Cell.FixedAudience.copyOwner
 pub open spec fn assigned(principal: bool, key: Option<bool>) -> bool {
     principal && key != Some(false)
 }
@@ -24,16 +26,22 @@ pub open spec fn fresh(tick: u128, until: u128) -> bool {
     until > tick
 }
 
+// lean-link: audience_step = RTDB.Cell.FixedAudience.liveObservation
+pub open spec fn live_observation(within: bool, lost: bool) -> bool {
+    !lost && within
+}
+
+// lean-link: audience_step = RTDB.Cell.FixedAudience.copyAllowed
 pub open spec fn allowed(live: bool, revoked: bool) -> bool {
     live && !revoked
 }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == bound(child, name, receipt),
+    ensures out == consented(child, name, receipt, audience, ceilings),
 ))]
-pub(super) fn same_target(child: bool, name: bool, receipt: bool) -> bool {
-    child && name && receipt
+pub(super) fn same_target(child: bool, name: bool, receipt: bool, audience: bool, ceilings: bool) -> bool {
+    child && name && receipt && audience && ceilings
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -72,7 +80,7 @@ pub(super) fn proof_fresh(tick: u128, until: u128) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (!lost && within),
+    ensures out == live_observation(within, lost),
 ))]
 pub(super) fn observation_live(within: bool, lost: bool) -> bool {
     within && !lost
