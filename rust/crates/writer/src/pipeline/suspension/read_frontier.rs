@@ -30,6 +30,7 @@ pub(super) fn read_after(limit: u64, fence: u64) -> u64 {
 
 /// Whether a reading that found only erasure through `read` answers for every record through `end`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (read >= end)))]
+// lean-link: scope_verdict = RTDB.Writer.Suspension.readsAll
 pub(super) fn reads_all(read: u64, end: u64) -> bool { read >= end }
 
 /// How far the writer has read after a reading through `through` that found only erasure.
@@ -50,6 +51,33 @@ pub(super) enum SuspendedReading {
     NonErase { position: u64 },
     /// The log did not answer for every record.
     Unread,
+}
+
+/// A successful scan reports a stream version. A breach may carry its log position.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Scan {
+    Through(u64),
+    Breach(Option<u64>),
+    Unavailable,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match scan {
+        Scan::Through(read) => out == (if read >= end { SuspendedReading::Erasure } else { SuspendedReading::Unread }),
+        Scan::Breach(Some(at)) => out == SuspendedReading::NonErase { position: at },
+        Scan::Breach(None) => out == SuspendedReading::NonErase { position: through },
+        Scan::Unavailable => out == SuspendedReading::Unread,
+    },
+))]
+pub(super) fn assess_scan(scan: Scan, end: u64, through: u64) -> SuspendedReading {
+    match scan {
+        Scan::Through(read) => {
+            if reads_all(read, end) { SuspendedReading::Erasure } else { SuspendedReading::Unread }
+        }
+        Scan::Breach(Some(position)) => SuspendedReading::NonErase { position },
+        Scan::Breach(None) => SuspendedReading::NonErase { position: through },
+        Scan::Unavailable => SuspendedReading::Unread,
+    }
 }
 
 /// A seal carries the first violation, if any. An unread range cannot be sealed.
@@ -101,4 +129,5 @@ pub(super) fn release(reading: Option<SuspendedReading>, read: u64, through: u64
 
 /// The covered prefix includes its last position.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (through > covered)))]
+// lean-link: scope_verdict = RTDB.Writer.Suspension.needsScan
 pub(super) fn needs_scan(covered: u64, through: u64) -> bool { covered < through }

@@ -293,6 +293,26 @@ theorem rereading_from_an_earlier_segment_does_not_leave_a_gap (entries : Nat �
 def scanFrom (fence released : Nat) : Nat :=
   max released fence
 
+def needsScan (covered through : Nat) : Prop := covered < through
+
+def readsAll (read ending : Nat) : Prop := ending ≤ read
+
+/-- The writer skips by log position and checks completion by stream version. -/
+theorem a_complete_scan_extends_the_clean_prefix (entries : Nat → Entry)
+    (version : Nat → Nat) (ordered : ∀ a b, a ≤ b → version a ≤ version b)
+    (fence released through : Nat)
+    (prior : ∀ pos, fence < pos → pos ≤ released → ¬(entries pos).commitsBeyondErasure)
+    (evidence : needsScan (scanFrom fence released) through →
+      ∃ read, readsAll read (version through) ∧
+        ∀ pos, scanFrom fence released < pos → version pos ≤ read → ¬(entries pos).commitsBeyondErasure) :
+    ∀ pos, fence < pos → pos ≤ through → ¬(entries pos).commitsBeyondErasure := by
+  intro pos afterFence inRange
+  by_cases earlier : pos ≤ released
+  · exact prior pos afterFence earlier
+  · have beyond : scanFrom fence released < pos := by unfold scanFrom; omega
+    obtain ⟨read, reached, clean⟩ := evidence (Nat.lt_of_lt_of_le beyond inRange)
+    exact clean pos beyond (Nat.le_trans (ordered pos through inRange) reached)
+
 theorem a_scan_cannot_read_a_record_at_or_before_the_fence
     (fence released position : Nat)
     (read : scanFrom fence released < position) : fence < position :=

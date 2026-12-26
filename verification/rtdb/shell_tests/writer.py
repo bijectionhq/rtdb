@@ -3723,7 +3723,10 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         for law, original, replacement in (
-            ("a suspended scan succeeds only through its requested end", "Ok(Some(read)) if read_frontier::reads_all(read, end) =>", "Ok(_) =>"),
+            ("a suspended scan succeeds only through its requested end", "Ok(Some(read)) => Scan::Through(read)", "Ok(_) => Scan::Through(end)"),
+            ("a suspended scan succeeds only through its requested end", "Scan::Unavailable,", "Scan::Through(end),"),
+            ("a suspended scan succeeds only through its requested end", 'Scan::Breach(error.context.get("position").and_then(|at| at.as_u64()))', "Scan::Breach(None)"),
+            ("a suspended scan succeeds only through its requested end", "assess_scan(scan, end, through.0)", "assess_scan(scan, after, end)"),
             ("a rolled segment is released only when its reading found erasure",
              "read_frontier::release(reading,", "read_frontier::release(Some(SuspendedReading::Erasure),"),
             ("only a covered range skips the suspended scan",

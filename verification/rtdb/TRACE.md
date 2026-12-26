@@ -1837,7 +1837,7 @@ The table says what is registered. A run record says what passed.
 | [`sum_total`](../verus/sum_total/area.json) | 2 | 3 | `rust/crates/value/src/sum_total.rs` |
 | [`summary_stay`](../verus/summary_stay/area.json) | 6 | 10 | `rust/crates/index-witness/src/witness/summary_stay.rs` |
 | [`suspend_run`](../verus/suspend_run/area.json) | 9 | 11 | `rust/crates/cell/src/lifecycle/acts/suspend_run.rs` |
-| [`suspended_drop`](../verus/suspended_drop/area.json) | 6 | 6 | `rust/crates/writer/src/pipeline/suspension/read_frontier.rs` |
+| [`suspended_drop`](../verus/suspended_drop/area.json) | 13 | 15 | `rust/crates/writer/src/pipeline/suspension/read_frontier.rs` |
 | [`suspension_scope`](../verus/suspension_scope/area.json) | 8 | 7 | `rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs` |
 | [`swap_answer`](../verus/swap_answer/area.json) | 4 | 2 | `rust/crates/keys/src/keyrings/swap_answer.rs` |
 | [`swap_floor`](../verus/swap_floor/area.json) | 5 | 4 | `rust/crates/erasure/src/passes/erasure/swap/floor.rs` |

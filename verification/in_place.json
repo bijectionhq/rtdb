@@ -87124,6 +87124,7 @@
         "rtdb_writer::pipeline::sequencer::Sequencer::took": "rust/crates/writer/src/pipeline/sequencer.rs",
         "rtdb_writer::pipeline::sequencer::home": "rust/crates/writer/src/pipeline/sequencer.rs",
         "rtdb_writer::pipeline::sequencer::issue": "rust/crates/writer/src/pipeline/sequencer.rs",
+        "rtdb_writer::pipeline::suspension::read_frontier::assess_scan": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
         "rtdb_writer::pipeline::suspension::read_frontier::drop_limit": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
         "rtdb_writer::pipeline::suspension::read_frontier::needs_scan": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
         "rtdb_writer::pipeline::suspension::read_frontier::park": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
@@ -87853,6 +87854,12 @@
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
           "find": "relief(LoadFacts { cut: false, ..load })",
           "replace": "relief(LoadFacts { cut: false, flushed: true, ..load })"
+        },
+        "suspended_drop_forgets_the_breach_position": {
+          "function": "rtdb_writer::pipeline::suspension::read_frontier::assess_scan",
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "find": "Scan::Breach(Some(position)) => SuspendedReading::NonErase { position },",
+          "replace": "Scan::Breach(Some(position)) => SuspendedReading::NonErase { position: through },"
         },
         "log_relief_roll_ignores_deadline": {
           "function": "rtdb_writer::pipeline::log_pressure::relief_step::roll_ready",

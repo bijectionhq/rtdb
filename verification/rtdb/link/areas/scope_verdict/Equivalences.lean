@@ -39,6 +39,16 @@ theorem link_judged (record : Suspension.Record) (epoch : Nat) (live : 0 < epoch
     simp [gone, some_retired, verdictOf]
   · cases blocks : record.blocksCommits <;> simp [gone, set, clears, verdictOf]
 
+theorem link_needs_scan (coveredPos through : Nat) :
+    needs_scan coveredPos through ↔ Suspension.needsScan coveredPos through := by
+  simp [needs_scan, Suspension.needsScan]
+
+theorem link_reads_all (read ending : Nat) :
+    reads_all read ending ↔ Suspension.readsAll read ending := by
+  simp [reads_all, Suspension.readsAll]
+
+#print axioms link_needs_scan
+#print axioms link_reads_all
 #print axioms link_clears
 #print axioms link_covered
 #print axioms link_judged

@@ -17,7 +17,7 @@ use rtdb_tx::log_entry::{RecordLog, commits_beyond_erasure, commits_beyond_erasu
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_frontier;
-use read_frontier::{Park, Release, SuspendedReading};
+use read_frontier::{Park, Release, Scan, SuspendedReading};
 
 use super::{admission::Admission, WriterCore, writer::WriteView, seat::SeatLifecycle};
 
@@ -169,13 +169,14 @@ impl WriteView<'_> {
         if !read_frontier::needs_scan(from.0, through.0) { return Ok(Some(SuspendedReading::Erasure)); }
         let stream = &self.database.require_prefix()?.stream;
         let (after, end) = (stream.version(from)?.0, stream.version(through)?.0);
-        Ok(Some(match self.erasures_only_between(after, end).await {
-            Ok(Some(read)) if read_frontier::reads_all(read, end) => SuspendedReading::Erasure,
-            Err(error) if error.is(&Kind::Fault(FaultKind::NonEraseRecord)) => SuspendedReading::NonErase {
-                position: error.context.get("position").and_then(|at| at.as_u64()).unwrap_or(through.0),
-            },
-            Ok(_) | Err(_) => SuspendedReading::Unread,
-        }))
+        let scan = match self.erasures_only_between(after, end).await {
+            Ok(Some(read)) => Scan::Through(read),
+            Err(error) if error.is(&Kind::Fault(FaultKind::NonEraseRecord)) => {
+                Scan::Breach(error.context.get("position").and_then(|at| at.as_u64()))
+            }
+            Ok(None) | Err(_) => Scan::Unavailable,
+        };
+        Ok(Some(read_frontier::assess_scan(scan, end, through.0)))
     }
 
     /// The first record past a suspension's fence, through the parked cut `end`, that commits more than erasure. The park
@@ -277,6 +278,19 @@ impl WriteView<'_> {
 #[cfg(test)]
 mod scan_tests {
     use super::*;
+
+    #[test]
+    fn a_suspended_scan_compares_versions_and_seals_log_positions() {
+        use read_frontier::assess_scan;
+        assert!(matches!(assess_scan(Scan::Through(u64::MAX), u64::MAX, 17), SuspendedReading::Erasure));
+        for scan in [Scan::Through(u64::MAX - 1), Scan::Unavailable] {
+            assert!(matches!(read_frontier::park(Some(assess_scan(scan, u64::MAX, 17))), Park::Retain));
+        }
+        for (position, expected) in [(Some(9), 9), (None, 17)] {
+            let reading = assess_scan(Scan::Breach(position), u64::MAX, 17);
+            assert!(matches!(read_frontier::park(Some(reading)), Park::Seal(Some(at)) if at == expected));
+        }
+    }
 
     #[test]
     fn record_scan_suspension_requires_every_position() {

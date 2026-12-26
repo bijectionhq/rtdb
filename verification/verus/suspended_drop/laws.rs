@@ -1,5 +1,5 @@
 // What a suspended writer drops: only records that were read as erasure, and records at or below the fence.
-use crate::read_frontier::{drop_limit, needs_scan, park, read_after, reads_all, release, Park, Release, SuspendedReading};
+use crate::read_frontier::{assess_scan, drop_limit, needs_scan, park, read_after, release, Park, Release, Scan, SuspendedReading};
 use vstd::prelude::*;
 
 verus! {
@@ -29,12 +29,8 @@ fn a_suspended_writer_drops_only_what_it_read_as_erasure(
     let reading = if !needs_scan(from, through) {
         SuspendedReading::Erasure
     } else {
-        match found {
-            Some(seen) => {
-                if reads_all(seen, through) { SuspendedReading::Erasure } else { SuspendedReading::Unread }
-            }
-            None => SuspendedReading::Unread,
-        }
+        let scan = match found { Some(seen) => Scan::Through(seen), None => Scan::Unavailable };
+        assess_scan(scan, through, through)
     };
     match release(Some(reading), read, through) {
         Release::Advance(frontier) => drop_limit(frontier, log_floor),
@@ -61,8 +57,16 @@ fn an_unread_tail_blocks_both_park_and_release(read: u64, through: u64) -> (out:
 fn a_breach_survives_in_both_seal_and_log(position: u64, read: u64, through: u64) -> (out: (Park, Release))
     ensures out.0 == Park::Seal(Some(position)), out.1 == Release::Page,
 {
-    let seal = park(Some(SuspendedReading::NonErase { position }));
-    let segments = release(Some(SuspendedReading::NonErase { position }), read, through);
+    let seal = park(Some(assess_scan(Scan::Breach(Some(position)), through, through)));
+    let segments = release(Some(assess_scan(Scan::Breach(Some(position)), through, through)), read, through);
+    (seal, segments)
+}
+
+fn a_breach_without_a_position_seals_the_cut(end: u64, read: u64, through: u64) -> (out: (Park, Release))
+    ensures out.0 == Park::Seal(Some(through)), out.1 == Release::Page,
+{
+    let seal = park(Some(assess_scan(Scan::Breach(None), end, through)));
+    let segments = release(Some(assess_scan(Scan::Breach(None), end, through)), read, through);
     (seal, segments)
 }
 

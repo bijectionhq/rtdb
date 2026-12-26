@@ -33075,17 +33075,14 @@ rust/crates/writer/src/pipeline/seat.rs	unseated	shell	thin seat-lifecycle wrapp
 rust/crates/writer/src/pipeline/seat.rs	withdraw	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	withheld_root	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	writer_mut	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
-rust/crates/writer/src/pipeline/suspension.rs	drop_limit	shell	delegates the decided suspension limit to read_frontier
 rust/crates/writer/src/pipeline/suspension.rs	is_suspended	shell	asks the suspension projection whether the seat is restricted
-rust/crates/writer/src/pipeline/suspension.rs	leaves_lapses	shell	checks the pool policy and the seat suspension decision
-rust/crates/writer/src/pipeline/suspension.rs	non_erase_through	shell	read_frontier::park decides whether to seal the exact violation or page and refuse; open callees: read_suspended (this file)
+rust/crates/writer/src/pipeline/suspension.rs	non_erase_through	shell	read_frontier::park decides whether to seal the exact violation or page and refuse
 rust/crates/writer/src/pipeline/suspension.rs	page_kept_records	shell	passes the earliest owed deadline, if there is one, to the page; open callees: earliest_owed_deadline (writer/src/pipeline/erasure.rs), keeper_time_source (writer/src/pipeline.rs)
-rust/crates/writer/src/pipeline/suspension.rs	release_read_segments	shell	fetches a rolled tail, asks needs_scan and release, then installs the returned frontier or pages; open callees: drop_limit, read_suspended (this file)
+rust/crates/writer/src/pipeline/suspension.rs	read_suspended	shell	projects the decided fence and stream versions into read_after and needs_scan, then passes scan evidence to assess_scan, with erasures_only_between still open
+rust/crates/writer/src/pipeline/suspension.rs	release_read_segments	shell	fetches a rolled tail, asks needs_scan and release, then installs the returned frontier or pages, with drop_limit still open
 rust/crates/writer/src/pipeline/suspension.rs	report_lapse_left	shell	reports the lapse to incidents and tracing
 rust/crates/writer/src/pipeline/suspension.rs	require_admitted	shell	delegates local and admission checks
-rust/crates/writer/src/pipeline/suspension.rs	require_append_admitted	shell	passes the record classifications to the seated admission grant
 rust/crates/writer/src/pipeline/suspension.rs	require_scope	shell	forwards the scope without a named pool
-rust/crates/writer/src/pipeline/suspension.rs	require_scope_admitting	shell	checks the grant against the pool and the observed writer epoch and fence
 rust/crates/writer/src/pipeline/suspension.rs	require_scope_in_pool	shell	forwards the write scope and pool
 rust/crates/writer/src/pipeline/suspension.rs	settled_frame	shell	requests seal evidence only at the position returned by frame_position
 rust/crates/writer/src/pipeline/suspension.rs	suspended_scan_error	shell	maps the log error variants to scan results

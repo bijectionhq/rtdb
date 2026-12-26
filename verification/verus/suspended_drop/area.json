@@ -10,6 +10,8 @@
     "proof::read_frontier::drop_limit": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
     "proof::read_frontier::read_after": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
     "proof::read_frontier::reads_all": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+    "proof::read_frontier::assess_scan": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+    "proof::laws::a_breach_without_a_position_seals_the_cut": "verification/verus/suspended_drop/laws.rs",
     "proof::read_frontier::released": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
     "proof::laws::a_suspended_writer_drops_only_what_it_read_as_erasure": "verification/verus/suspended_drop/laws.rs",
     "proof::laws::a_reading_leaves_no_gap": "verification/verus/suspended_drop/laws.rs",
@@ -20,6 +22,32 @@
     "proof::laws::a_breach_survives_in_both_seal_and_log": "verification/verus/suspended_drop/laws.rs"
   },
   "controls": {
+    "a_gap_counts_as_erasure": {
+      "defect": "The missing suffix counts as an erasure-only reading.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+        "find": "Scan::Unavailable => SuspendedReading::Unread,",
+        "replace": "Scan::Unavailable => SuspendedReading::Erasure,"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+        "function": "assess_scan",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "the_stream_version_replaces_the_log_cut": {
+      "defect": "A breach whose exact position is unavailable seals the stream version as a log position.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+        "find": "Scan::Breach(None) => SuspendedReading::NonErase { position: through },",
+        "replace": "Scan::Breach(None) => SuspendedReading::NonErase { position: end },"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+        "function": "assess_scan",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "an_unread_segment_is_dropped": {
       "defect": "A reading that stopped early releases the segments behind it.",
       "mutate": [
@@ -100,6 +128,11 @@
           "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
           "find": "-> bool { read >= end }",
           "replace": "-> bool { true }"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "find": "Scan::Through(read) => out == (if read >= end { SuspendedReading::Erasure } else { SuspendedReading::Unread }),",
+          "replace": "Scan::Through(read) => out == SuspendedReading::Erasure,"
         }
       ],
       "expect": [
