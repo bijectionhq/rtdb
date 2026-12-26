@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::lifecycle::succession::loss_waits_fit;
+use crate::lifecycle::succession::{has_quiet_interval, loss_budget_fits};
 
 /// Non-zero declared-loss wait derived from required keeper limits (Pass C §3.2, I05-06), on this host's own clock:
 /// the keepers' quiet window inflated by the rate this host's clock is admitted at. The head lease reserves the rate
@@ -16,7 +16,7 @@ pub struct QuietWindow(Duration);
 
 impl QuietWindow {
     pub fn from_limits(limits: rtdb_log::CellLimits, host_rate_ppm: u32) -> Result<Self> {
-        if limits.quiet_micros == 0 {
+        if !has_quiet_interval(limits.quiet_micros) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::QUIET_WINDOW, "Keeper quiet_micros must be non-zero for a declared loss"));
         }
         Ok(Self(rtdb_value::lapse::rate_inflated(Duration::from_micros(limits.quiet_micros), host_rate_ppm)))
@@ -25,13 +25,12 @@ impl QuietWindow {
     pub const fn duration(self) -> Duration { self.0 }
 
     /// Refuses the keepers' `quiet` if a declared loss could not wait it out twice and still answer within `ACT_TIMEOUT`
-    /// ([`loss_waits_fit`]). It is judged when a deployment is read, not in the outage that needs the loss. Logkeeper waits at
+    /// (`loss_budget_fits`). It is judged when a deployment is read, not in the outage that needs the loss. Logkeeper waits at
     /// the largest rate any policy admits, so both waits count at it.
     pub fn admit(quiet: Duration) -> Result<()> {
         let wait = rtdb_value::lapse::rate_inflated(quiet, logkeeper_contract::MAX_CLOCK_RATE_PPM);
-        let micros = |duration: Duration| u64::try_from(duration.as_micros()).unwrap_or(u64::MAX);
         let call = rtdb_cell_records::timing::ACT_TIMEOUT;
-        if loss_waits_fit(micros(wait), micros(call)) {
+        if loss_budget_fits(wait.as_micros(), call.as_micros()) {
             return Ok(());
         }
         Err(Anomaly::from_code(rtdb_cell_records::errors::QUIET_WINDOW, format!(

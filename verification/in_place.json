@@ -7166,7 +7166,9 @@
         "rtdb_cell::lifecycle::succession::adoption": "rust/crates/cell/src/lifecycle/succession.rs",
         "rtdb_cell::lifecycle::succession::end_route": "rust/crates/cell/src/lifecycle/succession.rs",
         "rtdb_cell::lifecycle::succession::ends_unplaced": "rust/crates/cell/src/lifecycle/succession.rs",
+        "rtdb_cell::lifecycle::succession::has_quiet_interval": "rust/crates/cell/src/lifecycle/succession.rs",
         "rtdb_cell::lifecycle::succession::key_act": "rust/crates/cell/src/lifecycle/succession.rs",
+        "rtdb_cell::lifecycle::succession::loss_budget_fits": "rust/crates/cell/src/lifecycle/succession.rs",
         "rtdb_cell::lifecycle::succession::loss_call": "rust/crates/cell/src/lifecycle/succession.rs",
         "rtdb_cell::lifecycle::succession::loss_can_land": "rust/crates/cell/src/lifecycle/succession.rs",
         "rtdb_cell::lifecycle::succession::loss_route": "rust/crates/cell/src/lifecycle/succession.rs",
@@ -7581,6 +7583,18 @@
           "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
           "find": "observed.saturating_add(incoming)",
           "replace": "incoming"
+        },
+        "cell_zero_quiet_interval_accepted": {
+          "function": "rtdb_cell::lifecycle::succession::has_quiet_interval",
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "    quiet_us != 0",
+          "replace": "    quiet_us != 1"
+        },
+        "cell_loss_wait_overflow_admitted": {
+          "function": "rtdb_cell::lifecycle::succession::loss_budget_fits",
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "if wait_us > u64::MAX as u128 { return false; }",
+          "replace": "if wait_us > u64::MAX as u128 { return true; }"
         },
         "cell_key_retry_delayed_at_deadline": {
           "function": "rtdb_cell::lifecycle::succession::key_act",

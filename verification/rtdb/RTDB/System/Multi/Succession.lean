@@ -62,6 +62,12 @@ def lossRoute (stage : Stage) (covered onward declared : Bool) : LossRoute :=
 /-- Two waits of a declared loss take at most half of its call. -/
 def lossWaitsFit (wait call : Nat) : Bool := decide (4 * wait ≤ call)
 
+def hasQuietInterval (quiet : Nat) : Bool := decide (quiet ≠ 0)
+
+/-- Deployment admission uses the microsecond budget of a 64-bit call. -/
+def lossBudgetFits (wait call : Nat) : Bool :=
+  lossWaitsFit wait (min call 18_446_744_073_709_551_615)
+
 inductive MoveStep where
   | fenced | adopted
   deriving DecidableEq
@@ -334,6 +340,13 @@ theorem time_alone_moves_in_an_outage :
 The call that asks for a loss ends after `ACT_TIMEOUT`, on the clock of the control process. Inside it the pool node waits
 one quiet window before the successor is born, and Logkeeper waits another for the head lease of the writer. Neither wait
 is stored, so a call that ends inside them leaves nothing for the next one to continue. All times are in microseconds. -/
+
+/-- The two admission checks leave the full waits in the budget even before narrowing the durations. -/
+theorem admission_preserves_the_full_waits {quiet wait call : Nat}
+    (provided : hasQuietInterval quiet = true) (fits : lossBudgetFits wait call = true) :
+    0 < quiet ∧ lossWaitsFit wait call = true ∧ 4 * wait < 18_446_744_073_709_551_616 := by
+  simp only [hasQuietInterval, lossBudgetFits, lossWaitsFit, decide_eq_true_iff, Nat.le_min] at provided fits ⊢
+  omega
 
 /-- **A declared loss has room to answer.** `real` is the true time of both waits, on a node clock that runs slow by at most
 5000 parts per million, the largest rate any policy admits. `counted` is what the control process counts meanwhile, on a

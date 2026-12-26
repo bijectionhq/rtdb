@@ -282,6 +282,27 @@ pub const fn loss_waits_fit(wait_us: u64, call_us: u64) -> bool {
     wait_us <= call_us / 4
 }
 
+/// A keeper must provide a quiet interval before this node inflates it for its own clock.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (quiet_us > 0),
+))]
+// lean-link: seat_ownership = RTDB.System.Multi.Succession.hasQuietInterval
+pub(crate) const fn has_quiet_interval(quiet_us: u64) -> bool {
+    quiet_us != 0
+}
+
+/// Durations give microseconds as u128, while the declared-loss budget fits in a u64.
+/// A wait beyond that range cannot fit even the longest representable call.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (4 * wait_us <= call_us && 4 * wait_us <= u64::MAX),
+))]
+// lean-link: seat_ownership = RTDB.System.Multi.Succession.lossBudgetFits
+pub(crate) const fn loss_budget_fits(wait_us: u128, call_us: u128) -> bool {
+    if wait_us > u64::MAX as u128 { return false; }
+    let budget = if call_us > u64::MAX as u128 { u64::MAX } else { call_us as u64 };
+    loss_waits_fit(wait_us as u64, budget)
+}
+
 /// How far the question to the ranked successor has come, for a writer whose node cannot use its segment keys.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -533,6 +554,17 @@ mod tests {
         // One such wait fits the call and two do not.
         assert!(!loss_waits_fit(61, 120));
         assert!(loss_waits_fit(u64::MAX / 4, u64::MAX) && !loss_waits_fit(u64::MAX, u64::MAX));
+    }
+
+    #[test]
+    fn a_long_wait_cannot_wrap_to_a_short_one() {
+        let last = u128::from(u64::MAX);
+        assert!(loss_budget_fits(last / 4, last + 1));
+        assert!(!loss_budget_fits(last / 4 + 1, last + 1));
+        assert!(!loss_budget_fits(last + 1, 120_000_000));
+        assert!(!loss_budget_fits(u128::MAX, u128::MAX));
+        assert!(!has_quiet_interval(0));
+        assert!(has_quiet_interval(1));
     }
 
     #[test]

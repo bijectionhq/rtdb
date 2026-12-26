@@ -98,6 +98,20 @@
     "theorem": "link_loss_waits_fit"
   },
   {
+    "name": "one_microsecond_quiet_missing",
+    "file": "rust/crates/cell/src/lifecycle/succession.rs",
+    "find": "    ensures out == (quiet_us > 0),",
+    "replace": "    ensures out == (quiet_us > 1),",
+    "theorem": "link_has_quiet_interval"
+  },
+  {
+    "name": "loss_uses_unbounded_call",
+    "file": "rust/crates/cell/src/lifecycle/succession.rs",
+    "find": "    ensures out == (4 * wait_us <= call_us && 4 * wait_us <= u64::MAX),",
+    "replace": "    ensures out == (4 * wait_us <= call_us && 4 * wait_us <= u128::MAX),",
+    "theorem": "link_loss_budget_fits"
+  },
+  {
     "name": "later_seal_adopts",
     "file": "rust/crates/cell/src/lifecycle/succession.rs",
     "find": "destination && last_seal == cut + 1 {",

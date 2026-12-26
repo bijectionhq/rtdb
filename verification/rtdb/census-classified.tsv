@@ -4437,6 +4437,8 @@ rust/crates/cell/src/decide.rs	successor_unrecorded	shell	thin orchestration/IO 
 rust/crates/cell/src/decide.rs	tag	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
 rust/crates/cell/src/decide.rs	wake	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
 rust/crates/cell/src/decide.rs	wake_refused	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
+rust/crates/cell/src/decide/quiet_window.rs	admit	shell	rate_inflated supplies the longest wait and loss_budget_fits judges it against ACT_TIMEOUT before mapping refusal
+rust/crates/cell/src/decide/quiet_window.rs	from_limits	shell	has_quiet_interval checks the keeper limit before rate_inflated applies the host rate
 rust/crates/cell/src/disposal.rs	answered	shell	forwards the unexpected keeper answer to incident reporting
 rust/crates/cell/src/disposal.rs	collect_drop_record	shell	checks expiry and witnessed time before arming cleanup and removing the drop
 rust/crates/cell/src/disposal.rs	deferrals	shell	stores the verified deferral count and clears it on progress
@@ -5066,7 +5068,7 @@ rust/crates/cell/src/lifecycle/pool_heads.rs	place_end_act	shell	thin head-regis
 rust/crates/cell/src/lifecycle/pool_heads.rs	position	shell	names the recorded position of the head; open callees: recorded (cell/src/lifecycle/region_recovery/installer.rs)
 rust/crates/cell/src/lifecycle/pool_heads.rs	prepared_move_version	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	quarantine_live_head	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
-rust/crates/cell/src/lifecycle/pool_heads.rs	quiet_window	shell	passes the limits and the clock rate of the log to QuietWindow::from_limits; open callees: from_limits (cell/src/decide/quiet_window.rs)
+rust/crates/cell/src/lifecycle/pool_heads.rs	quiet_window	shell	passes the limits and the clock rate of the log to QuietWindow::from_limits
 rust/crates/cell/src/lifecycle/pool_heads.rs	read	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	read_end_standing	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	read_for_attach	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step

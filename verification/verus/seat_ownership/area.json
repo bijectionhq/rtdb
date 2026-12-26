@@ -1,5 +1,8 @@
 {
   "summary": "Seat ownership: a sealed epoch opens a tenure only above the retired floor and at a resume's selection; a writer is installed only at that epoch, at the seal's own revision, while the head names it; a scoped roll keeps its epoch; controlled parks and pre-warmed cutovers act only on the tenure they were decided for; an absence never covers a lease live at read start or another predecessor; a seat seals over another node's writer only with evidence for that writer at the version it replaces; a serving head parks before it ends; a pool move is adopted only by the seal after its cut, an applied adoption is never answered as lost, and a move is refused only over an End or its own mark, never over a quarantine alone; a fenced head is taken back only by the write that marks the move, and an adopted one never; no seal but a resolution passes a quarantined head, serving or parked; a write that judged no mark changes no public tenure; a seal keeps the recorded epoch only for a roll of the serving writer; a head names a seat only in its pool, on its segment and at the epoch the seat holds, and only that evidence serves, seats or parks; an End shows exactly the order in the record it selects, and no second order changes it.",
+  "caller_sources": [
+    "rust/crates/cell/src/decide/quiet_window.rs"
+  ],
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -57,6 +60,9 @@
     "proof::succession::loss_can_land": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::laws::a_loss_that_can_land_keeps_its_successor": "verification/verus/seat_ownership/laws.rs",
     "proof::succession::loss_waits_fit": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::succession::has_quiet_interval": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::succession::loss_budget_fits": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::laws::a_long_quiet_window_cannot_wrap": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::both_loss_waits_leave_half_the_call": "verification/verus/seat_ownership/laws.rs",
     "proof::succession::key_act": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::laws::a_working_key_keeps_the_database": "verification/verus/seat_ownership/laws.rs",
@@ -543,6 +549,32 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "cell_zero_quiet_interval_accepted": {
+      "defect": "A missing keeper quiet interval becomes a valid interval.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/succession.rs",
+        "find": "    quiet_us != 0",
+        "replace": "    quiet_us != 1"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/lifecycle/succession.rs",
+        "function": "has_quiet_interval",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "cell_loss_wait_overflow_admitted": {
+      "defect": "A wait wider than the call clock is admitted.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/succession.rs",
+        "find": "if wait_us > u64::MAX as u128 { return false; }",
+        "replace": "if wait_us > u64::MAX as u128 { return true; }"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/lifecycle/succession.rs",
+        "function": "loss_budget_fits",
+        "category": "postcondition not satisfied"
+      }]
     },
     "one_loss_wait_counted": {
       "defect": "The quiet window is judged as if a declared loss waited once.",

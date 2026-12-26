@@ -268,6 +268,14 @@ pub fn both_loss_waits_leave_half_the_call(first: u64, second: u64, wait: u64, c
     }
 }
 
+pub fn a_long_quiet_window_cannot_wrap(quiet: u64, wait: u128, call: u128) {
+    if crate::succession::has_quiet_interval(quiet) && crate::succession::loss_budget_fits(wait, call) {
+        assert(quiet > 0);
+        assert(2 * (wait + wait) <= call);
+        assert(wait <= u64::MAX / 4);
+    }
+}
+
 // A node whose own key works, or failed only now, keeps its database, whatever another node proved.
 pub fn a_working_key_keeps_the_database(unread: u64, question: KeyQuestion, wait: u64, good: u64)
     requires unread < wait,

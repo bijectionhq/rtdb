@@ -621,7 +621,7 @@ rust/crates/cell/src/decide.rs	rust/crates/cell	kernel	45	0	0	1	0	0	0	40	0	4	0	0
 rust/crates/cell/src/decide/continued.rs	rust/crates/cell	kernel	2	0	0	1	0	1	0	0	0	0	0	0	-
 rust/crates/cell/src/decide/decide_step.rs	rust/crates/cell	kernel	18	12	0	0	0	0	0	0	0	6	12	0	w12_csde_steps
 rust/crates/cell/src/decide/evidence_step.rs	rust/crates/cell	kernel	4	4	0	0	0	0	0	0	0	0	4	0	operator_evidence
-rust/crates/cell/src/decide/quiet_window.rs	rust/crates/cell	kernel	3	0	0	1	0	2	0	0	0	0	0	0	-
+rust/crates/cell/src/decide/quiet_window.rs	rust/crates/cell	kernel	3	0	0	1	0	0	0	2	0	0	0	0	-
 rust/crates/cell/src/decide/terminal_step.rs	rust/crates/cell	kernel+test	6	3	0	0	0	0	0	0	3	0	3	0	terminal_step
 rust/crates/cell/src/decide/tests.rs	rust/crates/cell	test	36	0	0	0	0	0	0	0	36	0	0	0	-
 rust/crates/cell/src/disposal.rs	rust/crates/cell	kernel+test	57	0	0	2	0	6	0	27	19	3	0	0	-
@@ -803,7 +803,7 @@ rust/crates/cell/src/lifecycle/seats/wake.rs	rust/crates/cell	kernel+test	26	0	0
 rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs	rust/crates/cell	kernel	10	7	0	0	0	0	0	0	0	3	7	0	w18_c09_steps
 rust/crates/cell/src/lifecycle/started.rs	rust/crates/cell	kernel+test	18	0	0	0	0	9	4	1	4	0	0	0	-
 rust/crates/cell/src/lifecycle/started_step.rs	rust/crates/cell	kernel	4	4	0	0	0	0	0	0	0	0	4	0	given_back
-rust/crates/cell/src/lifecycle/succession.rs	rust/crates/cell	kernel+test	34	0	11	0	0	0	0	0	10	13	11	0	-
+rust/crates/cell/src/lifecycle/succession.rs	rust/crates/cell	kernel+test	37	0	13	0	0	0	0	0	11	13	13	0	-
 rust/crates/cell/src/lifecycle/tenure.rs	rust/crates/cell	kernel+test	33	11	8	1	0	1	0	0	10	2	19	0	seat_ownership
 rust/crates/cell/src/lifecycle/wake_step.rs	rust/crates/cell	kernel	8	4	0	0	0	0	0	0	0	4	4	0	wake_step
 rust/crates/cell/src/node_dues.rs	rust/crates/cell	kernel+test	120	0	0	3	0	1	1	97	14	4	0	0	-
