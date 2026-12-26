@@ -299,8 +299,8 @@
       "mutate": [
         {
           "file": "verification/verus/byte_budget/laws.rs",
-          "find": "repay(&mut balance, bytes, &mut permit, waited)",
-          "replace": "repay(&mut balance, beyond, &mut permit, waited)"
+          "find": "let _ = repay(&mut balance, bytes, &mut permit, waited);",
+          "replace": "let _ = repay(&mut balance, beyond, &mut permit, waited);"
         }
       ],
       "expect": [
