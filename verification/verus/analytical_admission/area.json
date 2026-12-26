@@ -10,6 +10,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::refusal_step::diagnose": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "proof::laws::retry_keeps_the_ordinary_bound": "verification/verus/analytical_admission/laws.rs",
     "proof::request_step::required_features": "rust/crates/analytical-client/src/request_step.rs",
     "proof::request_step::same_scalar": "rust/crates/analytical-client/src/request_step.rs",
     "proof::laws::projection_preserves_selection": "verification/verus/analytical_admission/laws.rs",
@@ -36,6 +38,57 @@
     "proof::refusal_step::erased_since_basis": "rust/crates/analytical-client/src/refusal/refusal_step.rs"
   },
   "controls": {
+    "moved_loses_selection": {
+      "defect": "A database that moved to another pool becomes unavailable at the requested cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "find": "Cause::Moved => ReadError::Transient(\"moved\"),",
+          "replace": "Cause::Moved => ReadError::SelectionUnavailable,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "function": "diagnose",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "delivery_limit_triggers_page_retry": {
+      "defect": "A feed delivery coordinate is treated as an ordinary page byte limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "find": "Cause::DeliveryLimit => ReadError::Protocol(\"feed item bound on a PrimaryRows read\"),",
+          "replace": "Cause::DeliveryLimit => ReadError::LimitExceeded { kind: PAGE_BYTES, limit: None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "function": "diagnose",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ordinary_bound_dropped": {
+      "defect": "Shrinking a page loses the server's reported ceiling, including an explicit zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "find": "Cause::OrdinaryLimit(kind, limit) => ReadError::LimitExceeded { kind, limit },",
+          "replace": "Cause::OrdinaryLimit(kind, _) => ReadError::LimitExceeded { kind, limit: None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "function": "diagnose",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "system_columns_without_feature": {
       "defect": "A page requests system columns without demanding support for them.",
       "mutate": [

@@ -258,6 +258,37 @@ fn a_zero_byte_extends_a_cursor_even_when_valid_time_goes_backwards() {
 }
 
 #[test]
+fn primary_rows_separates_lost_selections_from_retryable_routes() {
+    let read = |reason| ReadError::from(wire::Refusal {
+        reason: Some(reason), effect: wire::refusal::Effect::NotApplied as i32, ..Default::default()
+    });
+    for reason in [
+        Reason::BasisRetired(Default::default()), Reason::HistoryTruncated(Default::default()),
+        Reason::IncompleteHistory(Default::default()), Reason::Gone(Default::default()),
+        Reason::UnknownTable(Default::default()), Reason::CutRetired(Default::default()),
+        Reason::CutUnsealable(Default::default()), Reason::Undone(Default::default()),
+    ] {
+        assert_eq!(read(reason), ReadError::SelectionUnavailable);
+    }
+    for (reason, name) in [
+        (Reason::Unavailable(Default::default()), "unavailable"),
+        (Reason::Overloaded(Default::default()), "overloaded"),
+        (Reason::NotWriter(Default::default()), "not_writer"),
+        (Reason::Redirect(Default::default()), "redirect"),
+        (Reason::SealUnavailable(Default::default()), "seal_unavailable"),
+        (Reason::Suspended(Default::default()), "suspended"),
+        (Reason::NotResident(Default::default()), "not_resident"),
+        (Reason::Moved(Default::default()), "moved"),
+        (Reason::SpanBusy(Default::default()), "span_busy"),
+    ] {
+        assert_eq!(read(reason), ReadError::Transient(name));
+    }
+    assert_eq!(read(Reason::Forbidden(Default::default())), ReadError::Unauthorized("forbidden"));
+    assert_eq!(read(Reason::Unauthorized(Default::default())), ReadError::Unauthorized("unauthorized"));
+    assert_eq!(read(Reason::Internal(Default::default())), ReadError::Other);
+}
+
+#[test]
 fn only_an_admitted_refusal_can_reduce_the_page_size() {
     use wire::refusal::{Effect, LimitExceeded, RegistryOwnerEvidence};
 

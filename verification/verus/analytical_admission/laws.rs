@@ -1,9 +1,20 @@
 use crate::{lex, reply_step::{Envelope, Selection, advances, envelope, select_cut}};
 use crate::{custody_observation::{Sent, observed}, refusal_step::read_dependency};
 use crate::request_step::{Scalar, required_features, same_scalar};
+use crate::refusal_step::{Cause, ReadError, diagnose, smaller_page, PAGE_BYTES, MESSAGE_SIZE};
 use vstd::prelude::*;
 
 verus! {
+
+/// A feed delivery coordinate, a transient route or a malformed bound can never shrink a page.
+fn retry_keeps_the_ordinary_bound(cause: Cause) {
+    let error = diagnose(cause);
+    if let ReadError::LimitExceeded { kind, limit } = error {
+        let shrink = smaller_page(kind);
+        assert(cause == Cause::OrdinaryLimit(kind, limit));
+        assert(shrink <==> kind == PAGE_BYTES || kind == MESSAGE_SIZE);
+    }
+}
 
 /// No change of projection can change the selected revision or supply a missing one.
 fn projection_preserves_selection(revision: Option<u64>) {

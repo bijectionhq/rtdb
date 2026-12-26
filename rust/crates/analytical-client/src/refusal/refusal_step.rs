@@ -15,6 +15,107 @@ pub(super) const PAGE_BYTES: i32 = 4;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const MESSAGE_SIZE: i32 = 18;
 
+/// A typed refusal from Data.Read, or a reply that cannot be used as an answer to the request.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Eq, PartialEq))]
+pub enum ReadError {
+    Protocol(&'static str),
+    SelectionUnavailable,
+    ErasedSinceBasis,
+    Unauthorized(&'static str),
+    InvalidPredicate { code: String, detail: String },
+    Unsupported(String),
+    LimitExceeded { kind: i32, limit: Option<u64> },
+    Transient(&'static str),
+    Busy(String),
+    Other,
+}
+
+/// The fields a PrimaryRows reader consumes after checking the refusal envelope and custody.
+pub(super) enum Cause {
+    BasisRetired,
+    HistoryTruncated,
+    IncompleteHistory,
+    Gone,
+    UnknownTable,
+    CutRetired,
+    CutUnsealable,
+    Undone,
+    Unauthorized,
+    Forbidden,
+    InvalidPredicate(String, String),
+    Unsupported(String),
+    OrdinaryLimit(i32, Option<u64>),
+    DeliveryLimit,
+    MalformedLimit,
+    Unavailable,
+    Overloaded,
+    NotWriter,
+    Redirect,
+    SealUnavailable,
+    Suspended,
+    NotResident,
+    Moved,
+    SpanBusy,
+    ReadOvertaken,
+    ErasedBusy,
+    Busy(String),
+    Other,
+}
+
+/// A lost selection cannot become a transient retry. Only ordinary limits retain a page bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is SelectionUnavailable <==> (cause is BasisRetired || cause is HistoryTruncated
+            || cause is IncompleteHistory || cause is Gone || cause is UnknownTable
+            || cause is CutRetired || cause is CutUnsealable || cause is Undone),
+        out is ErasedSinceBasis <==> (cause is ReadOvertaken || cause is ErasedBusy),
+        out is LimitExceeded <==> cause is OrdinaryLimit,
+        out matches ReadError::LimitExceeded { kind, limit } ==> cause == Cause::OrdinaryLimit(kind, limit),
+        out is Other <==> cause is Other,
+        cause is Unauthorized ==> out == ReadError::Unauthorized("unauthorized"),
+        cause is Forbidden ==> out == ReadError::Unauthorized("forbidden"),
+        cause matches Cause::InvalidPredicate(code, detail) ==> out == (ReadError::InvalidPredicate { code, detail }),
+        cause matches Cause::Unsupported(feature) ==> out == ReadError::Unsupported(feature),
+        cause matches Cause::OrdinaryLimit(kind, limit) ==> out == (ReadError::LimitExceeded { kind, limit }),
+        cause is DeliveryLimit ==> out == ReadError::Protocol("feed item bound on a PrimaryRows read"),
+        cause is MalformedLimit ==> out == ReadError::Protocol("invalid Data.Read limit"),
+        cause is Unavailable ==> out == ReadError::Transient("unavailable"),
+        cause is Overloaded ==> out == ReadError::Transient("overloaded"),
+        cause is NotWriter ==> out == ReadError::Transient("not_writer"),
+        cause is Redirect ==> out == ReadError::Transient("redirect"),
+        cause is SealUnavailable ==> out == ReadError::Transient("seal_unavailable"),
+        cause is Suspended ==> out == ReadError::Transient("suspended"),
+        cause is NotResident ==> out == ReadError::Transient("not_resident"),
+        cause is Moved ==> out == ReadError::Transient("moved"),
+        cause is SpanBusy ==> out == ReadError::Transient("span_busy"),
+        cause matches Cause::Busy(code) ==> out == ReadError::Busy(code),
+))]
+pub(super) fn diagnose(cause: Cause) -> ReadError {
+    match cause {
+        Cause::BasisRetired | Cause::HistoryTruncated | Cause::IncompleteHistory | Cause::Gone
+        | Cause::UnknownTable | Cause::CutRetired | Cause::CutUnsealable | Cause::Undone => ReadError::SelectionUnavailable,
+        Cause::Unauthorized => ReadError::Unauthorized("unauthorized"),
+        Cause::Forbidden => ReadError::Unauthorized("forbidden"),
+        Cause::InvalidPredicate(code, detail) => ReadError::InvalidPredicate { code, detail },
+        Cause::Unsupported(feature) => ReadError::Unsupported(feature),
+        Cause::OrdinaryLimit(kind, limit) => ReadError::LimitExceeded { kind, limit },
+        Cause::DeliveryLimit => ReadError::Protocol("feed item bound on a PrimaryRows read"),
+        Cause::MalformedLimit => ReadError::Protocol("invalid Data.Read limit"),
+        Cause::Unavailable => ReadError::Transient("unavailable"),
+        Cause::Overloaded => ReadError::Transient("overloaded"),
+        Cause::NotWriter => ReadError::Transient("not_writer"),
+        Cause::Redirect => ReadError::Transient("redirect"),
+        Cause::SealUnavailable => ReadError::Transient("seal_unavailable"),
+        Cause::Suspended => ReadError::Transient("suspended"),
+        Cause::NotResident => ReadError::Transient("not_resident"),
+        Cause::Moved => ReadError::Transient("moved"),
+        Cause::SpanBusy => ReadError::Transient("span_busy"),
+        Cause::ReadOvertaken | Cause::ErasedBusy => ReadError::ErasedSinceBasis,
+        Cause::Busy(code) => ReadError::Busy(code),
+        Cause::Other => ReadError::Other,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (effect == NOT_APPLIED && !recorded && work == 0),
 ))]

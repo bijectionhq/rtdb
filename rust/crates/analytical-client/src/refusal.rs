@@ -14,20 +14,7 @@ const _: () = assert!(
         && LimitKind::MessageSize as i32 == refusal_step::MESSAGE_SIZE
 );
 
-/// A typed refusal from Data.Read, or a reply that cannot be used as an answer to the request.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum ReadError {
-    Protocol(&'static str),
-    SelectionUnavailable,
-    ErasedSinceBasis,
-    Unauthorized(&'static str),
-    InvalidPredicate { code: String, detail: String },
-    Unsupported(String),
-    LimitExceeded { kind: i32, limit: Option<u64> },
-    Transient(&'static str),
-    Busy(String),
-    Other,
-}
+pub use refusal_step::ReadError;
 
 impl ReadError {
     /// Only these bounds can be addressed by making the same page smaller.
@@ -38,6 +25,8 @@ impl ReadError {
 
 impl From<wire::Refusal> for ReadError {
     fn from(refusal: wire::Refusal) -> Self {
+        use refusal_step::Cause;
+
         // PrimaryRows sends no order and requests no work report.
         if !refusal_step::read_envelope(refusal.effect, refusal.recorded_cut.is_some(), refusal.work.len()) {
             return Self::Protocol("invalid Data.Read refusal envelope");
@@ -49,35 +38,41 @@ impl From<wire::Refusal> for ReadError {
             return Self::Protocol("invalid custody evidence on a refusal");
         }
         let Some(reason) = refusal.reason else { return Self::Protocol("missing Data.Read refusal reason") };
-        match reason {
-            Reason::BasisRetired(_) | Reason::HistoryTruncated(_) | Reason::IncompleteHistory(_)
-            | Reason::Gone(_) | Reason::UnknownTable(_) | Reason::CutRetired(_) | Reason::CutUnsealable(_)
-            | Reason::Undone(_) => Self::SelectionUnavailable,
-            Reason::Unauthorized(_) => Self::Unauthorized("unauthorized"),
-            Reason::Forbidden(_) => Self::Unauthorized("forbidden"),
-            Reason::InvalidPredicate(error) => Self::InvalidPredicate { code: error.code, detail: error.detail },
-            Reason::Unsupported(error) => Self::Unsupported(error.feature),
+        let cause = match reason {
+            Reason::BasisRetired(_) => Cause::BasisRetired,
+            Reason::HistoryTruncated(_) => Cause::HistoryTruncated,
+            Reason::IncompleteHistory(_) => Cause::IncompleteHistory,
+            Reason::Gone(_) => Cause::Gone,
+            Reason::UnknownTable(_) => Cause::UnknownTable,
+            Reason::CutRetired(_) => Cause::CutRetired,
+            Reason::CutUnsealable(_) => Cause::CutUnsealable,
+            Reason::Undone(_) => Cause::Undone,
+            Reason::Unauthorized(_) => Cause::Unauthorized,
+            Reason::Forbidden(_) => Cause::Forbidden,
+            Reason::InvalidPredicate(error) => Cause::InvalidPredicate(error.code, error.detail),
+            Reason::Unsupported(error) => Cause::Unsupported(error.feature),
             Reason::LimitExceeded(error) => match error.admitted_bound() {
-                Ok(crate::limit::Bound::Ordinary { kind, limit }) => Self::LimitExceeded { kind: kind as i32, limit },
-                Ok(crate::limit::Bound::Delivery { .. }) => Self::Protocol("feed item bound on a PrimaryRows read"),
-                Err(_) => Self::Protocol("invalid Data.Read limit"),
+                Ok(crate::limit::Bound::Ordinary { kind, limit }) => Cause::OrdinaryLimit(kind as i32, limit),
+                Ok(crate::limit::Bound::Delivery { .. }) => Cause::DeliveryLimit,
+                Err(_) => Cause::MalformedLimit,
             },
-            Reason::Unavailable(_) => Self::Transient("unavailable"),
-            Reason::Overloaded(_) => Self::Transient("overloaded"),
-            Reason::NotWriter(_) => Self::Transient("not_writer"),
-            Reason::Redirect(_) => Self::Transient("redirect"),
-            Reason::SealUnavailable(_) => Self::Transient("seal_unavailable"),
-            Reason::Suspended(_) => Self::Transient("suspended"),
-            Reason::NotResident(_) => Self::Transient("not_resident"),
-            Reason::Moved(_) => Self::Transient("moved"),
-            Reason::SpanBusy(_) => Self::Transient("span_busy"),
-            Reason::ReadOvertaken(_) => Self::ErasedSinceBasis,
+            Reason::Unavailable(_) => Cause::Unavailable,
+            Reason::Overloaded(_) => Cause::Overloaded,
+            Reason::NotWriter(_) => Cause::NotWriter,
+            Reason::Redirect(_) => Cause::Redirect,
+            Reason::SealUnavailable(_) => Cause::SealUnavailable,
+            Reason::Suspended(_) => Cause::Suspended,
+            Reason::NotResident(_) => Cause::NotResident,
+            Reason::Moved(_) => Cause::Moved,
+            Reason::SpanBusy(_) => Cause::SpanBusy,
+            Reason::ReadOvertaken(_) => Cause::ReadOvertaken,
             Reason::Busy(error) if refusal_step::erased_since_basis(
                 Some(error.code.as_bytes()), ANOMALY_ERASED_SINCE_BASIS.as_bytes(),
-            ) => Self::ErasedSinceBasis,
-            Reason::Busy(error) => Self::Busy(error.code),
-            _ => Self::Other,
-        }
+            ) => Cause::ErasedBusy,
+            Reason::Busy(error) => Cause::Busy(error.code),
+            _ => Cause::Other,
+        };
+        refusal_step::diagnose(cause)
     }
 }
 
