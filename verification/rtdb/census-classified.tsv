@@ -13188,7 +13188,10 @@ rust/crates/fold-persisted/src/persisted/point_routes.rs	observe	shell	adds the 
 rust/crates/fold-persisted/src/persisted/point_routes.rs	observe_block	shell	forwards every block fingerprint to Gathered::add
 rust/crates/fold-persisted/src/persisted/read_demand.rs	basis_ahead	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/persisted/read_demand.rs	projected	shell	gives back what `new`, `database_id`, `projected_basis` answer for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/read_demand.rs	read_admission	shell	constructs a separate budget with the supplied byte limit and admits an empty read charge
 rust/crates/fold-persisted/src/persisted/read_demand.rs	read_with_limit	shell	gives back what `prefetch`, `read_admission` answer for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/read_demand.rs	replay_admission	shell	passes the addressable limit to read_admission under the index-prefetch shell law
+rust/crates/fold-persisted/src/persisted/read_demand.rs	source_cut	shell	unwraps the retained scoped_cut result or maps the undone position to its history refusal
 rust/crates/fold-persisted/src/persisted/read_demand.rs	unknown_number	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/persisted/read_set.rs	aside_of	shell	passes the call on with its own arguments
 rust/crates/fold-persisted/src/persisted/read_set.rs	batch_time	shell	one lookup, or a miss

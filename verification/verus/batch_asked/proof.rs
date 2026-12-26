@@ -7,10 +7,34 @@ pub mod logical { pub use crate::time_unit::TimeUnit; }
 
 #[path = "../../../rust/crates/fold-persisted/src/persisted/batch_times/asked.rs"]
 mod asked;
+#[path = "../../../rust/crates/fold-persisted/src/persisted/read_demand/search.rs"]
+mod search;
 
 use vstd::prelude::*;
 
 verus! {
+
+/// The last position at or below the requested number remains in a strictly shorter interval.
+/// On a monotone projection the probe meets the bound exactly when it is at or left of that position.
+fn the_last_matching_cut_survives(low: u64, high: u64, last: u64, requested: u64, seen: u64)
+    requires low <= last <= high,
+{
+    match search::probe(low, high) {
+        None => assert(last == low),
+        Some(middle) => {
+            let (left, right) = search::narrow(low, high, middle, seen, requested);
+            assert((seen <= requested <==> middle <= last) ==> left <= last <= right);
+            assert(right - left < high - low);
+        }
+    }
+}
+
+/// A restored-away number cannot be served even when the last probe has a usable cap.
+fn a_gap_is_never_a_restore_cap(seen: u64, requested: u64, cap: u64) {
+    let answer = search::resolve(seen, requested, Some(cap));
+    assert(seen != requested ==> answer is Gap);
+    assert(seen == requested ==> answer == search::Resolution::Cap(cap));
+}
 
 /// M59. A stored header and time field recover the original lookup at its own cut.
 fn stored_batch_is_confirmed(at: u64, time: i64, other: i64)

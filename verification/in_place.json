@@ -30495,6 +30495,10 @@
         "rtdb_fold_persisted::persisted::read_ahead::ReadAhead::new": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
         "rtdb_fold_persisted::persisted::read_ahead::ReadAhead::start": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
         "rtdb_fold_persisted::persisted::read_ahead::first_ends": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
+        "rtdb_fold_persisted::persisted::read_demand::search::clock": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
+        "rtdb_fold_persisted::persisted::read_demand::search::narrow": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
+        "rtdb_fold_persisted::persisted::read_demand::search::probe": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
+        "rtdb_fold_persisted::persisted::read_demand::search::resolve": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
         "rtdb_fold_persisted::persisted::read_set::account::Account::absorb": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
         "rtdb_fold_persisted::persisted::read_set::account::Account::charge": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
         "rtdb_fold_persisted::persisted::read_set::account::Account::covers": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
@@ -31026,6 +31030,30 @@
           "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
           "find": "TimeUnit::Nanosecond => None,",
           "replace": "TimeUnit::Nanosecond => Some(ticks),"
+        },
+        "a_projected_probe_uses_the_minimum_below_the_head": {
+          "function": "rtdb_fold_persisted::persisted::read_demand::search::clock",
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
+          "find": "None if position == head => Some(minimum),",
+          "replace": "None if position <= head => Some(minimum),"
+        },
+        "a_projected_probe_repeats_the_left_endpoint": {
+          "function": "rtdb_fold_persisted::persisted::read_demand::search::probe",
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
+          "find": "Some(high - (high - low) / 2)",
+          "replace": "Some(low + (high - low) / 2)"
+        },
+        "a_projected_probe_excludes_a_match": {
+          "function": "rtdb_fold_persisted::persisted::read_demand::search::narrow",
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
+          "find": "if seen <= requested { (middle, high) }",
+          "replace": "if seen < requested { (middle, high) }"
+        },
+        "a_projected_cut_ignores_the_restore_cap": {
+          "function": "rtdb_fold_persisted::persisted::read_demand::search::resolve",
+          "file": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
+          "find": "Some(position) => Resolution::Cap(position)",
+          "replace": "Some(_) => Resolution::Here"
         },
         "a_route_uses_double_the_pool_share": {
           "function": "rtdb_fold_persisted::persisted::point_evidence::after_insertion",

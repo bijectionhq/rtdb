@@ -1811,7 +1811,8 @@ rust/crates/fold-persisted/src/persisted/page_times.rs	rust/crates/fold-persiste
 rust/crates/fold-persisted/src/persisted/point_evidence.rs	rust/crates/fold-persisted	kernel+test	9	8	0	0	0	0	0	0	1	0	8	0	point_evidence
 rust/crates/fold-persisted/src/persisted/point_routes.rs	rust/crates/fold-persisted	kernel+test	10	0	0	2	0	1	0	4	3	0	0	0	-
 rust/crates/fold-persisted/src/persisted/read_ahead.rs	rust/crates/fold-persisted	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	read_ahead
-rust/crates/fold-persisted/src/persisted/read_demand.rs	rust/crates/fold-persisted	kernel	10	0	0	0	0	5	0	4	0	1	0	0	-
+rust/crates/fold-persisted/src/persisted/read_demand.rs	rust/crates/fold-persisted	kernel	10	0	0	0	0	2	0	7	0	1	0	0	-
+rust/crates/fold-persisted/src/persisted/read_demand/search.rs	rust/crates/fold-persisted	kernel+test	7	4	0	0	0	0	0	0	2	1	4	0	batch_asked
 rust/crates/fold-persisted/src/persisted/read_set.rs	rust/crates/fold-persisted	kernel	42	0	0	6	0	0	0	36	0	0	0	0	-
 rust/crates/fold-persisted/src/persisted/read_set/account.rs	rust/crates/fold-persisted	kernel	5	5	0	0	0	0	0	0	0	0	5	0	receipt_lifetime;receipt_visibility
 rust/crates/fold-persisted/src/persisted/read_set/aside.rs	rust/crates/fold-persisted	kernel+test	9	0	0	0	0	1	0	7	1	0	0	0	-

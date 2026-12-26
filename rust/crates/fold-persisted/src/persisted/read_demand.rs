@@ -11,6 +11,9 @@ use {rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, coord::Cut as Ba
 use crate::HeadState;
 use super::{ReadKey, ReadSet, prefetch, projected_basis, surviving_data_time};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod search;
+
 /// A serving read is not an admitted batch, so it does not draw on the writer's `U`.
 /// It takes a budget of its own, sized to the read: past `bytes` the read refuses `Overloaded` before it returns.
 pub fn read_admission(bytes: u64) -> Result<Admission> {
@@ -72,25 +75,22 @@ pub async fn scoped_cut(
     }
     let at = |position: u64| async move {
         let basis = Basis::new(current.basis.database_id(), position);
-        let system_time = match surviving_data_time(head, storage, basis.version()).await? {
-            Some(time) => time,
-            None if position == current.basis.position() => rtdb_value::timestamp::Timestamp::MIN,
-            None => return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The requested cut is no longer retained")),
-        };
+        let retained = surviving_data_time(head, storage, basis.version()).await?;
+        let system_time = search::clock(position, current.basis.position(), retained, rtdb_value::timestamp::Timestamp::MIN)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The requested cut is no longer retained"))?;
         let cut = Cut { basis, system_time };
         Ok::<_, Anomaly>((cut, projected_basis(head, storage, memory, cut, scope).await?))
     };
     if at(current.basis.position()).await?.1 < projected.position() { return Err(basis_ahead()); }
     let (mut low, mut high) = (0, current.basis.position());
-    while low < high {
-        let middle = low + (high - low).div_ceil(2);
-        if at(middle).await?.1 <= projected.position() { low = middle } else { high = middle - 1 }
+    while let Some(middle) = search::probe(low, high) {
+        (low, high) = search::narrow(low, high, middle, at(middle).await?.1, projected.position());
     }
     let (cut, number) = at(low).await?;
-    if number != projected.position() { return Ok(ScopedCut::Undone(cut)); }
-    match head.undone_cap(low) {
-        Some(cap) => Ok(ScopedCut::At(at(cap).await?.0)),
-        None => Ok(ScopedCut::At(cut)),
+    match search::resolve(number, projected.position(), head.undone_cap(low)) {
+        search::Resolution::Gap => Ok(ScopedCut::Undone(cut)),
+        search::Resolution::Cap(cap) => Ok(ScopedCut::At(at(cap).await?.0)),
+        search::Resolution::Here => Ok(ScopedCut::At(cut)),
     }
 }
 

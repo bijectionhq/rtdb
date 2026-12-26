@@ -1,12 +1,19 @@
 {
   "summary": "A stored batch confirms only its own transaction position and microsecond. A restricted snapshot bypasses the shared index and a restored row requires a new predecessor lookup.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/persisted/batch_times.rs"
+    "rust/crates/fold-persisted/src/persisted/batch_times.rs",
+    "rust/crates/fold-persisted/src/persisted/read_demand.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::search::clock": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
+    "proof::search::probe": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
+    "proof::search::narrow": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
+    "proof::search::resolve": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
+    "proof::the_last_matching_cut_survives": "verification/verus/batch_asked/proof.rs",
+    "proof::a_gap_is_never_a_restore_cap": "verification/verus/batch_asked/proof.rs",
     "proof::stored_batch_is_confirmed": "verification/verus/batch_asked/proof.rs",
     "proof::a_restore_requires_a_new_predecessor": "verification/verus/batch_asked/proof.rs",
     "proof::a_staged_view_reads_its_own_stream": "verification/verus/batch_asked/proof.rs",
@@ -22,6 +29,26 @@
     "proof::asked::shares_stream": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs"
   },
   "controls": {
+    "an_unretained_probe_invents_a_clock": {
+      "defect": "A missing timestamp below the head is replaced with the minimum.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs", "find": "None if position == head => Some(minimum),", "replace": "None if position <= head => Some(minimum),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs", "function": "clock", "category": "postcondition not satisfied"}]
+    },
+    "a_probe_can_stall_on_two_positions": {
+      "defect": "The lower midpoint repeats a matching left endpoint.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs", "find": "Some(high - (high - low) / 2)", "replace": "Some(low + (high - low) / 2)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs", "function": "probe", "category": "postcondition not satisfied"}]
+    },
+    "the_last_equal_position_is_skipped": {
+      "defect": "A matching probe sends the reader left.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs", "find": "if seen <= requested { (middle, high) }", "replace": "if seen < requested { (middle, high) }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs", "function": "narrow", "category": "postcondition not satisfied"}]
+    },
+    "a_restore_fills_a_projection_gap": {
+      "defect": "A projected number lost to restore returns an earlier cut.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs", "find": "if seen != requested { return Resolution::Gap; }", "replace": "if seen > requested { return Resolution::Gap; }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs", "function": "resolve", "category": "postcondition not satisfied"}]
+    },
     "a_batch_is_written_in_milliseconds": {
       "defect": "A flush gives the stored time the wrong unit.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "find": "Some((position, time, TimeUnit::Microsecond))", "replace": "Some((position, time, TimeUnit::Millisecond))"}],
