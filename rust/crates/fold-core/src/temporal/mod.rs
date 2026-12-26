@@ -37,6 +37,7 @@ mod row_ceiling;
 mod row_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod shown_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod table_class;
 pub mod time_map;
 

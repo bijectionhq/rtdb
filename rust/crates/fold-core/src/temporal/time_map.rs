@@ -4,7 +4,7 @@
 use rtdb_value::{id::{EntityId, Iid, Place, RECEIPTS_TABLE, TableRef}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, ordered::StructFields, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
-pub const SCHEMA: &str = "rtdb";
+pub use super::table_class::SCHEMA;
 pub const BATCH_POS: &str = "pos";
 pub const BATCH_T: &str = "t";
 pub const BATCH_LABELS: &str = "labels";
@@ -28,7 +28,7 @@ pub const RECEIPT_DECISION: &str = "decision";
 
 /// Stream-local ([`super::table_class::TableClass::StreamLocal`]): the stream that writes a batch holds its row, keyed by
 /// the batch's version, and placement never routes it.
-pub fn batches_table() -> TableRef { TableRef::new(SCHEMA, "batches") }
+pub fn batches_table() -> TableRef { TableRef::new(SCHEMA, super::table_class::BATCHES) }
 
 pub fn receipts_table() -> TableRef { TableRef::new(RECEIPTS_TABLE.0, RECEIPTS_TABLE.1) }
 

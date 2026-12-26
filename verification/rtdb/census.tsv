@@ -1402,7 +1402,7 @@ rust/crates/fold-core/src/temporal/repr/steps.rs	rust/crates/fold-core	kernel	5	
 rust/crates/fold-core/src/temporal/row_ceiling.rs	rust/crates/fold-core	kernel	8	7	0	0	0	0	0	0	0	1	7	0	row_events;shown_fragments
 rust/crates/fold-core/src/temporal/row_step.rs	rust/crates/fold-core	kernel+test	3	0	1	0	0	0	0	0	1	1	1	0	-
 rust/crates/fold-core/src/temporal/shown_step.rs	rust/crates/fold-core	kernel+test	10	4	0	0	0	0	0	0	5	1	4	0	shown_fragments
-rust/crates/fold-core/src/temporal/table_class.rs	rust/crates/fold-core	kernel+test	5	0	0	1	0	2	0	0	1	1	0	0	-
+rust/crates/fold-core/src/temporal/table_class.rs	rust/crates/fold-core	kernel+test	5	2	0	1	0	0	0	0	1	1	2	0	batch_key
 rust/crates/fold-core/src/temporal/temporal_step.rs	rust/crates/fold-core	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w13_c03_steps
 rust/crates/fold-core/src/temporal/time_map.rs	rust/crates/fold-core	kernel+test	14	0	0	2	0	2	0	7	2	1	0	0	-
 rust/crates/fold-core/src/temporal/time_map/address.rs	rust/crates/fold-core	kernel	2	2	0	0	0	0	0	0	0	0	2	0	receipt_lifetime;receipt_visibility
@@ -4551,7 +4551,7 @@ rust/crates/value/src/id/placement_class.rs	rust/crates/value	kernel	5	4	0	0	0	0
 rust/crates/value/src/id/placement_rule.rs	rust/crates/value	kernel	8	6	0	1	0	0	0	0	0	1	6	0	row_identity
 rust/crates/value/src/id/placing.rs	rust/crates/value	kernel	7	0	3	0	0	0	0	0	0	4	3	0	-
 rust/crates/value/src/id/row_address.rs	rust/crates/value	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
-rust/crates/value/src/id/table.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8	0	answer_footprint;bound_erases;closed_bounds;fair_shares;fence_line;lawful_keys;left_entries;missed_erases;named_keys;named_versions;reaction_enrolled;row_identity;section_order
+rust/crates/value/src/id/table.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8	0	answer_footprint;batch_key;bound_erases;closed_bounds;fair_shares;fence_line;lawful_keys;left_entries;missed_erases;named_keys;named_versions;reaction_enrolled;row_identity;section_order
 rust/crates/value/src/identity.rs	rust/crates/value	kernel	10	0	0	1	0	9	0	0	0	0	0	0	-
 rust/crates/value/src/iid_order.rs	rust/crates/value	kernel+test	4	1	2	0	0	0	0	0	1	0	3	0	bound_erases;closed_bounds;left_entries;missed_erases;named_versions;page_chain;write_touch
 rust/crates/value/src/index_key.rs	rust/crates/value	kernel+test	18	0	0	3	0	3	0	0	12	0	0	0	-

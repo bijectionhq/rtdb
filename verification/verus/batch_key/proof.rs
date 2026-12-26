@@ -8,6 +8,16 @@ pub mod big_endian;
 #[path = "../../../rust/crates/fold-core/src/temporal/time_map/batch_key.rs"]
 mod batch_key;
 
+#[path = "../../../rust/crates/value/src/id/table.rs"]
+mod table;
+
+mod id {
+    pub use crate::table::TableRef;
+}
+
+#[path = "../../../rust/crates/fold-core/src/temporal/table_class.rs"]
+mod table_class;
+
 mod laws;
 
 fn main() {}

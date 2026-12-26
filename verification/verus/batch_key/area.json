@@ -1,5 +1,5 @@
 {
-  "summary": "The row id of a batch is its position, the most significant byte first, and eight zeroes. Rows lie in the order of their positions, and an id that no batch has gives no position.",
+  "summary": "Only the batch table is stream-local, so placement accepts exactly the other tables. The row id of a batch is its position, the most significant byte first, and eight zeroes. Rows lie in the order of their positions, and an id that no batch has gives no position.",
   "flags": [
     "--edition",
     "2024",
@@ -11,6 +11,8 @@
     "rust/crates/fold-core/src/temporal/time_map.rs"
   ],
   "required_functions": {
+    "proof::table_class::table_class": "rust/crates/fold-core/src/temporal/table_class.rs",
+    "proof::table_class::PlacedTable::new": "rust/crates/fold-core/src/temporal/table_class.rs",
     "proof::batch_key::encode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
     "proof::batch_key::decode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
     "proof::laws::rows_lie_in_the_order_of_positions": "verification/verus/batch_key/laws.rs",
@@ -18,6 +20,40 @@
     "proof::laws::a_row_gives_back_its_position": "verification/verus/batch_key/laws.rs"
   },
   "controls": {
+    "any_schema_owns_batches": {
+      "defect": "A user table named batches is treated as stream-local.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/table_class.rs",
+          "find": "if table.schema.as_str() == SCHEMA && table.table.as_str() == BATCHES",
+          "replace": "if table.table.as_str() == BATCHES"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/table_class.rs",
+          "function": "table_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "placement_accepts_stream_local_rows": {
+      "defect": "A placed path can receive the stream-local batch table.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/table_class.rs",
+          "find": "TableClass::StreamLocal => None,",
+          "replace": "TableClass::StreamLocal => Some(Self(table)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/table_class.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "canonicalization_changes_the_decoded_position": {
       "defect": "Re-encoding an accepted IID flips the low bit of its decoded position.",
       "mutate": [

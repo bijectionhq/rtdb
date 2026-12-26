@@ -1977,6 +1977,7 @@ rust/crates/fold-core/src/temporal/row_ceiling.rs	shown_fragments	verus	keep	r-w
 rust/crates/fold-core/src/temporal/row_step.rs	row_events	verus	keep	r-w2-fold	A walk over the versions of a row shows each instant until the next newer version began, and nothing beneath an erase	design	active
 rust/crates/fold-core/src/temporal/row_step.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
 rust/crates/fold-core/src/temporal/shown_step.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+rust/crates/fold-core/src/temporal/table_class.rs	batch_key	verus	keep	r-w2-fold	Only the batch table is stream-local and placement excludes it	design	active
 rust/crates/fold-core/src/temporal/temporal_step.rs	w13_c03_steps	verus	keep	r-w1-core	Catalog publication, unit evidence and write pressure, blob response and I/O admission, and temporal polygon allocation. (w13_c03_steps)	design	active
 rust/crates/fold-core/src/temporal/time_map.rs	batch_key	verus	keep	r-w2-fold	The last row at or below that of a position is the row of its last batch	design	active
 rust/crates/fold-core/src/temporal/time_map.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
@@ -7280,6 +7281,7 @@ rust/crates/value/src/id/placement_rule.rs	row_identity	verus	keep	r-w1-core	Ids
 rust/crates/value/src/id/placing.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
 rust/crates/value/src/id/placing.rs	row_placing	verus	keep	r-w1-core	RTDB.Writer.PlacedKeys.{rowIid, keyPlaced}: the decision and staging take a row's place from one value, and a write by _id alone of a table placed by another column is refused (row_placing)	design	active
 rust/crates/value/src/id/table.rs	answer_footprint	verus	keep	r-w1-core	A held answer keeps the ranges and the instant of its read, and its matcher goes back on them alone (answer_footprint)	design	active
+rust/crates/value/src/id/table.rs	batch_key	verus	keep	r-w2-fold	Only the batch table is stream-local and placement excludes it	design	active
 rust/crates/value/src/id/table.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/value/src/id/table.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 rust/crates/value/src/id/table.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
