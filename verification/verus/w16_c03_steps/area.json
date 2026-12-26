@@ -19,6 +19,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::net_step::write_prefix": "rust/crates/net/src/net_step.rs",
+    "proof::laws::partial_write_reassembles": "verification/verus/w16_c03_steps/laws.rs",
     "proof::net_step::nonempty_store": "rust/crates/net/src/net_step.rs",
     "proof::laws::clients_use_the_imported_store": "verification/verus/w16_c03_steps/laws.rs",
     "proof::net_step::chain_policy": "rust/crates/net/src/net_step.rs",
@@ -69,6 +71,16 @@
     "proof::ast_step::leading_unit": "rust/crates/xtql/src/ast_step.rs"
   },
   "controls": {
+    "short_write_sends_tail": {
+      "defect": "A short write sends the tail, even when both halves have the same length.",
+      "mutate": [{"file":"rust/crates/net/src/net_step.rs","find":"return buf.split_at(width).0;","replace":"return buf.split_at(width).1;"}],
+      "expect": [{"file":"rust/crates/net/src/net_step.rs","function":"write_prefix","category":"postcondition not satisfied"}]
+    },
+    "retry_loses_unwritten_prefix": {
+      "defect": "The caller advances by the offered length after a partial write.",
+      "mutate": [{"file":"verification/verus/w16_c03_steps/laws.rs","find":"let remaining = buf.split_at(written).1;","replace":"let remaining = buf.split_at(offered.len()).1;"}],
+      "expect": [{"file":"verification/verus/w16_c03_steps/laws.rs","function":"partial_write_reassembles","category":"assertion failed"}]
+    },
     "empty_peer_trust_store": {
       "defect": "A peer verifier starts without any installed trust anchors.",
       "mutate": [

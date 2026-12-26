@@ -5,6 +5,19 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A transport may consume any prefix of what it was offered, including nothing.
+/// The consumed bytes and an unshortened retry reconstruct the entire original frame.
+fn partial_write_reassembles(buf: &[u8], short: bool, written: usize) {
+    let offered = net_step::write_prefix(buf, short);
+    if written <= offered.len() {
+        let sent = offered.split_at(written).0;
+        let remaining = buf.split_at(written).1;
+        let retry = net_step::write_prefix(remaining, false);
+        assert(sent@ =~= buf@.subrange(0, written as int));
+        assert(sent@ + retry@ =~= buf@);
+    }
+}
+
 /// Both listener policies retain precisely the admitted trust store.
 fn clients_use_the_imported_store<T>(anchors: usize, imported: T, mandatory: bool) {
     let admitted = net_step::nonempty_store(anchors, imported);

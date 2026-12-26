@@ -27,6 +27,25 @@ pub(crate) fn short_part(len: usize) -> Option<usize> {
     if len > 1 { Some(len / 2) } else { None }
 }
 
+/// A short write may withhold a suffix but cannot change the offset of the next byte.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@.len() <= buf@.len(),
+    out@ == buf@.subrange(0, out@.len() as int),
+    buf@.len() > 0 ==> out@.len() > 0,
+    short && buf@.len() > 1 ==> out@.len() == buf@.len() / 2,
+    !short || buf@.len() <= 1 ==> out@ == buf@,
+))]
+pub(crate) fn write_prefix(buf: &[u8], short: bool) -> &[u8] {
+    if short {
+        if let Some(width) = short_part(buf.len()) {
+            return buf.split_at(width).0;
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(buf@.subrange(0, buf@.len() as int) =~= buf@); }
+    buf
+}
+
 /// Whether a wall sample can bound a lifetime. The two ends of the range stand for a clock that has no answer.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (representable && i64::MIN < micros && micros < i64::MAX),

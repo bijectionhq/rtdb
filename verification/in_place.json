@@ -60116,6 +60116,7 @@
         "rtdb_net::net_step::pem_width": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::reserved": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::short_part": "rust/crates/net/src/net_step.rs",
+        "rtdb_net::net_step::write_prefix": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::stands_at": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::tick_window": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::wall_usable": "rust/crates/net/src/net_step.rs"
@@ -60288,6 +60289,12 @@
           "file": "rust/crates/net/src/net_step.rs",
           "find": "    byte == 47 || byte == 58 || byte == 91 || byte == 93",
           "replace": "    byte == 47 || byte == 58 || byte == 93"
+        },
+        "net_write_loses_prefix": {
+          "function": "rtdb_net::net_step::write_prefix",
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "return buf.split_at(width).0;",
+          "replace": "return buf.split_at(width).1;"
         },
         "w16_c03_net_short_part": {
           "function": "rtdb_net::net_step::short_part",

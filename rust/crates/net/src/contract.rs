@@ -9,6 +9,22 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::{NetAddress, Network};
 
+#[test]
+fn short_writes_resume_at_the_first_unwritten_byte() {
+    let bytes = b"abcde";
+    for len in 0..=bytes.len() {
+        let input = &bytes[..len];
+        for short in [false, true] {
+            let offered = crate::net_step::write_prefix(input, short);
+            assert_eq!(offered.len(), if short && len > 1 { len / 2 } else { len });
+            for written in 0..=offered.len() {
+                let retry = crate::net_step::write_prefix(&input[written..], false);
+                assert_eq!([&offered[..written], retry].concat(), input);
+            }
+        }
+    }
+}
+
 /// Exercises bind, dial, full-duplex echo, ephemeral bind, and unknown-address refusal
 /// over any [`Network`] implementation (memory, TCP, or decorated under an empty fault plan).
 async fn exercise(network: Arc<dyn Network>, bind_addr: NetAddress, missing_addr: NetAddress) {

@@ -362,8 +362,7 @@ impl AsyncWrite for NetStream {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        let cut_short = if rtdb_effects::buggify!("net::short_write") { step::short_part(buf.len()) } else { None };
-        let buf = cut_short.map_or(buf, |part| buf.split_at(part).0);
+        let buf = step::write_prefix(buf, rtdb_effects::buggify!("net::short_write"));
         self.poll_peer_expiry(cx, true)?;
         Pin::new(&mut *self.inner).poll_write(cx, buf)
     }
