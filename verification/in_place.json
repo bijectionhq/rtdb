@@ -71024,6 +71024,9 @@
         "rtdb_typed::query::fuse::fuse_step::weight_state": "rust/crates/typed/src/query/fuse_step.rs",
         "rtdb_typed::query::group_limits::first_invalid": "rust/crates/typed/src/query/group_limits.rs",
         "rtdb_typed::query::group_limits::matches_width": "rust/crates/typed/src/query/group_limits.rs",
+        "rtdb_typed::query::group_limits::merge_count": "rust/crates/typed/src/query/group_limits.rs",
+        "rtdb_typed::query::group_limits::merge_group_count": "rust/crates/typed/src/query/group_limits.rs",
+        "rtdb_typed::query::group_limits::merge_sum": "rust/crates/typed/src/query/group_limits.rs",
         "rtdb_typed::query::group_limits::next_distinct": "rust/crates/typed/src/query/group_limits.rs",
         "rtdb_typed::query::group_limits::released": "rust/crates/typed/src/query/group_limits.rs",
         "rtdb_typed::query::join_chain::run_order::holds": "rust/crates/typed/src/query/join_chain/run_order.rs",
@@ -72078,6 +72081,24 @@
           "file": "rust/crates/typed/src/read/row_page.rs",
           "find": "(self.rows, self.last)",
           "replace": "(self.rows, None)"
+        },
+        "a_count_page_erases_its_prefix": {
+          "function": "rtdb_typed::query::group_limits::merge_count",
+          "file": "rust/crates/typed/src/query/group_limits.rs",
+          "find": "    held.checked_add(incoming)\n",
+          "replace": "    Some(incoming)\n"
+        },
+        "a_group_accepts_negative_counts": {
+          "function": "rtdb_typed::query::group_limits::merge_group_count",
+          "file": "rust/crates/typed/src/query/group_limits.rs",
+          "find": "if incoming < 0 { return Err",
+          "replace": "if incoming < -1 { return Err"
+        },
+        "an_empty_prefix_loses_its_first_sum": {
+          "function": "rtdb_typed::query::group_limits::merge_sum",
+          "file": "rust/crates/typed/src/query/group_limits.rs",
+          "find": "(None, _) => Ok(right),",
+          "replace": "(None, _) => Ok(None),"
         },
         "a_mixed_erase_loses_the_alternative": {
           "function": "rtdb_typed::submit::order::mixed_erase",

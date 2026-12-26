@@ -1,4 +1,4 @@
-//! The widths shared by fragment merging and group pages, and the cost of committing a page.
+//! Group widths, fragment arithmetic and the cost of committing a page.
 
 #![allow(unexpected_cfgs)]
 
@@ -22,8 +22,37 @@ pub struct GroupOrder {
     pub descending: bool,
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum CountRefusal {
+    NegativeFragment,
+    Overflow,
+}
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct SumOverflow;
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+pub open spec fn exact(fragment: Option<i128>) -> Option<int> {
+    match fragment {
+        None => None,
+        Some(n) => Some(n as int),
+    }
+}
+
+// lean-link: whole_answer = RTDB.Query.Aggregates.combine
+pub open spec fn merge_sum_spec(left: Option<int>, right: Option<int>) -> Option<int> {
+    match left {
+        None => right,
+        Some(a) => match right {
+            None => Some(a),
+            Some(b) => Some(a + b),
+        },
+    }
+}
 
 pub open spec fn addresses(order: GroupOrder, keys: usize, measures: usize) -> bool {
     match order.term {
@@ -32,6 +61,53 @@ pub open spec fn addresses(order: GroupOrder, keys: usize, measures: usize) -> b
     }
 }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Some(total) => total == held + incoming,
+        None => held + incoming > u64::MAX,
+    },
+))]
+pub(super) fn merge_count(held: u64, incoming: u64) -> Option<u64> {
+    held.checked_add(incoming)
+}
+
+/// A fresh group starts at zero. Reject a malformed fragment even if the total would fit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Ok(total) => incoming >= 0 && total == held + incoming,
+        Err(CountRefusal::NegativeFragment) => incoming < 0,
+        Err(CountRefusal::Overflow) => incoming >= 0 && held + incoming > i64::MAX,
+    },
+))]
+pub(super) fn merge_group_count(held: i64, incoming: i64) -> Result<i64, CountRefusal> {
+    if incoming < 0 { return Err(CountRefusal::NegativeFragment); }
+    match held.checked_add(incoming) {
+        Some(total) => Ok(total),
+        None => Err(CountRefusal::Overflow),
+    }
+}
+
+/// Both empty and zero survive page boundaries. Narrowing to a scalar happens only at finish.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Ok(total) => exact(total) == merge_sum_spec(exact(left), exact(right)),
+        Err(_) => match merge_sum_spec(exact(left), exact(right)) {
+            None => false,
+            Some(n) => n < i128::MIN || n > i128::MAX,
+        },
+    },
+))]
+pub(super) fn merge_sum(left: Option<i128>, right: Option<i128>) -> Result<Option<i128>, SumOverflow> {
+    match (left, right) {
+        (None, _) => Ok(right),
+        (Some(_), None) => Ok(left),
+        (Some(a), Some(b)) => match a.checked_add(b) {
+            Some(total) => Ok(Some(total)),
+            None => Err(SumOverflow),
+        },
+    }
 }
 
 /// Every term must address its own vector, even in an empty result.
@@ -97,6 +173,21 @@ pub(super) fn released(pending: u64, replaced: u64, added: u64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn count_limits_are_inclusive_and_empty_sums_differ_from_zero() {
+        assert_eq!(merge_count(u64::MAX - 1, 1), Some(u64::MAX));
+        assert_eq!(merge_count(u64::MAX, 1), None);
+        assert_eq!(merge_group_count(1, -1), Err(CountRefusal::NegativeFragment));
+        assert_eq!(merge_group_count(i64::MAX, 0), Ok(i64::MAX));
+        assert_eq!(merge_group_count(i64::MAX, 1), Err(CountRefusal::Overflow));
+        assert_eq!(merge_sum(None, None), Ok(None));
+        assert_eq!(merge_sum(Some(1), Some(-1)), Ok(Some(0)));
+        assert_eq!(merge_sum(None, Some(i128::MIN)), Ok(Some(i128::MIN)));
+        assert_eq!(merge_sum(Some(i128::MAX), None), Ok(Some(i128::MAX)));
+        assert_eq!(merge_sum(Some(i128::MAX), Some(1)), Err(SumOverflow));
+        assert_eq!(merge_sum(Some(i128::MIN), Some(-1)), Err(SumOverflow));
+    }
 
     #[test]
     fn the_first_bad_term_is_relative_to_its_own_vector() {

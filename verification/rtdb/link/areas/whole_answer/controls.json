@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_present_subtotal_is_subtracted",
+    "file": "rust/crates/typed/src/query/group_limits.rs",
+    "find": "Some(b) => Some(a + b)",
+    "replace": "Some(b) => Some(a - b)",
+    "theorem": "link_merge_sum_spec"
+  }
+]

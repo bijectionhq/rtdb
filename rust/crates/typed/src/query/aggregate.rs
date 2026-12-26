@@ -70,7 +70,7 @@ impl<'a> AggregateMerger<'a> {
     fn merge(&mut self, fragment: AggregateFragment, limit: usize, budget: &mut impl Admission) -> Result<bool> {
         match (&mut self.0, fragment) {
             (State::Count(total), AggregateFragment::Count(count)) => {
-                *total = total.checked_add(count).ok_or_else(overflow)?;
+                *total = group_limits::merge_count(*total, count).ok_or_else(overflow)?;
             }
             (State::Groups { key_width, measures, groups }, AggregateFragment::Groups(page)) => {
                 let mut updates = BTreeMap::new();
@@ -153,21 +153,37 @@ fn overflow() -> Anomaly {
     Anomaly::from_code(crate::errors::ORDERED_SUMMARY, "A section aggregate accumulator overflowed")
 }
 
+// Floating sums never use section fragments. A rounded subtotal cannot merge exactly.
+fn integer_subtotal(term: &MeasureFragment) -> Result<Option<i128>> {
+    match term {
+        MeasureFragment::IntegerSum(value) => Ok(Some(*value)),
+        MeasureFragment::Value(Value::Null) => Ok(None),
+        MeasureFragment::Value(_) => Err(invalid_fragment()),
+    }
+}
+
 fn combine(measure: &Measure, left: &MeasureFragment, right: MeasureFragment) -> Result<MeasureFragment> {
+    use group_limits::CountRefusal;
     use MeasureFragment::{IntegerSum, Value as Scalar};
 
     Ok(match (measure, left, right) {
-        (Measure::Count, Scalar(Value::Null), Scalar(Value::Int64(right))) if right >= 0 => Scalar(Value::Int64(right)),
-        (Measure::Count, Scalar(Value::Int64(left)), Scalar(Value::Int64(right))) if right >= 0 => {
-            Scalar(Value::Int64(left.checked_add(right).ok_or_else(overflow)?))
+        (Measure::Count, Scalar(left), Scalar(Value::Int64(right))) => {
+            let held = match left {
+                Value::Null => 0,
+                Value::Int64(count) => *count,
+                _ => return Err(invalid_fragment()),
+            };
+            let total = group_limits::merge_group_count(held, right).map_err(|why| match why {
+                CountRefusal::NegativeFragment => invalid_fragment(),
+                CountRefusal::Overflow => overflow(),
+            })?;
+            Scalar(Value::Int64(total))
         }
-        (Measure::Sum(_), IntegerSum(left), IntegerSum(right)) => {
-            IntegerSum(left.checked_add(right).ok_or_else(overflow)?)
+        (Measure::Sum(_), left, right) => {
+            let sum = group_limits::merge_sum(integer_subtotal(left)?, integer_subtotal(&right)?)
+                .map_err(|_| overflow())?;
+            match sum { None => Scalar(Value::Null), Some(total) => IntegerSum(total) }
         }
-        // A rounded floating subtotal cannot merge exactly, and floating sums
-        // never use section fragments, so a Float64 sum term is invalid.
-        (Measure::Sum(_), Scalar(Value::Null), term @ (IntegerSum(_) | Scalar(Value::Null))) => term,
-        (Measure::Sum(_), term @ IntegerSum(_), Scalar(Value::Null)) => term.clone(),
         (Measure::Min(_) | Measure::Max(_), Scalar(Value::Null), Scalar(value)) => Scalar(value),
         (Measure::Min(_) | Measure::Max(_), Scalar(value), Scalar(Value::Null)) => Scalar(value.clone()),
         (Measure::Min(_) | Measure::Max(_), Scalar(left), Scalar(right)) => {
@@ -182,6 +198,25 @@ fn combine(measure: &Measure, left: &MeasureFragment, right: MeasureFragment) ->
 mod tests {
     use super::*;
     use crate::workspace::Workspace;
+
+    #[test]
+    fn a_refused_subtotal_releases_the_page_and_keeps_the_wide_sum() {
+        use MeasureFragment::{IntegerSum, Value as Scalar};
+        let shape = Shape::Aggregate { group_by: vec![], measures: vec![Measure::Sum("n".into())] };
+        let page = |sum| AggregateFragment::Groups(vec![GroupFragment { key: vec![], measures: vec![sum] }]);
+        let mut merger = AggregateMerger::new(&shape).unwrap();
+        let state = &mut Workspace::default();
+        merger.push(page(IntegerSum(i128::MAX)), state).unwrap();
+        let held = state.charged();
+        for invalid in [IntegerSum(1), Scalar(Value::Float64(crate::model::F64(1.0)))] {
+            assert!(merger.push(page(invalid), state).is_err());
+            assert_eq!(state.charged(), held);
+        }
+        merger.push(page(IntegerSum(-i128::MAX)), state).unwrap();
+        assert_eq!(merger.finish(), MergedAggregate::Groups(vec![
+            Group { key: vec![], measures: vec![Value::Int64(0)] },
+        ]));
+    }
 
     #[test]
     fn merges_overlapping_groups_before_narrowing_integer_sums() {

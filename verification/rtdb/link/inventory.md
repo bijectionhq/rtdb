@@ -12,6 +12,7 @@ Area owners can register additional links as the source definitions and projecti
 
 | Verus area | Lean reference and spec surface | Emitter fit and mappings | Foreign contracts or differential |
 | --- | --- | --- | --- |
+| `whole_answer` | `Query.Aggregates.combine` over `typed/src/query/group_limits.rs` | Optional signed subtotals map to optional mathematical integers. `sums_merge_across_pages` relates the merge to the sum of the concatenated inputs. | Verus checks exact widening and refuses a sum outside signed 128-bit range. The caller projects null and integer fragments and rejects all other shapes. |
 | `fusion_admission` | `Query.FusionAdmission.{permitted,positive,includeWeight}` over `typed/src/query/fuse_step.rs` | Binary64 words are naturals. `admitted_weights` composes the step over the full fold, including both signed zeros. | `valid_weights` supplies each word with `to_bits` and short-circuits on refusal. The sum of reciprocal ranks and its rounding remain separate obligations. |
 | `staged_admission` | `Query.StagedAdmission.{editBudget,storage,lifetime}` over `typed/src/query/staged/admission.rs` | Edit counts and limits are naturals, and lifetime inputs are presence bits. | `Staged::new` counts both input lists before the map coalesces keys. The check on decoded rows sees the storage kind and final counts only. Key splitting, membership and byte accounting remain caller obligations. |
 | `column_charge` | `Read.ColumnCharge.within`, `funded` and `owes` over `columnar/src/charge_step.rs` | Offsets, lengths, capacities and reservations are natural byte counts. An empty view still has a boundary. | `funded::covers_buffer` checks allocation identity. `memory::cover_built` supplies membership in the set of source allocation bases and deduplicates new bases. |
@@ -429,6 +430,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`wire_evidence`](areas/wire_evidence/Equivalences.lean) | `link_has_record`, `link_permits_record`, `link_permits_footprint` |
 | [`peer_expiry`](areas/peer_expiry/Equivalences.lean) | `link_wall_usable`, `link_live_peer`, `link_can_bind`, `link_tick_window`, `link_stands_at`, `link_peer_window` |
 | [`watch_opening`](areas/watch_opening/Equivalences.lean) | `link_unreported` |
+| [`whole_answer`](areas/whole_answer/Equivalences.lean) | `link_merge_sum_spec` |
 | [`whole_change`](areas/whole_change/Equivalences.lean) | `link_counts` |
 | [`window_opening`](areas/window_opening/Equivalences.lean) | `link_ended`, `link_wait`, `link_crossed` |
 | [`window_target`](areas/window_target/Equivalences.lean) | `link_offset_fits`, `link_lead_reads`, `link_lag_reads`, `link_numbers`, `link_lead_refused`, `link_run_reads` |

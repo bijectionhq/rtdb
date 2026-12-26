@@ -4357,7 +4357,7 @@ rust/crates/typed/src/primary_order.rs	rust/crates/typed	kernel	2	2	0	0	0	0	0	0	
 rust/crates/typed/src/procedure.rs	rust/crates/typed	kernel	11	0	0	0	0	8	0	0	0	3	0	0	-
 rust/crates/typed/src/purge.rs	rust/crates/typed	kernel+test	19	0	0	0	0	9	0	0	4	6	0	0	-
 rust/crates/typed/src/query.rs	rust/crates/typed	kernel+test	130	0	0	3	0	2	0	77	39	9	0	0	-
-rust/crates/typed/src/query/aggregate.rs	rust/crates/typed	kernel+test	17	0	0	0	0	6	0	3	6	2	0	0	-
+rust/crates/typed/src/query/aggregate.rs	rust/crates/typed	kernel+test	19	0	0	0	0	7	0	3	7	2	0	0	-
 rust/crates/typed/src/query/answer_admission.rs	rust/crates/typed	kernel	13	11	0	0	0	0	0	0	0	2	11	0	w14_c01_steps
 rust/crates/typed/src/query/binding.rs	rust/crates/typed	kernel+test	12	6	1	0	0	0	0	0	3	2	7	0	cursor_binding
 rust/crates/typed/src/query/equijoin.rs	rust/crates/typed	kernel+test	114	0	0	8	0	0	0	76	26	4	0	0	-
@@ -4366,7 +4366,7 @@ rust/crates/typed/src/query/equijoin/join_key.rs	rust/crates/typed	kernel+test	1
 rust/crates/typed/src/query/equijoin/key_reach.rs	rust/crates/typed	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	key_reach
 rust/crates/typed/src/query/fuse.rs	rust/crates/typed	kernel+test	38	0	0	0	0	3	0	10	24	1	0	0	-
 rust/crates/typed/src/query/fuse_step.rs	rust/crates/typed	kernel	11	10	1	0	0	0	0	0	0	0	11	0	w20_c10_steps
-rust/crates/typed/src/query/group_limits.rs	rust/crates/typed	kernel+test	7	4	0	0	0	0	0	0	2	1	4	0	whole_answer
+rust/crates/typed/src/query/group_limits.rs	rust/crates/typed	kernel+test	12	6	1	0	0	0	0	0	3	2	7	0	whole_answer
 rust/crates/typed/src/query/group_page.rs	rust/crates/typed	kernel+test	17	0	0	0	0	7	0	2	8	0	0	0	-
 rust/crates/typed/src/query/join_chain.rs	rust/crates/typed	kernel+test	50	0	0	2	0	0	0	31	17	0	0	0	-
 rust/crates/typed/src/query/join_chain/run_order.rs	rust/crates/typed	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	run_order

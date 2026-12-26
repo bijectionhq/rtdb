@@ -6,6 +6,18 @@ use vstd::prelude::*;
 
 verus! {
 
+/// If the whole count fits, splitting a fragment cannot introduce an intermediate overflow.
+fn two_count_pages_fit_together(held: u64, first: u64, second: u64)
+    requires held + first + second <= u64::MAX,
+{
+    let prefix = merge_count(held, first);
+    let both = merge_count(first, second);
+    assert(prefix.is_some() && both.is_some());
+    let split = merge_count(prefix.unwrap(), second);
+    let joined = merge_count(held, both.unwrap());
+    assert(split.is_some() && split == joined);
+}
+
 /// Checking the order once suffices for every group and fragment of the declared width.
 fn accepted_terms_address_each_group(order: &[GroupOrder], width: (usize, usize), keys: usize, measures: usize) {
     if first_invalid(order, width.0, width.1).is_none() && matches_width(keys, measures, width) {

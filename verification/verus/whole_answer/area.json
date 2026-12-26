@@ -1,5 +1,5 @@
 {
-  "summary": "The end of a page of a finished answer and whether rows are left behind it, and which rows of a partition have a competition rank within its limit. Group fragments and pages share widths, each order term addresses its own vector, and committing a page releases only the excess charge. The order of rows, the distinctness of new keys and the size of each charge are caller obligations.",
+  "summary": "The end of a page of a finished answer and whether rows are left behind it, and which rows of a partition have a competition rank within its limit. Group fragments and pages share widths, each order term addresses its own vector, and committing a page releases only the excess charge. Counts and nullable integer sums merge exactly within their accumulator ranges. The order of rows, the distinctness of new keys and the size of each charge are caller obligations.",
   "caller_sources": [
     "rust/crates/typed/src/query/aggregate.rs",
     "rust/crates/typed/src/query/group_page.rs",
@@ -15,6 +15,10 @@
   "required_functions": {
     "proof::group_limits::first_invalid": "rust/crates/typed/src/query/group_limits.rs",
     "proof::group_limits::matches_width": "rust/crates/typed/src/query/group_limits.rs",
+    "proof::group_limits::merge_count": "rust/crates/typed/src/query/group_limits.rs",
+    "proof::group_limits::merge_group_count": "rust/crates/typed/src/query/group_limits.rs",
+    "proof::group_limits::merge_sum": "rust/crates/typed/src/query/group_limits.rs",
+    "proof::laws::two_count_pages_fit_together": "verification/verus/whole_answer/laws.rs",
     "proof::group_limits::next_distinct": "rust/crates/typed/src/query/group_limits.rs",
     "proof::group_limits::released": "rust/crates/typed/src/query/group_limits.rs",
     "proof::laws::accepted_terms_address_each_group": "verification/verus/whole_answer/laws.rs",
@@ -29,6 +33,21 @@
     "proof::laws::a_dropped_row_changes_no_rank": "verification/verus/whole_answer/laws.rs"
   },
   "controls": {
+    "a_late_count_replaces_the_prior_pages": {
+      "defect": "A later page forgets the earlier count even when the sum fits.",
+      "mutate": [{"file": "rust/crates/typed/src/query/group_limits.rs", "find": "    held.checked_add(incoming)\n", "replace": "    Some(incoming)\n"}],
+      "expect": [{"file": "rust/crates/typed/src/query/group_limits.rs", "function": "merge_count", "category": "postcondition not satisfied"}]
+    },
+    "a_zero_group_count_is_malformed": {
+      "defect": "A valid empty count is refused as a negative fragment.",
+      "mutate": [{"file": "rust/crates/typed/src/query/group_limits.rs", "find": "if incoming < 0 { return Err", "replace": "if incoming <= 0 { return Err"}],
+      "expect": [{"file": "rust/crates/typed/src/query/group_limits.rs", "function": "merge_group_count", "category": "postcondition not satisfied"}]
+    },
+    "a_null_subtotal_clears_the_running_sum": {
+      "defect": "A page with no contributor loses the previous sum.",
+      "mutate": [{"file": "rust/crates/typed/src/query/group_limits.rs", "find": "(Some(_), None) => Ok(left)", "replace": "(Some(_), None) => Ok(None)"}],
+      "expect": [{"file": "rust/crates/typed/src/query/group_limits.rs", "function": "merge_sum", "category": "postcondition not satisfied"}]
+    },
     "a_measure_must_also_address_a_key": {
       "defect": "A short key refuses a term that addresses a valid measure.",
       "mutate": [{"file": "rust/crates/typed/src/query/group_limits.rs", "find": "GroupTerm::Measure(column) => column >= measures,", "replace": "GroupTerm::Measure(column) => column >= measures || column >= keys,"}],
