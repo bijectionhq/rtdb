@@ -186,6 +186,11 @@ impl LocalDatabase {
         self.decide(|db| db.submit(request, principal, visibility, time))
     }
 
+    /// Fold an externally witnessed lower bound. Commit timestamps never expire a hold.
+    pub fn witness_time(&mut self, lower: Timestamp) -> io::Result<()> {
+        self.decide(|db| db.witness_time(lower))
+    }
+
     pub fn reclaim(&mut self, requested: Version) -> io::Result<Result<RaisedFloor<TimedCut>, Anomaly>> {
         self.decide(|db| db.reclaim(requested))
     }

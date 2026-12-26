@@ -9243,11 +9243,15 @@ fn a_warned_cursor_reopens_in_its_full_share_and_fences_the_old_handle() {
     assert_eq!(replay.enrollment(), old.enrollment());
     assert_eq!(replay.warning_at(), old.warning_at());
     let warning = old.warning_at();
+    assert_eq!(db.checkpoint_cursor(1, b"reader", old.enrollment(), after), CursorCheckpoint::Replay);
     db.witness_time(warning);
+    assert_eq!(db.checkpoint_cursor(1, b"reader", old.enrollment(), after), CursorCheckpoint::Defer);
     let other = PinAccount::of(b"other", 1);
     assert!(db.enroll_cursor(after, 1, b"reader", warning, Some(other)).is_err());
     let new = db.enroll_cursor(after, 1, b"reader", warning, None).unwrap();
     assert!(new.warning_at() > warning);
+    assert_eq!(db.checkpoint_cursor(1, b"reader", old.enrollment(), after), CursorCheckpoint::Retired);
+    assert_eq!(db.checkpoint_cursor(1, b"reader", new.enrollment(), after), CursorCheckpoint::Replay);
     let later = Timestamp(warning.0 + 1);
     assert!(db.release_cursor_pin(old, later).is_err());
     let refused = db.enroll_cursor(after, 2, b"reader", later, Some(account)).err().expect("full account");

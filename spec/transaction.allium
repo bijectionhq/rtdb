@@ -1,4 +1,6 @@
 -- allium: 3
+-- An incremental cursor checkpoint omits a retired enrollment and defers a live one that cannot replay under its original grant.
+-- The live register decides both cases at its own persisted witness, without a new grant.
 -- A feed item limit identifies a committed row event or a named cell delivery and requires a positive page byte ceiling.
 -- Unknown limit classes and partial delivery coordinates cannot authorize a retry decision.
 -- ExecProcedure binds a registered single-place vector of distinct bounded counter cells and a positive signed big-endian multiplier.

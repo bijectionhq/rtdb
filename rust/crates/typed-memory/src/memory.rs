@@ -88,7 +88,7 @@ mod source;
 mod source_step;
 
 pub use decided::DecidedSubmit;
-pub use retention::{CursorPin, IndexedSealedChanges};
+pub use retention::{CursorCheckpoint, CursorPin, IndexedSealedChanges};
 
 use engine_step::{CountAction, Covered, PriorSight, TakenImage};
 use rtdb_history::certificate::CutEvidence;

@@ -56,6 +56,14 @@ impl RegistryHistory for EmbeddedRegistryHistory<'_> {
     }
 }
 
+/// How an incremental checkpoint may recover a cursor without granting a new lease.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CursorCheckpoint {
+    Retired,
+    Defer,
+    Replay,
+}
+
 /// One embedded cursor enrollment under its authenticated principal and caller-chosen id.
 pub struct CursorPin {
     database: DatabaseId,
@@ -384,6 +392,22 @@ impl MemoryDatabase {
     /// ([`PinRegister::read`]).
     pub fn pin_register(&self, asked: &[PinAccountAsked]) -> PinRegister {
         PinRegister::read(DEFAULT_PIN_LIMITS, self.retention.holds.iter(), asked, self.retention.lapse_bound())
+    }
+
+    /// Consult the same live pin and replay rule as enrollment. This never renews
+    /// a grant, infers expiry from warning time, or touches the history register.
+    pub fn checkpoint_cursor(
+        &self, client: u64, principal: &[u8], enrollment: Version, after: ChangeCursor,
+    ) -> CursorCheckpoint {
+        let name = format!("cursor:{}", feed_pin_name(principal, client));
+        let Some(pin) = self.retention.live_pin(&name) else { return CursorCheckpoint::Retired };
+        if pin.at != Some(enrollment.0) { return CursorCheckpoint::Retired; }
+        let witnessed = WitnessedUpper::from_decided(self.retention.witnessed_time());
+        if rtdb_history::history_pin::CursorPinGrant::replay(&pin, after.version(), witnessed).is_some() {
+            CursorCheckpoint::Replay
+        } else {
+            CursorCheckpoint::Defer
+        }
     }
 
     fn try_replay_cursor_pin(
