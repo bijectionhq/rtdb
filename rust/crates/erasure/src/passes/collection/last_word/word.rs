@@ -6,6 +6,45 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// What an open line waits for, now that its issuer has no root left.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Needs {
+    /// The issuer itself. Its records go before its disposal settles, so this never comes.
+    Issuer,
+    /// A pass over the family.
+    Pass,
+    /// The review of what the issuer left, which is gone when this is asked.
+    OwnReview,
+    /// A review, a statement or another erase, about more than the issuer's own remains.
+    Elsewhere,
+}
+
+/// Only the ended issuer can no longer publish.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Issuer <==> issuer,
+    out is Pass <==> !issuer,
+))]
+pub(super) fn publication_need(issuer: bool) -> Needs {
+    if issuer { Needs::Issuer } else { Needs::Pass }
+}
+
+/// A relative's log or image still needs independent evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is OwnReview <==> issuer,
+    out is Elsewhere <==> !issuer,
+))]
+pub(super) fn review_need(issuer: bool) -> Needs {
+    if issuer { Needs::OwnReview } else { Needs::Elsewhere }
+}
+
+/// The pass cannot use open lines to decide an erase under hold or with readable remains.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> held || !gone))]
+pub(super) fn may_judge(held: bool, gone: bool) -> bool {
+    !held && gone
+}
+
 /// Evidence about the issuer and any lost regions precedes the checks of its relatives.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !gone || lost_region))]
 pub(super) fn issuer_destroyed(gone: bool, lost_region: bool) -> bool {

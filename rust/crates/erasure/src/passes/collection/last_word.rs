@@ -17,30 +17,17 @@ use rtdb_typed::purge::MissingLine;
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use uuid::Uuid;
 
-use self::word::{Asked, Word, waits, word};
+use self::word::{Asked, Needs, Word, waits, word};
 use super::{Reclamation, disposal_evidence, is_damaged};
 use crate::settlement::{CommittedErase, ErasureRecords};
-
-/// What an open line waits for, now that its issuer has no root left.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Needs {
-    /// The issuer itself. Its records go before its disposal settles, so this never comes.
-    Issuer,
-    /// A pass over the family.
-    Pass,
-    /// The review of what the issuer left, which is gone when this is asked.
-    OwnReview,
-    /// A review, a statement or another erase, about more than the issuer's own remains.
-    Elsewhere,
-}
 
 fn needs(line: &MissingLine, issuer: DatabaseId) -> Needs {
     match line {
         MissingLine::Files { database } | MissingLine::Root { database } | MissingLine::Rewrite { database }
-        | MissingLine::Disposal { database } => if *database == issuer { Needs::Issuer } else { Needs::Pass },
+        | MissingLine::Disposal { database } => word::publication_need(*database == issuer),
         MissingLine::Audit | MissingLine::Routers => Needs::Pass,
         MissingLine::Log { database } | MissingLine::Images { database } =>
-            if *database == issuer { Needs::OwnReview } else { Needs::Elsewhere },
+            word::review_need(*database == issuer),
         // The search reads the files that relatives share with the issuer.
         MissingLine::Search { .. } | MissingLine::Recovery | MissingLine::Resolutions | MissingLine::LostRegion { .. }
         | MissingLine::Undated => Needs::Elsewhere,
@@ -136,7 +123,7 @@ impl Reclamation<'_> {
         &self, records: &ErasureRecords<'_>, issuer: Uuid, committed: &CommittedErase, held: bool, gone: bool, read: bool,
     ) -> Result<Word> {
         // Nothing is concluded from the lines before the content is gone.
-        if held || !gone { return Ok(Word::Wait); }
+        if !word::may_judge(held, gone) { return Ok(Word::Wait); }
         // Before the lines: a root that a relative owes later moves the count, and the word is judged again.
         let judged = records.debts(committed).await?;
         let missing = records.missing_lines(committed).await?;
@@ -213,6 +200,14 @@ mod tests {
         proved: false, held: false, destroyed: true, read: false, needs_issuer: false, needs_pass: false, open_elsewhere: false, late: false,
         given_up: false,
     };
+
+    #[test]
+    fn only_a_released_issuer_with_nothing_left_reaches_line_review() {
+        assert!(!word::may_judge(true, false));
+        assert!(!word::may_judge(true, true));
+        assert!(!word::may_judge(false, false));
+        assert!(word::may_judge(false, true));
+    }
 
     #[test]
     fn settling_the_last_relative_cannot_clear_an_earlier_doubt() {

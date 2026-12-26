@@ -16233,6 +16233,9 @@
         "rtdb_erasure::passes::collection::end_run::begin": "rust/crates/erasure/src/passes/collection/end_run.rs",
         "rtdb_erasure::passes::collection::erase_retirement::members::closing": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
         "rtdb_erasure::passes::collection::erase_retirement::members::shared": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
+        "rtdb_erasure::passes::collection::last_word::word::may_judge": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+        "rtdb_erasure::passes::collection::last_word::word::review_need": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+        "rtdb_erasure::passes::collection::last_word::word::publication_need": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
         "rtdb_erasure::passes::collection::last_word::word::issuer_destroyed": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
         "rtdb_erasure::passes::collection::last_word::word::include_relative": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
         "rtdb_erasure::passes::collection::last_word::word::waits": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
@@ -16475,6 +16478,24 @@
         "rtdb_erasure::settlement::source_region::purge_standing": "rust/crates/erasure/src/settlement/source_region.rs"
       },
       "controls": {
+        "erase_last_word_may_judge": {
+          "function": "rtdb_erasure::passes::collection::last_word::word::may_judge",
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "    !held && gone\n",
+          "replace": "    gone\n"
+        },
+        "erase_last_word_review_need": {
+          "function": "rtdb_erasure::passes::collection::last_word::word::review_need",
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "if issuer { Needs::OwnReview } else { Needs::Elsewhere }",
+          "replace": "Needs::OwnReview"
+        },
+        "erase_last_word_publication_need": {
+          "function": "rtdb_erasure::passes::collection::last_word::word::publication_need",
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "if issuer { Needs::Issuer } else { Needs::Pass }",
+          "replace": "Needs::Issuer"
+        },
         "named_rows_asks_live_end": {
           "function": "rtdb_erasure::passes::erasure::named_rows::asks_live_end",
           "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",

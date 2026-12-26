@@ -34,7 +34,10 @@
     "proof::laws::no_word_passes_over_a_debt": "verification/verus/erase_last_word/laws.rs",
     "proof::laws::a_debt_after_the_last_word_is_told": "verification/verus/erase_last_word/laws.rs",
     "proof::step::proposing": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
-    "proof::laws::no_proposal_passes_over_a_debt": "verification/verus/erase_last_word/laws.rs"
+    "proof::laws::no_proposal_passes_over_a_debt": "verification/verus/erase_last_word/laws.rs",
+    "proof::word::publication_need": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+    "proof::word::review_need": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+    "proof::word::may_judge": "rust/crates/erasure/src/passes/collection/last_word/word.rs"
   },
   "controls": {
     "issuer_destroyed": {
@@ -310,6 +313,57 @@
         {
           "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
           "function": "proposing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_need": {
+      "defect": "A relative's publication is declared impossible.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "if issuer { Needs::Issuer } else { Needs::Pass }",
+          "replace": "Needs::Issuer"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "function": "publication_need",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "review_need": {
+      "defect": "A relative's log is treated as the issuer's remains.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "if issuer { Needs::OwnReview } else { Needs::Elsewhere }",
+          "replace": "Needs::OwnReview"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "function": "review_need",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "may_judge": {
+      "defect": "The pass judges missing lines despite a legal hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "    !held && gone\n",
+          "replace": "    gone\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "function": "may_judge",
           "category": "postcondition not satisfied"
         }
       ]
