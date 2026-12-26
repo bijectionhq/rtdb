@@ -24,7 +24,7 @@ rust/crates/acceptance/tests/family_conformance.rs	rust/crates/acceptance	test	1
 rust/crates/acceptance/tests/wire.rs	rust/crates/acceptance	test	20	0	0	0	0	0	0	0	20	0	0	0	-
 rust/crates/adapter-api/build.rs	rust/crates/adapter-api	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/adapter-api/src/carried.rs	rust/crates/adapter-api	kernel	38	38	0	0	0	0	0	0	0	0	38	0	told
-rust/crates/adapter-api/src/client.rs	rust/crates/adapter-api	kernel+test	19	0	0	0	0	6	0	7	6	0	0	0	-
+rust/crates/adapter-api/src/client.rs	rust/crates/adapter-api	kernel+test	19	0	0	0	0	0	0	13	6	0	0	0	-
 rust/crates/adapter-api/src/evidence/answer.rs	rust/crates/adapter-api	kernel+test	28	0	0	1	0	0	0	23	3	1	0	0	-
 rust/crates/adapter-api/src/evidence/answer/answer_step.rs	rust/crates/adapter-api	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w18_c08_steps
 rust/crates/adapter-api/src/evidence/audit.rs	rust/crates/adapter-api	kernel+test	18	0	0	0	0	15	0	0	3	0	0	0	-
@@ -79,7 +79,7 @@ rust/crates/adapter-api/src/typed/planning/planning_step.rs	rust/crates/adapter-
 rust/crates/adapter-api/src/typed/purge.rs	rust/crates/adapter-api	kernel+test	11	0	0	0	0	6	0	0	5	0	0	0	-
 rust/crates/adapter-api/src/typed/reply_bytes.rs	rust/crates/adapter-api	kernel+test	10	0	0	1	0	0	0	6	3	0	0	0	-
 rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs	rust/crates/adapter-api	kernel	4	3	0	0	0	0	0	0	0	1	3	0	adapter_reply_room
-rust/crates/adapter-api/src/typed/retention.rs	rust/crates/adapter-api	kernel+test	13	0	0	0	0	8	0	0	5	0	0	0	-
+rust/crates/adapter-api/src/typed/retention.rs	rust/crates/adapter-api	kernel+test	13	0	0	0	0	4	0	4	5	0	0	0	-
 rust/crates/adapter-api/src/typed/retention/pin_step.rs	rust/crates/adapter-api	kernel	7	7	0	0	0	0	0	0	0	0	7	0	adapter_pin_counts
 rust/crates/adapter-api/src/typed/round_trip.rs	rust/crates/adapter-api	test	34	0	0	0	0	0	0	0	34	0	0	0	-
 rust/crates/adapter-api/src/typed/rows.rs	rust/crates/adapter-api	kernel+test	63	0	0	1	0	0	0	58	2	2	0	0	-
@@ -92,7 +92,7 @@ rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs	rust/crates/adapter-
 rust/crates/adapter-api/src/typed/work.rs	rust/crates/adapter-api	kernel+test	22	0	0	0	0	12	0	5	5	0	0	0	-
 rust/crates/adapter-api/src/typed/work/work_step.rs	rust/crates/adapter-api	kernel	6	5	0	0	0	0	0	0	0	1	5	0	query_work_admission
 rust/crates/adapter-api/src/typed_step.rs	rust/crates/adapter-api	kernel	24	18	0	0	0	0	0	0	0	6	18	0	w7_db_cell_sql_steps
-rust/crates/adapter-api/src/whole_stream.rs	rust/crates/adapter-api	kernel+test	22	0	0	1	0	7	4	0	10	0	0	0	-
+rust/crates/adapter-api/src/whole_stream.rs	rust/crates/adapter-api	kernel+test	22	0	0	1	0	0	4	7	10	0	0	0	-
 rust/crates/adapter-api/src/whole_stream/step.rs	rust/crates/adapter-api	kernel	8	4	0	0	0	0	0	0	0	4	4	0	whole_stream
 rust/crates/adapter-api/tests/database_end.rs	rust/crates/adapter-api	test	13	0	0	0	0	0	0	0	13	0	0	0	-
 rust/crates/adapter-api/tests/decode_memory.rs	rust/crates/adapter-api	test	9	0	0	0	0	0	0	0	9	0	0	0	-

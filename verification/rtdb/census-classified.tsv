@@ -1,8 +1,14 @@
 path	item	status	reason
 rust/crates/adapter-api/src/client.rs	changes	shell	one call of the method after ready
 rust/crates/adapter-api/src/client.rs	family_scan	shell	one call of the method after ready
+rust/crates/adapter-api/src/client.rs	fmt	shell	formats only the wrapped tonic client
+rust/crates/adapter-api/src/client.rs	max_decoding_message_size	shell	forwards the supplied reply size limit to tonic
+rust/crates/adapter-api/src/client.rs	max_encoding_message_size	shell	forwards the supplied request size limit to tonic
+rust/crates/adapter-api/src/client.rs	new	shell	wraps the transport in WholeAnswers before constructing the tonic client
 rust/crates/adapter-api/src/client.rs	publish_pages	shell	one call of the method after ready
 rust/crates/adapter-api/src/client.rs	read	shell	one call of the method after ready
+rust/crates/adapter-api/src/client.rs	ready	shell	awaits tonic readiness and reports transport failure as unavailable
+rust/crates/adapter-api/src/client.rs	reply_codec	shell	invokes the codec constructor supplied by the client declaration
 rust/crates/adapter-api/src/client.rs	submit	shell	one call of the method after ready
 rust/crates/adapter-api/src/client.rs	subscribe_global_changes	shell	one call of the method after ready
 rust/crates/adapter-api/src/client.rs	watch_session	shell	one call of the method after ready
@@ -562,6 +568,9 @@ rust/crates/adapter-api/src/typed/reply_bytes.rs	make_room	shell	acquires and tr
 rust/crates/adapter-api/src/typed/reply_bytes.rs	new	shell	obtains the initial empty reservation from the optional memory budget
 rust/crates/adapter-api/src/typed/reply_bytes.rs	refused	shell	takes the saved anomaly
 rust/crates/adapter-api/src/typed/reply_bytes.rs	write	shell	copies the bytes after make_room or saves the budget refusal for the caller
+rust/crates/adapter-api/src/typed/retention.rs	feed_pin_account	shell	pin_step::named checks the holder and present requires the quota
+rust/crates/adapter-api/src/typed/retention.rs	from	shell	packs holding and register fields with pin_step::count and write_class for wire counts
+rust/crates/adapter-api/src/typed/retention.rs	pin_register_accounts	shell	maps feed_pin_account over the accounts in request order
 rust/crates/adapter-api/src/typed/rows.rs	append_extras	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	binaries	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	binary	shell	converts typed cells and Arrow arrays under the wire schema
@@ -725,6 +734,11 @@ rust/crates/adapter-api/src/typed/work.rs	plan_domain_to_wire	shell	maps each pl
 rust/crates/adapter-api/src/typed/work.rs	rejection_reason_to_wire	shell	maps each rejection reason variant to its matching protobuf variant
 rust/crates/adapter-api/src/typed/work.rs	selection_basis_to_wire	shell	maps each selection basis variant to its matching protobuf variant
 rust/crates/adapter-api/src/typed/work.rs	validate_wire_refusal_query_work	shell	passes completion fields to refused before decoding the access path
+rust/crates/adapter-api/src/whole_stream.rs	call	shell	pins the delegated gRPC call for the Answering future
+rust/crates/adapter-api/src/whole_stream.rs	is_end_stream	shell	uses answer_end_hint before consulting the answer body and forwards the request body end flag when present
+rust/crates/adapter-api/src/whole_stream.rs	size_hint	shell	forwards the remaining request or answer body size hint with an empty default
+rust/crates/adapter-api/src/whole_stream.rs	whole_answer	shell	passes status header presence to answer_opens and pins the response body
+rust/crates/adapter-api/src/whole_stream.rs	whole_request	shell	wraps the tonic request body in WholeRequest for frame inspection
 rust/crates/adapter-server/src/admin/cell_operator.rs	decode_holds	shell	region_of decides; names each case of the decision
 rust/crates/adapter-server/src/admin/cell_operator.rs	encode_holds	shell	names each case of the decision
 rust/crates/adapter-server/src/admin/cell_operator.rs	encode_record	shell	state_number decides; copies the revision
