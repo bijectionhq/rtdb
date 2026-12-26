@@ -29,7 +29,7 @@ use rtdb_value::key_range::KeyRange;
 
 use super::{page_step::{Room, room}, reach_step::{PoolHeld, PoolReach, pool_reach}, told_step::{FeedFault, FeedTold, feed_told}};
 use super::*;
-use pool_watch_step::{Applied, TerminalFrame};
+use pool_watch_step::{Applied, ReplayEnd, TerminalFrame};
 
 const PER_SOURCE: usize = 64;
 const CHANGE_BYTES: usize = 4 * 1024 * 1024;
@@ -331,21 +331,28 @@ impl PoolWatch {
             cursors: &cursors,
         };
         let page = self.read_applied(&read, FeedWindow::Replay(replay)).await?;
-        if let Continuity::Reset { reason: ResetReason::Gap { range: lost, .. } } = &page.continuity {
-            let lost = lost.interval.intersect(&range).ok_or_else(incomplete)?;
-            return Err(Reason::PoolHeadReplayHistoryLoss(
-                proto::refusal::PoolHeadReplayHistoryLoss {
-                    interval: Some(proto::FeedKeyInterval {
-                        start: lost.start.into(),
-                        end: lost.end.map(Into::into),
-                    }),
-                },
-            ));
-        }
+        let gap = match &page.continuity {
+            Continuity::Continuous => None,
+            Continuity::Reset { reason: ResetReason::Gap { range: lost, .. } } => Some(lost),
+        };
+        let end = match pool_watch_step::replay_end(gap, page.end == FeedPageEnd::More) {
+            Ok(end) => end,
+            Err(lost) => {
+                let lost = lost.interval.intersect(&range).ok_or_else(incomplete)?;
+                return Err(Reason::PoolHeadReplayHistoryLoss(
+                    proto::refusal::PoolHeadReplayHistoryLoss {
+                        interval: Some(proto::FeedKeyInterval {
+                            start: lost.start.into(),
+                            end: lost.end.map(Into::into),
+                        }),
+                    },
+                ));
+            }
+        };
         let encoded = Bytes::from(page.position.encode().map_err(|error| refusal(&error))?);
-        let remainder = match page.end {
-            FeedPageEnd::More => proto::pool_head_replay_page::Remainder::Continuation(encoded.clone()),
-            FeedPageEnd::CaughtUp => proto::pool_head_replay_page::Remainder::Complete(Empty {}),
+        let remainder = match end {
+            ReplayEnd::Continue => proto::pool_head_replay_page::Remainder::Continuation(encoded.clone()),
+            ReplayEnd::Complete => proto::pool_head_replay_page::Remainder::Complete(Empty {}),
         };
         let selection = proto::FeedKeyInterval { start: range.start.into(), end: range.end.map(Into::into) };
         let position = proto::PoolWatchPosition {
@@ -378,9 +385,9 @@ impl PoolWatch {
     async fn read_applied(&self, read: &FeedRead<'_>, window: FeedWindow<'_>) -> Reply<AppliedPage> {
         let sampled;
         let window = match window {
-            FeedWindow::Live(start) if start.is_none_or(FeedPosition::is_empty) => {
+            FeedWindow::Live(start) if pool_feed::sample_tail(start.map(FeedPosition::is_empty)) => {
                 sampled = read.feed.lookup(read.reader.ranges).await.map_err(feed_poll_refusal)?;
-                if sampled.is_empty() {
+                if !pool_feed::retain_sample(sampled.is_empty()) {
                     return Ok(AppliedPage {
                         changes: PageChanges::default(), from: Some(sampled.clone()), position: sampled, continuity: Continuity::Continuous,
                         end: FeedPageEnd::CaughtUp, horizons: FeedHorizons::new(),
@@ -429,7 +436,7 @@ impl PoolWatch {
                 });
             };
             debug_assert!(index > 0 && index < limit);
-            limit = index.min(limit - 1);
+            limit = pool_watch_step::retry_limit(index, limit).ok_or_else(incomplete)?;
         }
     }
 
@@ -728,14 +735,13 @@ impl PoolWatch {
         for &db in &changes.row_due {
             let db = rtdb_cell::head_access::Db(db);
             // Nothing answers. The page names the others unread, and does not wait for each of them.
-            if silent == 0 {
+            let Some(left) = pool_watch_step::due_limit(silent, fired.len(), ROW_DUES_PER_PAGE) else {
                 clipped.insert(db);
                 continue;
-            }
-            let left = ROW_DUES_PER_PAGE - fired.len();
+            };
             let read = node.access.fired_row_deadlines_of(&self.pool, db, left).await.map_err(|error| refusal(&error))?;
             if read.clipped { clipped.insert(db); }
-            silent = if read.silent { silent - 1 } else { rtdb_cell::head_access::SILENT_DATABASES };
+            silent = pool_watch_step::silence_left(silent, read.silent, rtdb_cell::head_access::SILENT_DATABASES);
             fired.extend(read.dues);
         }
         let names = |clipped: std::collections::BTreeSet<rtdb_cell::head_access::Db>| {

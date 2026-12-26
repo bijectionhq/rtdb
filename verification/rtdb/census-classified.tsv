@@ -1229,10 +1229,13 @@ rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	links_head	shell	c
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	position	shell	reads the feed position and releases it under the renewed principal
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	position_bytes	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	push	shell	accounts for replaced lifecycle fields and delegates page admission to room
+rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	read_applied	shell	reads the sampled live or replay window, dispatches each selected change and rereads the same window with retry_limit on a byte spill
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	release_directory	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	release_feed	shell	passes the call on with its own arguments
+rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	replay_heads	shell	opens the admitted replay, maps replay_end to the intersected loss or encoded remainder and releases the checked reply
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	request_position	shell	checks the prior cell and interval coverage before borrowing the cursor
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	require_reach	shell	projects read evidence and maps pool_reach to the existing refusal kinds
+rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	row_dues	shell	reads each fired index within due_limit and silence_left, records unread names, clears deadlines and renders the surviving events under their closure
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	seal_step	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	sign_row_due	shell	attests one row due statement and returns its ticket
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	state_page	shell	seals the pool page with the admitted signer and registered intervals

@@ -44,6 +44,12 @@
     "proof::laws::split_roster": "verification/verus/w13_c10_steps/laws.rs",
     "proof::pool_watch_step::counter_scope": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::head_progress": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::replay_end": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::retry_limit": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::due_limit": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::silence_left": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::laws::replay_bounds": "verification/verus/w13_c10_steps/laws.rs",
+    "proof::laws::due_probes": "verification/verus/w13_c10_steps/laws.rs",
     "proof::pool_watch_step::observe_head": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::predecessor": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::retry_head": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
@@ -426,6 +432,58 @@
       "expect": [{
         "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "function": "unheld_version",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "watch_replay_completes_early": {
+      "defect": "A replay with a deferred suffix declares completion.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "find": "if more { Ok(ReplayEnd::Continue) } else { Ok(ReplayEnd::Complete) }",
+        "replace": "Ok(ReplayEnd::Complete)"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "function": "replay_end",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "watch_retries_without_progress": {
+      "defect": "The spill retries with the original limit.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "find": "    Some(index)",
+        "replace": "    Some(limit)"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "function": "retry_limit",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "watch_skips_full_page_probe": {
+      "defect": "A full page stops probing even when the databases still answer.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "find": "if silent == 0 { return None; }",
+        "replace": "if silent == 0 || used == capacity { return None; }"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "function": "due_limit",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "watch_ignores_consecutive_silence": {
+      "defect": "An unanswered read leaves the budget untouched.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "find": "if remaining == 0 { 0 } else { remaining - 1 }",
+        "replace": "remaining"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "function": "silence_left",
         "category": "postcondition not satisfied"
       }]
     },

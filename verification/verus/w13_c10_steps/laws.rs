@@ -83,6 +83,31 @@ fn terminal_reencodes<G: Copy, B: Copy>(exact: bool, genesis: G, seal: Option<B>
     }
 }
 
+/// A spill strictly reduces the read without admitting the first deferred item.
+fn replay_bounds(index: usize, limit: usize, gap: Option<u64>, more: bool) {
+    let retry = watch::retry_limit(index, limit);
+    if let Some(smaller) = retry {
+        assert(0 < smaller && smaller == index && smaller < limit);
+        let again = watch::retry_limit(index, smaller);
+        assert(again is None);
+    }
+    let end = watch::replay_end(gap, more);
+    assert((end == Ok(watch::ReplayEnd::Complete)) <==> (gap is None && !more));
+    assert((end == Ok(watch::ReplayEnd::Continue)) <==> (gap is None && more));
+    assert(gap matches Some(lost) ==> end == Err(lost));
+}
+
+/// A final silent database stops the next probe even when the page still has room.
+fn due_probes(used: usize, capacity: usize, budget: usize, silent: bool)
+    requires used <= capacity, budget > 0,
+{
+    let left = watch::silence_left(1, silent, budget);
+    let next = watch::due_limit(left, used, capacity);
+    assert(next is None <==> silent);
+    assert(next matches Some(room) ==> used + room == capacity);
+    assert(!silent && used == capacity ==> next == Some(0usize));
+}
+
 /// A sweep never repairs a gap with an overdue observation or retries past an undelivered segment.
 fn repair_requires_a_fresh_head_and_a_consumed_predecessor(
     overdue: bool, change: Option<u64>, cursor: Option<u64>, first: watch::Applied, rest: watch::Applied,

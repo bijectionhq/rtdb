@@ -34,6 +34,56 @@ pub(super) enum Applied {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ReplayEnd {
+    Continue,
+    Complete,
+}
+
+/// A lost range takes precedence even over a page at the replay ceiling.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match gap {
+        Some(lost) => Err(lost),
+        None => Ok(if more { ReplayEnd::Continue } else { ReplayEnd::Complete }),
+    },
+))]
+pub(super) fn replay_end<G>(gap: Option<G>, more: bool) -> Result<ReplayEnd, G> {
+    if let Some(lost) = gap { return Err(lost); }
+    if more { Ok(ReplayEnd::Continue) } else { Ok(ReplayEnd::Complete) }
+}
+
+/// The first item fits or is refused. A spill can only follow a nonempty prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Some) <==> (0 < index < limit),
+        out matches Some(smaller) ==> smaller == index && 0 < smaller < limit,
+))]
+pub(super) fn retry_limit(index: usize, limit: usize) -> Option<usize> {
+    if index == 0 || index >= limit { return None; }
+    Some(index)
+}
+
+/// A full page still probes for clipping with a zero limit. Only silence stops the probes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is None) <==> (silent == 0),
+        out matches Some(left) ==> if used <= capacity { used + left == capacity } else { left == 0 },
+))]
+pub(super) fn due_limit(silent: usize, used: usize, capacity: usize) -> Option<usize> {
+    if silent == 0 { return None; }
+    Some(if used < capacity { capacity - used } else { 0 })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !silent ==> out == budget,
+        silent && remaining > 0 ==> out + 1 == remaining,
+        silent && remaining == 0 ==> out == 0,
+))]
+pub(super) fn silence_left(remaining: usize, silent: bool, budget: usize) -> usize {
+    if !silent { return budget; }
+    if remaining == 0 { 0 } else { remaining - 1 }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum TerminalFrame<G, B> {
     Orphan,
     Absent,
@@ -273,6 +323,29 @@ pub(crate) fn database_bytes(bytes: &[u8]) -> Option<[u8; 16]> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replay_refuses_a_gap_even_at_the_ceiling_and_only_retries_a_strict_prefix() {
+        for more in [false, true] {
+            assert_eq!(replay_end(Some(42), more), Err(42));
+        }
+        assert_eq!(replay_end(None::<u8>, true), Ok(ReplayEnd::Continue));
+        assert_eq!(replay_end(None::<u8>, false), Ok(ReplayEnd::Complete));
+        assert_eq!(retry_limit(0, 64), None);
+        assert_eq!(retry_limit(64, 64), None);
+        assert_eq!(retry_limit(63, 64), Some(63));
+        assert_eq!(retry_limit(1, 2), Some(1));
+    }
+
+    #[test]
+    fn a_full_page_checks_for_clipping_but_consecutive_silence_stops_the_walk() {
+        assert_eq!(due_limit(2, 128, 128), Some(0));
+        assert_eq!(due_limit(2, 127, 128), Some(1));
+        let last = silence_left(2, true, 2);
+        assert_eq!(silence_left(last, false, 2), 2);
+        assert_eq!(due_limit(silence_left(last, true, 2), 0, 128), None);
+        assert_eq!(silence_left(0, true, 2), 0);
+    }
 
     #[test]
     fn cursor_scope_and_version_bound_the_next_head() {

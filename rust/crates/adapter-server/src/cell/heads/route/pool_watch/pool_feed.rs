@@ -2,6 +2,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool_feed_step;
 
+pub(super) use pool_feed_step::{retain_sample, sample_tail};
+
 use std::collections::BTreeSet;
 
 use rtdb_budget::memory::MemoryBudget;

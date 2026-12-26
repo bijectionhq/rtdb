@@ -2564,6 +2564,10 @@ class ControlPlaneShellTests(ShellCase):
              "*silent = left;", ("",)),
             ("the pool watch names the databases that it does not read once nothing answers",
              "                clipped.insert(db);\n                continue;", ("                continue;",)),
+            ("the pool watch names the databases that it does not read once nothing answers",
+             "pool_watch_step::due_limit(silent, fired.len(), ROW_DUES_PER_PAGE)", ("Some(ROW_DUES_PER_PAGE)",)),
+            ("the pool watch names the databases that it does not read once nothing answers",
+             "pool_watch_step::silence_left(silent, read.silent, rtdb_cell::head_access::SILENT_DATABASES)", ("silent",)),
             ("both pages follow the databases that they name, so that one that stays is told to an operator",
              "        self.heads.unjudged.page(&unjudged, standing.deadlines.iter().map(|(armed, _, _)| armed.db), watch.monotonic.now());\n", ("",)),
             ("a key of the due queue that may be a row deadline and cannot be read is counted by the page and told to an operator",
@@ -3301,13 +3305,19 @@ class ControlPlaneShellTests(ShellCase):
         self.check_rejected_replacements(
             "pool-feed",
             "replay never reports Complete while undelivered changes remain",
-            "FeedPageEnd::More => proto::pool_head_replay_page::Remainder::Continuation(encoded.clone()),",
-            ("FeedPageEnd::More => proto::pool_head_replay_page::Remainder::Complete(Empty {}),",),
+            "ReplayEnd::Continue => proto::pool_head_replay_page::Remainder::Continuation(encoded.clone()),",
+            ("ReplayEnd::Continue => proto::pool_head_replay_page::Remainder::Complete(Empty {}),",),
         )
         self.check_rejected_replacements(
             "pool-feed",
             "replay never reports Complete while undelivered changes remain",
-            "limit = index.min(limit - 1);",
+            "pool_watch_step::replay_end(gap, page.end == FeedPageEnd::More)",
+            ("pool_watch_step::replay_end(gap, false)",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "replay never reports Complete while undelivered changes remain",
+            "limit = pool_watch_step::retry_limit(index, limit).ok_or_else(incomplete)?;",
             ("let _ = index;\n            return Ok(AppliedPage { changes, position: page.position, continuity: page.continuity, end: page.end });",),
         )
         self.check_rejected_replacements(
@@ -3325,8 +3335,8 @@ class ControlPlaneShellTests(ShellCase):
         self.check_rejected_replacements(
             "pool-feed",
             "replay refuses with history loss only on a Reset, naming only the lost range",
-            "if let Continuity::Reset { reason: ResetReason::Gap { range: lost, .. } } = &page.continuity {",
-            ("if let Some(ResetReason::Gap { range: lost, .. }) = None::<ResetReason> {",),
+            "Continuity::Reset { reason: ResetReason::Gap { range: lost, .. } } => Some(lost),",
+            ("Continuity::Reset { .. } => None,",),
         )
         self.check_forbidden_replacements(
             "pool-feed",

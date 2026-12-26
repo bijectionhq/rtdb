@@ -222,7 +222,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs"
       ],
       "require": {
-        "the pool watch names the databases that it does not read once nothing answers": "if silent == 0 \\{\\s*clipped\\.insert\\(db\\);\\s*continue;\\s*\\}[\\s\\S]*?silent = if read\\.silent \\{ silent - 1 \\} else"
+        "the pool watch names the databases that it does not read once nothing answers": "let Some\\(left\\) = pool_watch_step::due_limit\\(silent, fired\\.len\\(\\), ROW_DUES_PER_PAGE\\) else \\{\\s*clipped\\.insert\\(db\\);\\s*continue;\\s*\\};\\s*let read = node\\.access\\.fired_row_deadlines_of\\(&self\\.pool, db, left\\)\\.await\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*if read\\.clipped \\{ clipped\\.insert\\(db\\); \\}\\s*silent = pool_watch_step::silence_left\\(silent, read\\.silent, rtdb_cell::head_access::SILENT_DATABASES\\);"
       }
     },
     {

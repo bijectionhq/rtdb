@@ -48,7 +48,7 @@ pub(super) fn sweep_cut(now: i64, spread: i64) -> i64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == sample(empty),
 ))]
-pub(super) fn sample_tail(empty: Option<bool>) -> bool {
+pub(crate) fn sample_tail(empty: Option<bool>) -> bool {
     match empty {
         None => true,
         Some(is_empty) => is_empty,
@@ -58,7 +58,7 @@ pub(super) fn sample_tail(empty: Option<bool>) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == keep_sample(empty),
 ))]
-pub(super) fn retain_sample(empty: bool) -> bool {
+pub(crate) fn retain_sample(empty: bool) -> bool {
     !empty
 }
 

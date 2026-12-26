@@ -3778,6 +3778,10 @@
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::genesis_failure": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::head_advances": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::head_progress": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::replay_end": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::retry_limit": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::due_limit": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::silence_left": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::held_version": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::lifecycle": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::observe_head": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
@@ -6833,6 +6837,30 @@
           "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
           "find": "    units <= limit\n}",
           "replace": "    units < limit\n}"
+        },
+        "watch_replay_completes_early": {
+          "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::replay_end",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "if more { Ok(ReplayEnd::Continue) } else { Ok(ReplayEnd::Complete) }",
+          "replace": "Ok(ReplayEnd::Complete)"
+        },
+        "watch_retries_without_progress": {
+          "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::retry_limit",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "    Some(index)",
+          "replace": "    Some(limit)"
+        },
+        "watch_skips_full_page_probe": {
+          "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::due_limit",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "if silent == 0 { return None; }",
+          "replace": "if silent == 0 || used == capacity { return None; }"
+        },
+        "watch_ignores_consecutive_silence": {
+          "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::silence_left",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "if remaining == 0 { 0 } else { remaining - 1 }",
+          "replace": "remaining"
         },
         "watch_ignores_overdue_advance": {
           "function": "rtdb_adapter_server::cell::heads::route::pool_watch::pool_watch_step::observe_head",
