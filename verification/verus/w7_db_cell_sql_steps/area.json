@@ -1331,6 +1331,23 @@
         }
       ]
     },
+    "parser_period_reverses_precedence": {
+      "defect": "IMMEDIATELY PRECEDES resolves to the opposite temporal direction.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "PeriodBase::Precedes => Some(PeriodOp::ImmediatelyPrecedes),",
+          "replace": "PeriodBase::Precedes => Some(PeriodOp::ImmediatelySucceeds),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "resolve_period_predicate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "parser_period_strictly_equals_admitted": {
       "defect": "STRICTLY EQUALS is accepted instead of rejected.",
       "mutate": [

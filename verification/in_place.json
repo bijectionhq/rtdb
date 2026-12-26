@@ -33428,6 +33428,8 @@
         "rtdb_lang::arithmetic_step::shift_direction_sign": "rust/crates/lang/src/arithmetic_step.rs",
         "rtdb_lang::arithmetic_step::sql_power_zero_neg_domain_error": "rust/crates/lang/src/arithmetic_step.rs",
         "rtdb_lang::arithmetic_step::timestamp_shift_uses_fixed_day": "rust/crates/lang/src/arithmetic_step.rs",
+        "rtdb_lang::bits::uuid_v4_octets": "rust/crates/lang/src/bits.rs",
+        "rtdb_lang::bits::random_significand": "rust/crates/lang/src/bits.rs",
         "rtdb_lang::bits::complemented": "rust/crates/lang/src/bits.rs",
         "rtdb_lang::bits::combined": "rust/crates/lang/src/bits.rs",
         "rtdb_lang::bits::shifted": "rust/crates/lang/src/bits.rs",
@@ -33918,6 +33920,18 @@
           "file": "rust/crates/lang/src/row_failure.rs",
           "find": "        Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MemoryBudget)) => false,\n",
           "replace": ""
+        },
+        "bits_uuid_v4_octets": {
+          "function": "rtdb_lang::bits::uuid_v4_octets",
+          "file": "rust/crates/lang/src/bits.rs",
+          "find": "(eighth & 0x3f) | 0x80)",
+          "replace": "(eighth & 0x1f) | 0x80)"
+        },
+        "bits_random_significand": {
+          "function": "rtdb_lang::bits::random_significand",
+          "file": "rust/crates/lang/src/bits.rs",
+          "find": "    bits >> 11\n}",
+          "replace": "    bits >> 12\n}"
         },
         "bits_complemented": {
           "function": "rtdb_lang::bits::complemented",
@@ -47202,6 +47216,12 @@
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
           "find": "    has_leading && saw_to\n}",
           "replace": "    saw_to\n}"
+        },
+        "parser_period_reverses_precedence": {
+          "function": "rtdb_sql_syntax::parser_step::resolve_period_predicate",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "PeriodBase::Precedes => Some(PeriodOp::ImmediatelyPrecedes),",
+          "replace": "PeriodBase::Precedes => Some(PeriodOp::ImmediatelySucceeds),"
         },
         "parser_period_strictly_equals_admitted": {
           "function": "rtdb_sql_syntax::parser_step::resolve_period_predicate",
