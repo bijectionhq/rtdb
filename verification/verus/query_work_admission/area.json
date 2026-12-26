@@ -7,6 +7,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::work_step::supports_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::plan_matches": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::spatial_vector_evidence": "verification/verus/query_work_admission/proof.rs",
+    "proof::grouped_read_has_no_row_plan": "verification/verus/query_work_admission/proof.rs",
     "proof::work_step::read_tags": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::completion": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::completed_join_requires_accounting": "verification/verus/query_work_admission/proof.rs",
@@ -21,6 +25,16 @@
     "proof::work_step::permits_strategy": "rust/crates/adapter-api/src/typed/work/work_step.rs"
   },
   "controls": {
+    "query_work_total_from_rows": {
+      "defect": "Admit an ordered row seek for a total.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","find":"Access::Total => matches!(choice, Choice::Grouped),","replace":"Access::Total => matches!(choice, Choice::Grouped | Choice::Seek),"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","function":"supports_access","category":"postcondition not satisfied"}]
+    },
+    "query_work_unjoined_plan": {
+      "defect": "Use a spatial distance plan as proof of a joined vector leg even without a join.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","find":"exact, fallback, join, matches!(choice, Choice::Distance)","replace":"exact, fallback, true, matches!(choice, Choice::Distance)"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","function":"plan_matches","category":"postcondition not satisfied"}]
+    },
     "query_work_crossed_tags": {
       "defect": "Use the executor tag as a read access path.",
       "mutate": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","find":"if submit { None } else { Some((access, executor)) }","replace":"if submit { None } else { Some((executor, access)) }"}],

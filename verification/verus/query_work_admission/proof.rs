@@ -6,6 +6,34 @@ mod work_step;
 use vstd::prelude::*;
 
 verus! {
+/// A spatial read gets vector evidence only through a joined distance plan.
+fn spatial_vector_evidence(
+    formed: bool, choice: work_step::Choice, exact: bool, fallback: bool, joined: bool,
+) {
+    let ok = work_step::plan_matches(
+        formed, work_step::Access::Spatial, choice, work_step::Requirement::Any, exact, fallback, joined,
+    );
+    assert(ok ==> formed && (choice is Distance || choice is Region));
+    assert(ok && (!exact || fallback) ==> joined && choice is Distance);
+    assert(ok && fallback ==> exact);
+}
+
+/// A group strategy can answer a total or an ordered count, never an ordered row executor.
+fn grouped_read_has_no_row_plan(choice: work_step::Choice) {
+    let total = work_step::plan_matches(
+        true, work_step::Access::Total, choice, work_step::Requirement::Any, true, false, false,
+    );
+    let count = work_step::plan_matches(
+        true, work_step::Access::Ordered, choice, work_step::Requirement::IndexCount, true, false, false,
+    );
+    let rows = work_step::plan_matches(
+        true, work_step::Access::Ordered, choice, work_step::Requirement::IndexRows, true, false, false,
+    );
+    assert(total == count && (total <==> choice is Grouped));
+    assert(rows <==> choice is Seek);
+    assert(!(total && rows));
+}
+
 /// Even a well-formed plan cannot excuse a wrapped row total, an unprobed right side or a fallback on an approximate read.
 fn completed_join_requires_accounting(
     submit: bool, access: i32, executor: i32, exact: bool, fallback: bool, join: work_step::Join,

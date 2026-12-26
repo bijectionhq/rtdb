@@ -938,6 +938,7 @@ rust/crates/adapter-api/src/typed/work.rs	rejection_reason_to_wire	shell	maps ea
 rust/crates/adapter-api/src/typed/work.rs	requirement	shell	exhaustively projects typed executor variants to the five Requirement families consumed by permits_access and permits_strategy
 rust/crates/adapter-api/src/typed/work.rs	selection_basis_from_wire	shell	Maps protobuf selection bases and hands required-tag admission to work_step::required.
 rust/crates/adapter-api/src/typed/work.rs	selection_basis_to_wire	shell	maps each selection basis variant to its matching protobuf variant
+rust/crates/adapter-api/src/typed/work.rs	validate_plan_for_query_work	shell	exhaustively projects each AccessPath and PhysicalStrategy and passes the receipt verdict, executor and precision fields to plan_matches
 rust/crates/adapter-api/src/typed/work.rs	validate_wire_read_query_work	shell	maps read_tags, permits_access, completion and receipt to wire errors and passes the decoded plan with the original metadata to validate_plan_for_query_work
 rust/crates/adapter-api/src/typed/work.rs	validate_wire_refusal_query_work	shell	passes completion fields to refused before decoding the access path
 rust/crates/adapter-api/src/whole_stream.rs	call	shell	pins the delegated gRPC call for the Answering future

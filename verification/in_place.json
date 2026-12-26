@@ -406,6 +406,7 @@
         "rtdb_adapter_api::typed::work::work_step::joined": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::permits_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::permits_strategy": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::plan_matches": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::precision": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::read_tags": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::reason_fits": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -413,6 +414,7 @@
         "rtdb_adapter_api::typed::work::work_step::refused": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::reported": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::required": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::supports_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed_step::change_projection_kind": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::decoded_entries_unique": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::describe_query_shape_valid": "rust/crates/adapter-api/src/typed_step.rs",
@@ -962,6 +964,18 @@
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
           "find": "let both = fused || (distance && join);",
           "replace": "let both = fused || distance;"
+        },
+        "query_work_total_from_rows": {
+          "function": "rtdb_adapter_api::typed::work::work_step::supports_access",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Access::Total => matches!(choice, Choice::Grouped),",
+          "replace": "Access::Total => matches!(choice, Choice::Grouped | Choice::Seek),"
+        },
+        "query_work_unjoined_plan": {
+          "function": "rtdb_adapter_api::typed::work::work_step::plan_matches",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "exact, fallback, join, matches!(choice, Choice::Distance)",
+          "replace": "exact, fallback, true, matches!(choice, Choice::Distance)"
         },
         "query_work_unknown_tag": {
           "function": "rtdb_adapter_api::typed::work::work_step::required",

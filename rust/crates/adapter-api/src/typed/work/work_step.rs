@@ -205,3 +205,84 @@ pub(super) fn permits_strategy(
         Requirement::Scan => scan,
     }
 }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Access {
+    Empty, Place, Primary, Ordered, Units, Whole, Text, ExactVector, ApproximateVector, Spatial, Fusion, Total,
+}
+
+/// Join planning, window planning and non-index grouping are never standalone read evidence.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Choice {
+    Empty, Place, Key, Columnar, Seek, Grouped, Units, Scan, Text, ExactVector, ApproximateVector,
+    Region, Distance, Fusion, OtherOperator,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn supports(access: Access, choice: Choice) -> bool {
+    match choice {
+        Choice::Empty => access is Empty,
+        Choice::Place => access is Place,
+        Choice::Key | Choice::Columnar => access is Primary,
+        Choice::Seek => access is Ordered,
+        Choice::Grouped => access is Ordered || access is Total,
+        Choice::Units => access is Units,
+        Choice::Scan => access is Whole,
+        Choice::Text => access is Text,
+        Choice::ExactVector => access is ExactVector,
+        Choice::ApproximateVector => access is ApproximateVector,
+        Choice::Region | Choice::Distance => access is Spatial,
+        Choice::Fusion => access is Fusion,
+        Choice::OtherOperator => false,
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == supports(access, choice),
+))]
+pub(super) fn supports_access(access: Access, choice: Choice) -> bool {
+    match access {
+        Access::Empty => matches!(choice, Choice::Empty),
+        Access::Place => matches!(choice, Choice::Place),
+        Access::Primary => matches!(choice, Choice::Key | Choice::Columnar),
+        Access::Ordered => matches!(choice, Choice::Seek | Choice::Grouped),
+        Access::Units => matches!(choice, Choice::Units),
+        Access::Whole => matches!(choice, Choice::Scan),
+        Access::Text => matches!(choice, Choice::Text),
+        Access::ExactVector => matches!(choice, Choice::ExactVector),
+        Access::ApproximateVector => matches!(choice, Choice::ApproximateVector),
+        Access::Spatial => matches!(choice, Choice::Region | Choice::Distance),
+        Access::Fusion => matches!(choice, Choice::Fusion),
+        Access::Total => matches!(choice, Choice::Grouped),
+    }
+}
+
+/// The access, executor and precision checks must all hold of the same chosen strategy.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (
+        formed && supports(access, choice)
+        && (rule is Any || (rule is IndexCount && choice is Grouped)
+            || (rule is IndexRows && choice is Seek)
+            || (rule is Primary && (choice is Key || choice is Columnar))
+            || (rule is Scan && choice is Scan))
+        && (exact || choice is ApproximateVector || choice is Fusion || (join && choice is Distance))
+        && (!fallback || (exact && (choice is ExactVector || choice is Fusion || (join && choice is Distance))))
+    ),
+))]
+pub(super) fn plan_matches(
+    formed: bool, access: Access, choice: Choice, rule: Requirement, exact: bool, fallback: bool, join: bool,
+) -> bool {
+    formed && supports_access(access, choice)
+        && permits_strategy(
+            rule, matches!(choice, Choice::Grouped), matches!(choice, Choice::Seek),
+            matches!(choice, Choice::Columnar), matches!(choice, Choice::Key), matches!(choice, Choice::Scan),
+        )
+        && precision(
+            exact, fallback, join, matches!(choice, Choice::Distance), matches!(choice, Choice::Fusion),
+            matches!(choice, Choice::ApproximateVector), matches!(choice, Choice::ExactVector),
+        )
+}

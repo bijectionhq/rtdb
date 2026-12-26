@@ -66,11 +66,20 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
 
     def test_completed_read_uses_the_reported_executor_counters_and_plan(self):
+        access = "Each reported path keeps its own access class in plan validation"
+        strategy = "The chosen plan alone determines executor and precision evidence"
         requirement = "Each typed executor selects its access and strategy requirement"
         tags = "Read tags and executor access are checked before the reported fallback"
         counts = "Completed read admission binds the two sides probes and original total before the plan"
         plan = "Only the original checked plan can answer a completed read"
         for law, original, mutant in (
+            (access, "AccessPath::Total => Access::Total,", "AccessPath::Total => Access::Ordered,"),
+            (access, "AccessPath::VectorExact => Access::ExactVector,", "AccessPath::VectorExact => Access::ApproximateVector,"),
+            (strategy, "Strategy::RankSpatialRegion => Choice::Region,", "Strategy::RankSpatialRegion => Choice::Distance,"),
+            (strategy, "Strategy::WindowMaterializedSort => Choice::OtherOperator,", "Strategy::WindowMaterializedSort => Choice::Grouped,"),
+            (strategy, "plan.is_well_formed(), path, choice,", "true, path, choice,"),
+            (strategy, "executor.map_or(Requirement::Any, requirement)", "Requirement::Any"),
+            (strategy, "exact, exact_fallback.is_some(), has_join,", "exact, false, true,"),
             (requirement, "Executor::IndexOnlyCount => Requirement::IndexCount", "Executor::IndexOnlyCount => Requirement::IndexRows"),
             (requirement, "Executor::StrictScan => Requirement::Scan", "Executor::StrictScan => Requirement::Any"),
             (tags, "read_tags(work.submit.is_some(),", "read_tags(false,"),

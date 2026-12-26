@@ -79,54 +79,48 @@ pub fn validate_plan_for_query_work(
     exact_fallback: Option<ExactFallback>,
     has_join: bool,
 ) -> bool {
-    if !plan.is_well_formed() {
-        return false;
-    }
-    let access_matches = matches!(
-        (access, plan.chosen),
-        (AccessPath::NoAccess, PhysicalStrategy::NoAccess)
-            | (AccessPath::PlaceSeek, PhysicalStrategy::PlaceScan)
-            | (
-                AccessPath::PrimaryKeySeek,
-                PhysicalStrategy::PrimaryKeySeek | PhysicalStrategy::PrimaryColumnarScan
-            )
-            | (
-                AccessPath::OrderedIndexSeek,
-                PhysicalStrategy::OrderedIndexSeek | PhysicalStrategy::GroupIndexOnly
-            )
-            | (AccessPath::UnitsSeek, PhysicalStrategy::UnitsSeek)
-            | (AccessPath::WholeTable, PhysicalStrategy::WholeTableScan)
-            | (AccessPath::Text, PhysicalStrategy::RankTextBm25)
-            | (AccessPath::VectorExact, PhysicalStrategy::RankVectorExact)
-            | (AccessPath::VectorApproximate, PhysicalStrategy::RankVectorApproximate)
-            | (
-                AccessPath::Spatial,
-                PhysicalStrategy::RankSpatialRegion | PhysicalStrategy::RankSpatialDistance
-            )
-            | (AccessPath::Fuse, PhysicalStrategy::RankFused)
-            | (AccessPath::Total, PhysicalStrategy::GroupIndexOnly)
-    );
-    if !access_matches {
-        return false;
-    }
-    if let Some(executor) = executor {
-        if !work_step::permits_strategy(
-            requirement(executor),
-            plan.chosen == PhysicalStrategy::GroupIndexOnly,
-            plan.chosen == PhysicalStrategy::OrderedIndexSeek,
-            plan.chosen == PhysicalStrategy::PrimaryColumnarScan,
-            plan.chosen == PhysicalStrategy::PrimaryKeySeek,
-            plan.chosen == PhysicalStrategy::WholeTableScan,
-        ) {
-            return false;
-        }
-    }
-    work_step::precision(
+    use work_step::{Access, Choice, Requirement};
+    use PhysicalStrategy as Strategy;
+
+    let path = match access {
+        AccessPath::NoAccess => Access::Empty,
+        AccessPath::PlaceSeek => Access::Place,
+        AccessPath::PrimaryKeySeek => Access::Primary,
+        AccessPath::OrderedIndexSeek => Access::Ordered,
+        AccessPath::UnitsSeek => Access::Units,
+        AccessPath::WholeTable => Access::Whole,
+        AccessPath::Text => Access::Text,
+        AccessPath::VectorExact => Access::ExactVector,
+        AccessPath::VectorApproximate => Access::ApproximateVector,
+        AccessPath::Spatial => Access::Spatial,
+        AccessPath::Fuse => Access::Fusion,
+        AccessPath::Total => Access::Total,
+    };
+    let choice = match plan.chosen {
+        Strategy::NoAccess => Choice::Empty,
+        Strategy::PlaceScan => Choice::Place,
+        Strategy::PrimaryKeySeek => Choice::Key,
+        Strategy::PrimaryColumnarScan => Choice::Columnar,
+        Strategy::OrderedIndexSeek => Choice::Seek,
+        Strategy::GroupIndexOnly => Choice::Grouped,
+        Strategy::UnitsSeek => Choice::Units,
+        Strategy::WholeTableScan => Choice::Scan,
+        Strategy::RankTextBm25 => Choice::Text,
+        Strategy::RankVectorExact => Choice::ExactVector,
+        Strategy::RankVectorApproximate => Choice::ApproximateVector,
+        Strategy::RankSpatialRegion => Choice::Region,
+        Strategy::RankSpatialDistance => Choice::Distance,
+        Strategy::RankFused => Choice::Fusion,
+        Strategy::JoinExistence | Strategy::JoinPoints | Strategy::JoinRuns | Strategy::JoinBatch
+        | Strategy::ProbeBatch | Strategy::ProbeRun | Strategy::JoinNested | Strategy::JoinSeek
+        | Strategy::JoinMerge | Strategy::JoinSorted | Strategy::JoinOrderCosted | Strategy::JoinOrderStatic
+        | Strategy::GroupMaintainedDelta | Strategy::GroupRetainedPages | Strategy::GroupOrderedSeek
+        | Strategy::GroupMaterializedFold | Strategy::WindowStreamingIndex | Strategy::WindowTopKPerPartition
+        | Strategy::WindowMaterializedSort => Choice::OtherOperator,
+    };
+    work_step::plan_matches(
+        plan.is_well_formed(), path, choice, executor.map_or(Requirement::Any, requirement),
         exact, exact_fallback.is_some(), has_join,
-        plan.chosen == PhysicalStrategy::RankSpatialDistance,
-        plan.chosen == PhysicalStrategy::RankFused,
-        plan.chosen == PhysicalStrategy::RankVectorApproximate,
-        plan.chosen == PhysicalStrategy::RankVectorExact,
     )
 }
 
@@ -504,6 +498,24 @@ mod tests {
                     (executor == Executor::IndexOnlyCount) == (chosen == PhysicalStrategy::GroupIndexOnly),
                 );
             }
+        }
+    }
+
+    #[test]
+    fn total_and_spatial_evidence_cannot_borrow_a_nearby_strategy() {
+        use PhysicalStrategy as Strategy;
+
+        for (access, chosen, exact, joined, accepted) in [
+            (AccessPath::Total, Strategy::GroupIndexOnly, true, false, true),
+            (AccessPath::Total, Strategy::OrderedIndexSeek, true, false, false),
+            (AccessPath::Total, Strategy::GroupOrderedSeek, true, false, false),
+            (AccessPath::Spatial, Strategy::RankSpatialDistance, false, true, true),
+            (AccessPath::Spatial, Strategy::RankSpatialDistance, false, false, false),
+            (AccessPath::Spatial, Strategy::RankSpatialRegion, false, true, false),
+            (AccessPath::VectorExact, Strategy::RankVectorApproximate, true, false, false),
+        ] {
+            let plan = PlanReceipt::new(chosen.domain(), chosen, SelectionBasis::OnlyLegalCandidate);
+            assert_eq!(validate_plan_for_query_work(&plan, access, None, exact, None, joined), accepted);
         }
     }
 
