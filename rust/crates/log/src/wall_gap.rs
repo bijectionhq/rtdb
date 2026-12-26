@@ -6,7 +6,7 @@ use std::{sync::{Arc, atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering}}, tim
 use bijection_effects::WallClock;
 use logkeeper_contract::{OnlineBounds};
 
-use crate::signed_time::witness_step::{self, Taken, Waited};
+use crate::signed_time::witness_step::{self, Lag, Taken, Waited};
 
 /// The most that a time may lie past the last known instant: the step that a keeper's own clock may take between two
 /// signatures, and that Logkeeper allows between the answers of one round.
@@ -137,12 +137,11 @@ impl WallGap {
     pub(crate) fn end(&self, begun: i64, round: OnlineBounds) {
         let span = round.real_time();
         let error = wall_error(begun, self.wall.now().as_micros(), span.earliest_end_us, span.latest_begin_us);
-        let far = |behind_us: i64| behind_us > TIME_LIMIT_US as i64;
         let before = self.behind_us.swap(error.behind_us, Ordering::Relaxed);
-        if far(error.behind_us) {
+        let lag = witness_step::lag(before, error.behind_us, TIME_LIMIT_US as i64);
+        if lag != Lag::WithinLimit {
             self.clock_behind.fetch_add(1, Ordering::Relaxed);
-            // Every write asks for a round then, so only the first round of a run is logged.
-            if !far(before) {
+            if lag == Lag::First {
                 tracing::error!(target: "rtdb::incident", code = "rtdb.clock/node-behind", behind_us = error.behind_us,
                     "This node's clock is behind the keepers' time. Every write here asks the keepers for its time first, \
                      so writes are slower until the clock is repaired");
@@ -154,7 +153,7 @@ impl WallGap {
     /// The gap at the last round, or `None` before the first.
     pub fn reading(&self) -> Option<WallError> {
         let (behind_us, ahead_us) = (self.behind_us.load(Ordering::Relaxed), self.ahead_us.load(Ordering::Relaxed));
-        (behind_us != UNREAD && ahead_us != UNREAD).then_some(WallError { behind_us, ahead_us })
+        witness_step::reading(behind_us, ahead_us, UNREAD)
     }
 }
 

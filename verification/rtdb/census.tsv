@@ -2845,7 +2845,7 @@ rust/crates/log/src/signed_time.rs	rust/crates/log	kernel+test	48	0	0	4	0	1	0	31
 rust/crates/log/src/signed_time/carried_marks.rs	rust/crates/log	kernel	1	0	1	0	0	0	0	0	0	0	1	0	-
 rust/crates/log/src/signed_time/replayed.rs	rust/crates/log	kernel	1	1	0	0	0	0	0	0	0	0	1	0	replayed_witness
 rust/crates/log/src/signed_time/signed_time_step.rs	rust/crates/log	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w13_c02_steps
-rust/crates/log/src/signed_time/witness_step.rs	rust/crates/log	kernel+test	20	12	2	0	0	0	0	0	5	1	14	0	witness_floor
+rust/crates/log/src/signed_time/witness_step.rs	rust/crates/log	kernel+test	24	14	2	0	0	0	0	0	6	2	16	0	witness_floor
 rust/crates/log/src/staged.rs	rust/crates/log	kernel+test	7	5	0	1	0	0	0	0	1	0	5	0	staged_over
 rust/crates/log/src/terminal.rs	rust/crates/log	kernel+test	5	0	0	2	0	0	0	0	3	0	0	0	-
 rust/crates/log/src/terminal_memo.rs	rust/crates/log	kernel	4	0	0	2	0	2	0	0	0	0	0	0	-
@@ -2866,7 +2866,7 @@ rust/crates/log/src/unread/unread_step.rs	rust/crates/log	kernel	9	8	0	0	0	0	0	0
 rust/crates/log/src/unread/walk.rs	rust/crates/log	kernel	14	5	0	5	0	0	0	0	0	4	5	0	segment_account;uncovered_extent;uncovered_walk
 rust/crates/log/src/version_ceiling.rs	rust/crates/log	kernel+test	8	0	0	2	0	3	0	2	1	0	0	0	-
 rust/crates/log/src/version_ceiling/stride.rs	rust/crates/log	kernel	2	2	0	0	0	0	0	0	0	0	2	0	ceiling_stride
-rust/crates/log/src/wall_gap.rs	rust/crates/log	kernel+test	16	0	0	0	0	4	0	7	5	0	0	0	-
+rust/crates/log/src/wall_gap.rs	rust/crates/log	kernel+test	16	0	0	0	0	1	0	10	5	0	0	0	-
 rust/crates/log/src/writer_seal.rs	rust/crates/log	kernel+test	4	0	0	0	0	3	0	0	1	0	0	0	-
 rust/crates/log/src/writer_seal/codec.rs	rust/crates/log	kernel	2	2	0	0	0	0	0	0	0	0	2	0	packet_cover
 rust/crates/log/tests/r88.rs	rust/crates/log	test	13	0	0	0	0	0	0	0	13	0	0	0	-

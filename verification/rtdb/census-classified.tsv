@@ -18318,8 +18318,11 @@ rust/crates/log/src/version_ceiling.rs	version_ceiling	shell	projects the option
 rust/crates/log/src/wall_gap.rs	begin	shell	reads the injected wall clock in microseconds
 rust/crates/log/src/wall_gap.rs	beyond_reach	shell	loads the rejected round counter
 rust/crates/log/src/wall_gap.rs	clock_behind	shell	loads the slow clock counter
+rust/crates/log/src/wall_gap.rs	end	shell	updates the atomic samples and reports incidents selected by witness_step::wall_error and lag
 rust/crates/log/src/wall_gap.rs	new	shell	installs the wall port and initializes counters and unread samples
 rust/crates/log/src/wall_gap.rs	reaches	shell	reads the last round and passes elapsed bounds to witness_step::in_reach
+rust/crates/log/src/wall_gap.rs	reading	shell	loads both counters and delegates incomplete samples to witness_step::reading
+rust/crates/log/src/wall_gap.rs	take	shell	records the round or reports the refusal selected by witness_step::reference and taken under the lock
 rust/crates/log/src/wall_gap.rs	told	shell	selects diagnostic wording for the first or a later round
 rust/crates/log/src/wall_gap.rs	vouched	shell	reads the last round and passes elapsed bounds to witness_step::vouched
 rust/crates/maintenance/src/compact/cold_tier.rs	publish_cold_manifest_offload	shell	offload_to_cold_manifest decides; then the manifest is put; open callees: offload_to_cold_manifest (catalog/src/trie_catalog.rs)

@@ -302,12 +302,56 @@ pub fn wall_error(before: i64, after: i64, earliest_end: i64, latest_begin: i64)
     }
 }
 
+/// A keeper round counts a slow clock each time, but reports it only once per run.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Lag {
+    WithinLimit,
+    First,
+    Continuing,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is WithinLimit <==> behind <= limit,
+        out is First <==> behind > limit && previous <= limit,
+        out is Continuing <==> behind > limit && previous > limit,
+))]
+pub fn lag(previous: i64, behind: i64, limit: i64) -> Lag {
+    if behind <= limit { Lag::WithinLimit }
+    else if previous <= limit { Lag::First }
+    else { Lag::Continuing }
+}
+
+/// Neither sample can be published while one counter still carries its initial value.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> behind_us != unread && ahead_us != unread,
+        out matches Some(error) ==> error.behind_us == behind_us && error.ahead_us == ahead_us,
+))]
+pub fn reading(behind_us: i64, ahead_us: i64, unread: i64) -> Option<WallError> {
+    if behind_us == unread || ahead_us == unread { None }
+    else { Some(WallError { behind_us, ahead_us }) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const LIMIT: u64 = 600_000_000;
     const YEAR: i64 = 365 * 86_400 * 1_000_000;
+
+    #[test]
+    fn a_slow_clock_is_reported_again_only_after_recovery() {
+        assert_eq!(lag(-1, 11, 10), Lag::First);
+        assert_eq!(lag(11, 12, 10), Lag::Continuing);
+        assert_eq!(lag(12, 10, 10), Lag::WithinLimit);
+        assert_eq!(lag(10, 11, 10), Lag::First);
+        assert_eq!(reading(-1, 0, -1), None);
+        assert_eq!(reading(0, -1, -1), None);
+        assert_eq!(reading(0, 3, -1), Some(WallError { behind_us: 0, ahead_us: 3 }));
+    }
 
     #[test]
     fn a_time_is_taken_up_to_the_limit_and_never_cut() {

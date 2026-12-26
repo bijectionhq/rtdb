@@ -40903,8 +40903,10 @@
         "rtdb_log::signed_time::witness_step::floor": "rust/crates/log/src/signed_time/witness_step.rs",
         "rtdb_log::signed_time::witness_step::in_reach": "rust/crates/log/src/signed_time/witness_step.rs",
         "rtdb_log::signed_time::witness_step::joined": "rust/crates/log/src/signed_time/witness_step.rs",
+        "rtdb_log::signed_time::witness_step::lag": "rust/crates/log/src/signed_time/witness_step.rs",
         "rtdb_log::signed_time::witness_step::learned": "rust/crates/log/src/signed_time/witness_step.rs",
         "rtdb_log::signed_time::witness_step::raised": "rust/crates/log/src/signed_time/witness_step.rs",
+        "rtdb_log::signed_time::witness_step::reading": "rust/crates/log/src/signed_time/witness_step.rs",
         "rtdb_log::signed_time::witness_step::reference": "rust/crates/log/src/signed_time/witness_step.rs",
         "rtdb_log::signed_time::witness_step::shown": "rust/crates/log/src/signed_time/witness_step.rs",
         "rtdb_log::signed_time::witness_step::taken": "rust/crates/log/src/signed_time/witness_step.rs",
@@ -40979,6 +40981,18 @@
         "rtdb_log::writer_seal::codec::finish": "rust/crates/log/src/writer_seal/codec.rs"
       },
       "controls": {
+        "wall_lag_counts_the_boundary": {
+          "function": "rtdb_log::signed_time::witness_step::lag",
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "find": "if behind <= limit { Lag::WithinLimit }",
+          "replace": "if behind < limit { Lag::WithinLimit }"
+        },
+        "wall_reading_publishes_one_sample": {
+          "function": "rtdb_log::signed_time::witness_step::reading",
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "find": "if behind_us == unread || ahead_us == unread { None }",
+          "replace": "if behind_us == unread && ahead_us == unread { None }"
+        },
         "clock_envelope_authenticated_returns_none": {
           "function": "rtdb_log::clock_envelope::ClockEnvelope::authenticated",
           "file": "rust/crates/log/src/clock_envelope.rs",

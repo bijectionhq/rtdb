@@ -9,6 +9,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::witness_step::lag": "rust/crates/log/src/signed_time/witness_step.rs",
+    "proof::witness_step::reading": "rust/crates/log/src/signed_time/witness_step.rs",
+    "proof::laws::slow_rounds_require_a_real_gap": "verification/verus/witness_floor/laws.rs",
     "proof::witness_step::wall_error": "rust/crates/log/src/signed_time/witness_step.rs",
     "proof::witness_step::distance": "rust/crates/log/src/signed_time/witness_step.rs",
     "proof::laws::an_accurate_wall_reports_no_gap": "verification/verus/witness_floor/laws.rs",
@@ -33,6 +36,21 @@
     "proof::laws::one_keeper_moves_no_offset_far": "verification/verus/witness_floor/laws.rs"
   },
   "controls": {
+    "alert_again_without_recovery": {
+      "defect": "Report every continuing run as a new incident.",
+      "mutate": [{"file": "rust/crates/log/src/signed_time/witness_step.rs", "find": "else { Lag::Continuing }", "replace": "else { Lag::First }"}],
+      "expect": [{"file": "rust/crates/log/src/signed_time/witness_step.rs", "function": "lag", "category": "postcondition not satisfied"}]
+    },
+    "reverse_wall_samples": {
+      "defect": "Return the ahead counter as the behind counter.",
+      "mutate": [{"file": "rust/crates/log/src/signed_time/witness_step.rs", "find": "Some(WallError { behind_us, ahead_us })", "replace": "Some(WallError { behind_us: ahead_us, ahead_us: behind_us })"}],
+      "expect": [{"file": "rust/crates/log/src/signed_time/witness_step.rs", "function": "reading", "category": "postcondition not satisfied"}]
+    },
+    "count_a_fast_clock_as_slow": {
+      "defect": "Classify incidents from the gap in the wrong direction.",
+      "mutate": [{"file": "verification/verus/witness_floor/laws.rs", "find": "lag(previous, gap.behind_us, limit)", "replace": "lag(previous, gap.ahead_us, limit)"}],
+      "expect": [{"file": "verification/verus/witness_floor/laws.rs", "function": "slow_rounds_require_a_real_gap", "category": "postcondition not satisfied"}]
+    },
     "measure_from_the_wrong_wall_sample": {
       "defect": "The clock before the round is charged for time spent waiting for the answer.",
       "mutate": [

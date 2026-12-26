@@ -6,6 +6,22 @@ use vstd::prelude::*;
 
 verus! {
 
+/// If the signed lower bound holds, every counted round really ended more than the limit past the wall sample.
+pub fn slow_rounds_require_a_real_gap(
+    before: i64, after: i64, span: (i64, i64), previous: i64, limit: i64, Ghost(ended): Ghost<int>,
+) -> (slow: bool)
+    requires 0 <= limit < i64::MAX, span.0 <= ended,
+    ensures
+        slow ==> after + limit < ended,
+        slow <==> after + limit < span.0,
+{
+    let gap = crate::witness_step::wall_error(before, after, span.0, span.1);
+    match crate::witness_step::lag(previous, gap.behind_us, limit) {
+        crate::witness_step::Lag::WithinLimit => false,
+        crate::witness_step::Lag::First | crate::witness_step::Lag::Continuing => true,
+    }
+}
+
 /// Any accurate wall bracketing the actual round reports no error, even with loose keeper bounds.
 pub fn an_accurate_wall_reports_no_gap(before: i64, after: i64, span: (i64, i64), began: i64, ended: i64)
     -> (out: crate::witness_step::WallError)
