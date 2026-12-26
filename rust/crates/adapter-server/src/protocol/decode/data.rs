@@ -467,13 +467,17 @@ impl TryFrom<proto::ChangeCursor> for FeedCursor {
     type Error = Status;
 
     fn try_from(cursor: proto::ChangeCursor) -> std::result::Result<Self, Status> {
-        let position = present("change_cursor.position", cursor.position).map_err(field_refused)?;
-        Ok(Self { position, event: cursor.event })
+        let fields = data_step::read_feed_cursor(cursor.position, cursor.event);
+        let (position, event) = present("change_cursor.position", fields).map_err(field_refused)?;
+        Ok(Self { position, event })
     }
 }
 
 impl From<FeedCursor> for proto::ChangeCursor {
-    fn from(cursor: FeedCursor) -> Self { Self { position: Some(cursor.position), event: cursor.event } }
+    fn from(cursor: FeedCursor) -> Self {
+        let (position, event) = data_step::write_feed_cursor(cursor.position, cursor.event);
+        Self { position, event }
+    }
 }
 
 /// One admitted live change feed's routing, starting position and page requirements.
@@ -1382,6 +1386,23 @@ mod tests {
         assert_eq!(DecodedEraseStatus::try_from(&request).unwrap().operation, None);
         request.erasure = Bytes::from_static(&[0; 15]);
         assert!(DecodedEraseStatus::try_from(&request).is_err());
+    }
+
+    #[test]
+    fn feed_cursor_distinguishes_genesis_from_absence_and_retains_the_partial_event() {
+        let event = proto::ChangeEventPosition { event_key: Bytes::from_static(&[7; 32]), interest: 19 };
+        for event in [None, Some(event)] {
+            for position in [0, u64::MAX] {
+                let cursor = FeedCursor { position, event: event.clone() };
+                let wire = proto::ChangeCursor::from(cursor.clone());
+                assert_eq!(wire.position, Some(position));
+                assert_eq!(wire.event, event);
+                let decoded = proto::ChangeCursor::decode(wire.encode_to_vec().as_slice()).unwrap();
+                assert_eq!(FeedCursor::try_from(decoded).unwrap(), cursor);
+            }
+            let missing = proto::ChangeCursor { position: None, event };
+            assert!(FeedCursor::try_from(missing).unwrap_err().message().contains("change_cursor.position"));
+        }
     }
 
     #[test]

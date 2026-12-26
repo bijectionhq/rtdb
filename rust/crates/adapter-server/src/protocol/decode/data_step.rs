@@ -67,6 +67,27 @@ pub fn read_uses_family_resume(
     query_count == 1 && !has_section_after && is_family_subjects
 }
 
+/// A whole-commit cursor omits only its event. Even genesis carries a position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (Some(position), event),
+))]
+pub(super) fn write_feed_cursor<E>(position: u64, event: Option<E>) -> (Option<u64>, Option<E>) {
+    (Some(position), event)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match position {
+        Some(at) => out == Some((at, event)),
+        None => out is None,
+    },
+))]
+pub(super) fn read_feed_cursor<E>(position: Option<u64>, event: Option<E>) -> Option<(u64, Option<E>)> {
+    match position {
+        Some(at) => Some((at, event)),
+        None => None,
+    }
+}
+
 /// Whether an admitted live change feed must carry Exact seal cut evidence on each page.
 #[cfg_attr(verus_keep_ghost, verus_spec(needs =>
     ensures

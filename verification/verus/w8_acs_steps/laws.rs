@@ -13,6 +13,24 @@ use vstd::prelude::*;
 
 verus! {
 
+/// M59. The event includes its original key and interest, even when the position is zero.
+fn feed_cursor_round_trip<E>(position: u64, event: Option<E>) -> (out: Option<(u64, Option<E>)>)
+    ensures out == Some((position, event)),
+{
+    let (at, within) = write_feed_cursor(position, event);
+    read_feed_cursor(at, within)
+}
+
+fn admitted_feed_cursor_is_canonical<E>(position: Option<u64>, event: Option<E>) {
+    match read_feed_cursor(position, event) {
+        Some((at, within)) => {
+            let fields = write_feed_cursor(at, within);
+            assert(fields == (position, event));
+        },
+        None => { assert(position is None); },
+    }
+}
+
 fn placed_count_retains_evidence(inline: bool, held: bool) {
     let summary = placed_summary(false, false, true, false, true);
     let carrier = complete_aggregate_witness_admitted(true, false, false, false, summary);

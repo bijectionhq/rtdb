@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/adapter-server/src/protocol/decode/data.rs"],
+      "require": {
+        "cursor decoding retains the event and refuses an absent position by name": "let fields = data_step::read_feed_cursor\\(cursor\\.position, cursor\\.event\\);\\s*let \\(position, event\\) = present\\(\"change_cursor\\.position\", fields\\)\\.map_err\\(field_refused\\)\\?;\\s*Ok\\(Self \\{ position, event \\}\\)",
+        "cursor encoding forwards both original coordinates": "let \\(position, event\\) = data_step::write_feed_cursor\\(cursor\\.position, cursor\\.event\\);\\s*Self \\{ position, event \\}"
+      }
+    },
+    {
       "paths": ["rust/crates/wire/limit.rs"],
       "require": {
         "only a recognized page byte limit can identify a delivery": "pub fn admitted_bound\\(&self\\) -> Result<Bound, Malformed> \\{\\s*let kind = LimitKind::try_from\\(self\\.kind\\)\\.map_err\\(\\|_\\| Malformed::UnknownClass\\)\\?;\\s*let class = match kind \\{\\s*LimitKind::Unspecified => LimitClass::Unknown,\\s*LimitKind::PageBytes => LimitClass::PageBytes,\\s*_ => LimitClass::Other,\\s*\\};\\s*let \\(item, bytes\\) = match delivery_limit\\(class,",

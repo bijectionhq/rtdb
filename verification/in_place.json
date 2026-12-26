@@ -4494,6 +4494,8 @@
         "rtdb_adapter_server::protocol::decode::data_step::changes_open_needs_cut_evidence": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
         "rtdb_adapter_server::protocol::decode::data_step::clamp_read_wait_millis": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
         "rtdb_adapter_server::protocol::decode::data_step::family_cursor_len_valid": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+        "rtdb_adapter_server::protocol::decode::data_step::read_feed_cursor": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+        "rtdb_adapter_server::protocol::decode::data_step::write_feed_cursor": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
         "rtdb_adapter_server::protocol::decode::data_step::section_credit": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
         "rtdb_adapter_server::protocol::decode::data_step::payload_bytes": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
         "rtdb_adapter_server::protocol::decode::data_step::held_segment_matches_signed": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
@@ -8767,6 +8769,18 @@
           "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
           "find": "    require_seal_evidence || has_through || has_owner_scope\n}",
           "replace": "    require_seal_evidence || has_through\n}"
+        },
+        "feed_cursor_invents_genesis": {
+          "function": "rtdb_adapter_server::protocol::decode::data_step::read_feed_cursor",
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "find": "Some(at) => Some((at, event)),\n        None => None,",
+          "replace": "Some(at) => Some((at, event)),\n        None => Some((0, event)),"
+        },
+        "feed_cursor_drops_event": {
+          "function": "rtdb_adapter_server::protocol::decode::data_step::write_feed_cursor",
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "find": "    (Some(position), event)\n}",
+          "replace": "    (Some(position), None)\n}"
         },
         "section_credit_truncated_database": {
           "function": "rtdb_adapter_server::protocol::decode::data_step::section_credit",

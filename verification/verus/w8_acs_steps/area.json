@@ -49,6 +49,10 @@
     "proof::data_step::section_credit": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
     "proof::data_step::payload_bytes": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
     "proof::laws::section_frame_budget": "verification/verus/w8_acs_steps/laws.rs",
+    "proof::data_step::read_feed_cursor": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::data_step::write_feed_cursor": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::laws::feed_cursor_round_trip": "verification/verus/w8_acs_steps/laws.rs",
+    "proof::laws::admitted_feed_cursor_is_canonical": "verification/verus/w8_acs_steps/laws.rs",
     "proof::data_step::read_uses_family_resume": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
     "proof::data_step::changes_open_needs_cut_evidence": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
     "proof::data_step::answer_witness_kind": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
@@ -465,6 +469,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "feed_cursor_invents_genesis": {
+      "defect": "A missing position becomes a cursor at genesis.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/decode/data_step.rs","find":"Some(at) => Some((at, event)),\n        None => None,","replace":"Some(at) => Some((at, event)),\n        None => Some((0, event)),"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/decode/data_step.rs","function":"read_feed_cursor","category":"postcondition not satisfied"}]
+    },
+    "feed_cursor_drops_event": {
+      "defect": "Writing a partial cursor advances it to the whole commit.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/decode/data_step.rs","find":"    (Some(position), event)\n}","replace":"    (Some(position), None)\n}"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/decode/data_step.rs","function":"write_feed_cursor","category":"postcondition not satisfied"}]
     },
     "section_credit_truncated_database": {
       "defect": "A truncated database identifier earns continuation credit.",

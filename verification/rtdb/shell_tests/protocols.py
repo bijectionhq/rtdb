@@ -4,6 +4,19 @@ from shell_tests.base import ShellCase
 
 
 class ProtocolsShellTests(ShellCase):
+    def test_change_cursor_keeps_explicit_genesis_and_partial_events(self):
+        law = "cursor decoding retains the event and refuses an absent position by name"
+        self.check_rejected_replacements(
+            "change-feed", law, "data_step::read_feed_cursor(cursor.position, cursor.event)",
+            ("data_step::read_feed_cursor(Some(cursor.position.unwrap_or(0)), cursor.event)",
+             "data_step::read_feed_cursor(cursor.position, None)"))
+        self.check_rejected_replacements(
+            "change-feed", law, 'present("change_cursor.position", fields)', ('present("change_cursor.event", fields)',))
+        self.check_rejected_replacements(
+            "change-feed", "cursor encoding forwards both original coordinates",
+            "data_step::write_feed_cursor(cursor.position, cursor.event)",
+            ("data_step::write_feed_cursor(0, cursor.event)", "data_step::write_feed_cursor(cursor.position, None)"))
+
     def test_status_admission_keeps_the_exchange_and_both_sources(self):
         for law, original, mutant in (
             ("the exchange must fit the operation and open route before projecting its own detail",
