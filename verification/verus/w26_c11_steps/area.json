@@ -56,14 +56,10 @@
     "proof::compared_step::conflict": "rust/crates/tx/src/replay/compared_step.rs",
     "proof::compared_step::head_differences": "rust/crates/tx/src/replay/compared_step.rs",
     "proof::compared_step::replay_failure": "rust/crates/tx/src/replay/compared_step.rs",
-    "proof::empty_range_step::authorized": "rust/crates/typed/src/read/empty_range_step.rs",
-    "proof::empty_range_step::bound": "rust/crates/typed/src/read/empty_range_step.rs",
-    "proof::empty_range_step::empty": "rust/crates/typed/src/read/empty_range_step.rs",
-    "proof::empty_range_step::witness": "rust/crates/typed/src/read/empty_range_step.rs",
-    "proof::empty_range_step::initial_scan": "rust/crates/typed/src/read/empty_range_step.rs",
-    "proof::empty_range_step::commit_bytes": "rust/crates/typed/src/read/empty_range_step.rs",
-    "proof::empty_range_step::reservation": "rust/crates/typed/src/read/empty_range_step.rs",
-    "proof::empty_range_step::net_rows": "rust/crates/typed/src/read/empty_range_step.rs",
+    "proof::occupied::scope_permits": "rust/crates/typed/src/read/empty_range/occupied.rs",
+    "proof::occupied::first_version": "rust/crates/typed/src/read/empty_range/occupied.rs",
+    "proof::occupied::first_occupied": "rust/crates/typed/src/read/empty_range/occupied.rs",
+    "proof::occupied::witness_after": "rust/crates/typed/src/read/empty_range/occupied.rs",
     "proof::laws::removing_a_row_or_its_table_stops_every_later_lookup": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::a_due_entry_stays_due": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::swapping_the_first_different_bytes_reverses_their_order": "verification/verus/w26_c11_steps/laws.rs",
@@ -77,6 +73,11 @@
     "proof::laws::a_witness_preserves_the_requested_start": "verification/verus/w26_c11_steps/laws.rs"
   },
   "controls": {
+    "witness_skips_the_first_version": {
+      "defect": "The witness excludes the first included version by advancing its lower bound.",
+      "mutate": [{"file":"verification/verus/w26_c11_steps/laws.rs","find":"occupied::witness_after(after, found)","replace":"occupied::witness_after(first, found)"}],
+      "expect": [{"file":"verification/verus/w26_c11_steps/laws.rs","function":"a_witness_preserves_the_requested_start","category":"assertion failed"}]
+    },
     "w26_c11_removals_row_hidden": {
       "defect": "Keeps a row visible after the table is removed.",
       "mutate": [

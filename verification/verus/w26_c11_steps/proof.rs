@@ -10,6 +10,8 @@ mod end_step;
 mod compared_step;
 #[path = "../../../rust/crates/typed/src/judge/removals_step.rs"]
 mod removals_step;
+#[path = "../../../rust/crates/typed/src/read/empty_range/occupied.rs"]
+mod occupied;
 
 mod laws;
 

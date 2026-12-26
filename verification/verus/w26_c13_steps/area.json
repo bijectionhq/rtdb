@@ -58,15 +58,14 @@
     "proof::expiry_step::valid_address": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
     "proof::expiry_step::entry_plan": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
     "proof::expiry_step::take_address": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
-    "proof::staged_step::charge": "rust/crates/typed/src/query/staged_step.rs",
-    "proof::staged_step::retraction_bytes": "rust/crates/typed/src/query/staged_step.rs",
-    "proof::staged_step::series_bytes": "rust/crates/typed/src/query/staged_step.rs",
-    "proof::staged_step::sample_bytes": "rust/crates/typed/src/query/staged_step.rs",
-    "proof::staged_step::within_budget": "rust/crates/typed/src/query/staged_step.rs",
-    "proof::staged_step::series_selected": "rust/crates/typed/src/query/staged_step.rs",
-    "proof::staged_step::address_selected": "rust/crates/typed/src/query/staged_step.rs",
-    "proof::staged_step::same_key": "rust/crates/typed/src/query/staged_step.rs",
-    "proof::staged_step::valid_replacement": "rust/crates/typed/src/query/staged_step.rs",
+    "proof::staged_admission::edit_issue": "rust/crates/typed/src/query/staged/admission.rs",
+    "proof::staged_admission::replacement_fits": "rust/crates/typed/src/query/staged/admission.rs",
+    "proof::staged_admission::accepts_edit": "rust/crates/typed/src/query/staged/admission.rs",
+    "proof::staged_admission::empty": "rust/crates/typed/src/query/staged/admission.rs",
+    "proof::staged_admission::edits_fit": "rust/crates/typed/src/query/staged/admission.rs",
+    "proof::staged_admission::valid_address": "rust/crates/typed/src/query/staged/admission.rs",
+    "proof::staged_admission::storage_fits": "rust/crates/typed/src/query/staged/admission.rs",
+    "proof::staged_admission::sample_fits": "rust/crates/typed/src/query/staged/admission.rs",
     "proof::laws::a_released_seat_follows_standing": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::one_certificate_cannot_name_two_homes": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::each_new_level_reserves_two_ranges_per_cell": "verification/verus/w26_c13_steps/laws.rs",
@@ -76,6 +75,11 @@
     "proof::laws::spatial_and_staged_reservations_agree_on_overflow": "verification/verus/w26_c13_steps/laws.rs"
   },
   "controls": {
+    "staged_field_recovers_after_exhaustion": {
+      "defect": "A second field restarts an exhausted reservation at zero.",
+      "mutate": [{"file":"verification/verus/w26_c13_steps/laws.rs","find":"staged_admission::charge_bytes(mid, second, limit)","replace":"staged_admission::charge_bytes(Some(0), second, limit)"}],
+      "expect": [{"file":"verification/verus/w26_c13_steps/laws.rs","function":"charging_the_parts_preserves_the_budget","category":"assertion failed"}]
+    },
     "another_class_reuses_the_same_room": {
       "defect": "The caller allocates no ranges for the additional accuracy class.",
       "mutate": [{

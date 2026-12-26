@@ -45,6 +45,15 @@ proof fn only_a_selected_invalid_address_refuses(admitted: Option<bool>, place: 
 {
 }
 
-
+fn charging_the_parts_preserves_the_budget(prior: usize, first: usize, second: usize, limit: usize) {
+    let mid = staged_admission::charge_bytes(Some(prior), first, limit);
+    let end = staged_admission::charge_bytes(mid, second, limit);
+    let reverse = staged_admission::charge_bytes(Some(prior), second, limit);
+    let other = staged_admission::charge_bytes(reverse, first, limit);
+    assert(end == other);
+    assert(end is Some <==> prior + first + second <= limit);
+    assert(end matches Some(total) ==> total == prior + first + second);
+    assert(mid is None ==> end is None);
+}
 
 }

@@ -1,6 +1,7 @@
 //! Composition laws for the steps used at the six call sites.
 
 use crate::end_step::After;
+use crate::{binding_step, compared_step, occupied, removals_step, rendezvous_step};
 use vstd::prelude::*;
 
 verus! {
@@ -39,7 +40,21 @@ proof fn a_full_buffer_cannot_lose_its_charge_to_overhead(bytes: usize, value: u
 {
 }
 
-
+fn a_witness_preserves_the_requested_start(after: u64, cut: u64, commits: &[occupied::Counted]) {
+    if let Some(first) = occupied::first_version(after, cut) {
+        assert(after < first && first <= cut);
+        if let Ok(found) = occupied::first_occupied(commits) {
+            let witness = occupied::witness_after(after, found);
+            assert(witness is Some <==> found is None);
+            if let Some(start) = witness {
+                assert(start == after && start < first);
+                assert(forall|i: int| 0 <= i < commits@.len() ==> (#[trigger] commits@[i]).rows == 0);
+            }
+        }
+    } else {
+        assert(cut <= after);
+    }
+}
 
 proof fn replaying_to_an_earlier_cut_never_advances_the_start(floor: u64, early: u64, late: u64)
     requires early <= late,
