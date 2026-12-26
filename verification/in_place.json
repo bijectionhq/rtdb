@@ -45709,12 +45709,18 @@
         "rtdb_lang::kernel_step::poll_due": "rust/crates/lang/src/kernel_step.rs",
         "rtdb_lang::like_runs::Place::admits": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::first_fit_is_enough": "rust/crates/lang/src/like_runs.rs",
-        "rtdb_lang::like_runs::folded_i": "rust/crates/lang/src/like_runs.rs",
-        "rtdb_lang::like_runs::in_cases": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::in_order": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::like": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::the_ends_are_fixed": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::token": "rust/crates/lang/src/like_runs.rs",
+        "rtdb_lang::like_step::admits_literal": "rust/crates/lang/src/like_step.rs",
+        "rtdb_lang::like_step::case_mode": "rust/crates/lang/src/like_step.rs",
+        "rtdb_lang::like_step::compile_needed": "rust/crates/lang/src/like_step.rs",
+        "rtdb_lang::like_step::i_variant": "rust/crates/lang/src/like_step.rs",
+        "rtdb_lang::like_step::in_class": "rust/crates/lang/src/like_step.rs",
+        "rtdb_lang::like_step::needs_class": "rust/crates/lang/src/like_step.rs",
+        "rtdb_lang::like_step::retained_size": "rust/crates/lang/src/like_step.rs",
+        "rtdb_lang::like_step::run_flags": "rust/crates/lang/src/like_step.rs",
         "rtdb_lang::operator_row::compute": "rust/crates/lang/src/operator_row.rs",
         "rtdb_lang::operator_row::counted_width": "rust/crates/lang/src/operator_row.rs",
         "rtdb_lang::operator_row::done": "rust/crates/lang/src/operator_row.rs",
@@ -46217,16 +46223,64 @@
           "replace": "Self::Any => ch != '\\n',"
         },
         "like_forgets_dotless_i": {
-          "function": "rtdb_lang::like_runs::folded_i",
-          "file": "rust/crates/lang/src/like_runs.rs",
+          "function": "rtdb_lang::like_step::i_variant",
+          "file": "rust/crates/lang/src/like_step.rs",
           "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
           "replace": "matches!(ch, 'I' | 'i' | '\u0130')"
         },
         "like_rejects_case_member": {
-          "function": "rtdb_lang::like_runs::in_cases",
-          "file": "rust/crates/lang/src/like_runs.rs",
+          "function": "rtdb_lang::like_step::in_class",
+          "file": "rust/crates/lang/src/like_step.rs",
           "find": "            return true;\n        }\n        at += 1;",
           "replace": "            return false;\n        }\n        at += 1;"
+        },
+        "w21_c14_like_run_flags": {
+          "function": "rtdb_lang::like_step::run_flags",
+          "file": "rust/crates/lang/src/like_step.rs",
+          "find": "(completed == 0, places == 0)",
+          "replace": "(completed <= 1, places == 0)"
+        },
+        "w21_c14_like_i_variant": {
+          "function": "rtdb_lang::like_step::i_variant",
+          "file": "rust/crates/lang/src/like_step.rs",
+          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
+          "replace": "matches!(ch, 'i' | 'İ' | 'ı')"
+        },
+        "w21_c14_like_case_mode": {
+          "function": "rtdb_lang::like_step::case_mode",
+          "file": "rust/crates/lang/src/like_step.rs",
+          "find": "if !insensitive { return CaseMode::Literal; }",
+          "replace": "if insensitive { return CaseMode::Literal; }"
+        },
+        "w21_c14_like_needs_class": {
+          "function": "rtdb_lang::like_step::needs_class",
+          "file": "rust/crates/lang/src/like_step.rs",
+          "find": "    count > 1\n",
+          "replace": "    count > 2\n"
+        },
+        "w21_c14_like_admits_literal": {
+          "function": "rtdb_lang::like_step::admits_literal",
+          "file": "rust/crates/lang/src/like_step.rs",
+          "find": "    wanted == ch\n",
+          "replace": "    wanted != ch\n"
+        },
+        "w21_c14_like_in_class": {
+          "function": "rtdb_lang::like_step::in_class",
+          "file": "rust/crates/lang/src/like_step.rs",
+          "find": "        at += 1;\n    }\n    false",
+          "replace": "        at += 1;\n    }\n    true"
+        },
+        "w21_c14_like_retained_size": {
+          "function": "rtdb_lang::like_step::retained_size",
+          "file": "rust/crates/lang/src/like_step.rs",
+          "find": "bytes.saturating_mul(256)",
+          "replace": "bytes.saturating_mul(255)"
+        },
+        "w21_c14_like_compile_needed": {
+          "function": "rtdb_lang::like_step::compile_needed",
+          "file": "rust/crates/lang/src/like_step.rs",
+          "find": "if previous.len() != pattern.len() { return true; }",
+          "replace": "if previous.len() != pattern.len() { return false; }"
         },
         "leading_percent_lost": {
           "function": "rtdb_lang::like_runs::token",

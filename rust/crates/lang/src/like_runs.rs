@@ -10,6 +10,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use crate::like_step::{admits_literal, i_variant, in_class};
+
 /// One Unicode scalar of a compiled run.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -18,35 +20,6 @@ pub(crate) enum Place {
     Char(char),
     FoldedI,
     OneOf(Vec<char>),
-}
-
-/// ILIKE groups dotted and dotless I together in both the pattern and the text.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (ch == 'I' || ch == 'i' || ch == 'İ' || ch == 'ı'),
-))]
-pub(crate) fn folded_i(ch: char) -> bool {
-    matches!(ch, 'I' | 'i' | 'İ' | 'ı')
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == cases@.contains(ch)))]
-fn in_cases(cases: &[char], ch: char) -> bool {
-    let mut at = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            at <= cases@.len(),
-            forall|i: int| 0 <= i < at ==> #[trigger] cases@[i] != ch,
-        decreases cases@.len() - at,
-    ))]
-    while at < cases.len() {
-        #[allow(clippy::indexing_slicing, reason = "The loop guard bounds the case index.")]
-        if cases[at] == ch {
-            #[cfg(verus_keep_ghost)]
-            proof! { assert(cases@[at as int] == ch); }
-            return true;
-        }
-        at += 1;
-    }
-    false
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -60,9 +33,9 @@ impl Place {
     pub(crate) fn admits(&self, ch: char) -> bool {
         match self {
             Self::Any => true,
-            Self::Char(wanted) => *wanted == ch,
-            Self::FoldedI => folded_i(ch),
-            Self::OneOf(cases) => in_cases(cases.as_slice(), ch),
+            Self::Char(wanted) => admits_literal(*wanted, ch),
+            Self::FoldedI => i_variant(ch),
+            Self::OneOf(cases) => in_class(cases.as_slice(), ch),
         }
     }
 }

@@ -8,8 +8,9 @@
   ],
   "required_functions": {
     "proof::like_runs::Place::admits": "rust/crates/lang/src/like_runs.rs",
-    "proof::like_runs::folded_i": "rust/crates/lang/src/like_runs.rs",
-    "proof::like_runs::in_cases": "rust/crates/lang/src/like_runs.rs",
+    "proof::like_step::i_variant": "rust/crates/lang/src/like_step.rs",
+    "proof::like_step::in_class": "rust/crates/lang/src/like_step.rs",
+    "proof::like_step::admits_literal": "rust/crates/lang/src/like_step.rs",
     "proof::like_runs::token": "rust/crates/lang/src/like_runs.rs",
     "proof::like_runs::like": "rust/crates/lang/src/like_runs.rs",
     "proof::like_runs::in_order": "rust/crates/lang/src/like_runs.rs",
@@ -33,26 +34,26 @@
     "like_forgets_dotless_i": {
       "defect": "The ILIKE case class omits dotless i.",
       "mutate": [{
-        "file": "rust/crates/lang/src/like_runs.rs",
+        "file": "rust/crates/lang/src/like_step.rs",
         "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
         "replace": "matches!(ch, 'I' | 'i' | 'İ')"
       }],
       "expect": [{
-        "file": "rust/crates/lang/src/like_runs.rs",
-        "function": "folded_i",
+        "file": "rust/crates/lang/src/like_step.rs",
+        "function": "i_variant",
         "category": "postcondition not satisfied"
       }]
     },
     "like_rejects_case_member": {
       "defect": "A member of a supplied Unicode case class fails the match.",
       "mutate": [{
-        "file": "rust/crates/lang/src/like_runs.rs",
+        "file": "rust/crates/lang/src/like_step.rs",
         "find": "            return true;\n        }\n        at += 1;",
         "replace": "            return false;\n        }\n        at += 1;"
       }],
       "expect": [{
-        "file": "rust/crates/lang/src/like_runs.rs",
-        "function": "in_cases",
+        "file": "rust/crates/lang/src/like_step.rs",
+        "function": "in_class",
         "category": "postcondition not satisfied"
       }]
     },

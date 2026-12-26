@@ -74,6 +74,8 @@ pub mod like;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod like_runs;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod like_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operator_row;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operator_type;

@@ -7,10 +7,11 @@
 use std::sync::Arc;
 
 use regex_syntax::hir::{ClassUnicode, ClassUnicodeRange};
-use rtdb_budget::{allocation::{AllocationScope, checked_add, checked_mul}, memory::MemoryReservation};
+use rtdb_budget::{allocation::{AllocationScope, checked_add}, memory::MemoryReservation};
 use rtdb_value::error::Result;
 
-use crate::like_runs::{Place, Token, folded_i, token};
+use crate::like_runs::{Place, Token, token};
+use crate::like_step::{CaseMode, case_mode, compile_needed, needs_class, retained_size, run_flags};
 
 /// A compiled `LIKE` pattern.
 #[derive(Clone, Debug)]
@@ -34,7 +35,8 @@ impl LikeProgram {
         let mut places = Vec::new();
         let mut chars = pattern.chars();
         while let Some(ch) = chars.next() {
-            let place = match token(ch, escape, runs.is_empty(), places.is_empty()) {
+            let (first, empty) = run_flags(runs.len(), places.len());
+            let place = match token(ch, escape, first, empty) {
                 Token::Escape => Place::of(chars.next()?, case_insensitive),
                 Token::FinishRun => {
                     runs.push(Run::of(std::mem::take(&mut places)));
@@ -47,17 +49,13 @@ impl LikeProgram {
             places.push(place);
         }
         let last = Run::of(places);
-        let retained = Self::most_bytes(pattern).unwrap_or(usize::MAX);
+        let retained = retained_size(pattern.len());
         let mut runs = runs.into_iter();
         Some(match runs.next() {
             None => Self { first: last, after: None, retained },
             Some(first) => Self { first, after: Some((runs.collect(), last)), retained },
         })
     }
-
-    /// More than compiling `pattern` allocates. A place and a run each take up to 32 bytes, in lists that grow by
-    /// doubling from four entries, and a letter has up to a few other cases.
-    fn most_bytes(pattern: &str) -> Result<usize> { checked_add(1024, checked_mul(pattern.len(), 256)?) }
 
     pub fn retained_bytes(&self) -> usize { self.retained }
 
@@ -109,13 +107,16 @@ impl Run {
 
 impl Place {
     fn of(ch: char, case_insensitive: bool) -> Self {
-        if !case_insensitive { return Self::Char(ch); }
-        if folded_i(ch) { return Self::FoldedI; }
+        match case_mode(ch, case_insensitive) {
+            CaseMode::Literal => return Self::Char(ch),
+            CaseMode::FoldedI => return Self::FoldedI,
+            CaseMode::Unicode => {}
+        }
         let mut cases = ClassUnicode::new([ClassUnicodeRange::new(ch, ch)]);
         // Without its Unicode tables, regex-syntax cannot fold, and the workspace builds it with them.
         if cases.try_case_fold_simple().is_err() { return Self::Char(ch); }
         let cases: Vec<char> = cases.ranges().iter().flat_map(|range| range.start()..=range.end()).collect();
-        if cases.len() > 1 { Self::OneOf(cases) } else { Self::Char(ch) }
+        if needs_class(cases.len()) { Self::OneOf(cases) } else { Self::Char(ch) }
     }
 }
 
@@ -134,9 +135,10 @@ impl<'a> LikePatterns<'a> {
 
     /// The compiled `pattern`, charged before it is compiled. `None` as for [`LikeProgram::new`].
     pub fn compiled(&mut self, pattern: &str) -> Result<Option<&LikeProgram>> {
-        if self.last.as_ref().is_none_or(|(last, ..)| last != pattern) {
+        let cached = self.last.as_ref().map(|(last, ..)| last.as_bytes());
+        if compile_needed(cached, pattern.as_bytes()) {
             self.last = None;
-            let charge = self.allocation.memory_budget().reserve(checked_add(LikeProgram::most_bytes(pattern)?, pattern.len())?)?;
+            let charge = self.allocation.memory_budget().reserve(checked_add(retained_size(pattern.len()), pattern.len())?)?;
             let Some(program) = LikeProgram::new(pattern, self.escape, self.case_insensitive) else { return Ok(None) };
             self.last = Some((pattern.to_owned(), program, charge));
         }

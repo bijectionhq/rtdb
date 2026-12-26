@@ -1,6 +1,7 @@
 //! Composition laws for the six production step modules.
 
 use vstd::prelude::*;
+use crate::{agent_step, enrollment_step, evaluation_step, like_step, page_sweep_step, type_edn_step};
 
 verus! {
 
@@ -27,6 +28,15 @@ proof fn even_early_renewals_respect_the_floor(ttl: u128, early: bool)
 {
 }
 
+proof fn the_four_i_forms_fold_together(pattern: char, text: char)
+    ensures
+        (like_step::mode(pattern, true) is FoldedI)
+            <==> (pattern == 'I' || pattern == 'i' || pattern == 'İ' || pattern == 'ı'),
+        like_step::i_form(pattern) && like_step::i_form(text)
+            ==> like_step::mode(pattern, true) == like_step::mode(text, true),
+        like_step::mode(pattern, false) is Literal,
+{
+}
 
 proof fn a_second_root_never_loses_protection(live: bool, checkpoint: bool)
     requires page_sweep_step::kept(live, checkpoint),

@@ -4,6 +4,7 @@
     "rust/crates/value/src/compat/type_edn.rs",
     "rust/crates/cell-membership/src/membership/agent.rs",
     "rust/crates/lang/src/like.rs",
+    "rust/crates/lang/src/like_runs.rs",
     "rust/crates/row-deadlines/src/page_sweep.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs",
     "rust/crates/geometry/src/predicates/evaluation.rs"
@@ -79,6 +80,110 @@
     "proof::laws::either_empty_geometry_rules_out_distance": "verification/verus/w21_c14_steps/laws.rs"
   },
   "controls": {
+    "w21_c14_like_run_flags": {
+      "defect": "An empty run following the first percent is still a leading run.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/like_step.rs",
+        "find": "(completed == 0, places == 0)",
+        "replace": "(completed <= 1, places == 0)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/like_step.rs",
+        "function": "run_flags",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w21_c14_like_i_variant": {
+      "defect": "ILIKE case folding omits capital I.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/like_step.rs",
+        "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
+        "replace": "matches!(ch, 'i' | 'İ' | 'ı')"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/like_step.rs",
+        "function": "i_variant",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w21_c14_like_case_mode": {
+      "defect": "Case-sensitive literals fold while insensitive ones remain exact.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/like_step.rs",
+        "find": "if !insensitive { return CaseMode::Literal; }",
+        "replace": "if insensitive { return CaseMode::Literal; }"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/like_step.rs",
+        "function": "case_mode",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w21_c14_like_needs_class": {
+      "defect": "An upper and lower case pair is treated as a singleton.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/like_step.rs",
+        "find": "    count > 1\n",
+        "replace": "    count > 2\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/like_step.rs",
+        "function": "needs_class",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w21_c14_like_admits_literal": {
+      "defect": "A literal accepts a different character.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/like_step.rs",
+        "find": "    wanted == ch\n",
+        "replace": "    wanted != ch\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/like_step.rs",
+        "function": "admits_literal",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w21_c14_like_in_class": {
+      "defect": "Exhausting the case class accepts a nonmember.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/like_step.rs",
+        "find": "        at += 1;\n    }\n    false",
+        "replace": "        at += 1;\n    }\n    true"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/like_step.rs",
+        "function": "in_class",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w21_c14_like_retained_size": {
+      "defect": "The retained program is undercharged by one byte per byte of pattern.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/like_step.rs",
+        "find": "bytes.saturating_mul(256)",
+        "replace": "bytes.saturating_mul(255)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/like_step.rs",
+        "function": "retained_size",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w21_c14_like_compile_needed": {
+      "defect": "A pattern of a different length incorrectly reuses the previous program.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/like_step.rs",
+        "find": "if previous.len() != pattern.len() { return true; }",
+        "replace": "if previous.len() != pattern.len() { return false; }"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/like_step.rs",
+        "function": "compile_needed",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "w21_c14_type_edn_separator": {
       "defect": "Omits the first separator.",
       "mutate": [

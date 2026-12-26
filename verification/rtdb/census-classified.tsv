@@ -17695,6 +17695,7 @@ rust/crates/lang/src/kernel.rs	eval_row	shell	Invokes the callback chosen by Sou
 rust/crates/lang/src/kernel.rs	fmt	shell	Writes the variant name and omits the function pointers.
 rust/crates/lang/src/kernel.rs	read_row	shell	Projects NULL and constant cells directly and delegates column reads to the reader for the supplied logical type or field.
 rust/crates/lang/src/lift.rs	eval_column_as_row	shell	Wraps each constant_cell as an operand, invokes the column callback for one row and decodes that row at the supplied type.
+rust/crates/lang/src/like.rs	compiled	shell	On a compile_needed miss, drops the old lease, reserves retained_size plus key bytes and installs a successfully compiled pattern.
 rust/crates/lang/src/like.rs	is_match	shell	Borrows the middle runs as a slice and passes the three Run readers and the emptiness check to like_runs::like.
 rust/crates/lang/src/pg_catalog.rs	format_regclass	shell	delegates to the available catalog
 rust/crates/lang/src/pg_catalog.rs	format_regproc	shell	finds a procedure by OID and reserves its spelling

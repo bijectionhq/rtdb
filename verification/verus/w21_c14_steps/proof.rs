@@ -4,6 +4,8 @@
 mod type_edn_step;
 #[path = "../../../rust/crates/cell-membership/src/membership/agent_step.rs"]
 mod agent_step;
+#[path = "../../../rust/crates/lang/src/like_step.rs"]
+mod like_step;
 #[path = "../../../rust/crates/row-deadlines/src/page_sweep_step.rs"]
 mod page_sweep_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs"]
