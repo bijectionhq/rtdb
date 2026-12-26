@@ -34012,6 +34012,8 @@
         "rtdb_lang::privilege_words::any_held": "rust/crates/lang/src/privilege_words.rs",
         "rtdb_lang::privilege_words::gives": "rust/crates/lang/src/privilege_words.rs",
         "rtdb_lang::privilege_words::without_a_write_only_reading_is_held": "rust/crates/lang/src/privilege_words.rs",
+        "rtdb_lang::regex_work::search_budget": "rust/crates/lang/src/regex_work.rs",
+        "rtdb_lang::regex_work::charge_search": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::row_failure::can_be_of_a_row": "rust/crates/lang/src/row_failure.rs",
         "rtdb_lang::series_members::carry_nanos": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::series_members::growth": "rust/crates/lang/src/series_members.rs",
@@ -34085,6 +34087,9 @@
         "rtdb_lang::value_ops_step::source_scalar_all_null": "rust/crates/lang/src/value_ops_step.rs",
         "rtdb_lang::value_ops_step::sql_list_lengths_equal": "rust/crates/lang/src/value_ops_step.rs",
         "rtdb_lang::value_ops_step::timestamp_direct_cast_eligible": "rust/crates/lang/src/value_ops_step.rs",
+        "rtdb_lang::volatility::Volatility::combine": "rust/crates/lang/src/volatility.rs",
+        "rtdb_lang::volatility::Volatility::is_stable_or_less": "rust/crates/lang/src/volatility.rs",
+        "rtdb_lang::volatility::Volatility::is_volatile": "rust/crates/lang/src/volatility.rs",
         "rtdb_lang::wide::at_least": "rust/crates/lang/src/wide.rs",
         "rtdb_lang::wide::difference": "rust/crates/lang/src/wide.rs",
         "rtdb_lang::wide::divides": "rust/crates/lang/src/wide.rs",
@@ -34096,6 +34101,42 @@
         "rtdb_lang::wide::times_plus": "rust/crates/lang/src/wide.rs"
       },
       "controls": {
+        "volatility_fold_a_stable_input": {
+          "function": "rtdb_lang::volatility::Volatility::combine",
+          "file": "rust/crates/lang/src/volatility.rs",
+          "find": "(_, Self::Stable) => Self::Stable,",
+          "replace": "(_, Self::Stable) => Self::Immutable,"
+        },
+        "volatility_memoise_volatile": {
+          "function": "rtdb_lang::volatility::Volatility::is_stable_or_less",
+          "file": "rust/crates/lang/src/volatility.rs",
+          "find": "!matches!(self, Self::Volatile)",
+          "replace": "!matches!(self, Self::Stable)"
+        },
+        "volatility_miss_a_volatile_overload": {
+          "function": "rtdb_lang::volatility::Volatility::is_volatile",
+          "file": "rust/crates/lang/src/volatility.rs",
+          "find": "        matches!(self, Self::Volatile)",
+          "replace": "        matches!(self, Self::Stable)"
+        },
+        "regex_work_double_the_input_allowance": {
+          "function": "rtdb_lang::regex_work::search_budget",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "size.saturating_mul(128)",
+          "replace": "size.saturating_mul(256)"
+        },
+        "regex_work_free_end_position": {
+          "function": "rtdb_lang::regex_work::charge_search",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "Some(remaining - suffix - 1)",
+          "replace": "Some(remaining - suffix)"
+        },
+        "regex_work_reject_the_last_position": {
+          "function": "rtdb_lang::regex_work::charge_search",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "if start > size {",
+          "replace": "if start >= size {"
+        },
         "a_bigint_meets_a_real_in_a_real": {
           "function": "rtdb_lang::common_type::common_number",
           "file": "rust/crates/lang/src/common_type.rs",
@@ -39493,6 +39534,7 @@
         "rtdb_plan::backfill_span::BackfillSpan::bytes": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::the_lower_version_comes_first": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::versions_stand_as_their_bytes": "rust/crates/plan/src/backfill_span.rs",
+        "rtdb_plan::bound_reach::row_count": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::scan_rows": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::literal_rows": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::beneath": "rust/crates/plan/src/bound_reach.rs",
@@ -39605,6 +39647,7 @@
         "rtdb_plan::names_once::reaches": "rust/crates/plan/src/names_once.rs",
         "rtdb_plan::names_once::stays_missing": "rust/crates/plan/src/names_once.rs",
         "rtdb_plan::node_walk::nodes": "rust/crates/plan/src/node_walk.rs",
+        "rtdb_plan::number_bound::partition_limit": "rust/crates/plan/src/number_bound.rs",
         "rtdb_plan::number_bound::first_rows": "rust/crates/plan/src/number_bound.rs",
         "rtdb_plan::one_page::one_page": "rust/crates/plan/src/one_page.rs",
         "rtdb_plan::optimize::optimize_step::build_estimates": "rust/crates/plan/src/optimize_step.rs",
@@ -39750,6 +39793,30 @@
           "file": "rust/crates/plan/src/backfill_span.rs",
           "find": "if before == 0 || default_time",
           "replace": "if default_time"
+        },
+        "bound_reach_negative_count_clamped_to_zero": {
+          "function": "rtdb_plan::bound_reach::row_count",
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "if count < 0 || count > usize::MAX as i128",
+          "replace": "if count < 0 { Some(0) } else if count > usize::MAX as i128"
+        },
+        "bound_reach_maximum_count_refused": {
+          "function": "rtdb_plan::bound_reach::row_count",
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "if count < 0 || count > usize::MAX as i128",
+          "replace": "if count < 0 || count >= usize::MAX as i128"
+        },
+        "number_bound_another_column_bounds_the_partition": {
+          "function": "rtdb_plan::number_bound::partition_limit",
+          "file": "rust/crates/plan/src/number_bound.rs",
+          "find": "if tested != numbered || keys == 0",
+          "replace": "if keys == 0"
+        },
+        "number_bound_a_global_window_uses_partition_selection": {
+          "function": "rtdb_plan::number_bound::partition_limit",
+          "file": "rust/crates/plan/src/number_bound.rs",
+          "find": "if tested != numbered || keys == 0",
+          "replace": "if tested != numbered"
         },
         "plan_scan_rows": {
           "function": "rtdb_plan::bound_reach::scan_rows",
