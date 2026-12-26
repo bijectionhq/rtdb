@@ -73,6 +73,8 @@
     "proof::seal_archive_step::accumulate_bytes": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::same_pack": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::search_in_pack": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::needs_page": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::pack_budget": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::previous_position": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::include_pack": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::search_end": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
@@ -1067,6 +1069,40 @@
         {
           "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
           "function": "search_in_pack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_seal_archive_needs_page": {
+      "defect": "An empty interval starts a successor lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "after < through && limit != 0",
+          "replace": "after <= through && limit != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "needs_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c01_seal_archive_pack_budget": {
+      "defect": "An older pack permits a fresh full page after a partial answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    Some(limit - used)",
+          "replace": "    Some(limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "pack_budget",
           "category": "postcondition not satisfied"
         }
       ]

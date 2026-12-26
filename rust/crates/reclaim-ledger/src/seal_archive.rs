@@ -392,14 +392,14 @@ impl<'a> Archive<'a> {
 
     /// The contiguous archive prefix above `after`. A missing pack leaves the caller at the last signed batch.
     pub async fn seals_after(&self, mut after: Lsn, through: Lsn, max: usize) -> Result<Vec<SealedFrames>> {
-        if after >= through || max == 0 { return Ok(Vec::new()); }
+        if !step::needs_page(after.0, through.0, max) { return Ok(Vec::new()); }
         let (manifest, _) = self.manifest().await?;
         let mut result = Vec::new();
         for pack in manifest.packs.iter().skip(manifest.seek(after.next().ok_or_else(seal_pack::malformed)?)) {
             let range = pack.range;
             let next = after.next().ok_or_else(seal_pack::malformed)?;
-            if range.first > next || result.len() >= max { break; }
-            let Some(seals) = self.page(range, &self.key(range)?, next, through, max - result.len(), SealedFrames::open).await? else { break; };
+            let Some(left) = step::pack_budget(range.first.0, next.0, result.len(), max) else { break; };
+            let Some(seals) = self.page(range, &self.key(range)?, next, through, left, SealedFrames::open).await? else { break; };
             for seal in seals {
                 let batch = seal.witness().seal.as_ref().ok_or_else(seal_pack::malformed)?;
                 after = batch.last;
@@ -472,6 +472,19 @@ fn last_committed<'h>(headers: impl DoubleEndedIterator<Item = &'h FrameHeader>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seal_pages_share_one_limit_and_stop_at_the_first_gap() {
+        assert!(!step::needs_page(u64::MAX, u64::MAX, 1));
+        assert!(!step::needs_page(8, 7, 1));
+        assert!(!step::needs_page(5, 6, 0));
+        assert!(step::needs_page(u64::MAX - 1, u64::MAX, 1));
+        assert_eq!(step::pack_budget(4, 5, 0, 3), Some(3));
+        assert_eq!(step::pack_budget(6, 6, 2, 3), Some(1));
+        assert_eq!(step::pack_budget(7, 6, 2, 3), None);
+        assert_eq!(step::pack_budget(8, 8, 3, 3), None);
+        assert_eq!(step::pack_budget(8, 8, usize::MAX, 3), None);
+    }
 
     #[test]
     fn a_frame_of_an_unknown_kind_hides_the_last_time_of_its_pack() {

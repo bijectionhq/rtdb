@@ -79625,6 +79625,8 @@
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::debt_overdue": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::include_pack": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::manifest_start": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::needs_page": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::pack_budget": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::previous_position": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::same_pack": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::search_end": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
@@ -80108,6 +80110,18 @@
           "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
           "find": "    if prefix_matches && total > prefix_len",
           "replace": "    if prefix_matches && total >= prefix_len"
+        },
+        "w13_c01_seal_archive_needs_page": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::needs_page",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "after < through && limit != 0",
+          "replace": "after <= through && limit != 0"
+        },
+        "w13_c01_seal_archive_pack_budget": {
+          "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::pack_budget",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    Some(limit - used)",
+          "replace": "    Some(limit)"
         },
         "w13_c01_seal_archive_previous_position": {
           "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::previous_position",

@@ -25954,6 +25954,7 @@ rust/crates/reclaim-ledger/src/seal_archive.rs	encode	shell	encodes the physical
 rust/crates/reclaim-ledger/src/seal_archive.rs	evidence_bound	shell	checks retry and debt evidence over the contiguous prefix
 rust/crates/reclaim-ledger/src/seal_archive.rs	expired_upload	shell	checks ownership and the physical endpoint of an uploaded pack
 rust/crates/reclaim-ledger/src/seal_archive.rs	first_unarchived	shell	first_missing decides over the manifest; open callees: manifest (this file)
+rust/crates/reclaim-ledger/src/seal_archive.rs	forget_deleted	shell	Scans the observed manifest until the first surviving key and submits only the whole_prefix and let_go result under that tag. The restorable-floor shell pins the retry.
 rust/crates/reclaim-ledger/src/seal_archive.rs	index	shell	retries conditional publication using index_step placement
 rust/crates/reclaim-ledger/src/seal_archive.rs	keep	shell	uploads a pack and verifies any conflicting stored object
 rust/crates/reclaim-ledger/src/seal_archive.rs	kept	shell	KeptRecords::of decides over the manifest; open callees: manifest (this file)
@@ -25972,6 +25973,7 @@ rust/crates/reclaim-ledger/src/seal_archive.rs	publish	shell	passes the entry to
 rust/crates/reclaim-ledger/src/seal_archive.rs	read_page	shell	reads authenticated seal and opening ranges for the requested interval
 rust/crates/reclaim-ledger/src/seal_archive.rs	replace_manifest	shell	creates or conditionally replaces the tagged manifest
 rust/crates/reclaim-ledger/src/seal_archive.rs	retired	shell	returns keys selected by the inclusive retention floor
+rust/crates/reclaim-ledger/src/seal_archive.rs	seals_after	shell	Reads at the exclusive successor under needs_page and pack_budget. The archive-floor-coordinates shell pins each page to the batch witness, gap boundary and remaining allowance.
 rust/crates/reclaim-ledger/src/seal_archive.rs	signed_floor	shell	searches packs in reverse through the clipped search_end
 rust/crates/reclaim-ledger/src/segment_description.rs	archived	shell	looks the segment up, checks it with is_asked and probes its retirement
 rust/crates/reclaim-ledger/src/segment_description.rs	archived_segment	shell	names the form of an archived probe for segment_of

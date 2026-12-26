@@ -19,5 +19,33 @@
     "find": "Some(named) => Ok(Some(named)), None => keepers",
     "replace": "Some(named) => Ok(Some(named)), None => Ok(None)",
     "theorem": "link_answer"
+  },
+  {
+    "name": "a_twin_extent_covers_another_segment",
+    "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "find": "out <==> (first == a && last == b && segment == id)",
+    "replace": "out <==> (first == a && last == b)",
+    "theorem": "link_same_pack"
+  },
+  {
+    "name": "retry_reads_the_same_seal_forever",
+    "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "find": "out == (if before < at",
+    "replace": "out == (if before <= at",
+    "theorem": "link_previous_position"
+  },
+  {
+    "name": "zero_allowance_reads_the_manifest",
+    "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "find": "out <==> (after < through && limit > 0)",
+    "replace": "out <==> (after < through)",
+    "theorem": "link_needs_page"
+  },
+  {
+    "name": "a_missing_pack_is_skipped",
+    "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "find": "out == if first <= next && used < limit",
+    "replace": "out == if used < limit",
+    "theorem": "link_pack_budget"
   }
 ]
