@@ -89,6 +89,19 @@ pub(crate) fn binary_like_bytes(input: usize, pattern: usize) -> usize {
     input.saturating_mul(2).saturating_add(pattern.saturating_mul(8))
 }
 
+/// Resume after one scalar, even when the previous match suppresses this empty one.
+/// A width of zero means that the search reached the end of the text.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out.0 is Some) <==> (width > 0 && end + width <= usize::MAX),
+    out.0 matches Some(next) ==> next > end && next == end + width,
+    out.1 <==> last != Some(end),
+))]
+pub(crate) fn empty_match(end: usize, width: usize, last: Option<usize>) -> (Option<usize>, bool) {
+    let next = if width == 0 { None } else { end.checked_add(width) };
+    let emit = match last { Some(previous) => previous != end, None => true };
+    (next, emit)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

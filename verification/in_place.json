@@ -37331,6 +37331,7 @@
         "rtdb_lang::regex_work::RegexFlags::with_flag": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::binary_like_bytes": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::charge_search": "rust/crates/lang/src/regex_work.rs",
+        "rtdb_lang::regex_work::empty_match": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::replacement_capacity": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::search_budget": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::row_failure::can_be_of_a_row": "rust/crates/lang/src/row_failure.rs",
@@ -37653,6 +37654,12 @@
           "file": "rust/crates/lang/src/regex_work.rs",
           "find": "size.saturating_mul(128)",
           "replace": "size.saturating_mul(256)"
+        },
+        "regex_work_empty_match": {
+          "function": "rtdb_lang::regex_work::empty_match",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "end.checked_add(width)",
+          "replace": "end.checked_add(1)"
         },
         "regex_work_free_end_position": {
           "function": "rtdb_lang::regex_work::charge_search",
