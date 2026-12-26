@@ -4,6 +4,19 @@ use crate::call_step::{carried, enters_scoped, leaves, page_witness, reads_parke
 
 verus! {
 
+pub(crate) fn a_second_window_retains_custody<C>(custody: C, same_clock: bool) {
+    let decision = crate::call_step::window(same_clock, Some(custody));
+    assert(!same_clock ==> decision is Foreign);
+    assert(same_clock ==> decision == crate::call_step::Window::Intersect(custody));
+}
+
+pub(crate) fn a_routed_page_preserves_the_cutoff<C>(cutoff: C) {
+    let bounded = crate::call_step::page_route(true, Some(cutoff));
+    let unbounded = crate::call_step::page_route::<C>(true, None);
+    assert(bounded == crate::call_step::PageRoute::Routed(cutoff));
+    assert(unbounded is Missing);
+}
+
 pub(crate) fn recovery_requires_a_named_writer(database: bool, named: bool, epoch: u64, challenge: usize) {
     let out = crate::call_step::recovery_request(database, named, epoch, challenge);
     assert(out is Accept ==> database && named && epoch > 0 && challenge == 32);

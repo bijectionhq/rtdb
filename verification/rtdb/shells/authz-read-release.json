@@ -684,7 +684,7 @@
         "rust/crates/adapter-server/src/data/service/page_release.rs"
       ],
       "require": {
-        "the first routed header is bounded by the current exact authority": "let authority = read_release\\(admitted, call\\)\\.await\\?;\\s*self\\.announce\\(admitted, call, authority_cutoff\\(&authority, cutoff, &self\\.0\\.monotonic, &self\\.0\\.wall\\)\\?\\)\\.await[\\s\\S]*?async fn announce\\([\\s\\S]*?let witness = if admitted\\.routed_delivery\\(\\) \\{\\s*let cutoff = cutoff\\.as_ref\\(\\)\\.ok_or_else\\(relay_read_deadline\\)\\?;\\s*Some\\(origin_witness\\(call\\.database\\(\\)\\.serving\\(\\), cutoff\\)\\.await\\?\\)\\s*\\} else \\{\\s*None\\s*\\};\\s*Ok\\(Announced \\{ cutoff, witness \\}\\)"
+        "the first routed header is bounded by the current exact authority": "let authority = read_release\\(admitted, call\\)\\.await\\?;\\s*self\\.announce\\(admitted, call, authority_cutoff\\(&authority, cutoff, &self\\.0\\.monotonic, &self\\.0\\.wall\\)\\?\\)\\.await[\\s\\S]*?async fn announce\\([\\s\\S]*?match page_route\\(admitted\\.routed_delivery\\(\\), cutoff\\) \\{\\s*PageRoute::Missing => Err\\(relay_read_deadline\\(\\)\\),\\s*PageRoute::Direct\\(cutoff\\) => Ok\\(Announced \\{ cutoff, witness: None \\}\\),\\s*PageRoute::Routed\\(cutoff\\) => \\{\\s*let witness = origin_witness\\(call\\.database\\(\\)\\.serving\\(\\), &cutoff\\)\\.await\\?;\\s*Ok\\(Announced \\{ cutoff: Some\\(cutoff\\), witness: Some\\(witness\\) \\}\\)"
       }
     },
     {
@@ -703,7 +703,7 @@
         "rust/crates/adapter-server/src/data/service/page_release.rs"
       ],
       "require": {
-        "the authority cutoff and the custody cutoff both apply": "Ok\\(Some\\(cutoff\\.map_or_else\\(\\|\\| authority\\.clone\\(\\), \\|cutoff\\| cutoff\\.earlier\\(&authority\\)\\)\\)\\)"
+        "the authority cutoff and the custody cutoff both apply": "authority\\.windows\\(\\)\\.iter\\(\\)\\.try_fold\\(cutoff, \\|cutoff, sample\\| \\{\\s*let authority = \\|\\| DeliveryCutoff::from_sample\\(\\s*sample\\.sampled, sample\\.clock, sample\\.allowance, Arc::clone\\(monotonic\\), wall,\\s*\\)\\.ok_or_else\\([^;]+;\\s*match window\\(sample\\.applies_to\\(monotonic\\), cutoff\\) \\{\\s*Window::Foreign => Err\\(relay_read_deadline\\(\\)\\),\\s*Window::First => Ok\\(Some\\(authority\\(\\)\\?\\)\\),\\s*Window::Intersect\\(cutoff\\) => Ok\\(Some\\(cutoff\\.earlier\\(&authority\\(\\)\\?\\)\\)\\),"
       }
     }
   ]

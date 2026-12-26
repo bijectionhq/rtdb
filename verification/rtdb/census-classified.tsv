@@ -1764,7 +1764,11 @@ rust/crates/adapter-server/src/data/service/globals.rs	subscribe_global_changes	
 rust/crates/adapter-server/src/data/service/globals.rs	subscribed_keys	shell	asks page_fits and keys_are_distinct about the named keys
 rust/crates/adapter-server/src/data/service/index_coverage.rs	valid_selector	shell	projects the decoded scope, preparation label bound and optional full cursor echo into coverage_selector and coverage_resume
 rust/crates/adapter-server/src/data/service/index_coverage.rs	watch_index_coverage	shell	decodes database and table, calls valid_selector before unary_writer_read and obtains a release for the writer's coverage reply
+rust/crates/adapter-server/src/data/service/page_release.rs	announce	shell	uses page_route to require a cutoff and takes a keeper witness only for that cutoff on a routed reply
+rust/crates/adapter-server/src/data/service/page_release.rs	announce_page	shell	hands the transport deadline and routing bit to routed_answer_cutoff before meeting the freshly read authority and announcing
+rust/crates/adapter-server/src/data/service/page_release.rs	announce_refusal	shell	supplies no custody deadline to routed_answer_cutoff and passes its result to announce
 rust/crates/adapter-server/src/data/service/page_release.rs	attach	shell	writes the witness into the metadata, if there is one; open callees: set_relay_witness (adapter-server/src/data/service.rs)
+rust/crates/adapter-server/src/data/service/page_release.rs	authority_cutoff	shell	folds release samples using window to reject foreign clocks and call DeliveryCutoff::earlier for each additional bound
 rust/crates/adapter-server/src/data/service/page_release.rs	check_serving	shell	runs the two serving checks in turn; open callees: check_replica_delivery (adapter-server/src/data/service.rs), check_read (adapter-server/src/data/service.rs)
 rust/crates/adapter-server/src/data/service/page_release.rs	release_page	shell	runs the serving checks around the read of the authority and hands the page over; open callees: check_replica_delivery (adapter-server/src/data/service.rs), check_read (adapter-server/src/data/service.rs)
 rust/crates/adapter-server/src/data/service/publication.rs	abandon	shell	passes the unary abandon request to publication with local and tonic handlers

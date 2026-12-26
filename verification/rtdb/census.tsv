@@ -202,7 +202,7 @@ rust/crates/adapter-server/src/data/adapter/publication.rs	rust/crates/adapter-s
 rust/crates/adapter-server/src/data/adapter_step.rs	rust/crates/adapter-server	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w8_acs_steps
 rust/crates/adapter-server/src/data/publication_step.rs	rust/crates/adapter-server	kernel+test	16	8	0	0	0	0	0	0	6	2	8	0	publication_writer
 rust/crates/adapter-server/src/data/service.rs	rust/crates/adapter-server	kernel+test	258	0	0	1	0	6	2	154	91	4	0	0	-
-rust/crates/adapter-server/src/data/service/call_step.rs	rust/crates/adapter-server	kernel+test	32	12	3	0	0	0	0	0	7	10	15	0	data_call_step
+rust/crates/adapter-server/src/data/service/call_step.rs	rust/crates/adapter-server	kernel+test	37	14	3	0	0	0	0	0	8	12	17	0	data_call_step
 rust/crates/adapter-server/src/data/service/directory.rs	rust/crates/adapter-server	kernel+test	6	0	0	0	0	0	0	5	1	0	0	0	-
 rust/crates/adapter-server/src/data/service/family.rs	rust/crates/adapter-server	kernel	7	0	0	0	0	4	1	2	0	0	0	0	-
 rust/crates/adapter-server/src/data/service/family_subjects.rs	rust/crates/adapter-server	kernel+test	39	0	0	0	0	3	0	30	4	2	0	0	-
@@ -217,7 +217,7 @@ rust/crates/adapter-server/src/data/service/globals.rs	rust/crates/adapter-serve
 rust/crates/adapter-server/src/data/service/index_coverage.rs	rust/crates/adapter-server	kernel+test	5	0	0	0	0	0	0	2	3	0	0	0	-
 rust/crates/adapter-server/src/data/service/index_step.rs	rust/crates/adapter-server	kernel	4	1	0	0	0	0	0	0	0	3	1	0	peer_read_index
 rust/crates/adapter-server/src/data/service/owner_counters.rs	rust/crates/adapter-server	kernel+test	2	0	0	0	0	1	0	0	1	0	0	0	-
-rust/crates/adapter-server/src/data/service/page_release.rs	rust/crates/adapter-server	kernel	8	0	0	1	0	4	0	3	0	0	0	0	-
+rust/crates/adapter-server/src/data/service/page_release.rs	rust/crates/adapter-server	kernel	8	0	0	1	0	0	0	7	0	0	0	0	-
 rust/crates/adapter-server/src/data/service/publication.rs	rust/crates/adapter-server	kernel	6	0	0	0	0	2	0	4	0	0	0	0	-
 rust/crates/adapter-server/src/data/service/reaction_lanes.rs	rust/crates/adapter-server	kernel	3	0	0	0	0	2	0	0	0	1	0	0	-
 rust/crates/adapter-server/src/data/service/recovery.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-

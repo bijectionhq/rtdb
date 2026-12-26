@@ -2993,11 +2993,13 @@
         "rtdb_adapter_server::data::service::call_step::leaves": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::opening": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::page_fits": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "rtdb_adapter_server::data::service::call_step::page_route": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::page_witness": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::reads_parked": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::recovery_request": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::sweeps_on": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::time_left": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "rtdb_adapter_server::data::service::call_step::window": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::denied": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::failure": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::new_issuer": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
@@ -3802,6 +3804,18 @@
           "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
           "find": "(true, Some(c), Some(d)) => FamilyWitness::Member(c, d),",
           "replace": "(true, Some(c), Some(_)) => FamilyWitness::Root(c),"
+        },
+        "forget_custody": {
+          "function": "rtdb_adapter_server::data::service::call_step::window",
+          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+          "find": "Some(c) => Window::Intersect(c),",
+          "replace": "Some(_) => Window::First,"
+        },
+        "relay_without_a_cutoff": {
+          "function": "rtdb_adapter_server::data::service::call_step::page_route",
+          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+          "find": "None => PageRoute::Missing,",
+          "replace": "None => PageRoute::Direct(None),"
         },
         "foreign_awake_genesis": {
           "function": "rtdb_adapter_server::verbs::directory::directory_step::awake_fits",

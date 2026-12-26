@@ -7,6 +7,7 @@
     "rust/crates/adapter-server/src/data/service/fences.rs",
     "rust/crates/adapter-server/src/data/service/globals.rs",
     "rust/crates/adapter-server/src/data/service/index_coverage.rs",
+    "rust/crates/adapter-server/src/data/service/page_release.rs",
     "rust/crates/adapter-server/src/data/service/recovery.rs",
     "rust/crates/adapter-server/src/data/service/owner_counters.rs"
   ],
@@ -16,6 +17,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::call_step::window": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::call_step::page_route": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::laws::a_second_window_retains_custody": "verification/verus/data_call_step/laws.rs",
+    "proof::laws::a_routed_page_preserves_the_cutoff": "verification/verus/data_call_step/laws.rs",
     "proof::call_step::recovery_request": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::coverage_selector": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::coverage_resume": "rust/crates/adapter-server/src/data/service/call_step.rs",
@@ -46,6 +51,42 @@
     "proof::laws::no_unknown_lane_is_interactive": "verification/verus/data_call_step/laws.rs"
   },
   "controls": {
+    "meet_a_foreign_clock": {
+      "defect": "A release on another clock can replace a local deadline.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "find": "if !same_clock { return Window::Foreign; }",
+        "replace": ""
+      }],
+      "expect": [{"file": "rust/crates/adapter-server/src/data/service/call_step.rs", "function": "window", "category": "postcondition not satisfied"}]
+    },
+    "forget_custody": {
+      "defect": "The next release replaces an earlier custody cutoff instead of meeting it.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "find": "Some(c) => Window::Intersect(c),",
+        "replace": "Some(_) => Window::First,"
+      }],
+      "expect": [{"file": "rust/crates/adapter-server/src/data/service/call_step.rs", "function": "window", "category": "postcondition not satisfied"}]
+    },
+    "relay_without_a_cutoff": {
+      "defect": "A routed page without a cutoff is announced as a direct page.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "find": "None => PageRoute::Missing,",
+        "replace": "None => PageRoute::Direct(None),"
+      }],
+      "expect": [{"file": "rust/crates/adapter-server/src/data/service/call_step.rs", "function": "page_route", "category": "postcondition not satisfied"}]
+    },
+    "drop_a_direct_cutoff": {
+      "defect": "A direct answer loses its own custody deadline when no relay witness is needed.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "find": "if !routed { return PageRoute::Direct(cutoff); }",
+        "replace": "if !routed { return PageRoute::Direct(None); }"
+      }],
+      "expect": [{"file": "rust/crates/adapter-server/src/data/service/call_step.rs", "function": "page_route", "category": "postcondition not satisfied"}]
+    },
     "skip_writer_epoch": {
       "defect": "A challenge with no writer epoch reaches recovery.",
       "mutate": [{
