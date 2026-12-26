@@ -11,7 +11,8 @@
     "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "find": "-> bool { !dropped }",
     "replace": "-> bool { dropped }",
-    "theorem": "link_active_branch_spec"
+    "theorem": "link_active_branch_spec",
+    "also_fails": ["link_active_generation_spec"]
   },
   {
     "name": "missing_generation_becomes_zero",
