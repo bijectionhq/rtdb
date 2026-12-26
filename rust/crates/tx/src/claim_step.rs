@@ -38,6 +38,7 @@ pub struct Seen {
 
 /// What the head shows of an erase that may have taken a version which a claim read. Positions are those of this history.
 #[derive(Clone, Copy)]
+// lean-link: claim_step
 pub enum EraseSeen {
     /// Ledger entries of erases up to this position are retired, so none of them names its rows any more.
     Retired(u64),
@@ -65,6 +66,11 @@ pub open spec fn boundary(start: i64, end: i64, lower: i64, upper: i64) -> bool 
     crosses(start, end, lower) || crosses(start, end, upper)
 }
 
+// lean-link: claim_step = RTDB.Writer.SessionClaim.numbered
+pub open spec fn numbered_spec(transaction: i64) -> Option<nat> {
+    if transaction < 0 { None } else { Some(transaction as nat) }
+}
+
 /// The version was written after the cut `(position, time)`: by its position where it has one, else by its system time.
 // lean-link: claim_step = RTDB.Writer.SessionClaim.later
 pub open spec fn later(position: u64, time: i64, written: Option<u64>, written_at: i64) -> bool {
@@ -84,11 +90,15 @@ pub open spec fn stands(claim: Judged, version: Seen) -> bool {
 }
 
 /// The erase came after the cut `(position, time)`, or nothing says that it did not.
+// lean-link: claim_step = RTDB.Writer.SessionClaim.takenSince
 pub open spec fn taken_since(position: u64, time: i64, seen: EraseSeen) -> bool {
     match seen {
         EraseSeen::Retired(at) => position < at,
         EraseSeen::Closing(at) => position < at,
-        EraseSeen::Entry(at) => at matches Some(at) ==> position < at,
+        EraseSeen::Entry(reflected) => match reflected {
+            Some(local) => position < local,
+            None => true,
+        },
         EraseSeen::Mask { at, named } => position < at && !named,
         EraseSeen::Record { written, written_at } => later(position, time, written, written_at),
     }
@@ -143,6 +153,17 @@ pub(crate) fn answer_only(validation: bool, resolution: bool, missed: bool) -> b
 ))]
 pub fn crosses_boundary(start: i64, end: i64, lower: i64, upper: i64) -> bool {
     (start < lower && lower <= end) || (start < upper && upper <= end)
+}
+
+/// A negative transaction id has no version. Zero is a position and takes precedence over the clock.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (match out { Some(place) => Some(place as nat), None => None }) == numbered_spec(transaction),
+        out is None <==> transaction < 0,
+        out matches Some(place) ==> place == transaction,
+))]
+pub(crate) fn numbered(transaction: i64) -> Option<u64> {
+    if transaction >= 0 { Some(transaction as u64) } else { None }
 }
 
 /// Whether a version at the log position `written` and the system time `written_at` came after the cut `(position, time)`.
@@ -210,4 +231,34 @@ pub fn unchanged(claim: &Judged, versions: &[Seen]) -> bool {
         i += 1;
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signed_sentinels_fall_back_to_the_clock_but_position_zero_does_not() {
+        for id in [i64::MIN, -1] {
+            assert!(written_after(0, 9, numbered(id), 10));
+            assert!(!written_after(0, 9, numbered(id), 9));
+        }
+        assert!(!written_after(0, 9, numbered(0), 10));
+        assert!(written_after(0, 9, numbered(1), 8));
+        assert_eq!(numbered(i64::MAX), Some(i64::MAX as u64));
+    }
+
+    #[test]
+    fn only_a_reflected_entry_can_clear_a_named_mask_on_another_line() {
+        let changed = |seen| erase_after(10, 4, seen);
+        assert!(changed(EraseSeen::Entry(None)));
+        assert!(!changed(EraseSeen::Entry(Some(10))));
+        assert!(changed(EraseSeen::Entry(Some(11))));
+        assert!(!changed(EraseSeen::Mask { at: 11, named: true }));
+        assert!(changed(EraseSeen::Mask { at: 11, named: false }));
+        assert!(changed(EraseSeen::Retired(11)));
+        assert!(changed(EraseSeen::Closing(11)));
+        assert!(!changed(EraseSeen::Record { written: numbered(10), written_at: 5 }));
+        assert!(changed(EraseSeen::Record { written: numbered(-1), written_at: 5 }));
+    }
 }

@@ -86963,6 +86963,7 @@
         "rtdb_tx::claim_step::entry_after": "rust/crates/tx/src/claim_step.rs",
         "rtdb_tx::claim_step::erase_after": "rust/crates/tx/src/claim_step.rs",
         "rtdb_tx::claim_step::failed_claim": "rust/crates/tx/src/claim_step.rs",
+        "rtdb_tx::claim_step::numbered": "rust/crates/tx/src/claim_step.rs",
         "rtdb_tx::claim_step::resolution": "rust/crates/tx/src/claim_step.rs",
         "rtdb_tx::claim_step::unchanged": "rust/crates/tx/src/claim_step.rs",
         "rtdb_tx::claim_step::written_after": "rust/crates/tx/src/claim_step.rs",
@@ -88129,6 +88130,24 @@
           "file": "rust/crates/tx/src/claim_step.rs",
           "find": "if local && unknown { Ok(false) }",
           "replace": "if local { Ok(false) }"
+        },
+        "claim_step_numbered_discards_the_first_position": {
+          "function": "rtdb_tx::claim_step::numbered",
+          "file": "rust/crates/tx/src/claim_step.rs",
+          "find": "if transaction >= 0 { Some(transaction as u64) }",
+          "replace": "if transaction > 0 { Some(transaction as u64) }"
+        },
+        "claim_step_entry_after_unreflected_is_early": {
+          "function": "rtdb_tx::claim_step::entry_after",
+          "file": "rust/crates/tx/src/claim_step.rs",
+          "find": "        Some(at) => at > position,\n        None => true,",
+          "replace": "        Some(at) => at > position,\n        None => false,"
+        },
+        "claim_step_erase_after_ignores_retirement": {
+          "function": "rtdb_tx::claim_step::erase_after",
+          "file": "rust/crates/tx/src/claim_step.rs",
+          "find": "EraseSeen::Retired(at) => at > position,",
+          "replace": "EraseSeen::Retired(at) => at == position,"
         },
         "claim_step_resolution": {
           "function": "rtdb_tx::claim_step::resolution",

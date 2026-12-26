@@ -65,6 +65,39 @@ def later (position : Nat) (cut : Int) (v : Version) : Prop :=
   | .inl p => position < p
   | .inr t => cut < t
 
+def numbered (transaction : Int) : Option Nat :=
+  if 0 ≤ transaction then some transaction.toNat else none
+
+inductive EraseSeen where
+  | retired (through : Nat)
+  | closing (version : Nat)
+  | entry (reflected : Option Nat)
+  | mask (version : Nat) (named : Bool)
+  | record (written : Option Nat) (writtenAt : Int)
+
+def takenSince (position : Nat) (cut : Int) : EraseSeen → Prop
+  | .retired through => position < through
+  | .closing closed => position < closed
+  | .entry none => True
+  | .entry (some localVersion) => position < localVersion
+  | .mask version named => named = false ∧ position < version
+  | .record (some version) _ => later position cut ⟨none, .inl version, 0, 0⟩
+  | .record none writtenAt => later position cut ⟨none, .inr writtenAt, 0, 0⟩
+
+theorem named_mask_needs_a_local_entry (position foreignVersion : Nat) (cut : Int)
+    (reflected : Option Nat) :
+    (¬ takenSince position cut (.mask foreignVersion true) ∧
+      ¬ takenSince position cut (.entry reflected)) ↔
+      ∃ localVersion, reflected = some localVersion ∧ localVersion ≤ position := by
+  cases reflected <;> simp [takenSince]
+
+theorem recorded_erase_uses_the_position (position : Nat) (cut transaction writtenAt : Int) :
+    takenSince position cut (.record (numbered transaction) writtenAt) ↔
+      (if transaction < 0 then cut < writtenAt else position < transaction.toNat) := by
+  by_cases neg : transaction < 0
+  · simp [takenSince, later, numbered, neg, Int.not_le.mpr neg]
+  · simp [takenSince, later, numbered, neg, Int.not_lt.mp neg]
+
 def boundary (start stop : Int) (v : Version) : Prop :=
   crosses start stop v.validFrom ∨ crosses start stop v.validTo
 

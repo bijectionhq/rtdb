@@ -29539,8 +29539,8 @@ rust/crates/tx/src/record_effect.rs	closed_by	shell	gathers the closed units of 
 rust/crates/tx/src/record_effect.rs	commits_beyond_erasure	shell	asks the kind of the effect; open callees: kind (this file), commits_beyond_erasure (tx/src/log_entry.rs)
 rust/crates/tx/src/record_effect.rs	descendant_length	shell	gives the length of the descendant that a row states
 rust/crates/tx/src/record_effect.rs	epoch_entry	shell	epoch_entry of the verified kind and is_keyed of the verified effect_step decide; names the row of each effect
-rust/crates/tx/src/record_effect.rs	event_after	shell	asks written_after about the version and the time of the event; open callees: written_after (this file), event_version (this file)
-rust/crates/tx/src/record_effect.rs	event_version	shell	gives the transaction of the position of an event
+rust/crates/tx/src/record_effect.rs	event_after	shell	Passes the extracted position and system time of the same stored event to written_after.
+rust/crates/tx/src/record_effect.rs	event_version	shell	Projects the optional transaction ID for numbered, leaving a missing position absent.
 rust/crates/tx/src/record_effect.rs	gates_erasure	shell	gates of the verified effect_step decides
 rust/crates/tx/src/record_effect.rs	held_tables	shell	gathers the tables of the held copies
 rust/crates/tx/src/record_effect.rs	is_erase	shell	asks the kind of the effect; open callees: kind (this file)

@@ -17,6 +17,7 @@
     "proof::claim_step::answer_only": "rust/crates/tx/src/claim_step.rs",
     "proof::laws::a_missed_resolution_consumes_no_key": "verification/verus/claim_step/laws.rs",
     "proof::claim_step::crosses_boundary": "rust/crates/tx/src/claim_step.rs",
+    "proof::claim_step::numbered": "rust/crates/tx/src/claim_step.rs",
     "proof::claim_step::written_after": "rust/crates/tx/src/claim_step.rs",
     "proof::laws::a_quiet_span_shows_the_same_version": "verification/verus/claim_step/laws.rs",
     "proof::laws::spans_compose": "verification/verus/claim_step/laws.rs",
@@ -29,6 +30,11 @@
     "proof::laws::a_claim_that_moves_with_its_decision_holds_at_the_new_time": "verification/verus/claim_step/laws.rs"
   },
   "controls": {
+    "a_negative_transaction_becomes_a_position": {
+      "defect": "A signed sentinel is converted to version zero instead of using the event time.",
+      "mutate": [{"file":"rust/crates/tx/src/claim_step.rs","find":"if transaction >= 0 { Some(transaction as u64) } else { None }","replace":"if transaction >= 0 { Some(transaction as u64) } else { Some(0) }"}],
+      "expect": [{"file":"rust/crates/tx/src/claim_step.rs","function":"numbered","category":"postcondition not satisfied"}]
+    },
     "a_foreign_cut_is_covered": {
       "defect": "A written guard accepts a basis from another history.",
       "mutate": [{"file":"rust/crates/tx/src/claim_step.rs","find":"matches!(order, Some(Ordering::Less | Ordering::Equal))","replace":"!matches!(order, Some(Ordering::Greater))"}],

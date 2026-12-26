@@ -33,6 +33,28 @@
     "file": "rust/crates/tx/src/claim_step.rs",
     "find": "Some(place) => position < place,",
     "replace": "Some(place) => position <= place,",
-    "theorem": "link_later"
+    "theorem": "link_later",
+    "also_fails": ["link_taken_since"]
+  },
+  {
+    "name": "zero_falls_back_to_the_event_clock",
+    "file": "rust/crates/tx/src/claim_step.rs",
+    "find": "if transaction < 0 { None }",
+    "replace": "if transaction <= 0 { None }",
+    "theorem": "link_numbered_spec"
+  },
+  {
+    "name": "an_unreflected_entry_protects_the_claim",
+    "file": "rust/crates/tx/src/claim_step.rs",
+    "find": "Some(local) => position < local,\n            None => true,",
+    "replace": "Some(local) => position < local,\n            None => false,",
+    "theorem": "link_taken_since"
+  },
+  {
+    "name": "a_foreign_mask_overrides_the_reflected_entry",
+    "file": "rust/crates/tx/src/claim_step.rs",
+    "find": "position < at && !named",
+    "replace": "position < at",
+    "theorem": "link_taken_since"
   }
 ]

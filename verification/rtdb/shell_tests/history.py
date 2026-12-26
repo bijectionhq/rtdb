@@ -2450,6 +2450,9 @@ class HistoryShellTests(ShellCase):
              "let committed = |event: &StoredEvent| crate::record_effect::event_after(event, after);",
              "let committed = |event: &StoredEvent| event.system_from > after.system_time;"),
             ("positioned guard events use the transaction version in the cut comparison",
+             "crate::claim_step::numbered(position.transaction.0)",
+             "crate::claim_step::numbered(0)"),
+            ("positioned guard events use the transaction version in the cut comparison",
              "written_after(event_version(event), event.system_from, cut)\n}",
              "written_after(None, event.system_from, cut)\n}"),
         ):

@@ -953,7 +953,7 @@ The table says what is registered. A run record says what passed.
 | [`chosen_rows`](../verus/chosen_rows/area.json) | 12 | 16 | `rust/crates/value/src/rows.rs` |
 | [`civil_date`](../verus/civil_date/area.json) | 16 | 16 | `rust/crates/value/src/calendar/civil_date.rs` |
 | [`claim_cut`](../verus/claim_cut/area.json) | 8 | 5 | `rust/crates/tx/src/transact/cut_step.rs` |
-| [`claim_step`](../verus/claim_step/area.json) | 11 | 7 | `rust/crates/tx/src/claim_step.rs`, `rust/crates/typed/src/liveness.rs` |
+| [`claim_step`](../verus/claim_step/area.json) | 17 | 13 | `rust/crates/tx/src/claim_step.rs`, `rust/crates/typed/src/liveness.rs` |
 | [`clear_run`](../verus/clear_run/area.json) | 8 | 11 | `rust/crates/cell/src/lifecycle/acts/clear_run.rs` |
 | [`client_write`](../verus/client_write/area.json) | 19 | 15 | `rust/crates/typed/src/client_write/gate.rs` |
 | [`closed_bounds`](../verus/closed_bounds/area.json) | 8 | 11 | `rust/crates/fold-core/src/erasure/closed_bounds.rs` |

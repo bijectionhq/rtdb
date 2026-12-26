@@ -4137,10 +4137,10 @@ rust/crates/tx/src/adapter/frame/frame_step.rs	rust/crates/tx	kernel	14	13	0	0	0
 rust/crates/tx/src/adapter/tests.rs	rust/crates/tx	test	244	0	0	0	0	0	0	0	244	0	0	0	-
 rust/crates/tx/src/adapter/tests/bounds.rs	rust/crates/tx	test	121	0	0	0	0	0	0	0	121	0	0	0	-
 rust/crates/tx/src/anchors.rs	rust/crates/tx	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
-rust/crates/tx/src/claim_step.rs	rust/crates/tx	kernel	10	3	6	0	0	0	0	0	0	1	9	0	claim_step
+rust/crates/tx/src/claim_step.rs	rust/crates/tx	kernel+test	13	3	7	0	0	0	0	0	2	1	10	0	claim_step
 rust/crates/tx/src/decide.rs	rust/crates/tx	kernel+test	34	0	0	7	0	1	0	8	16	2	0	0	-
 rust/crates/tx/src/decide_step.rs	rust/crates/tx	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w22_c12_steps
-rust/crates/tx/src/ended_label_step.rs	rust/crates/tx	kernel+test	10	0	3	0	0	0	0	0	4	3	3	0	ended_label_step
+rust/crates/tx/src/ended_label_step.rs	rust/crates/tx	kernel+test	10	0	3	0	0	0	0	0	4	3	3	0	-
 rust/crates/tx/src/erased_units.rs	rust/crates/tx	kernel+test	14	0	0	0	0	3	0	2	9	0	0	0	-
 rust/crates/tx/src/erased_units/posting.rs	rust/crates/tx	kernel+test	4	0	3	0	0	0	0	0	1	0	3	0	record_shape
 rust/crates/tx/src/errors.rs	rust/crates/tx	kernel	4	0	0	0	0	1	0	3	0	0	0	0	-

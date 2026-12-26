@@ -23,6 +23,30 @@ theorem link_later (position : Nat) (time : Int) (written : Option Nat) (written
       SessionClaim.later position time ⟨key, stamp written writtenAt, validFrom, validTo⟩ := by
   cases written <;> simp [later, stamp, SessionClaim.later]
 
+theorem link_numbered_spec (transaction : Int) :
+    numbered_spec transaction = SessionClaim.numbered transaction := by
+  by_cases neg : transaction < 0
+  · simp [numbered_spec, SessionClaim.numbered, neg, Int.not_le.mpr neg]
+  · have nonneg := Int.not_lt.mp neg
+    simp [numbered_spec, SessionClaim.numbered, neg, nonneg, asNatural_of_nonneg transaction nonneg]
+
+def eraseOf : SessionClaim.EraseSeen → EraseSeen
+  | .retired through => .Retired through
+  | .closing version => .Closing version
+  | .entry reflected => .Entry reflected
+  | .mask version named => .Mask version named
+  | .record written writtenAt => .Record written writtenAt
+
+theorem link_taken_since (position : Nat) (time : Int) (seen : SessionClaim.EraseSeen) :
+    taken_since position time (eraseOf seen) ↔ SessionClaim.takenSince position time seen := by
+  cases seen with
+  | entry reflected => cases reflected <;> simp [taken_since, eraseOf, SessionClaim.takenSince]
+  | record written writtenAt =>
+    cases written <;> simp [taken_since, later, eraseOf, SessionClaim.takenSince, SessionClaim.later]
+  | mask version named => cases named <;> simp [taken_since, eraseOf, SessionClaim.takenSince]
+  | retired through => rfl
+  | closing version => rfl
+
 theorem link_resolution_spec (digest single empty : Bool) :
     resolution_spec digest single empty ↔ SessionClaim.resolution digest single empty := by
   cases digest <;> cases single <;> cases empty <;> simp [resolution_spec, SessionClaim.resolution]
@@ -36,5 +60,7 @@ theorem link_vacant_spec (validation session missed : Bool) :
 #print axioms link_crosses
 #print axioms link_boundary
 #print axioms link_later
+#print axioms link_numbered_spec
+#print axioms link_taken_since
 
 end RTDB.Link.claim_step

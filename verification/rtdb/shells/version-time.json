@@ -182,7 +182,7 @@
         "rust/crates/tx/src/record_effect.rs"
       ],
       "require": {
-        "positioned guard events use the transaction version in the cut comparison": "(?s)fn event_version\\(event: &StoredEvent\\) -> Option<u64> \\{\\s*event\\.position\\.and_then\\(\\|position\\| u64::try_from\\(position\\.transaction\\.0\\)\\.ok\\(\\)\\)\\s*\\}.*?fn event_after\\(event: &StoredEvent, cut: TimedCut\\) -> bool \\{\\s*written_after\\(event_version\\(event\\), event\\.system_from, cut\\)\\s*\\}"
+        "positioned guard events use the transaction version in the cut comparison": "(?s)fn event_version\\(event: &StoredEvent\\) -> Option<u64> \\{\\s*event\\.position\\.and_then\\(\\|position\\| crate::claim_step::numbered\\(position\\.transaction\\.0\\)\\)\\s*\\}.*?fn event_after\\(event: &StoredEvent, cut: TimedCut\\) -> bool \\{\\s*written_after\\(event_version\\(event\\), event\\.system_from, cut\\)\\s*\\}"
       }
     },
     {

@@ -385,7 +385,7 @@ pub(crate) fn whole_table(table: &TableRef) -> ReadKey {
 }
 
 pub(crate) fn event_version(event: &StoredEvent) -> Option<u64> {
-    event.position.and_then(|position| u64::try_from(position.transaction.0).ok())
+    event.position.and_then(|position| crate::claim_step::numbered(position.transaction.0))
 }
 
 fn written_after(position: Option<u64>, time: Timestamp, cut: TimedCut) -> bool {
