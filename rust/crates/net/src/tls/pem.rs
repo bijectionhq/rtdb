@@ -10,7 +10,7 @@ pub fn identity(certificate: &[u8], private_key: &[u8]) -> Result<(Vec<Certifica
     let chain = CertificateDer::pem_slice_iter(certificate)
         .collect::<std::result::Result<Vec<_>, _>>()
         .map_err(|_| invalid("Invalid TLS certificate PEM"))?;
-    if chain.is_empty() {
+    if !crate::net_step::has_leaf(chain.len()) {
         return Err(invalid("TLS certificate PEM holds no certificate"));
     }
     let key = PrivateKeyDer::from_pem_slice(private_key).map_err(|_| invalid("Invalid TLS private key PEM"))?;
@@ -23,7 +23,7 @@ pub fn encode(label: &str, der: &[u8]) -> String {
     let mut out = format!("-----BEGIN {label}-----\n");
     let mut rest = encoded.as_str();
     while !rest.is_empty() {
-        let (line, after) = rest.split_at_checked(64).unwrap_or((rest, ""));
+        let (line, after) = rest.split_at(crate::net_step::pem_width(rest.len()));
         out.push_str(line);
         out.push('\n');
         rest = after;
@@ -42,6 +42,16 @@ mod tests {
         let key = rcgen::KeyPair::generate().unwrap();
         let certificate = rcgen::CertificateParams::new(vec!["node.example".into()]).unwrap().self_signed(&key).unwrap();
         (certificate.pem(), key.serialize_pem())
+    }
+
+    #[test]
+    fn pem_lines_end_at_the_last_base64_byte() {
+        for (size, widths) in [(0, vec![]), (47, vec![64]), (48, vec![64]), (49, vec![64, 4]), (96, vec![64, 64])] {
+            let text = encode("DATA", &vec![0; size]);
+            let body = text.strip_prefix("-----BEGIN DATA-----\n").unwrap()
+                .strip_suffix("-----END DATA-----\n").unwrap();
+            assert_eq!(body.lines().map(str::len).collect::<Vec<_>>(), widths);
+        }
     }
 
     #[test]

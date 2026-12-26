@@ -123,3 +123,21 @@ pub(crate) fn ephemeral(name: &[u8]) -> bool {
     let n = name.len();
     n == 0 || (n >= 2 && name[n - 2] == 58 && name[n - 1] == 48)
 }
+
+/// Only the last base64 line can be short. A nonempty suffix always makes progress.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= remaining && out <= 64,
+        remaining > 0 ==> out > 0,
+        out < 64 ==> out == remaining,
+))]
+pub(crate) fn pem_width(remaining: usize) -> usize {
+    if remaining > 64 { 64 } else { remaining }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> certificates > 0,
+))]
+pub(crate) fn has_leaf(certificates: usize) -> bool {
+    certificates != 0
+}

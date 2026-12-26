@@ -17670,6 +17670,8 @@ rust/crates/net/src/tls/mod.rs	hello	shell	reads the client hello from rustls
 rust/crates/net/src/tls/mod.rs	server_handshake	shell	runs the given handshake and copies the chain, name and protocol that rustls reports
 rust/crates/net/src/tls/mod.rs	terminate	shell	one server handshake through tokio-rustls
 rust/crates/net/src/tls/mod.rs	tls_accept_failed	shell	wraps an I/O failure in the TLS accept anomaly
+rust/crates/net/src/tls/pem.rs	encode	shell	wraps standard base64 at pem_width and writes the supplied PEM label
+rust/crates/net/src/tls/pem.rs	identity	shell	delegates PEM parsing to rustls and chain cardinality to has_leaf
 rust/crates/net/src/tls/pem.rs	invalid	shell	constructs the typed invalid PEM anomaly
 rust/crates/net/src/tls/validation.rs	proved_key	shell	delegates certificate parsing and key digest calculation to rtdb_crypto
 rust/crates/net/src/tls/validation.rs	root_hint_subjects	shell	returns the empty list of X.509 root hints

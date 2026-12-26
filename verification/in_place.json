@@ -38473,6 +38473,8 @@
         "rtdb_net::net_step::peer_window": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::live_peer": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::ephemeral": "rust/crates/net/src/net_step.rs",
+        "rtdb_net::net_step::pem_width": "rust/crates/net/src/net_step.rs",
+        "rtdb_net::net_step::has_leaf": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::may_dial": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::names_endpoint": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::names_memory": "rust/crates/net/src/net_step.rs",
@@ -38547,6 +38549,18 @@
           "file": "rust/crates/net/src/net_step.rs",
           "find": "n == 0 || (n >= 2",
           "replace": "n == 0 || (n > 2"
+        },
+        "w16_c03_net_pem_width": {
+          "function": "rtdb_net::net_step::pem_width",
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "if remaining > 64 { 64 }",
+          "replace": "if remaining > 64 { 63 }"
+        },
+        "w16_c03_net_has_leaf": {
+          "function": "rtdb_net::net_step::has_leaf",
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "    certificates != 0",
+          "replace": "    certificates > 1"
         },
         "w16_c03_net_may_dial": {
           "function": "rtdb_net::net_step::may_dial",
