@@ -6,6 +6,20 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Only a known post-window commit can be skipped. An erase or the
+/// first put naming a row always survives the early filter.
+fn feed_skip(window: crate::window::FeedWindow, basis: Option<u64>, transaction: Option<u64>,
+    erases: bool, named: bool, put: bool) {
+    let at = crate::feed_step::position_of(basis, transaction);
+    let part = window.part(at, erases);
+    let skipped = crate::feed_step::passes_over(matches!(part, crate::window::Part::Newer), named, put);
+    assert(skipped ==> !erases && (named || !put));
+    assert(skipped ==> (at matches Some(n) && window.through < n));
+    assert(basis is None && transaction is None ==> part is Told);
+    assert(basis matches Some(n) ==> window.since < n <= window.through ==> part is Told);
+}
+
+
 /// A test above others runs behind each of them, however the tests were staged.
 proof fn a_test_above_runs_behind_every_test_below(highest: usize, below: usize, stage: usize)
     requires below <= highest, highest + 1 + stage <= usize::MAX,

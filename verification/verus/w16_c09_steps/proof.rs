@@ -6,6 +6,8 @@ mod can_fail_step;
 mod control_step;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs"]
 mod feed_step;
+#[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/feed/window.rs"]
+mod window;
 #[path = "../../../rust/crates/native-api/src/transact_step.rs"]
 mod transact_step;
 #[path = "../../../rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs"]

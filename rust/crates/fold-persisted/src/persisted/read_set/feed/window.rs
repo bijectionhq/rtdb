@@ -32,6 +32,7 @@ pub(super) enum Part {
 impl FeedWindow {
     /// The part of a version recorded `at`. One that records no position may lie in the window, so it is held.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Told <==> (at is None || (at matches Some(n) && self.since < n && (n <= self.through || erases))),
         out is Newer ==> !erases && (at matches Some(at) && self.through < at),
         out is Older ==> (at matches Some(at) && at <= self.since),
         at matches Some(at) ==> self.since < at <= self.through ==> out is Told,
@@ -70,8 +71,8 @@ pub(super) enum Fallen {
 /// stays.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Gone ==> (reads ==> holds_read) && (put ==> holds_named),
-    out is Read ==> reads && !holds_read,
-    out is Named ==> put && !holds_named,
+    out is Read <==> reads && !holds_read,
+    out is Named <==> (holds_read || !reads) && put && !holds_named,
 ))]
 pub(super) fn fallen(holds_read: bool, reads: bool, holds_named: bool, put: bool) -> Fallen {
     if !holds_read && reads {
