@@ -67,7 +67,8 @@ pub(super) fn erased_form<S, F>(
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!recorded && reason)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!recorded && reason)))]
+// lean-link: write_told = RTDB.Core.WriteTold.unsignedRefusal
 pub(super) fn is_unrecorded(recorded: bool, reason: bool) -> bool {
     !recorded && reason
 }

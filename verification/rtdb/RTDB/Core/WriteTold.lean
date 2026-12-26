@@ -86,6 +86,28 @@ theorem order_answer_excludes_prior_use (known : OrderKnowledge) (used unknown :
   revert definite
   cases known <;> cases used <;> cases unknown <;> decide
 
+/-- A durable refusal settles the key even when an earlier send had an unknown outcome. -/
+def refusalOpen (recorded uncertain : Bool) : Bool :=
+  if recorded then false else uncertain
+
+/-- The unsigned verifier accepts only a stated reason without a recorded cut. -/
+def unsignedRefusal (recorded reason : Bool) : Bool :=
+  if recorded then false else reason
+
+/-- On the unsigned path the writer cannot clear either source of uncertainty. -/
+theorem unsigned_settlement (recorded reason prior current : Bool)
+    (unsigned : unsignedRefusal recorded reason = true) :
+    reason = true ∧
+      (refusalOpen recorded (leftOpen prior current) = false ↔ told prior current = true) := by
+  revert unsigned
+  cases recorded <;> cases reason <;> cases prior <;> cases current <;> decide
+
+theorem recorded_settlement (reason uncertain : Bool) :
+    refusalOpen true uncertain = false ∧ unsignedRefusal true reason = false := by
+  exact ⟨rfl, rfl⟩
+
+#print axioms unsigned_settlement
+#print axioms recorded_settlement
 #print axioms order_answer_excludes_prior_use
 #print axioms unappended_preserves_prior
 #print axioms continuing_settles

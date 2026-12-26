@@ -43,6 +43,28 @@ theorem link_order_settled_spec (known : OrderKnowledge) (decided used : Bool) :
     order_settled_spec known decided used ↔ WriteTold.orderSettled (knowledgeOf known) decided used = true := by
   cases known <;> cases decided <;> cases used <;> simp [knowledgeOf, order_settled_spec, WriteTold.orderSettled]
 
+theorem link_may_have_applied (recorded uncertain : Bool) :
+    may_have_applied recorded uncertain ↔ WriteTold.refusalOpen recorded uncertain = true := by
+  cases recorded <;> cases uncertain <;> simp [may_have_applied, WriteTold.refusalOpen]
+
+theorem link_is_unrecorded (recorded reason : Bool) :
+    is_unrecorded recorded reason ↔ WriteTold.unsignedRefusal recorded reason = true := by
+  cases recorded <;> cases reason <;> simp [is_unrecorded, WriteTold.unsignedRefusal]
+
+theorem definite_unsigned_excludes_prior (recorded reason prior current : Bool)
+    (accepted : is_unrecorded recorded reason)
+    (definite : ¬ may_have_applied recorded (WriteTold.leftOpen prior current)) :
+    prior = false ∧ current = false := by
+  have unsigned := (link_is_unrecorded _ _).mp accepted
+  have settled := (WriteTold.unsigned_settlement recorded reason prior current unsigned).2
+  rw [link_may_have_applied] at definite
+  apply (WriteTold.told_iff prior current).mp
+  apply settled.mp
+  exact Bool.eq_false_iff.mpr definite
+
+#print axioms link_may_have_applied
+#print axioms link_is_unrecorded
+#print axioms definite_unsigned_excludes_prior
 #print axioms link_order_settled_spec
 #print axioms link_key_claim_spec
 #print axioms link_reason_leaves_open_spec

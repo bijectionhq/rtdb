@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_recorded_refusal_stays_open",
+    "file": "rust/crates/adapter-api/src/message_step.rs",
+    "find": "ensures out == (uncertain && !recorded),",
+    "replace": "ensures out == (uncertain || !recorded),",
+    "theorem": "link_may_have_applied"
+  },
+  {
+    "name": "the_unsigned_path_accepts_a_recorded_reason",
+    "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "find": "ensures out == (!recorded && reason)",
+    "replace": "ensures out == (recorded || reason)",
+    "theorem": "link_is_unrecorded"
+  },
+  {
     "name": "a_used_key_settles_an_order",
     "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
     "find": "    decided || (known is Settled && !used)",

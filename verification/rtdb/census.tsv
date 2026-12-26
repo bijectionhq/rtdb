@@ -64,13 +64,13 @@ rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.
 rust/crates/adapter-api/src/evidence/recovery_certificate_read/tests.rs	rust/crates/adapter-api	test	6	0	0	0	0	0	0	0	6	0	0	0	-
 rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs	rust/crates/adapter-api	kernel	14	12	0	0	0	0	0	0	0	2	12	0	w12_aigabw_steps
 rust/crates/adapter-api/src/evidence/reply.rs	rust/crates/adapter-api	kernel	21	0	0	5	0	9	0	6	0	1	0	0	-
-rust/crates/adapter-api/src/evidence/reply_step.rs	rust/crates/adapter-api	kernel+test	14	10	0	0	0	0	0	0	2	2	10	0	w20_c06_steps;w21_c08_steps
+rust/crates/adapter-api/src/evidence/reply_step.rs	rust/crates/adapter-api	kernel+test	14	9	1	0	0	0	0	0	2	2	10	0	w20_c06_steps;w21_c08_steps
 rust/crates/adapter-api/src/evidence/request.rs	rust/crates/adapter-api	kernel+test	10	0	0	2	0	6	0	0	2	0	0	0	-
 rust/crates/adapter-api/src/evidence/retired_wire.rs	rust/crates/adapter-api	kernel+test	34	0	0	1	0	0	0	12	21	0	0	0	-
 rust/crates/adapter-api/src/evidence/retired_wire_step.rs	rust/crates/adapter-api	kernel	12	11	0	0	0	0	0	0	0	1	11	0	w17_c05_steps;w19_c12_steps
 rust/crates/adapter-api/src/evidence/seal_step.rs	rust/crates/adapter-api	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w21_c18_steps;w22_c09_steps
 rust/crates/adapter-api/src/lib.rs	rust/crates/adapter-api	kernel+test	23	0	0	2	0	0	0	19	1	1	0	0	-
-rust/crates/adapter-api/src/message_step.rs	rust/crates/adapter-api	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w17_c05_steps
+rust/crates/adapter-api/src/message_step.rs	rust/crates/adapter-api	kernel	5	4	1	0	0	0	0	0	0	0	5	0	w17_c05_steps
 rust/crates/adapter-api/src/pool_relay.rs	rust/crates/adapter-api	kernel+test	4	0	0	0	0	3	0	0	1	0	0	0	-
 rust/crates/adapter-api/src/status.rs	rust/crates/adapter-api	kernel+test	7	0	0	0	0	1	0	5	1	0	0	0	-
 rust/crates/adapter-api/src/status/anomaly.rs	rust/crates/adapter-api	kernel+test	43	0	0	1	0	3	0	21	18	0	0	0	-

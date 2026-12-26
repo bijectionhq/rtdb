@@ -35,10 +35,9 @@ pub(crate) fn conditions(guards: usize, claims: usize, expectations: usize) -> u
 
 /// Whether an operation that was refused may still have changed durable state. A recorded refusal is final: it applied nothing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        recorded ==> !out,
-        !recorded ==> out == uncertain,
+    ensures out == (uncertain && !recorded),
 ))]
+// lean-link: write_told = RTDB.Core.WriteTold.refusalOpen
 pub(crate) fn may_have_applied(recorded: bool, uncertain: bool) -> bool {
     uncertain && !recorded
 }
