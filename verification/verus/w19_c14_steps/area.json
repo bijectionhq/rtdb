@@ -6,7 +6,7 @@
     "rust/crates/columnar/src/schema.rs",
     "rust/crates/query-scan/src/visibility.rs",
     "rust/crates/typed/src/reservation.rs",
-    "rust/crates/domain/src/names.rs"
+    "rust/crates/domain/src/names/syntax.rs"
   ],
   "flags": [
     "--edition",

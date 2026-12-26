@@ -5,6 +5,7 @@
     "rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs",
     "rust/crates/fold-persisted/src/history/erasure.rs",
     "rust/crates/domain/src/names.rs",
+    "rust/crates/domain/src/names/syntax.rs",
     "rust/crates/erasure/src/settlement.rs",
     "rust/crates/erasure/src/settlement/lost_regions.rs",
     "rust/crates/erasure/src/footprint.rs"

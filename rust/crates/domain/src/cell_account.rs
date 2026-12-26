@@ -10,7 +10,9 @@ use rtdb_value::error::{Anomaly, Result};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8::encode_utf8};
 
-use crate::names::all_digits;
+use crate::names::syntax::is_account_id;
+#[cfg(verus_keep_ghost)]
+use crate::names::syntax::account_id;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "String")]
@@ -19,11 +21,6 @@ pub struct AccountId(String);
 
 #[cfg(verus_keep_ghost)]
 verus! {
-
-/// An AWS account id: twelve digits.
-pub open spec fn account_id(id: Seq<u8>) -> bool {
-    id.len() == 12 && (forall|i: int| 0 <= i < id.len() ==> crate::names::digit(#[trigger] id[i]))
-}
 
 impl AccountId {
     pub closed spec fn text(self) -> Seq<char> { self.0@ }
@@ -39,8 +36,7 @@ impl AccountId {
         out matches Err(refusal) ==> refusal.raised_by(rtdb_value::errors::ACCOUNT_ID),
     ))]
     pub fn parse(account: &str) -> Result<Self> {
-        let digits = account.as_bytes();
-        if digits.len() != 12 || !all_digits(digits) {
+        if !is_account_id(account) {
             return Err(Anomaly::from_code(rtdb_value::errors::ACCOUNT_ID, "Expected a twelve-digit AWS account id"));
         }
         Ok(Self(account.to_owned()))
@@ -80,4 +76,19 @@ pub struct CellAccountPage {
 pub enum AccountEdit {
     Recorded(CellAccount),
     Conflict(Option<CellAccount>),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn account_ids_preserve_leading_zeroes_and_require_twelve_ascii_digits() {
+        let account = "000123456789";
+        assert_eq!(AccountId::parse(account).unwrap().as_str(), account);
+        for bad in ["", "00012345678", "0001234567890", "00012345678a", "0001234567é"] {
+            assert!(AccountId::parse(bad).is_err());
+            assert!(AccountId::try_from(bad.to_owned()).is_err());
+        }
+    }
 }

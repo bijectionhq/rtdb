@@ -1667,13 +1667,20 @@ rust/crates/domain/src/cell/hash_range.rs	placement_intervals	verus	keep	r-w1-co
 rust/crates/domain/src/cell/interval.rs	placement_intervals	verus	keep	r-w1-core	The canonical end, overlap and intersection of cell ranges (placement_intervals)	design	active
 rust/crates/domain/src/cell/interval.rs	w21_c02_steps	verus	keep	r-w1-core	The cells of a place occupy exactly the range from its anchor up to the next anchor or the top of the space (w21_c02_steps)	design	active
 rust/crates/domain/src/cell/ownership.rs	w21_c02_steps	verus	keep	r-w1-core	The cells of a place occupy exactly the range from its anchor up to the next anchor or the top of the space (w21_c02_steps)	design	active
+rust/crates/domain/src/cell_account.rs	operator_names	verus	keep	r-w1-core	Operator names, accounts and build revisions admit exactly their byte grammars (operator_names)	inferred	active
 rust/crates/domain/src/claim.rs	claim_limits	verus	keep	r-w1-core	Per-table coarsening and inclusive byte limits for transaction read footprints (claim_limits)	inferred	active
 rust/crates/domain/src/name_validation_step.rs	w19_c14_steps	verus	keep	r-w1-core	W19-C14: Ordered key families, scalar readers, Arrow schemas, scan visibility, reservation payloads and name validation. (w19_c14_steps)	design	active
+rust/crates/domain/src/name_validation_step.rs	operator_names	verus	keep	r-w1-core	Operator names, accounts and build revisions admit exactly their byte grammars (operator_names)	design	active
 rust/crates/domain/src/names.rs	w15_c01_steps	verus	keep	r-w1-core	W15-C01: Pure decisions for pin order, sketch pages, kept counts, operator names, erase settlement and footprints. (w15_c01_steps)	inferred	active
-rust/crates/domain/src/names.rs	w19_c14_steps	verus	keep	r-w1-core	W19-C14: Ordered key families, scalar readers, Arrow schemas, scan visibility, reservation payloads and name validation. (w19_c14_steps)	inferred	active
+rust/crates/domain/src/names.rs	operator_names	verus	keep	r-w1-core	Operator names, accounts and build revisions admit exactly their byte grammars (operator_names)	inferred	active
+rust/crates/domain/src/names/syntax.rs	w15_c01_steps	verus	keep	r-w1-core	W15-C01: Pure decisions for pin order, sketch pages, kept counts, operator names, erase settlement and footprints. (w15_c01_steps)	inferred	active
+rust/crates/domain/src/names/syntax.rs	w19_c14_steps	verus	keep	r-w1-core	W19-C14: Ordered key families, scalar readers, Arrow schemas, scan visibility, reservation payloads and name validation. (w19_c14_steps)	inferred	active
+rust/crates/domain/src/names/syntax.rs	operator_names	verus	keep	r-w1-core	Operator names, accounts and build revisions admit exactly their byte grammars (operator_names)	design	active
 rust/crates/domain/src/names_step.rs	w15_c01_steps	verus	keep	r-w1-core	W15-C01: Pure decisions for pin order, sketch pages, kept counts, operator names, erase settlement and footprints. (w15_c01_steps)	design	active
+rust/crates/domain/src/names_step.rs	operator_names	verus	keep	r-w1-core	Operator names, accounts and build revisions admit exactly their byte grammars (operator_names)	design	active
 rust/crates/domain/src/principal_revocation.rs	w18_c04_steps	verus	keep	r-w1-core	W18-C04: Pure decisions for maintained text lists, revocation news, patched pages, facts of refusals, node pacing and overlays. (w18_c04_steps)	inferred	active
 rust/crates/domain/src/principal_revocation/revocation_step.rs	w18_c04_steps	verus	keep	r-w1-core	W18-C04: Pure decisions for maintained text lists, revocation news, patched pages, facts of refusals, node pacing and overlays. (w18_c04_steps)	design	active
+rust/crates/domain/src/revision.rs	operator_names	verus	keep	r-w1-core	Operator names, accounts and build revisions admit exactly their byte grammars (operator_names)	inferred	active
 rust/crates/domain/src/tenant.rs	audience_renaming	verus	keep	r-w0-infra	a regional replacement admits exactly the assigned keys and OIDC subjects the lost Cell admitted (RTDB.Cell.FixedAudience.replacement_admits)	design	active
 rust/crates/domain/src/tenant.rs	reply_inputs	verus	keep	r-w2-fold	RTDB.Cell.AudienceBytes.audience_binds: an audience and every digest of an actor hash one identity by one byte string	design	active
 rust/crates/domain/src/tenant.rs	w15_c02_steps	verus	keep	r-w1-core	W15-C02: Pure decisions for tenant audiences, believed rows, history rebuilds, lifecycle orders, storage roles and restore evidence. (w15_c02_steps)	inferred	active
@@ -15345,6 +15352,10 @@ verification/verus/operator_evidence/laws.rs	-	verus	keep	r-w1-core	An operator'
 verification/verus/operator_evidence/laws.rs	operator_evidence	verus	keep	r-w1-core	An operator's word of a loss counts only where it names every member once (operator_evidence)	design	active
 verification/verus/operator_evidence/proof.rs	-	verus	keep	r-w1-core	An operator's word of a loss counts only where it names every member once (operator_evidence)	design	active
 verification/verus/operator_evidence/proof.rs	operator_evidence	verus	keep	r-w1-core	An operator's word of a loss counts only where it names every member once (operator_evidence)	design	active
+verification/verus/operator_names/area.json	-	verus	keep	r-w1-core	Operator names, accounts and build revisions admit exactly their byte grammars (operator_names)	design	active
+verification/verus/operator_names/area.json	operator_names	verus	keep	r-w1-core	Operator names, accounts and build revisions admit exactly their byte grammars (operator_names)	design	active
+verification/verus/operator_names/proof.rs	-	verus	keep	r-w1-core	Operator names, accounts and build revisions admit exactly their byte grammars (operator_names)	design	active
+verification/verus/operator_names/proof.rs	operator_names	verus	keep	r-w1-core	Operator names, accounts and build revisions admit exactly their byte grammars (operator_names)	design	active
 verification/verus/operator_permit/area.json	-	verus	keep	r-w10-system	an operator who is revoked or whose certificate ended does nothing [rtdb-trust]	design	active
 verification/verus/operator_permit/area.json	operator_permit	verus	keep	r-w10-system	an operator who is revoked or whose certificate ended does nothing [rtdb-trust]	design	active
 verification/verus/operator_permit/laws.rs	-	verus	keep	r-w10-system	an operator who is revoked or whose certificate ended does nothing [rtdb-trust]	design	active

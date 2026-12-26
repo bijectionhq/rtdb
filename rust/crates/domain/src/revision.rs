@@ -5,31 +5,11 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
-#[cfg(verus_keep_ghost)]
-use vstd::{prelude::*, utf8::encode_utf8};
 
-use crate::names::all_hex;
+use crate::names::syntax::is_full_commit;
 
 /// The most commits one set holds, enough for an upgrade that overlaps a rollback.
 pub const MAX_REVISIONS: usize = 8;
-
-const REVISION_DIGITS: usize = 40;
-
-#[cfg(verus_keep_ghost)]
-verus! {
-
-/// A full commit: forty lowercase hexadecimal digits.
-pub open spec fn full_commit(name: Seq<u8>) -> bool {
-    name.len() == 40 && (forall|i: int| 0 <= i < name.len() ==> crate::names::hex(#[trigger] name[i]))
-}
-
-} // verus!
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == full_commit(encode_utf8(revision@))))]
-fn is_full_commit(revision: &str) -> bool {
-    let digits = revision.as_bytes();
-    digits.len() == REVISION_DIGITS && all_hex(digits)
-}
 
 /// One to [`MAX_REVISIONS`] full lowercase commits, without order or repetition.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

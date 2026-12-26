@@ -21958,8 +21958,7 @@
         "rust/crates/domain/src/cell/hash_range.rs",
         "rust/crates/domain/src/cell_account.rs",
         "rust/crates/domain/src/names.rs",
-        "rust/crates/domain/src/principal_revocation.rs",
-        "rust/crates/domain/src/revision.rs"
+        "rust/crates/domain/src/principal_revocation.rs"
       ],
       "left_out": {
         "rust/crates/domain/src/lib.rs": 1
@@ -21985,7 +21984,7 @@
         "rtdb_domain::cell::hash_range::KeyHashRange::start": "rust/crates/domain/src/cell/hash_range.rs",
         "rtdb_domain::cell_account::AccountId::as_str": "rust/crates/domain/src/cell_account.rs",
         "rtdb_domain::cell_account::AccountId::parse": "rust/crates/domain/src/cell_account.rs",
-        "rtdb_domain::names::Alphabet::holds": "rust/crates/domain/src/names.rs",
+        "rtdb_domain::names::syntax::Alphabet::holds": "rust/crates/domain/src/names/syntax.rs",
         "rtdb_domain::names::AvailabilityZoneId::as_str": "rust/crates/domain/src/names.rs",
         "rtdb_domain::names::AvailabilityZoneId::parse": "rust/crates/domain/src/names.rs",
         "rtdb_domain::names::CellName::admitted": "rust/crates/domain/src/names.rs",
@@ -21996,10 +21995,11 @@
         "rtdb_domain::names::PoolName::as_str": "rust/crates/domain/src/names.rs",
         "rtdb_domain::names::RootId::admitted": "rust/crates/domain/src/names.rs",
         "rtdb_domain::names::RootId::as_str": "rust/crates/domain/src/names.rs",
-        "rtdb_domain::names::all_digits": "rust/crates/domain/src/names.rs",
-        "rtdb_domain::names::all_hex": "rust/crates/domain/src/names.rs",
-        "rtdb_domain::names::is_reserved_pool": "rust/crates/domain/src/names.rs",
-        "rtdb_domain::names::is_zone_id": "rust/crates/domain/src/names.rs",
+        "rtdb_domain::names::syntax::all_digits": "rust/crates/domain/src/names/syntax.rs",
+        "rtdb_domain::names::syntax::all_hex": "rust/crates/domain/src/names/syntax.rs",
+        "rtdb_domain::names::syntax::is_reserved_pool": "rust/crates/domain/src/names/syntax.rs",
+        "rtdb_domain::names::syntax::is_account_id": "rust/crates/domain/src/names/syntax.rs",
+        "rtdb_domain::names::syntax::is_zone_id": "rust/crates/domain/src/names/syntax.rs",
         "rtdb_domain::names::name_validation_step::advance": "rust/crates/domain/src/name_validation_step.rs",
         "rtdb_domain::names::name_validation_step::byte_at": "rust/crates/domain/src/name_validation_step.rs",
         "rtdb_domain::names::name_validation_step::complete": "rust/crates/domain/src/name_validation_step.rs",
@@ -22017,10 +22017,10 @@
         "rtdb_domain::names::names_step::names_node": "rust/crates/domain/src/names_step.rs",
         "rtdb_domain::names::names_step::zone_mark": "rust/crates/domain/src/names_step.rs",
         "rtdb_domain::names::names_step::zone_spans": "rust/crates/domain/src/names_step.rs",
-        "rtdb_domain::names::one_run": "rust/crates/domain/src/names.rs",
-        "rtdb_domain::names::run": "rust/crates/domain/src/names.rs",
-        "rtdb_domain::names::valid_root_id": "rust/crates/domain/src/names.rs",
-        "rtdb_domain::names::valid_segment": "rust/crates/domain/src/names.rs",
+        "rtdb_domain::names::syntax::one_run": "rust/crates/domain/src/names/syntax.rs",
+        "rtdb_domain::names::syntax::run": "rust/crates/domain/src/names/syntax.rs",
+        "rtdb_domain::names::syntax::valid_root_id": "rust/crates/domain/src/names/syntax.rs",
+        "rtdb_domain::names::syntax::valid_segment": "rust/crates/domain/src/names/syntax.rs",
         "rtdb_domain::principal_revocation::PrincipalRevocations::cell": "rust/crates/domain/src/principal_revocation.rs",
         "rtdb_domain::principal_revocation::PrincipalRevocations::covers": "rust/crates/domain/src/principal_revocation.rs",
         "rtdb_domain::principal_revocation::PrincipalRevocations::delta": "rust/crates/domain/src/principal_revocation.rs",
@@ -22039,7 +22039,7 @@
         "rtdb_domain::principal_revocation::TerminalPrincipalRevocation::unidentified": "rust/crates/domain/src/principal_revocation.rs",
         "rtdb_domain::principal_revocation::revocation_step::news": "rust/crates/domain/src/principal_revocation/revocation_step.rs",
         "rtdb_domain::principal_revocation::unavailable": "rust/crates/domain/src/principal_revocation.rs",
-        "rtdb_domain::revision::is_full_commit": "rust/crates/domain/src/revision.rs",
+        "rtdb_domain::names::syntax::is_full_commit": "rust/crates/domain/src/names/syntax.rs",
         "rtdb_domain::tenant::layout::put_identity": "rust/crates/domain/src/tenant/layout.rs",
         "rtdb_domain::tenant::renaming::rename": "rust/crates/domain/src/tenant/renaming.rs",
         "rtdb_domain::tenant::renaming::the_same_members_are_admitted": "rust/crates/domain/src/tenant/renaming.rs",
@@ -22199,14 +22199,14 @@
           "replace": "{ !self.rows.is_empty() }"
         },
         "a_name_holds_a_dot": {
-          "function": "rtdb_domain::names::Alphabet::holds",
-          "file": "rust/crates/domain/src/names.rs",
+          "function": "rtdb_domain::names::syntax::Alphabet::holds",
+          "file": "rust/crates/domain/src/names/syntax.rs",
           "find": "b'0'..=b'9' | b'-'),",
           "replace": "b'0'..=b'9' | b'-' | b'.'),"
         },
         "a_name_of_64_bytes_is_admitted": {
-          "function": "rtdb_domain::names::valid_segment",
-          "file": "rust/crates/domain/src/names.rs",
+          "function": "rtdb_domain::names::syntax::valid_segment",
+          "file": "rust/crates/domain/src/names/syntax.rs",
           "find": "bytes.len() <= 63 && run",
           "replace": "bytes.len() <= 64 && run"
         },
@@ -22271,8 +22271,8 @@
           "replace": "if row.unidentified() {"
         },
         "a_run_takes_the_byte_that_ends_it": {
-          "function": "rtdb_domain::names::run",
-          "file": "rust/crates/domain/src/names.rs",
+          "function": "rtdb_domain::names::syntax::run",
+          "file": "rust/crates/domain/src/names/syntax.rs",
           "find": "{ return at; }",
           "replace": "{ return at + 1; }"
         },
@@ -22283,8 +22283,8 @@
           "replace": "(Kind::Key | Kind::Account, Names::Replacement) => Renaming::Stays"
         },
         "a_short_commit_names_a_build": {
-          "function": "rtdb_domain::revision::is_full_commit",
-          "file": "rust/crates/domain/src/revision.rs",
+          "function": "rtdb_domain::names::syntax::is_full_commit",
+          "file": "rust/crates/domain/src/names/syntax.rs",
           "find": "digits.len() == REVISION_DIGITS && ",
           "replace": ""
         },
@@ -22324,10 +22324,16 @@
           "find": "{ self.0.as_str() }",
           "replace": "{ \"\" }"
         },
-        "an_account_id_has_any_length": {
+        "an_account_id_accepts_the_wrong_grammar": {
           "function": "rtdb_domain::cell_account::AccountId::parse",
           "file": "rust/crates/domain/src/cell_account.rs",
-          "find": "digits.len() != 12 || ",
+          "find": "if !is_account_id(account)",
+          "replace": "if is_account_id(account)"
+        },
+        "an_account_id_has_any_length": {
+          "function": "rtdb_domain::names::syntax::is_account_id",
+          "file": "rust/crates/domain/src/names/syntax.rs",
+          "find": "digits.len() == 12 && ",
           "replace": ""
         },
         "an_empty_list_forgets_its_cell": {
@@ -22349,8 +22355,8 @@
           "replace": "if u64::from(start) <= end"
         },
         "an_empty_root_id_is_admitted": {
-          "function": "rtdb_domain::names::valid_root_id",
-          "file": "rust/crates/domain/src/names.rs",
+          "function": "rtdb_domain::names::syntax::valid_root_id",
+          "file": "rust/crates/domain/src/names/syntax.rs",
           "find": "!bytes.is_empty() && bytes.len() <= 128",
           "replace": "bytes.len() <= 128"
         },
@@ -22391,20 +22397,20 @@
           "replace": "arrays_are_ordered::<32>(); }\n        self.rows.get(&[0; 32])"
         },
         "every_text_but_digits_is_digits": {
-          "function": "rtdb_domain::names::all_digits",
-          "file": "rust/crates/domain/src/names.rs",
+          "function": "rtdb_domain::names::syntax::all_digits",
+          "file": "rust/crates/domain/src/names/syntax.rs",
           "find": "run(Alphabet::Digits, bytes, 0) == bytes.len()",
           "replace": "run(Alphabet::Digits, bytes, 0) != bytes.len()"
         },
         "every_text_but_hex_is_hex": {
-          "function": "rtdb_domain::names::all_hex",
-          "file": "rust/crates/domain/src/names.rs",
+          "function": "rtdb_domain::names::syntax::all_hex",
+          "file": "rust/crates/domain/src/names/syntax.rs",
           "find": "run(Alphabet::Hex, bytes, 0) == bytes.len()",
           "replace": "run(Alphabet::Hex, bytes, 0) != bytes.len()"
         },
         "letters_follow_the_zone_number": {
-          "function": "rtdb_domain::names::is_zone_id",
-          "file": "rust/crates/domain/src/names.rs",
+          "function": "rtdb_domain::names::syntax::is_zone_id",
+          "file": "rust/crates/domain/src/names/syntax.rs",
           "find": "\n        && run(Alphabet::Digits, id, dash + 3) == id.len()",
           "replace": ""
         },
@@ -22433,14 +22439,14 @@
           "replace": "        match cell {\n            Cell::Home => true,"
         },
         "the_pool_of_the_keepers_is_free": {
-          "function": "rtdb_domain::names::is_reserved_pool",
-          "file": "rust/crates/domain/src/names.rs",
+          "function": "rtdb_domain::names::syntax::is_reserved_pool",
+          "file": "rust/crates/domain/src/names/syntax.rs",
           "find": " || name == \"keepers\" }",
           "replace": " }"
         },
         "the_region_number_starts_with_zero": {
-          "function": "rtdb_domain::names::is_zone_id",
-          "file": "rust/crates/domain/src/names.rs",
+          "function": "rtdb_domain::names::syntax::is_zone_id",
+          "file": "rust/crates/domain/src/names/syntax.rs",
           "find": "\n        && id[number] != b'0'",
           "replace": ""
         },
@@ -22451,8 +22457,8 @@
           "replace": "{ if end <= TOP {"
         },
         "the_zone_number_starts_with_zero": {
-          "function": "rtdb_domain::names::is_zone_id",
-          "file": "rust/crates/domain/src/names.rs",
+          "function": "rtdb_domain::names::syntax::is_zone_id",
+          "file": "rust/crates/domain/src/names/syntax.rs",
           "find": "\n        && id[dash + 3] != b'0'",
           "replace": ""
         },

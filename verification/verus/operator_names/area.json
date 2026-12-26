@@ -1,0 +1,76 @@
+{
+  "summary": "Operator names, accounts and build revisions admit exactly their byte grammars.",
+  "caller_sources": [
+    "rust/crates/domain/src/cell_account.rs",
+    "rust/crates/domain/src/names.rs",
+    "rust/crates/domain/src/revision.rs"
+  ],
+  "flags": ["--edition", "2024", "--no-external-by-default"],
+  "required_functions": {
+    "proof::syntax::Alphabet::holds": "rust/crates/domain/src/names/syntax.rs",
+    "proof::syntax::one_run": "rust/crates/domain/src/names/syntax.rs",
+    "proof::syntax::run": "rust/crates/domain/src/names/syntax.rs",
+    "proof::syntax::is_zone_id": "rust/crates/domain/src/names/syntax.rs",
+    "proof::syntax::is_reserved_pool": "rust/crates/domain/src/names/syntax.rs",
+    "proof::syntax::valid_segment": "rust/crates/domain/src/names/syntax.rs",
+    "proof::syntax::valid_root_id": "rust/crates/domain/src/names/syntax.rs",
+    "proof::syntax::all_digits": "rust/crates/domain/src/names/syntax.rs",
+    "proof::syntax::all_hex": "rust/crates/domain/src/names/syntax.rs",
+    "proof::syntax::is_account_id": "rust/crates/domain/src/names/syntax.rs",
+    "proof::syntax::is_full_commit": "rust/crates/domain/src/names/syntax.rs",
+    "proof::external_identifiers_are_distinct_segments": "verification/verus/operator_names/proof.rs",
+    "proof::a_segment_also_fits_a_root": "verification/verus/operator_names/proof.rs"
+  },
+  "controls": {
+    "dot_in_segment": {
+      "defect": "A data name accepts root punctuation.",
+      "mutate": [{"file":"rust/crates/domain/src/names/syntax.rs","find":"b'0'..=b'9' | b'-'),","replace":"b'0'..=b'9' | b'-' | b'.'),"}],
+      "expect": [{"file":"rust/crates/domain/src/names/syntax.rs","function":"holds","category":"postcondition not satisfied"}]
+    },
+    "uncounted_delimiter": {
+      "defect": "The run includes its first foreign byte.",
+      "mutate": [{"file":"rust/crates/domain/src/names/syntax.rs","find":"{ return at; }","replace":"{ return at + 1; }"}],
+      "expect": [{"file":"rust/crates/domain/src/names/syntax.rs","function":"run","category":"postcondition not satisfied"}]
+    },
+    "zero_padded_zone": {
+      "defect": "Two spellings of a zone number are admitted.",
+      "mutate": [{"file":"rust/crates/domain/src/names/syntax.rs","find":"&& id[dash + 3] != b'0'","replace":""}],
+      "expect": [{"file":"rust/crates/domain/src/names/syntax.rs","function":"is_zone_id","category":"postcondition not satisfied"}]
+    },
+    "keepers_becomes_a_data_pool": {
+      "defect": "The keeper service pool loses its reservation.",
+      "mutate": [{"file":"rust/crates/domain/src/names/syntax.rs","find":" || name == \"keepers\" }","replace":" }"}],
+      "expect": [{"file":"rust/crates/domain/src/names/syntax.rs","function":"is_reserved_pool","category":"postcondition not satisfied"}]
+    },
+    "overlong_segment": {
+      "defect": "A segment may exceed 63 bytes.",
+      "mutate": [{"file":"rust/crates/domain/src/names/syntax.rs","find":"bytes.len() <= 63 && run","replace":"bytes.len() <= 64 && run"}],
+      "expect": [{"file":"rust/crates/domain/src/names/syntax.rs","function":"valid_segment","category":"postcondition not satisfied"}]
+    },
+    "empty_root": {
+      "defect": "A root may be empty.",
+      "mutate": [{"file":"rust/crates/domain/src/names/syntax.rs","find":"!bytes.is_empty() && bytes.len() <= 128","replace":"bytes.len() <= 128"}],
+      "expect": [{"file":"rust/crates/domain/src/names/syntax.rs","function":"valid_root_id","category":"postcondition not satisfied"}]
+    },
+    "account_takes_letters": {
+      "defect": "Hexadecimal letters become account digits.",
+      "mutate": [{"file":"rust/crates/domain/src/names/syntax.rs","find":"run(Alphabet::Digits, bytes, 0)","replace":"run(Alphabet::Hex, bytes, 0)"}],
+      "expect": [{"file":"rust/crates/domain/src/names/syntax.rs","function":"all_digits","category":"postcondition not satisfied"}]
+    },
+    "revision_takes_only_digits": {
+      "defect": "Builds with hexadecimal letters lose their revision.",
+      "mutate": [{"file":"rust/crates/domain/src/names/syntax.rs","find":"run(Alphabet::Hex, bytes, 0)","replace":"run(Alphabet::Digits, bytes, 0)"}],
+      "expect": [{"file":"rust/crates/domain/src/names/syntax.rs","function":"all_hex","category":"postcondition not satisfied"}]
+    },
+    "short_account": {
+      "defect": "An account with fewer than twelve digits is admitted.",
+      "mutate": [{"file":"rust/crates/domain/src/names/syntax.rs","find":"digits.len() == 12 &&","replace":"digits.len() <= 12 &&"}],
+      "expect": [{"file":"rust/crates/domain/src/names/syntax.rs","function":"is_account_id","category":"postcondition not satisfied"}]
+    },
+    "short_revision": {
+      "defect": "A commit prefix can identify a build.",
+      "mutate": [{"file":"rust/crates/domain/src/names/syntax.rs","find":"digits.len() == REVISION_DIGITS && ","replace":""}],
+      "expect": [{"file":"rust/crates/domain/src/names/syntax.rs","function":"is_full_commit","category":"postcondition not satisfied"}]
+    }
+  }
+}
