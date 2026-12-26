@@ -50,6 +50,52 @@ pub fn first_stop(erase: Option<u64>, drop: Option<u64>) -> Option<FeedStop> {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    stop is None ==> out,
+    stop matches Some(end) ==> out == (at < end.at),
+))]
+pub(super) fn before_stop(stop: Option<FeedStop>, at: u64) -> bool {
+    match stop {
+        Some(end) => at < end.at,
+        None => true,
+    }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum GroupStep {
+    Omit,
+    Resume,
+    Emit,
+}
+
+/// A batch hidden by scope supplies neither a group nor a continuation, even on a full page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Omit) == (writes == 0 && !unrestricted),
+    (out is Resume) == ((writes > 0 || unrestricted) && groups == limit),
+    (out is Emit) == ((writes > 0 || unrestricted) && groups != limit),
+))]
+pub(super) fn group_step(writes: usize, unrestricted: bool, groups: usize, limit: usize) -> GroupStep {
+    if writes == 0 && !unrestricted { GroupStep::Omit }
+    else if groups == limit { GroupStep::Resume }
+    else { GroupStep::Emit }
+}
+
+#[cfg(test)]
+#[test]
+fn only_a_group_the_reader_can_receive_extends_a_full_page() {
+    let stop = first_stop(Some(5), Some(7));
+    assert!(before_stop(stop, 4));
+    assert!(!before_stop(stop, 5));
+    assert!(before_stop(None, u64::MAX));
+    assert_eq!(group_step(0, false, 1, 1), GroupStep::Omit);
+    assert_eq!(group_step(0, true, 1, 1), GroupStep::Resume);
+    assert_eq!(group_step(1, false, 1, 1), GroupStep::Resume);
+    assert_eq!(group_step(1, false, 0, 1), GroupStep::Emit);
+    assert_eq!(group_step(0, true, 0, 1), GroupStep::Emit);
+}
+
 /// `full`: the page left a group out because it had as many as were asked for. `empty`: it has none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     stop is None ==> out == (PageEnd::Answers { more: full }),

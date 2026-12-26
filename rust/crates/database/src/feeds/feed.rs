@@ -9,7 +9,7 @@ use crate::read_files::DatabaseFiles;
 use crate::ordered_reads::{EraseLine, RangeErasures};
 use super::adapter_changes::{generation_at, of_generation, visibility_at_change};
 use super::batch_order::{Span, closes, superseded};
-use super::page_end::{PageBound, PageEnd, await_progress, first_stop, page_bound, page_end};
+use super::page_end::{GroupStep, PageBound, PageEnd, await_progress, before_stop, first_stop, group_step, page_bound, page_end};
 use rtdb_fold_core::temporal::time_map;
 use rtdb_fold_persisted::{history::require_database, typed_columns::{ReadDefinitions, may_define}};
 use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reader, Remains, erase_notice, erase_reader, expired_by_version, read_erased, reads_erased_sample, within};
@@ -517,14 +517,17 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
     let mut page = Vec::new();
     let mut next = None;
     for batch in order {
-        if stop.is_some_and(|stop| batch.cut.basis.position() >= stop.at) { break; }
+        if !before_stop(stop, batch.cut.basis.position()) { break; }
         let writes: Vec<_> = batch.writes.iter()
             .filter(|write| source.exposes_table(scope, &write.table, batch.cut.system_time, Some(batch.cut.basis.position())))
             .collect();
-        if writes.is_empty() && *scope != ReaderScope::Unrestricted { continue; }
-        if page.len() == request.limit {
-            next = Some(batch.cut.basis.position());
-            break;
+        match group_step(writes.len(), *scope == ReaderScope::Unrestricted, page.len(), request.limit) {
+            GroupStep::Omit => continue,
+            GroupStep::Resume => {
+                next = Some(batch.cut.basis.position());
+                break;
+            }
+            GroupStep::Emit => {}
         }
         let before = source.storage.standing_rows(
             source.head, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),

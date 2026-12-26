@@ -6,7 +6,7 @@ use crate::coverage::{Coverage, Interval, end_spec};
 use crate::scoped_number::scoped_number;
 use crate::delivery::{Keep, RestoreStep, examined, expired, floor_after, is_expired, is_owed, is_within, keep, owed, restore_step, stays_clear, within};
 use crate::line_point::{LinePoint, recorded_version, retained_upper};
-use crate::page_end::{FeedStop, PageBound, PageEnd, first_stop, page_bound, page_end};
+use crate::page_end::{FeedStop, GroupStep, PageBound, PageEnd, before_stop, first_stop, group_step, page_bound, page_end};
 use crate::page_start::PageStart;
 use crate::position::{TransactionKey, rises};
 use crate::replaced::{PutOrigin, Replaced, replaced};
@@ -684,6 +684,26 @@ fn a_commit_with_two_entries_tells_no_transition(at: u64, first: Entry, second: 
     let newest = is_clear(at, None, second, Some(first), readable);
     let oldest = is_clear(at, Some(second.at), first, None, readable);
     assert(!newest && !oldest);
+}
+
+/// A candidate group must precede both barriers, including when a drop and an erase coincide.
+fn a_page_stays_before_both_stops(erase: Option<u64>, drop: Option<u64>, at: u64) {
+    let allowed = before_stop(first_stop(erase, drop), at);
+    assert(allowed == ((erase matches Some(e) ==> at < e) && (drop matches Some(d) ==> at < d)));
+}
+
+/// In the absence of a barrier, a full page followed by one last batch can end at a hidden batch.
+fn only_a_visible_successor_continues_the_page(writes: usize, unrestricted: bool, limit: usize)
+    requires limit > 0,
+{
+    let step = group_step(writes, unrestricted, limit, limit);
+    let resume = match step {
+        GroupStep::Omit => false,
+        GroupStep::Resume => true,
+        GroupStep::Emit => { assert(false); false },
+    };
+    let end = page_end(None, resume, false);
+    assert(end == (PageEnd::Answers { more: writes > 0 || unrestricted }));
 }
 
 /// A feed that an erase or a drop ends never says that a page of it is whole.

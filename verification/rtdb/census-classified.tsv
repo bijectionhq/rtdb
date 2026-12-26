@@ -7280,6 +7280,8 @@ rust/crates/database/src/feeds/adapter_read.rs	written	shell	thin adapter-read o
 rust/crates/database/src/feeds/definitions.rs	read_applied_feed_definition	shell	passes the applied position to read_feed_definition, which selects the definition and page boundary
 rust/crates/database/src/feeds/feed.rs	batches	shell	passes the call to read_applied_batches; open callees: read_applied_batches (database/src/retained_batches.rs)
 rust/crates/database/src/feeds/feed.rs	cursor_expired	shell	Constructs the fixed cursor expiry anomaly
+rust/crates/database/src/feeds/feed.rs	images	shell	Pairs each optional image with its corresponding written position and chains the two iterators.
+rust/crates/database/src/feeds/feed.rs	table_dropped	shell	Formats the fixed cursor expiry anomaly using the version and optional table name already supplied by the caller.
 rust/crates/database/src/held_read.rs	catalog_capture	shell	passes the call to unloaded
 rust/crates/database/src/held_read.rs	floor_held	shell	delegates the floor check to the held view
 rust/crates/database/src/lib.rs	applied_head	shell	seat_head of the verified handle_step decides where a seat's head comes from

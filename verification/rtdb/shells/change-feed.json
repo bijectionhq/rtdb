@@ -5,6 +5,7 @@
         "rust/crates/database/src/feeds/feed.rs"
       ],
       "require": {
+        "only a visible batch before the first stop can advance the change page": "(?s)let stop = first_stop\\(ends, dropped\\.as_ref\\(\\)\\.map\\(\\|\\(at, _\\)\\| \\*at\\)\\);.*?for batch in order \\{\\s*if !before_stop\\(stop, batch\\.cut\\.basis\\.position\\(\\)\\) \\{ break; \\}\\s*let writes: Vec<_> = batch\\.writes\\.iter\\(\\)\\s*\\.filter\\(\\|write\\| source\\.exposes_table\\(scope, &write\\.table, batch\\.cut\\.system_time, Some\\(batch\\.cut\\.basis\\.position\\(\\)\\)\\)\\)\\s*\\.collect\\(\\);\\s*match group_step\\(writes\\.len\\(\\), \\*scope == ReaderScope::Unrestricted, page\\.len\\(\\), request\\.limit\\) \\{\\s*GroupStep::Omit => continue,\\s*GroupStep::Resume => \\{\\s*next = Some\\(batch\\.cut\\.basis\\.position\\(\\)\\);\\s*break;\\s*\\}\\s*GroupStep::Emit => \\{\\}\\s*\\}\\s*let before = source\\.storage\\.standing_rows\\(",
         "the ordinary feed reads the erased rows that its masks left in the ledger": "self\\.head\\.telling\\(self\\.storage, \\|table\\| tables\\.is_empty\\(\\) \\|\\| tables\\.contains\\(table\\), after\\.saturating_add\\(1\\)\\)\\.await\\?;\\s*let head = &\\*head;[\\s\\S]*?RangeErasures::new\\(head, order, table, after\\.saturating_add\\(1\\)\\)\\?"
       }
     },

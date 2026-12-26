@@ -15844,6 +15844,8 @@
     },
     "rust/crates/database": {
       "required": {
+        "rtdb_database::feeds::page_end::group_step": "rust/crates/database/src/feeds/page_end.rs",
+        "rtdb_database::feeds::page_end::before_stop": "rust/crates/database/src/feeds/page_end.rs",
         "rtdb_database::adapter::adapter_step::answers_ordinal": "rust/crates/database/src/adapter/adapter_step.rs",
         "rtdb_database::adapter::adapter_step::is_recorded": "rust/crates/database/src/adapter/adapter_step.rs",
         "rtdb_database::adapter::adapter_step::teller": "rust/crates/database/src/adapter/adapter_step.rs",
@@ -16102,6 +16104,24 @@
         "rtdb_database::view_cache::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs"
       },
       "controls": {
+        "db_page_overfills": {
+          "function": "rtdb_database::feeds::page_end::group_step",
+          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "find": "else if groups == limit { GroupStep::Resume }",
+          "replace": "else if groups > limit { GroupStep::Resume }"
+        },
+        "db_page_hidden_batch_advances": {
+          "function": "rtdb_database::feeds::page_end::group_step",
+          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "find": "if writes == 0 && !unrestricted { GroupStep::Omit }",
+          "replace": "if writes == 0 && !unrestricted && groups != limit { GroupStep::Omit }"
+        },
+        "db_page_includes_first_stop": {
+          "function": "rtdb_database::feeds::page_end::before_stop",
+          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "find": "Some(end) => at < end.at,",
+          "replace": "Some(end) => at <= end.at,"
+        },
         "retains_empty_interval": {
           "function": "rtdb_database::feeds::line_point::retained_upper",
           "file": "rust/crates/database/src/feeds/line_point.rs",

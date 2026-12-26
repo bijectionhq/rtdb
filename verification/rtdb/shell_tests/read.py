@@ -883,6 +883,15 @@ class ReadShellTests(ShellCase):
             "if line == EraseLine::Own => {", ("=> {",),
         )
 
+    def test_an_invisible_batch_cannot_supply_a_change_cursor(self):
+        law = "only a visible batch before the first stop can advance the change page"
+        for original, replacement in (
+            ("before_stop(stop, batch.cut.basis.position())", "before_stop(None, batch.cut.basis.position())"),
+            ("group_step(writes.len(), *scope == ReaderScope::Unrestricted", "group_step(batch.writes.len(), true"),
+            ("GroupStep::Omit => continue,", "GroupStep::Omit => break,"),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (replacement,))
+
     def test_no_reader_passes_an_erase_whose_rows_lie_in_the_ledger_alone(self):
         for shell, law, original, replacement in (
             ("change-feed", "a page that tells of an erase refuses masks that left its rows in the ledger", "self.order.left_erase_since(left, self.from)", "false"),
