@@ -36,6 +36,10 @@ def power : Level → Nat
 /-- An operator of `level` extends an expression read with `floor`. Rust `precedence::binds`. -/
 def binds (level : Level) (floor : Nat) : Bool := decide (floor ≤ power level)
 
+/-- A successful infix step supplies the floor for the right operand. -/
+def operandFloor (level : Level) (floor : Nat) : Option Nat :=
+  if binds level floor then some (power level + 1) else none
+
 /-- The powers grow strictly with the level. -/
 theorem power_strict (a b : Level) : a.rank < b.rank → power a < power b := by
   cases a <;> cases b <;> decide
@@ -43,6 +47,19 @@ theorem power_strict (a b : Level) : a.rank < b.rank → power a < power b := by
 /-- In the right operand of an `m` operator (floor `power m + 1`), exactly the tighter levels bind. -/
 theorem binds_right_iff (l m : Level) : binds l (power m + 1) = true ↔ m.rank < l.rank := by
   cases l <;> cases m <;> decide
+
+/-- A nested infix step needs both admission at the original floor and a strictly tighter second operator.
+Its result is the floor of that second operator's right operand. -/
+theorem nested_iff (parent next : Level) (floor rhs : Nat) :
+    (operandFloor parent floor).bind (operandFloor next) = some rhs ↔
+      binds parent floor = true ∧ parent.rank < next.rank ∧ power next + 1 = rhs := by
+  by_cases admitted : binds parent floor = true
+  · rw [operandFloor, if_pos admitted]
+    change operandFloor next (power parent + 1) = some rhs ↔ _
+    by_cases tighter : parent.rank < next.rank
+    · simp [operandFloor, admitted, tighter, (binds_right_iff next parent).mpr tighter]
+    · simp [operandFloor, admitted, tighter, mt (binds_right_iff next parent).mp tighter]
+  · simp [operandFloor, admitted]
 
 /-- In the operand of a prefix `m` operator (floor `power m`), exactly `m` and the tighter levels bind. -/
 theorem binds_left_iff (l m : Level) : binds l (power m) = true ↔ m.rank ≤ l.rank := by

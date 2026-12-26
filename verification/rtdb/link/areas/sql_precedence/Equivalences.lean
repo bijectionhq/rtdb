@@ -20,6 +20,28 @@ theorem right_floor (level : RTDB.Query.Precedence.Level) :
     (power level + 1).toNat = RTDB.Query.Precedence.power level + 1 := by
   cases level <;> rfl
 
+/-- Both refusal and the exact recursive floor agree with the unbounded parser model. -/
+theorem link_operand_floor_spec (level : RTDB.Query.Precedence.Level) (floor : UInt8) :
+    (operand_floor_spec level floor).map UInt8.toNat = RTDB.Query.Precedence.operandFloor level floor.toNat := by
+  by_cases accepted : binds level floor
+  · rw [operand_floor_spec, if_pos accepted, RTDB.Query.Precedence.operandFloor,
+      if_pos ((link_binds level floor).mp accepted)]
+    cases level <;> rfl
+  · rw [operand_floor_spec, if_neg accepted, RTDB.Query.Precedence.operandFloor,
+      if_neg (mt (link_binds level floor).mpr accepted)] <;> rfl
+
+/-- Compose two generated decisions without replacing the intermediate machine floor by a chosen level. -/
+theorem nested_operand (parent next : RTDB.Query.Precedence.Level) (floor : UInt8) (rhs : Nat) :
+    ((operand_floor_spec parent floor).bind (operand_floor_spec next)).map UInt8.toNat = some rhs ↔
+      binds parent floor ∧ parent.rank < next.rank ∧ RTDB.Query.Precedence.power next + 1 = rhs := by
+  rw [link_binds, ← RTDB.Query.Precedence.nested_iff, ← link_operand_floor_spec]
+  cases operand_floor_spec parent floor with
+  | none => rfl
+  | some inner =>
+    change (operand_floor_spec next inner).map UInt8.toNat = some rhs ↔
+      RTDB.Query.Precedence.operandFloor next inner.toNat = some rhs
+    rw [link_operand_floor_spec]
+
 /-- In the right operand the generated test admits exactly the tighter levels. -/
 theorem right_operand (next parent : RTDB.Query.Precedence.Level) :
     binds next (power parent + 1) ↔ parent.rank < next.rank := by
@@ -44,6 +66,8 @@ theorem json_chain :
 #print axioms link_power
 #print axioms link_binds
 #print axioms right_floor
+#print axioms link_operand_floor_spec
+#print axioms nested_operand
 #print axioms right_operand
 #print axioms operand_progress
 #print axioms json_chain

@@ -5,7 +5,14 @@
     "find": "        Level::Pattern => 45,\n        Level::Bitwise => 60,\n        Level::Additive => 70,\n        Level::Multiplicative => 80,\n        Level::Sign => 90,\n        Level::Json => 95,\n        Level::Zone => 110,\n    }\n}\n\n/// An operator of",
     "replace": "        Level::Pattern => 40,\n        Level::Bitwise => 60,\n        Level::Additive => 70,\n        Level::Multiplicative => 80,\n        Level::Sign => 90,\n        Level::Json => 95,\n        Level::Zone => 110,\n    }\n}\n\n/// An operator of",
     "theorem": "link_power",
-    "also_fails": ["right_floor"]
+    "also_fails": ["right_floor", "link_operand_floor_spec"]
+  },
+  {
+    "name": "right_operand_keeps_own_level",
+    "file": "rust/crates/sql-syntax/src/precedence.rs",
+    "find": "if binds(level, floor) { Some((power(level) + 1) as u8) } else { None }",
+    "replace": "if binds(level, floor) { Some(power(level)) } else { None }",
+    "theorem": "link_operand_floor_spec"
   },
   {
     "name": "binds_strict",

@@ -74,6 +74,12 @@ pub open spec fn binds(level: Level, floor: u8) -> bool {
     floor <= power(level)
 }
 
+/// The complete infix decision, including the floor passed to the recursive parser.
+// lean-link: sql_precedence = RTDB.Query.Precedence.operandFloor
+pub open spec fn operand_floor_spec(level: Level, floor: u8) -> Option<u8> {
+    if binds(level, floor) { Some((power(level) + 1) as u8) } else { None }
+}
+
 }
 
 /// The floor of a prefix operator's operand, and the power an infix operator of `level` binds with.
@@ -115,6 +121,7 @@ pub fn binds_at(level: Level, floor: u8) -> bool {
 /// Consume the operator only when it binds. Its right operand excludes another operator at this level.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == operand_floor_spec(level, floor),
         out is Some <==> binds(level, floor),
         out matches Some(rhs) ==> (rhs == power(level) + 1 && floor < rhs && !binds(level, rhs)),
 ))]
@@ -144,6 +151,10 @@ mod tests {
                 assert_eq!(operand_floor(*outer, floor), expected);
                 if let Some(rhs) = expected {
                     assert_eq!(operand_floor(*outer, rhs), None);
+                }
+                for (l, inner) in LEVELS.iter().enumerate() {
+                    let nested = operand_floor(*outer, floor).and_then(|rhs| operand_floor(*inner, rhs));
+                    assert_eq!(nested, (floor <= left(*outer) && m < l).then(|| left(*inner) + 1));
                 }
             }
         }
