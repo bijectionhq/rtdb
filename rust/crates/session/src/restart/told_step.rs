@@ -32,10 +32,24 @@ pub(super) enum Told {
     Unsettled,
 }
 
+/// A failed lookup gives no evidence that the file is still read or was replaced.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match answer {
+    Ok(true) => Newest::Reads,
+    Ok(false) => Newest::Replaced,
+    Err(_) => Newest::Unknown,
+}))]
+pub(super) fn newest_answer<E>(answer: Result<bool, E>) -> Newest {
+    match answer {
+        Ok(reads) => if reads { Newest::Reads } else { Newest::Replaced },
+        Err(_) => Newest::Unknown,
+    }
+}
+
 /// `gone` says that the store does not hold the file any more, which only a newer root brings about.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Loss <==> !gone && (newest is Reads || newest is NotAsked),
     out is Replaced <==> gone || newest is Replaced,
+    out is Unsettled <==> !gone && newest is Unknown,
 ))]
 pub(super) fn told(gone: bool, newest: Newest) -> Told {
     if gone { return Told::Replaced; }
@@ -49,8 +63,9 @@ pub(super) fn told(gone: bool, newest: Newest) -> Told {
 #[cfg(test)]
 #[test]
 fn a_loss_is_final_only_where_the_newest_root_reads_the_file() {
-    assert_eq!(told(false, Newest::Reads), Told::Loss);
-    assert_eq!(told(false, Newest::Unknown), Told::Unsettled);
-    assert_eq!(told(false, Newest::Replaced), Told::Replaced);
+    assert_eq!(told(false, newest_answer::<()>(Ok(true))), Told::Loss);
+    assert_eq!(told(false, newest_answer(Err(()))), Told::Unsettled);
+    assert_eq!(told(false, newest_answer::<()>(Ok(false))), Told::Replaced);
+    assert_eq!(told(false, Newest::NotAsked), Told::Loss);
     assert_eq!(told(true, Newest::NotAsked), Told::Replaced);
 }

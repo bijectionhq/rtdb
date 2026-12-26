@@ -24,7 +24,7 @@ mod told_step;
 pub use step::Snapshot;
 pub(crate) use step::snapshot_for;
 use step::{Loss, Next, Restarted, next};
-use told_step::{Newest, Told, told};
+use told_step::{Newest, Told, newest_answer, told};
 
 const RESTARTS_EXHAUSTED: Code = Code::new(
     "rtdb.session/read-restarts-exhausted",
@@ -87,17 +87,10 @@ pub async fn loss_judged_by<F: Future<Output = Result<bool>>>(
     error: Anomaly, read: &StatementRead, still_reads: impl FnOnce(LostFile) -> F,
 ) -> Anomaly {
     let loss = loss(&error);
-    let lost = match loss {
-        Loss::Erased | Loss::Damaged => read.0.lost_file(&error),
-        Loss::Missing | Loss::Other => None,
-    };
+    let lost = if step::examines_file(loss) { read.0.lost_file(&error) } else { None };
     let newest = match lost {
         None => Newest::NotAsked,
-        Some(lost) => match still_reads(lost).await {
-            Ok(true) => Newest::Reads,
-            Ok(false) => Newest::Replaced,
-            Err(_) => Newest::Unknown,
-        },
+        Some(lost) => newest_answer(still_reads(lost).await),
     };
     let why = match told(loss == Loss::Missing, newest) {
         Told::Loss => return error,

@@ -26036,8 +26036,12 @@ rust/crates/session/src/portable.rs	basis_for	shell	looks the database up in the
 rust/crates/session/src/portable.rs	digest	shell	encodes the floor and takes its digest
 rust/crates/session/src/portable.rs	forget	shell	removes the database from the versions map
 rust/crates/session/src/portable.rs	invalid_state	shell	wraps the supplied message in INVALID_PORTABLE_STATE
+rust/crates/session/src/restart.rs	loss_judged_by	shell	examines_file gates the lookup, newest_answer interprets it and told chooses the diagnostic. The typed loss projection remains open.
 rust/crates/session/src/restart.rs	restarts_exhausted	shell	constructs RESTARTS_EXHAUSTED with retry wording
+rust/crates/session/src/restart.rs	retry	shell	applies next to the restart counters and the open loss projection, then logs and returns the selected result
 rust/crates/session/src/restart.rs	superseded	shell	constructs SERIALIZATION_FAILURE with rollback instructions
+rust/crates/session/src/restart.rs	told	shell	passes the error to told_after with no prior stop
+rust/crates/session/src/restart.rs	told_after	shell	projects key loss and the open loss classification into needs_transaction and attaches the original cause on supersession
 rust/crates/session/src/scan_dispatch.rs	answer	shell	waits for the task; a task that stopped becomes an error; open callees: task_stopped (effects/src/lib.rs)
 rust/crates/session/src/scan_dispatch.rs	depth	shell	passes the call on with its own arguments
 rust/crates/session/src/scan_dispatch.rs	dispatch	shell	passes the call on with its own arguments

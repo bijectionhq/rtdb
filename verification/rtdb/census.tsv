@@ -3712,9 +3712,9 @@ rust/crates/session/src/node_runtime/registry.rs	rust/crates/session	kernel+test
 rust/crates/session/src/node_runtime/registry/lease_step.rs	rust/crates/session	kernel	6	6	0	0	0	0	0	0	0	0	6	0	handle_lease
 rust/crates/session/src/portable.rs	rust/crates/session	kernel+test	28	0	0	12	0	6	0	4	5	1	0	0	-
 rust/crates/session/src/portable/floor_step.rs	rust/crates/session	kernel+test	6	2	0	0	0	0	0	0	2	2	2	0	session_floor
-rust/crates/session/src/restart.rs	rust/crates/session	kernel+test	19	0	0	0	0	7	0	2	10	0	0	0	-
-rust/crates/session/src/restart/step.rs	rust/crates/session	kernel+test	8	3	0	0	0	0	0	0	2	3	3	0	read_restarts
-rust/crates/session/src/restart/told_step.rs	rust/crates/session	kernel+test	4	1	0	0	0	0	0	0	1	2	1	0	loss_told
+rust/crates/session/src/restart.rs	rust/crates/session	kernel+test	19	0	0	0	0	3	0	6	10	0	0	0	-
+rust/crates/session/src/restart/step.rs	rust/crates/session	kernel+test	10	4	0	0	0	0	0	0	3	3	4	0	read_restarts
+rust/crates/session/src/restart/told_step.rs	rust/crates/session	kernel+test	5	2	0	0	0	0	0	0	1	2	2	0	loss_told
 rust/crates/session/src/scan_dispatch.rs	rust/crates/session	kernel+test	7	0	0	0	0	0	1	5	1	0	0	0	-
 rust/crates/session/src/scoped_writer.rs	rust/crates/session	kernel	10	0	0	1	0	4	0	4	0	1	0	0	-
 rust/crates/session/src/serving/held_query_delivery.rs	rust/crates/session	kernel	4	0	0	1	0	2	0	1	0	0	0	0	-

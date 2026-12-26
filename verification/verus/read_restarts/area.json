@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::step::examines_file": "rust/crates/session/src/restart/step.rs",
     "proof::step::next": "rust/crates/session/src/restart/step.rs",
     "proof::laws::a_read_restarts_four_times_at_most": "verification/verus/read_restarts/laws.rs",
     "proof::laws::damage_after_a_missing_file": "verification/verus/read_restarts/laws.rs",
@@ -17,6 +18,23 @@
     "proof::step::needs_transaction": "rust/crates/session/src/restart/step.rs"
   },
   "controls": {
+    "a_damaged_file_skips_the_head": {
+      "defect": "Only erasure triggers a lookup and damage on a superseded root is final.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/restart/step.rs",
+          "find": "matches!(loss, Loss::Erased | Loss::Damaged)",
+          "replace": "matches!(loss, Loss::Erased)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/restart/step.rs",
+          "function": "examines_file",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_missing_file_spends_the_unreadable_restart": {
       "defect": "The total count advances correctly but a missing file consumes the unreadable unit restart first.",
       "mutate": [

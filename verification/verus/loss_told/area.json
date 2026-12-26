@@ -7,10 +7,63 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::told_step::newest_answer": "rust/crates/session/src/restart/told_step.rs",
+    "proof::laws::a_named_file_follows_the_head": "verification/verus/loss_told/laws.rs",
     "proof::told_step::told": "rust/crates/session/src/restart/told_step.rs",
     "proof::laws::an_unanswered_question_is_never_a_final_loss": "verification/verus/loss_told/laws.rs"
   },
   "controls": {
+    "a_lookup_error_confirms_the_file": {
+      "defect": "A failed lookup is treated as confirmation that the newest head still reads the file.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/restart/told_step.rs",
+          "find": "        Err(_) => Newest::Unknown,",
+          "replace": "        Err(_) => Newest::Reads,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/restart/told_step.rs",
+          "function": "newest_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_head_answer_is_reversed": {
+      "defect": "A file that the newest head no longer reads is reported as a final loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/restart/told_step.rs",
+          "find": "Ok(reads) => if reads { Newest::Reads }",
+          "replace": "Ok(reads) => if !reads { Newest::Reads }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/restart/told_step.rs",
+          "function": "newest_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_ignores_the_head": {
+      "defect": "A named damaged file is never checked with the head.",
+      "mutate": [
+        {
+          "file": "verification/verus/loss_told/laws.rs",
+          "find": "told(false, newest_answer(answer))",
+          "replace": "told(false, Newest::NotAsked)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/loss_told/laws.rs",
+          "function": "a_named_file_follows_the_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unknown_root_makes_the_loss_final": {
       "defect": "No confirmed head answers, and the client is told that the file is lost for every read.",
       "mutate": [

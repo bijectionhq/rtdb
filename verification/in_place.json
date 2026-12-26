@@ -71792,9 +71792,11 @@
         "rtdb_session::node_runtime::registry::lease_step::reservation_bytes": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
         "rtdb_session::portable::floor_step::floor_named": "rust/crates/session/src/portable/floor_step.rs",
         "rtdb_session::portable::floor_step::lets_go": "rust/crates/session/src/portable/floor_step.rs",
+        "rtdb_session::restart::step::examines_file": "rust/crates/session/src/restart/step.rs",
         "rtdb_session::restart::step::needs_transaction": "rust/crates/session/src/restart/step.rs",
         "rtdb_session::restart::step::next": "rust/crates/session/src/restart/step.rs",
         "rtdb_session::restart::step::snapshot_for": "rust/crates/session/src/restart/step.rs",
+        "rtdb_session::restart::told_step::newest_answer": "rust/crates/session/src/restart/told_step.rs",
         "rtdb_session::restart::told_step::told": "rust/crates/session/src/restart/told_step.rs",
         "rtdb_session::serving::multi::cut_step::WriteRead::into_read": "rust/crates/session/src/serving/multi/cut_step.rs",
         "rtdb_session::serving::multi::cut_step::from_local": "rust/crates/session/src/serving/multi/cut_step.rs",
@@ -72271,6 +72273,18 @@
           "find": "micros * 1_000 >= limit_ns",
           "replace": "micros * 1_000 > limit_ns"
         },
+        "session_head_failure_confirms_the_file": {
+          "function": "rtdb_session::restart::told_step::newest_answer",
+          "file": "rust/crates/session/src/restart/told_step.rs",
+          "find": "        Err(_) => Newest::Unknown,",
+          "replace": "        Err(_) => Newest::Reads,"
+        },
+        "session_head_inverts_file_membership": {
+          "function": "rtdb_session::restart::told_step::newest_answer",
+          "file": "rust/crates/session/src/restart/told_step.rs",
+          "find": "Ok(reads) => if reads { Newest::Reads }",
+          "replace": "Ok(reads) => if !reads { Newest::Reads }"
+        },
         "session_independent_restart_budgets": {
           "function": "rtdb_session::restart::step::next",
           "file": "rust/crates/session/src/restart/step.rs",
@@ -72288,6 +72302,12 @@
           "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
           "find": "key_bytes.checked_add(256)",
           "replace": "key_bytes.checked_add(255)"
+        },
+        "session_missing_damage_question": {
+          "function": "rtdb_session::restart::step::examines_file",
+          "file": "rust/crates/session/src/restart/step.rs",
+          "find": "matches!(loss, Loss::Erased | Loss::Damaged)",
+          "replace": "matches!(loss, Loss::Erased)"
         },
         "session_needs_transaction_boundary": {
           "function": "rtdb_session::restart::step::needs_transaction",

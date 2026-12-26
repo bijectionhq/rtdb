@@ -101,6 +101,15 @@ pub(super) fn next(held: Restarted, loss: Loss, snapshot: Snapshot) -> Next {
     }
 }
 
+/// A missing file already calls for another root.
+/// Only an unreadable unit can require a question about a specific file.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (loss is Erased || loss is Damaged),
+))]
+pub(super) fn examines_file(loss: Loss) -> bool {
+    matches!(loss, Loss::Erased | Loss::Damaged)
+}
+
 /// A held read can only retry against the very same snapshot.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Kept) == held, (out is Renewed) == !held,
@@ -125,6 +134,14 @@ pub(super) fn needs_transaction(snapshot: Snapshot, stopped: bool, loss: Loss, k
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_damage_and_erasure_need_a_file_lookup() {
+        assert!(examines_file(Loss::Erased));
+        assert!(examines_file(Loss::Damaged));
+        assert!(!examines_file(Loss::Missing));
+        assert!(!examines_file(Loss::Other));
+    }
 
     #[test]
     fn a_missing_file_and_a_damaged_unit_spend_independent_restarts() {
