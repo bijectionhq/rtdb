@@ -16,8 +16,9 @@ pub open spec fn owes(root: Option<usize>) -> bool {
 
 /// Whether an erase owes no resolution: it names no unit, or it resolves another erase itself.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> (units > 0 && !resolves),
+    ensures out == (units == 0 || resolves),
 ))]
+// lean-link: erase_review = RTDB.Erase.Review.NoResolution
 pub(super) fn owes_no_resolution(units: usize, resolves: bool) -> bool {
     units == 0 || resolves
 }

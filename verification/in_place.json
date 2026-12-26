@@ -22335,7 +22335,10 @@
         "rtdb_erasure::passes::erasure::swap::upload_discard_run::DiscardRun::step": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
         "rtdb_erasure::passes::erasure::swap::upload_discard_run::begin": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
         "rtdb_erasure::passes::erasure::swap::upload_discard_run::fate": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+        "rtdb_erasure::passes::erasure::taken_step::clear_to_write": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
         "rtdb_erasure::passes::erasure::taken_step::may_take": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+        "rtdb_erasure::passes::erasure::taken_step::needs_evidence": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+        "rtdb_erasure::passes::erasure::taken_step::recheck_postings": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
         "rtdb_erasure::passes::erasure::taken_step::waits_for": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
         "rtdb_erasure::passes::erasure::unseen::hidden": "rust/crates/erasure/src/passes/erasure/unseen.rs",
         "rtdb_erasure::passes::erasure::unseen::may_hide": "rust/crates/erasure/src/passes/erasure/unseen.rs",
@@ -22512,6 +22515,24 @@
           "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
           "find": "pub(super) fn means_one_commit(shared: Option<u64>, version: u64) -> bool {\n    match shared { Some(through) => version <= through, None => false }",
           "replace": "pub(super) fn means_one_commit(shared: Option<u64>, version: u64) -> bool {\n    match shared { Some(_) => true, None => false }"
+        },
+        "a_pass_accepts_an_owing_members_evidence": {
+          "function": "rtdb_erasure::passes::erasure::taken_step::needs_evidence",
+          "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+          "find": "    !ended && !unposted && !owing\n",
+          "replace": "    !ended && !unposted\n"
+        },
+        "a_pass_ignores_a_single_waiter": {
+          "function": "rtdb_erasure::passes::erasure::taken_step::clear_to_write",
+          "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+          "find": "    waiting == 0\n",
+          "replace": "    waiting <= 1\n"
+        },
+        "a_pass_skips_one_ring": {
+          "function": "rtdb_erasure::passes::erasure::taken_step::recheck_postings",
+          "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+          "find": "!leaves_postings && edits > 0",
+          "replace": "!leaves_postings && edits > 1"
         },
         "a_pass_takes_a_posting_while_one_member_has_not_resolved": {
           "function": "rtdb_erasure::passes::erasure::taken_step::may_take",

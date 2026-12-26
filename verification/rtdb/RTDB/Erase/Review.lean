@@ -79,6 +79,29 @@ theorem an_unread_candidate_prevents_a_clean_answer {whole before named judged :
   | false => rfl
   | true => exact False.elim (complete h candidate)
 
+def NoResolution (units : Nat) (resolves : Bool) : Prop := units = 0 ∨ resolves = true
+
+def NeedsEvidence (ended unposted owing : Bool) : Prop :=
+  ended = false ∧ unposted = false ∧ owing = false
+
+def RecheckPostings (leaves : Bool) (edits : Nat) : Prop := leaves = false ∧ 0 < edits
+
+def ClearToWrite (waiting : Nat) : Prop := waiting = 0
+
+def RootWait (ended unposted owing shown : Bool) : Prop :=
+  ended = false ∧ unposted = false ∧ ¬ (NeedsEvidence ended unposted owing ∧ shown = true)
+
+/-- A unit erase includes itself in the wait.
+    For a live member with postings, skipping the image check because it owes work leaves a waiter. -/
+theorem an_owing_member_blocks_a_posting_swap {Db : Type} {member : Db} {waiting : List Db}
+    {units edits : Nat} (shown : Bool) (hasUnits : 0 < units) (writes : 0 < edits)
+    (counted : ¬ NoResolution units false → RootWait false false true shown → member ∈ waiting) :
+    RecheckPostings false edits ∧ ¬ ClearToWrite waiting.length := by
+  have owes : ¬ NoResolution units false := by simp [NoResolution, Nat.ne_of_gt hasUnits]
+  have blocked := counted owes (by simp [RootWait, NeedsEvidence])
+  refine ⟨⟨rfl, writes⟩, ?_⟩
+  simpa [ClearToWrite] using List.ne_nil_of_mem blocked
+
 def AnswersForRows (units : Nat) (deferred : Bool) : Prop :=
   0 < units ∧ deferred = false
 

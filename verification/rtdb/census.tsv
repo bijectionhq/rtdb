@@ -1333,8 +1333,8 @@ rust/crates/erasure/src/passes/erasure/frame_bound.rs	rust/crates/erasure	kernel
 rust/crates/erasure/src/passes/erasure/frames.rs	rust/crates/erasure	kernel	31	0	0	0	0	0	0	30	0	1	0	0	-
 rust/crates/erasure/src/passes/erasure/frames/frames_step.rs	rust/crates/erasure	kernel	12	10	0	0	0	0	0	0	0	2	10	0	w17_c07_steps
 rust/crates/erasure/src/passes/erasure/holders.rs	rust/crates/erasure	kernel+test	4	0	0	0	0	2	0	0	1	1	0	0	-
-rust/crates/erasure/src/passes/erasure/images.rs	rust/crates/erasure	kernel+test	46	0	0	0	0	2	0	36	6	2	0	0	-
-rust/crates/erasure/src/passes/erasure/images_step.rs	rust/crates/erasure	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w14_c01_steps
+rust/crates/erasure/src/passes/erasure/images.rs	rust/crates/erasure	kernel+test	47	0	0	0	0	2	0	37	6	2	0	0	-
+rust/crates/erasure/src/passes/erasure/images_step.rs	rust/crates/erasure	kernel	12	11	1	0	0	0	0	0	0	0	12	0	w14_c01_steps
 rust/crates/erasure/src/passes/erasure/joins.rs	rust/crates/erasure	kernel+test	19	7	3	0	0	0	0	1	7	1	10	0	erase_joins;outside_readers
 rust/crates/erasure/src/passes/erasure/line_step.rs	rust/crates/erasure	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	line_versions
 rust/crates/erasure/src/passes/erasure/member_due.rs	rust/crates/erasure	kernel	5	4	0	0	0	0	0	0	0	1	4	0	member_due
@@ -1345,7 +1345,7 @@ rust/crates/erasure/src/passes/erasure/patch/patch_step.rs	rust/crates/erasure	k
 rust/crates/erasure/src/passes/erasure/plan.rs	rust/crates/erasure	kernel+test	95	0	0	5	0	3	0	70	17	0	0	0	-
 rust/crates/erasure/src/passes/erasure/plan/plan_step.rs	rust/crates/erasure	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w9_we_steps
 rust/crates/erasure/src/passes/erasure/plan/search_step.rs	rust/crates/erasure	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	erase_search
-rust/crates/erasure/src/passes/erasure/posting_wait.rs	rust/crates/erasure	kernel	5	0	0	0	0	3	0	2	0	0	0	0	-
+rust/crates/erasure/src/passes/erasure/posting_wait.rs	rust/crates/erasure	kernel	5	0	0	0	0	2	0	3	0	0	0	0	-
 rust/crates/erasure/src/passes/erasure/retained.rs	rust/crates/erasure	kernel+test	9	4	2	0	0	0	0	0	3	0	6	0	final_receipt;retained_images
 rust/crates/erasure/src/passes/erasure/retractions.rs	rust/crates/erasure	kernel	11	0	0	2	0	3	0	6	0	0	0	0	-
 rust/crates/erasure/src/passes/erasure/searched_step.rs	rust/crates/erasure	kernel+test	18	6	6	0	0	0	0	0	5	1	12	0	unnamed_row
@@ -1355,7 +1355,7 @@ rust/crates/erasure/src/passes/erasure/swap/hold.rs	rust/crates/erasure	kernel+t
 rust/crates/erasure/src/passes/erasure/swap/send_run.rs	rust/crates/erasure	kernel	7	3	0	0	0	0	0	0	0	4	2	0	swap_or_mark
 rust/crates/erasure/src/passes/erasure/swap/swap_step.rs	rust/crates/erasure	kernel	17	13	0	0	0	0	0	0	0	4	13	0	w12_csde_steps
 rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs	rust/crates/erasure	kernel	10	5	0	0	0	0	0	0	0	5	4	0	upload_discard_run
-rust/crates/erasure/src/passes/erasure/taken_step.rs	rust/crates/erasure	kernel+test	8	4	0	0	0	0	0	0	3	1	4	0	resolved_posting
+rust/crates/erasure/src/passes/erasure/taken_step.rs	rust/crates/erasure	kernel+test	10	2	3	0	0	0	0	0	4	1	5	0	resolved_posting
 rust/crates/erasure/src/passes/erasure/unseen.rs	rust/crates/erasure	kernel+test	9	5	0	0	0	0	0	0	4	0	5	0	unseen_entry
 rust/crates/erasure/src/passes/erasure/upload_claim.rs	rust/crates/erasure	kernel	5	4	0	0	0	0	0	0	0	1	4	0	final_receipt;upload_claim
 rust/crates/erasure/src/passes/erasure/walks.rs	rust/crates/erasure	kernel+test	27	0	0	0	0	7	0	12	8	0	0	0	-

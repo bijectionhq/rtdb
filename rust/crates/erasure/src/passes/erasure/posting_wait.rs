@@ -12,7 +12,7 @@ use rtdb_typed::seek::is_units;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use super::{plan::{ErasePlan, Member, in_subtree}, taken_step::{Below, Standing, may_take, waits_for}};
+use super::{images::owes_no_resolution, plan::{ErasePlan, Member, in_subtree}, taken_step::{Below, Standing, may_take, needs_evidence, waits_for}};
 use crate::passes::collector::Collector;
 
 /// The erases by unit whose rows an entry of `issuer` names, and which its members resolve each for itself.
@@ -28,7 +28,7 @@ impl<'a> PostingWait<'a> {
     /// The wait of the entry of `issuer` at `position`: for its own erase by unit, for one that it resolves, and for one of
     /// which it names a part. An erase of whole rows waits for nobody.
     pub(super) fn of(collector: &'a Collector, issuer: Uuid, family: &'a BTreeSet<Uuid>, position: u64, entry: &Entry) -> Self {
-        let own = (!entry.units.is_empty() && entry.resolves.is_empty()).then_some((issuer, position));
+        let own = (!owes_no_resolution(entry)).then_some((issuer, position));
         let named = entry.resolves.iter().copied().chain(entry.part_of).map(|(database, at)| (Uuid::from_bytes(database), at));
         Self { collector, issuer, family, erases: own.into_iter().chain(named).collect() }
     }
@@ -56,7 +56,7 @@ impl<'a> PostingWait<'a> {
         for member in members.iter().filter(|member| member.database != self.issuer && in_subtree(self.family, member)) {
             let ended = replaced.contains(&member.database) || self.collector.ended(member.database).await?;
             let unposted = !member.catalog.table_catalog().tables().keys().any(is_units);
-            let resolved = !ended && !unposted && self.resolved(member).await?;
+            let resolved = needs_evidence(ended, unposted, member.owing) && self.shown(member).await?;
             standing.insert(member.database, Below::Rooted(Standing { ended, resolved, unposted }));
         }
         for (parent, child) in attempts {
@@ -72,8 +72,7 @@ impl<'a> PostingWait<'a> {
 
     /// Whether the newest root of `member` shows each of the erases resolved. An erase leaves the ledger only after every
     /// member's review of it ended, so a retired one is resolved.
-    async fn resolved(&self, member: &Member) -> Result<bool> {
-        if member.owing { return Ok(false); }
+    async fn shown(&self, member: &Member) -> Result<bool> {
         let Some(image) = self.collector.storage.open_head(&member.catalog)? else { return Ok(false) };
         for &(issuer, position) in &self.erases {
             let resolutions = match self.collector.resolutions(member.database, issuer, position).await {

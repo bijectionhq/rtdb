@@ -1,5 +1,33 @@
 [
   {
+    "name": "a_single_unit_escapes_resolution",
+    "file": "rust/crates/erasure/src/passes/erasure/images_step.rs",
+    "find": "ensures out == (units == 0 || resolves)",
+    "replace": "ensures out == (units <= 1 || resolves)",
+    "theorem": "link_owes_no_resolution"
+  },
+  {
+    "name": "an_owing_members_image_counts",
+    "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+    "find": "ensures out == (!ended && !unposted && !owing)",
+    "replace": "ensures out == (!ended && !unposted)",
+    "theorem": "link_needs_evidence"
+  },
+  {
+    "name": "a_single_edit_escapes_recheck",
+    "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+    "find": "ensures out == (!leaves_postings && 0 < edits)",
+    "replace": "ensures out == (!leaves_postings && 1 < edits)",
+    "theorem": "link_recheck_postings"
+  },
+  {
+    "name": "one_missing_member_does_not_block",
+    "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+    "find": "ensures out == (waiting == 0)",
+    "replace": "ensures out == (waiting <= 1)",
+    "theorem": "link_clear_to_write"
+  },
+  {
     "name": "a_deferred_entry_answers_for_rows",
     "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
     "find": "ensures out == (units > 0 && !rows_owed)",

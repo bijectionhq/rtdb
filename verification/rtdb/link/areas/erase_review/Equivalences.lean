@@ -72,6 +72,22 @@ theorem link_answers_for_rows (units : Nat) (deferred : Bool) :
     answers_for_rows units deferred ↔ Review.AnswersForRows units deferred := by
   cases deferred <;> simp [answers_for_rows, Review.AnswersForRows]
 
+theorem link_owes_no_resolution (units : Nat) (resolves : Bool) :
+    owes_no_resolution units resolves ↔ Review.NoResolution units resolves := by
+  cases resolves <;> simp [owes_no_resolution, Review.NoResolution]
+
+theorem link_needs_evidence (ended unposted owing : Bool) :
+    needs_evidence ended unposted owing ↔ Review.NeedsEvidence ended unposted owing := by
+  cases ended <;> cases unposted <;> cases owing <;> simp [needs_evidence, Review.NeedsEvidence]
+
+theorem link_recheck_postings (leaves : Bool) (edits : Nat) :
+    recheck_postings leaves edits ↔ Review.RecheckPostings leaves edits := by
+  cases leaves <;> simp [recheck_postings, Review.RecheckPostings]
+
+theorem link_clear_to_write (waiting : Nat) :
+    clear_to_write waiting ↔ Review.ClearToWrite waiting := by
+  simp [clear_to_write, Review.ClearToWrite]
+
 theorem link_is_asked (covers erased : Nat) :
     is_asked covers erased ↔ Review.Asked covers erased := by
   simp [is_asked, Review.Asked]
@@ -139,6 +155,10 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db �
 #print axioms link_owes_reading_spec
 #print axioms link_passed_spec
 #print axioms link_answers_for_rows
+#print axioms link_owes_no_resolution
+#print axioms link_needs_evidence
+#print axioms link_recheck_postings
+#print axioms link_clear_to_write
 #print axioms link_is_asked
 #print axioms link_search_credit
 #print axioms link_search_owed

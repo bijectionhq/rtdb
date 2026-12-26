@@ -10,6 +10,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::rooted_member_wait": "verification/verus/resolved_posting/laws.rs",
+    "proof::taken_step::needs_evidence": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
     "proof::laws::late_member_veto": "verification/verus/resolved_posting/laws.rs",
     "proof::taken_step::recheck_postings": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
     "proof::taken_step::clear_to_write": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
@@ -30,6 +32,36 @@
     "proof::laws::a_posting_goes_only_after_every_version_is_named": "verification/verus/resolved_posting/laws.rs"
   },
   "controls": {
+    "an_owing_member_can_use_old_evidence": {
+      "defect": "A member that owes work can clear the wait with a previously published image.",
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+        "find": "    !ended && !unposted && !owing\n",
+        "replace": "    !ended && !unposted\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+        "function": "needs_evidence",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "code_and_contract_both_trust_the_old_image": {
+      "defect": "Both the guard and its contract drop the outstanding work check.",
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+        "find": "    !ended && !unposted && !owing\n",
+        "replace": "    !ended && !unposted\n"
+      }, {
+        "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+        "find": "ensures out == (!ended && !unposted && !owing)",
+        "replace": "ensures out == (!ended && !unposted)"
+      }],
+      "expect": [{
+        "file": "verification/verus/resolved_posting/laws.rs",
+        "function": "rooted_member_wait",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "single_ring_skips_recheck": {
       "defect": "A swap of one ring takes postings without checking for new members.",
       "mutate": [{

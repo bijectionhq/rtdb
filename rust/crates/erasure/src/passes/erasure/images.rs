@@ -24,6 +24,10 @@ use crate::progress::{EraseProgress, EraseProgressRecords};
 mod images_step;
 use images_step as step;
 
+pub(super) fn owes_no_resolution(entry: &erase_ledger::Entry) -> bool {
+    step::owes_no_resolution(entry.units.len(), !entry.resolves.is_empty())
+}
+
 /// What holds a member's state from before an erase.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImagesHeld {
@@ -205,7 +209,7 @@ impl Collector {
     pub(super) async fn resolutions(&self, member: Uuid, issuer: Uuid, position: u64) -> Result<Resolutions> {
         let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
         let entry = erase_ledger::entry(store, domain, issuer, position).await?;
-        if step::owes_no_resolution(entry.units.len(), !entry.resolves.is_empty()) { return Ok(Resolutions { issuer, position, entries: None, issued: IssuedRows::Whole }); }
+        if owes_no_resolution(&entry) { return Ok(Resolutions { issuer, position, entries: None, issued: IssuedRows::Whole }); }
         let mut entries = BTreeMap::new();
         for database in self.ancestors(member).await?.into_iter().chain([member]).filter(|database| *database != issuer) {
             if let Some(at) = erase_ledger::resolution(store, domain, database, issuer, position).await?.last { entries.insert(database, at); }
@@ -254,7 +258,7 @@ impl Collector {
         &self, member: Uuid, issuer: Uuid, position: u64, entry: &erase_ledger::Entry,
     ) -> Result<Option<Vec<(Uuid, u64)>>> {
         let mut entries = vec![(issuer, position)];
-        if step::owes_no_resolution(entry.units.len(), !entry.resolves.is_empty()) { return Ok(Some(entries)); }
+        if owes_no_resolution(entry) { return Ok(Some(entries)); }
         let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
         let mut unnamed = false;
         if entry.rows_owed {

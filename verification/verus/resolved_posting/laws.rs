@@ -1,6 +1,6 @@
 use crate::carried_step::{Listed, takes};
 use crate::posting_step::{Posting, decided_here, under_erase};
-use crate::taken_step::{Below, answered, may_take};
+use crate::taken_step::{Below, Standing, answered, may_take, needs_evidence, waits_for};
 use vstd::prelude::*;
 
 verus! {
@@ -73,6 +73,14 @@ pub(crate) fn a_version_that_a_pass_emptied_is_still_named(listed: Listed, named
 pub(crate) fn no_part_names_an_emptied_version_twice(emptied: bool) {
     let again = takes(Listed::Nothing, emptied, true);
     assert(!again);
+}
+
+/// A member still owing work cannot be discharged by a previous head.
+fn rooted_member_wait(ended: bool, unposted: bool, owing: bool, shown: bool) -> (wait: bool)
+    ensures wait == (!ended && !unposted && (owing || !shown)),
+{
+    let resolved = needs_evidence(ended, unposted, owing) && shown;
+    waits_for(Below::Rooted(Standing { ended, resolved, unposted }))
 }
 
 /// Even one newly discovered waiter vetoes a posting-removing swap.

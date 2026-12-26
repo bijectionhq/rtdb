@@ -46,16 +46,25 @@ pub(super) open spec fn answered(member: Below) -> bool {
 
 }
 
+/// A live member with postings that owes work must wait even if an old image appears clear.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!ended && !unposted && !owing)))]
+// lean-link: erase_review = RTDB.Erase.Review.NeedsEvidence
+pub(super) fn needs_evidence(ended: bool, unposted: bool, owing: bool) -> bool {
+    !ended && !unposted && !owing
+}
+
 /// Recheck the family at the write boundary whenever a swap can remove postings.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> (leaves_postings || edits == 0),
+    ensures out == (!leaves_postings && 0 < edits),
 ))]
+// lean-link: erase_review = RTDB.Erase.Review.RecheckPostings
 pub(super) fn recheck_postings(leaves_postings: bool, edits: usize) -> bool {
     !leaves_postings && edits > 0
 }
 
 /// A single unresolved member blocks the write, even if the earlier plan was clear.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> waiting == 0))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (waiting == 0)))]
+// lean-link: erase_review = RTDB.Erase.Review.ClearToWrite
 pub(super) fn clear_to_write(waiting: usize) -> bool {
     waiting == 0
 }
@@ -95,6 +104,22 @@ pub(super) fn may_take(members: &[Below]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_owing_member_cannot_clear_a_posting_with_its_old_image() {
+        for (ended, unposted, owing, shown, waits) in [
+            (false, false, true, true, true),
+            (false, false, false, false, true),
+            (false, false, false, true, false),
+            (true, false, true, false, false),
+            (false, true, true, false, false),
+        ] {
+            let resolved = needs_evidence(ended, unposted, owing) && shown;
+            let member = Below::Rooted(Standing { ended, resolved, unposted });
+            assert_eq!(waits_for(member), waits);
+            assert_eq!(may_take(&[member]), !waits);
+        }
+    }
 
     #[test]
     fn one_late_member_blocks_even_a_single_ring_write() {
