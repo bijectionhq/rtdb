@@ -6,6 +6,22 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A window or aggregate occurrence wins even when another occurrence has identical text.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires exact is None && populated ==> call_requires(by_text, ()),
+    ensures
+        exact is Some ==> out == exact,
+        exact is None && !populated ==> out is None,
+        exact is None && populated ==> call_ensures(by_text, (), out),
+))]
+pub(super) fn replacement<T, F: FnOnce() -> Option<T>>(exact: Option<T>, populated: bool, by_text: F) -> Option<T> {
+    match exact {
+        Some(field) => Some(field),
+        None if populated => by_text(),
+        None => None,
+    }
+}
+
 /// Tokens are separated only at their boundaries.
 /// A bound parameter uses its assigned slot.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -131,6 +147,42 @@ pub(super) fn result_demand(reachable: bool, guard: Option<bool>) -> EffectDeman
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (reachable && !selected)))]
 pub(super) fn still_reaches(reachable: bool, selected: bool) -> bool {
     reachable && !selected
+}
+
+/// In a simple CASE a literal is an equality operand, never a stand-alone truth test.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 is Scalar <==> (reachable && (simple || literal != Some(false))),
+    out.0 is NullOnly <==> (!reachable || (!simple && literal == Some(false))),
+    out.1 <==> (reachable && (simple || literal != Some(true))),
+))]
+pub(super) fn case_arm(reachable: bool, simple: bool, literal: Option<bool>) -> (EffectDemand, bool) {
+    let guard = if simple { None } else { literal };
+    (result_demand(reachable, guard), still_reaches(reachable, matches!(guard, Some(true))))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (reachable && (!(usage is Coalesce) || !known_value)),
+))]
+pub(super) fn argument_suffix(usage: ArgumentUse, reachable: bool, known_value: bool) -> bool {
+    still_reaches(reachable, matches!(usage, ArgumentUse::Coalesce) && known_value)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn occurrence_and_effect_choices_do_not_consult_an_unreachable_alternative() {
+    use EffectDemand::{NullOnly, Scalar};
+    assert_eq!(replacement(Some(7), true, || panic!()), Some(7));
+    assert_eq!(replacement::<u8, _>(None, false, || panic!()), None);
+    assert_eq!(replacement(None, true, || Some(8)), Some(8));
+    assert_eq!(case_arm(true, false, Some(false)), (NullOnly, true));
+    assert_eq!(case_arm(true, false, Some(true)), (Scalar, false));
+    assert_eq!(case_arm(false, false, None), (NullOnly, false));
+    assert_eq!(case_arm(true, true, Some(true)), (Scalar, true));
+    assert_eq!(case_arm(true, true, Some(false)), (Scalar, true));
+    assert!(argument_suffix(ArgumentUse::Coalesce, true, false));
+    assert!(!argument_suffix(ArgumentUse::Coalesce, true, true));
+    assert!(argument_suffix(ArgumentUse::Scalar, true, true));
+    assert!(!argument_suffix(ArgumentUse::Scalar, false, false));
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

@@ -207,21 +207,20 @@ impl ExpressionBinder<'_, '_> {
         replacements: &Replacements,
         demand: EffectDemand,
     ) -> Result<Expr> {
-        if let ast::ExprKind::Call { over, .. } = &expression.kind {
+        let occurrence = if let ast::ExprKind::Call { over, .. } = &expression.kind {
             let key = if over.is_some() {
                 ReplacementKey::Window(expression.span)
             } else {
                 ReplacementKey::Aggregate(expression.span)
             };
-            if let Some(field) = replacements.get(&key) {
-                return Ok(field.expression());
-            }
-        }
-        if !replacements.is_empty() {
-            let key_text = expr_key(self.state.source, expression);
-            if let Some(field) = replacements.get(&ReplacementKey::Expression(key_text)) {
-                return Ok(field.expression());
-            }
+            replacements.get(&key)
+        } else {
+            None
+        };
+        if let Some(field) = step::replacement(occurrence, !replacements.is_empty(), || {
+            replacements.get(&ReplacementKey::Expression(expr_key(self.state.source, expression)))
+        }) {
+            return Ok(field.expression());
         }
         let bound = match &expression.kind {
             ast::ExprKind::Subquery(query) => self.query_value(query, input, SubqueryValue::Scalar)?,
@@ -499,13 +498,13 @@ impl ExpressionBinder<'_, '_> {
                     .iter()
                     .map(|(cond, result)| {
                         let candidate = self.expr_bound(cond, input, replacements)?;
-                        let guard = match (&operand, &candidate) {
-                            (None, Expr::Literal(Value::Bool(value))) => Some(*value),
-                            (None, Expr::Literal(Value::Null)) => Some(false),
+                        let literal = match &candidate {
+                            Expr::Literal(Value::Bool(value)) => Some(*value),
+                            Expr::Literal(Value::Null) => Some(false),
                             _ => None,
                         };
-                        let demand = step::result_demand(can_reach, guard);
-                        can_reach = step::still_reaches(can_reach, guard == Some(true));
+                        let (demand, remaining) = step::case_arm(can_reach, operand.is_some(), literal);
+                        can_reach = remaining;
                         Ok((
                             if operand.is_some() {
                                 cast_comparison_literal(candidate, target.as_ref())
@@ -578,10 +577,10 @@ impl ExpressionBinder<'_, '_> {
                             } else {
                                 let demand = step::argument_demand(demand, step::argument_rule(usage, index, can_reach));
                                 let value = self.expr_with_demand(expr, input, replacements, demand)?;
-                                let selected = matches!(usage, ArgumentUse::Coalesce) && matches!(&value,
+                                let known_value = matches!(&value,
                                     Expr::Literal(value) if !matches!(value, Value::Null | Value::Undefined)
                                 );
-                                can_reach = step::still_reaches(can_reach, selected);
+                                can_reach = step::argument_suffix(usage, can_reach, known_value);
                                 Ok(value)
                             }
                         }

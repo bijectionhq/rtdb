@@ -16,6 +16,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::expression_step::replacement": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::case_arm": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::argument_suffix": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::key_token": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::pattern_children": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::result_demand": "rust/crates/sql/src/expression/expression_step.rs",
@@ -82,6 +85,21 @@
     "proof::laws::a_keyed_enrollment_takes_no_bare_consume": "verification/verus/w20_c04_steps/laws.rs"
   },
   "controls": {
+    "sql_drops_occurrence": {
+      "defect": "A call bound by source span loses its field.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"Some(field) => Some(field),","replace":"Some(field) => None,"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"replacement","category":"postcondition not satisfied"}]
+    },
+    "sql_simple_case_uses_truth": {
+      "defect": "A true comparison operand suppresses the rest of a simple CASE.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"let guard = if simple { None } else { literal };","replace":"let guard = literal;"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"case_arm","category":"postcondition not satisfied"}]
+    },
+    "sql_stops_after_every_literal": {
+      "defect": "A non-null literal suppresses later arguments of a strict function.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"still_reaches(reachable, matches!(usage, ArgumentUse::Coalesce) && known_value)","replace":"still_reaches(reachable, known_value)"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"argument_suffix","category":"postcondition not satisfied"}]
+    },
     "drop_expression_key_separator": {
       "defect": "Adjacent tokens can collapse into a single token in the replacement key.",
       "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"if ordinal != 0 { key.push_str(\" \"); }","replace":"if ordinal > 1 { key.push_str(\" \"); }"}],

@@ -86280,6 +86280,9 @@
         "rtdb_sql::expression::call_step::sql_rule": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::uri_component": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::visibility": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::expression::expression_step::replacement": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::case_arm": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::argument_suffix": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::aggregate_call": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::aggregate_order_allowed": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::argument_demand": "rust/crates/sql/src/expression/expression_step.rs",
@@ -86540,6 +86543,24 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "    (left_real && right_int) || (left_int && right_real)\n}",
           "replace": "    left_real && right_int\n}"
+        },
+        "sql_drops_occurrence": {
+          "function": "rtdb_sql::expression::expression_step::replacement",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "Some(field) => Some(field),",
+          "replace": "Some(field) => None,"
+        },
+        "sql_simple_case_uses_truth": {
+          "function": "rtdb_sql::expression::expression_step::case_arm",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "let guard = if simple { None } else { literal };",
+          "replace": "let guard = literal;"
+        },
+        "sql_stops_after_every_literal": {
+          "function": "rtdb_sql::expression::expression_step::argument_suffix",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "still_reaches(reachable, matches!(usage, ArgumentUse::Coalesce) && known_value)",
+          "replace": "still_reaches(reachable, known_value)"
         },
         "sql_case_skips_unknown": {
           "function": "rtdb_sql::expression::expression_step::result_demand",
