@@ -31156,11 +31156,13 @@ rust/crates/typed-memory/src/memory/epochs.rs	gates_erasure	shell	projects legal
 rust/crates/typed-memory/src/memory/family.rs	begin	shell	Installs next_turn's checked epoch and returns a fresh exclusive turn.
 rust/crates/typed-memory/src/memory/family.rs	check_turn	shell	Propagates next_turn failure without installing the epoch.
 rust/crates/typed-memory/src/memory/family.rs	fork_with_birth	shell	Takes the shared ledger lock and forwards the birth to fork_with_birth_locked.
+rust/crates/typed-memory/src/memory/family.rs	fork_with_birth_locked	shell	Opens the retained cut and publishes the child control frame at child_stamp and successor after fork_locked installs inherited state.
 rust/crates/typed-memory/src/memory/family.rs	fresh	shell	Projects membership in the live and retired maps into fresh_member.
 rust/crates/typed-memory/src/memory/family.rs	head_at	shell	Looks up the member, partitions its retained heads with visible_turn and reads the position at last_visible.
 rust/crates/typed-memory/src/memory/family.rs	invalid	shell	Constructs the typed invalid anomaly for the directory and its cursor decoder.
 rust/crates/typed-memory/src/memory/family.rs	next_turn	shell	Maps successor exhaustion to the intake diagnostic.
 rust/crates/typed-memory/src/memory/family.rs	observe	shell	Applies the edit selected by head_edit to the member tail and delegates floor trimming.
+rust/crates/typed-memory/src/memory/family.rs	ordered_time	shell	Looks up the roster and its members, checks each slot with names_member and folds their order times through extend_family_order.
 rust/crates/typed-memory/src/memory/family.rs	read_body	shell	Restores the derived cursor header and forwards only the remaining bytes to the bounded member position decoder.
 rust/crates/typed-memory/src/memory/family.rs	retain_until	shell	Projects the duration in nanoseconds and maps terminal_hold to a timestamp or its precise tier or range refusal.
 rust/crates/typed-memory/src/memory/family.rs	retirement	shell	Forwards the checked drop_tick and retirement_base to legal_erase_by and maps exhausted clocks to their diagnostics.

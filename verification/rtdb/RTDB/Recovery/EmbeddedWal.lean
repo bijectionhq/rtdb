@@ -168,6 +168,20 @@ def laterTime (prior : Option Int) (offered : Int) : Int :=
   | none => offered
   | some held => max held offered
 
+def childStamp (inherited parent : Option Int) (stamp : Int) : Prop :=
+  stamp = laterTime parent (match inherited with
+    | none => 0
+    | some held => held + 1)
+
+/-- A branch above a retained cut cannot decrease the parent's order.
+Adding its stamp to the family therefore gives that stamp in either visit order. -/
+theorem child_dominates_parent {held parent stamp : Int}
+    (birth : childStamp (some held) (some parent) stamp) :
+    held < stamp ∧ parent ≤ stamp ∧
+      laterTime (some parent) stamp = stamp ∧ laterTime (some stamp) parent = stamp := by
+  simp [childStamp, laterTime] at birth
+  simp [laterTime] <;> omega
+
 def windowAdmits (stamp : Int) (opens : Option Int) : Prop :=
   match opens with
   | none => True

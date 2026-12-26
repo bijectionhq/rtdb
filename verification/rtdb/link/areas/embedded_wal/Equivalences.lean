@@ -5,6 +5,14 @@ namespace RTDB.Link.embedded_wal
 
 open RTDB.Recovery
 
+theorem link_child_stamp_spec (inherited parent : Option Int) (stamp : Int) :
+    child_stamp_spec inherited parent stamp ↔ EmbeddedWal.childStamp inherited parent stamp := by
+  cases inherited <;> cases parent <;>
+    simp [child_stamp_spec, EmbeddedWal.childStamp, EmbeddedWal.laterTime] <;> omega
+
+#print axioms link_child_stamp_spec
+#print axioms EmbeddedWal.child_dominates_parent
+
 theorem link_expiry_plan_spec (witness : Int) (ordered : Option Int) (stamp : Int) :
     expiry_plan_spec witness ordered stamp ↔ EmbeddedWal.expiryStamp witness ordered stamp := by
   cases ordered <;> simp [expiry_plan_spec, EmbeddedWal.expiryStamp] <;> omega

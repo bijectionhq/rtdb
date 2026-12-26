@@ -28,7 +28,7 @@ pub open spec fn early_witness(fresh: bool, present: bool) -> bool {
     ensures out == (held == asked),
 ))]
 // lean-link: family_member = RTDB.Read.FamilyIntake.namesMember
-pub(super) fn names_member(held: u128, asked: u128) -> bool {
+pub(crate) fn names_member(held: u128, asked: u128) -> bool {
     held == asked
 }
 

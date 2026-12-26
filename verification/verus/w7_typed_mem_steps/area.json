@@ -8,6 +8,7 @@
     "rust/crates/typed/src/changes/lanes.rs",
     "rust/crates/typed/src/submit/reaction.rs",
     "rust/crates/typed-memory/src/durable/maintenance.rs",
+    "rust/crates/typed-memory/src/memory/family.rs",
     "rust/crates/typed-memory/src/memory/retention.rs",
     "rust/crates/typed-memory/src/memory/ended_rows.rs",
     "rust/crates/typed-memory/src/memory/place_census.rs",
@@ -76,6 +77,9 @@
     "proof::reaction_step::arm_is_gated": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
     "proof::reaction_step::event_bytes_need_tweak": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
     "proof::retention_step::clock_witness": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::child_stamp": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::extend_family_order": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::laws::birth_covers_both_clocks": "verification/verus/w7_typed_mem_steps/laws.rs",
     "proof::retention_step::expiry_plan": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::laws::expiry_commit_cannot_widen_the_witness": "verification/verus/w7_typed_mem_steps/laws.rs",
     "proof::retention_step::later_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
@@ -122,6 +126,21 @@
     "proof::decided_step::should_apply_reactions": "rust/crates/typed-memory/src/memory/decided_step.rs"
   },
   "controls": {
+    "child_loses_parent_order": {
+      "defect": "A branch at an old cut ignores its parent's later causal stamp.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "find": "Some(next) => Some(later_time(parent, next)),", "replace": "Some(next) => Some(next),"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "function": "child_stamp", "category": "postcondition not satisfied"}]
+    },
+    "empty_member_lowers_maximum": {
+      "defect": "An unassigned member clears the accumulated family order.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "find": "None => current,\n        Some(stamp) => Some(later_time(current, stamp)),", "replace": "None => None,\n        Some(stamp) => Some(later_time(current, stamp)),"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "function": "extend_family_order", "category": "postcondition not satisfied"}]
+    },
+    "skip_new_child": {
+      "defect": "The roster fold omits the child when its parent is visited first.",
+      "mutate": [{"file": "verification/verus/w7_typed_mem_steps/laws.rs", "find": "extend_family_order(parent, child)", "replace": "extend_family_order(parent, None)"}],
+      "expect": [{"file": "verification/verus/w7_typed_mem_steps/laws.rs", "function": "birth_covers_both_clocks", "category": "assertion failed"}]
+    },
     "sweep_uses_order_as_witness": {
       "defect": "A later commit authorizes expiry beyond the observed instant.",
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "find": "Some(stamp) => ExpiryPlan::Commit(witness, stamp),", "replace": "Some(stamp) => ExpiryPlan::Commit(stamp, stamp),"}],

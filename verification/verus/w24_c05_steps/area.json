@@ -1,6 +1,7 @@
 {
   "summary": "Pure decisions for family transactions, idle-owner call faults, job admission and captured databases.",
   "caller_sources": [
+    "rust/crates/typed-memory/src/memory/family.rs",
     "rust/crates/typed-memory/src/memory/family/transaction.rs",
     "rust/crates/cell/src/head_access/remote_idle_beacon.rs",
     "rust/crates/host/src/jobs.rs",

@@ -101721,12 +101721,14 @@
         "rtdb_typed_memory::memory::purge_step::single_snapshot_allowed": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::snapshot_erase_entry_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::retention_step::census_scope_admitted": "rust/crates/typed-memory/src/memory/retention_step.rs",
+        "rtdb_typed_memory::memory::retention_step::child_stamp": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::clock_witness": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::cursor_pin_ordinal_valid": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::cursor_stand_transition": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::event_list_ended": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::first_told_version": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::expiry_plan": "rust/crates/typed-memory/src/memory/retention_step.rs",
+        "rtdb_typed_memory::memory::retention_step::extend_family_order": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::fresh_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::later_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::next_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
@@ -103139,6 +103141,18 @@
           "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
           "find": "Some(start) => stamp >= start",
           "replace": "Some(start) => stamp > start"
+        },
+        "child_skips_parent_stamp": {
+          "function": "rtdb_typed_memory::memory::retention_step::child_stamp",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(next) => Some(later_time(parent, next)),",
+          "replace": "Some(next) => Some(next),"
+        },
+        "family_order_last_member_wins": {
+          "function": "rtdb_typed_memory::memory::retention_step::extend_family_order",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(stamp) => Some(later_time(current, stamp)),",
+          "replace": "Some(stamp) => Some(stamp),"
         },
         "expiry_drops_prior_witness": {
           "function": "rtdb_typed_memory::memory::retention_step::expiry_plan",

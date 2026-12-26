@@ -17,6 +17,20 @@ use vstd::prelude::*;
 
 verus! {
 
+fn birth_covers_both_clocks(held: i64, parent: Option<i64>) {
+    let child = retention_step::child_stamp(Some(held), parent);
+    let first = retention_step::extend_family_order(parent, child);
+    let second = retention_step::extend_family_order(child, parent);
+    assert(first == second);
+    if let Some(stamp) = child {
+        assert(stamp > held);
+        assert(first == Some(stamp));
+        assert(parent == Some(stamp) || stamp as int == held as int + 1);
+    } else {
+        assert(held == i64::MAX);
+    }
+}
+
 fn expiry_commit_cannot_widen_the_witness(through: i64, prior: Option<i64>, ordered: i64) {
     let plan = retention_step::expiry_plan(1, through, prior, Some(ordered));
     if let retention_step::ExpiryPlan::Commit(witness, stamp) = plan {

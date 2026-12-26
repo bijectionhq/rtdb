@@ -13,10 +13,10 @@ use rtdb_typed::{
 };
 use rtdb_value::{
     codec::{CanonicalCodec, image}, error::{Anomaly, IncorrectKind, Kind},
-    labels::ReaderScope, timestamp::Timestamp,
+    labels::ReaderScope, order_time::OrderTime, timestamp::Timestamp,
 };
 
-use super::{ForkShare, LocalClock, MemoryDatabase};
+use super::{ForkShare, LocalClock, MemoryDatabase, retention_step};
 use super::family_step::{self, HeadEdit, Resume, ScanStep, TerminalHold};
 use stored::CursorHeader;
 
@@ -89,15 +89,17 @@ impl Families {
     /// an externally timed right or retire a receipt.
     pub fn ordered_time<'a>(
         &self, id: Id, mut member: impl FnMut(Id) -> Option<&'a MemoryDatabase>,
-    ) -> Result<Option<rtdb_value::order_time::OrderTime>, Anomaly> {
+    ) -> Result<Option<OrderTime>, Anomaly> {
         let missing = || invalid("Missing family member");
         let root = self.root(id).ok_or_else(missing)?;
         let mut maximum = None;
         for &id in self.roots.get(&root).ok_or_else(missing)?.values() {
-            let db = member(id).filter(|db| db.id == id).ok_or_else(missing)?;
-            maximum = maximum.max(db.order_time());
+            let db = member(id).filter(|db| {
+                transaction::names_member(u128::from_be_bytes(db.id), u128::from_be_bytes(id))
+            }).ok_or_else(missing)?;
+            maximum = retention_step::extend_family_order(maximum, db.order_time().map(OrderTime::as_micros));
         }
-        Ok(maximum)
+        Ok(maximum.map(|stamp| OrderTime::of_head(Timestamp(stamp))))
     }
 
     pub fn head_at(&self, id: Id, intake: u64) -> Option<u64> {
@@ -304,9 +306,9 @@ impl MemoryDatabase {
         let basis = self.open_retained(rtdb_history::basis::BasisSelector::Exact(rtdb_value::coord::Version(at)))?;
         let retained = basis.into_coverage();
         let inherited = retained.as_ref().time;
-        let time = LocalClock::Logical.next_stamp(inherited).ok_or_else(|| invalid("Child birth time exhausted"))?;
-        let stamp = self.state.time.map_or(time, |parent| parent.max(time));
-        let position = at.checked_add(1).ok_or_else(|| invalid("Child birth position exhausted"))?;
+        let stamp = retention_step::child_stamp(inherited.map(|time| time.0), self.state.time.map(|time| time.0))
+            .map(Timestamp).ok_or_else(|| invalid("Child birth time exhausted"))?;
+        let position = family_step::successor(at).ok_or_else(|| invalid("Child birth position exhausted"))?;
         let mut child = self.fork_locked(id, at, token_key, share, retained, family)?;
         let mut state = child.state.as_ref().clone();
         state.end_shown_erased(stamp, &family.closed_units(rtdb_value::coord::DatabaseId(id)));

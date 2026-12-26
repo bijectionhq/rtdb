@@ -34,6 +34,62 @@ pub fn later_time(prior: Option<i64>, offered: i64) -> i64 {
     }
 }
 
+/// An unassigned member contributes no bound, even before the epoch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match offered {
+        None => current,
+        Some(stamp) => match current {
+            None => Some(stamp),
+            Some(held) => if stamp > held { Some(stamp) } else { Some(held) },
+        },
+    }),
+))]
+pub(super) fn extend_family_order(current: Option<i64>, offered: Option<i64>) -> Option<i64> {
+    match offered {
+        None => current,
+        Some(stamp) => Some(later_time(current, stamp)),
+    }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.childStamp
+pub(super) open spec fn child_stamp_spec(inherited: Option<i64>, parent: Option<i64>, stamp: i64) -> bool {
+    (match parent { None => true, Some(latest) => latest <= stamp })
+    && (match inherited {
+        None => 0 <= stamp && (stamp == 0 || parent == Some(stamp)),
+        Some(held) => held < stamp && ((stamp as int) == (held as int) + 1 || parent == Some(stamp)),
+    })
+}
+}
+
+/// A birth must advance the inherited cut, but may share the parent's later order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is None) == (inherited == Some(i64::MAX)),
+    out matches Some(stamp) ==> child_stamp_spec(inherited, parent, stamp),
+))]
+pub(super) fn child_stamp(inherited: Option<i64>, parent: Option<i64>) -> Option<i64> {
+    match next_time(None, inherited) {
+        Some(next) => Some(later_time(parent, next)),
+        None => None,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn birth_advances_the_inherited_cut_but_the_family_maximum_can_be_stationary() {
+    assert_eq!(child_stamp(None, Some(-5)), Some(0));
+    assert_eq!(child_stamp(Some(-5), None), Some(-4));
+    assert_eq!(child_stamp(Some(-5), Some(7)), Some(7));
+    assert_eq!(child_stamp(Some(7), Some(7)), Some(8));
+    assert_eq!(child_stamp(Some(i64::MAX - 1), Some(i64::MAX)), Some(i64::MAX));
+    assert_eq!(child_stamp(Some(i64::MAX), None), None);
+    assert_eq!(extend_family_order(None, None), None);
+    assert_eq!(extend_family_order(Some(-7), None), Some(-7));
+    assert_eq!(extend_family_order(None, Some(i64::MIN)), Some(i64::MIN));
+    assert_eq!(extend_family_order(Some(6), Some(4)), Some(6));
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (match ordered {
         Some(at) => match lower { Some(bound) => if at < bound { bound } else { at }, None => at },

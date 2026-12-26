@@ -16,6 +16,7 @@ use super::super::{StampRefusal, SubmitOrder, purge};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod transaction_step;
+pub(super) use transaction_step::names_member;
 
 pub struct Attempt<'a> {
     pub principal: Digest,

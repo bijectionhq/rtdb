@@ -1,5 +1,12 @@
 [
   {
+    "name": "birth_forced_above_parent",
+    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "find": "Some(latest) => latest <= stamp",
+    "replace": "Some(latest) => latest < stamp",
+    "theorem": "link_child_stamp_spec"
+  },
+  {
     "name": "sweep_accepts_stationary_stamp",
     "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "find": "witness <= stamp && last < stamp",
