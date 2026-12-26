@@ -305,11 +305,8 @@ rust/crates/adapter-api/src/lib.rs	recorded	shell	a refusal with its recorded cu
 rust/crates/adapter-api/src/lib.rs	said	shell	effect_tag decides the effect from recording and uncertainty, leaving the other fields empty
 rust/crates/adapter-api/src/lib.rs	told	shell	hands the variant that was said to the proved `limit_of`
 rust/crates/adapter-api/src/lib.rs	whole	shell	asks the proved `present` and `agrees` with what `entries` answers
-rust/crates/adapter-api/src/pool_relay.rs	authorized_pool_feature	shell	Maps the two feeds and three family exchanges to the advertised relay features.
 rust/crates/adapter-api/src/pool_relay.rs	authorized_pool_feature	shell	Supplies the owner and family feature strings to pool_feature for the exact path
-rust/crates/adapter-api/src/pool_relay.rs	ingress_only_path	shell	Matches the private family scan and capability probe in the ingress allowlist.
 rust/crates/adapter-api/src/pool_relay.rs	ingress_only_path	shell	Passes the full path through rpc and ingress_only
-rust/crates/adapter-api/src/pool_relay.rs	owner_feed_path	shell	Matches the two owner feeds in the ingress allowlist.
 rust/crates/adapter-api/src/pool_relay.rs	owner_feed_path	shell	Passes the full path through rpc and owner_feed
 rust/crates/adapter-api/src/pool_relay.rs	rpc	shell	Maps the six exact Data service paths to the PoolRpc input of the ingress_route policy and labels every other path Other
 rust/crates/adapter-api/src/status.rs	chain_too_long_status	shell	copies the header limit into the capability chain refusal
@@ -1983,14 +1980,11 @@ rust/crates/adapter-server/src/protocol/epochs.rs	epochs_to_wire	shell	Encodes t
 rust/crates/adapter-server/src/protocol/epochs.rs	expectation	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/protocol/epochs.rs	mismatch_reason	shell	Projects epoch_mismatch_to_wire into EpochMismatch and maps inconsistent evidence to Internal
 rust/crates/adapter-server/src/protocol/errors.rs	unusable_cursor	shell	Constructs the typed subscription cursor anomaly with its fixed CursorUnusable remedy
-rust/crates/adapter-server/src/protocol/fences.rs	lineage_name	shell	Maps a rejected FenceLineageName constructor result to an invalid request
 rust/crates/adapter-server/src/protocol/fences.rs	lineage_name	shell	constructs the typed name after valid_name checks the wire bytes
 rust/crates/adapter-server/src/protocol/fences.rs	operator_actor	shell	Decodes the operator field through exact_bytes at the actor width and maps absence to an invalid request
-rust/crates/adapter-server/src/protocol/fences.rs	operator_actor	shell	converts the fixed width operator digest or reports an invalid request
 rust/crates/adapter-server/src/protocol/fences.rs	operator_namespace	shell	passes the call on with its own arguments; open callees: of_lineage (typed/src/fence.rs), operator_actor (this file), lineage_name (this file)
 rust/crates/adapter-server/src/protocol/fences.rs	proposal	shell	puts each value in the field that names it; open callees: ledger_ids (adapter-api/src/typed/fences.rs)
 rust/crates/adapter-server/src/protocol/fences.rs	reply	shell	Transcribes Swapped with its issuer generation and stamp or Current with its issuer, carrying the supplied actor and namespace in both replies
-rust/crates/adapter-server/src/protocol/fences.rs	reply	shell	encodes the outcome and attaches the stamp only to a successful swap
 rust/crates/adapter-server/src/protocol/fields.rs	admit_page_limit	shell	request_limit::admitted_limit decides
 rust/crates/adapter-server/src/protocol/fields.rs	anchored	shell	fields_step::anchored and certificate_alone decide
 rust/crates/adapter-server/src/protocol/fields.rs	birth_provenance	shell	verify_birth_cut decides
