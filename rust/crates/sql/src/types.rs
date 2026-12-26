@@ -6,7 +6,7 @@ use rtdb_value::{
 };
 
 use crate::bind::{error, grammar_rejected, identifiers, unsupported};
-use crate::sql_step::{self, NumericShape, TemporalUnit};
+use crate::sql_step::{self, NumericShape, TemporalSyntax, TemporalTarget, TemporalUnit};
 
 /// This exact token following a minus forms the smallest i64 before ordinary integer parsing.
 pub(crate) const MIN_I64_MAGNITUDE: &str = "9223372036854775808";
@@ -14,69 +14,60 @@ pub(crate) const MIN_I64_MAGNITUDE: &str = "9223372036854775808";
 pub(crate) fn cast_target(data_type: &ast::DataType, timezone: Option<&str>) -> Result<rtdb_plan::CastTarget> {
     use ast::DataType as D;
     match data_type {
-        D::Decimal { precision, scale } => {
-            use sql_step::DecimalCast;
-            match sql_step::decimal_cast(*precision, *scale) {
-                DecimalCast::NegativeScale => Err(error("SQL decimal scale must be unsigned")),
-                DecimalCast::UnsupportedPrecision(p) => Err(rtdb_value::error::Anomaly::from_code(
-                    rtdb_lang::errors::UNSUPPORTED_PRECISION, format!("Unsupported precision: {p}"),
-                )),
-                DecimalCast::Accepted(p) => rtdb_plan::CastTarget::decimal(p, *scale),
-            }
-        }
+        D::Decimal { precision, scale } => decimal_target(*precision, *scale),
         D::Array(element) => Ok(rtdb_plan::CastTarget::List(Box::new(cast_target(element, timezone)?))),
-        D::Time { precision, with_time_zone } => {
-            use rtdb_plan::CastTimezone;
-            let digits = fraction_digits(*precision)?;
-            let unit = precision_unit(*precision);
-            let target = if *with_time_zone {
-                let tz = timezone.map_or(CastTimezone::Session, |zone| CastTimezone::Explicit(zone.into()));
-                rtdb_plan::CastTarget::Timestamp { unit, timezone: tz, precision: None }
-            } else {
-                rtdb_plan::CastTarget::Time { unit, precision: None }
-            };
-            Ok(rtdb_plan::CastTarget::sql_temporal(target, digits))
-        }
-        D::Timestamp { precision, with_time_zone, .. } => {
-            use rtdb_plan::CastTimezone;
-            let digits = fraction_digits(*precision)?;
-            let tz = if *with_time_zone {
-                timezone.map_or(CastTimezone::Session, |zone| CastTimezone::Explicit(zone.into()))
-            } else {
-                CastTimezone::Local
-            };
-            let target = rtdb_plan::CastTarget::Timestamp { unit: precision_unit(*precision), timezone: tz, precision: None };
-            Ok(rtdb_plan::CastTarget::sql_temporal(target, digits))
-        }
-        D::Duration(precision) => {
-            let digits = fraction_digits(*precision)?;
-            let target = rtdb_plan::CastTarget::Duration { unit: precision_unit(*precision), precision: None };
-            Ok(rtdb_plan::CastTarget::sql_temporal(target, digits))
-        }
-        D::Interval { leading, trailing, precision } => {
-            use rtdb_plan::{IntervalField as F, IntervalQualifier};
-            let Some(start) = leading else {
-                return Ok(rtdb_plan::CastTarget::IntervalDefault);
-            };
-            let start = interval_field(*start)?;
-            let end = trailing.map(interval_field).transpose()?;
-            if !sql_step::interval_precision_allowed(precision.is_some(), start == F::Second, end == Some(F::Second)) {
-                return Err(error("Interval precision requires a SECOND field"));
-            }
-            Ok(rtdb_plan::CastTarget::Interval(IntervalQualifier {
-                start,
-                end,
-                leading_precision: Some(2),
-                fractional_precision: Some(
-                    precision
-                        .map(|p| i64::try_from(p).map_err(error))
-                        .transpose()?
-                        .unwrap_or(6),
-                ),
-            }))
-        }
+        D::Time { precision, with_time_zone } => temporal_target(TemporalSyntax::Time(*with_time_zone), *precision, timezone),
+        D::Timestamp { precision, with_time_zone, .. } => temporal_target(TemporalSyntax::Timestamp(*with_time_zone), *precision, timezone),
+        D::Duration(precision) => temporal_target(TemporalSyntax::Duration, *precision, timezone),
+        D::Interval { leading, trailing, precision } => interval_target(*leading, *trailing, *precision),
         other => Ok(rtdb_plan::CastTarget::sql(self::data_type(other)?)),
     }
+}
+
+fn decimal_target(precision: Option<u64>, scale: Option<i64>) -> Result<rtdb_plan::CastTarget> {
+    use sql_step::DecimalCast;
+    match sql_step::decimal_cast(precision, scale) {
+        DecimalCast::NegativeScale => Err(error("SQL decimal scale must be unsigned")),
+        DecimalCast::UnsupportedPrecision(p) => Err(rtdb_value::error::Anomaly::from_code(
+            rtdb_lang::errors::UNSUPPORTED_PRECISION, format!("Unsupported precision: {p}"),
+        )),
+        DecimalCast::Accepted(p) => rtdb_plan::CastTarget::decimal(p, scale),
+    }
+}
+
+fn temporal_target(syntax: TemporalSyntax, precision: Option<u64>, timezone: Option<&str>) -> Result<rtdb_plan::CastTarget> {
+    use rtdb_plan::{CastTarget, CastTimezone};
+    let digits = fraction_digits(precision)?;
+    let (target, unit) = sql_step::temporal_target(syntax, precision, timezone);
+    let unit = precision_unit(unit);
+    let timestamp = |timezone| CastTarget::Timestamp { unit, timezone, precision: None };
+    let target = match target {
+        TemporalTarget::Time => CastTarget::Time { unit, precision: None },
+        TemporalTarget::Duration => CastTarget::Duration { unit, precision: None },
+        TemporalTarget::Local => timestamp(CastTimezone::Local),
+        TemporalTarget::Session => timestamp(CastTimezone::Session),
+        TemporalTarget::Explicit(zone) => timestamp(CastTimezone::Explicit(zone.into())),
+    };
+    Ok(CastTarget::sql_temporal(target, digits))
+}
+
+fn interval_target(
+    leading: Option<ast::DateTimeField>, trailing: Option<ast::DateTimeField>, precision: Option<u64>,
+) -> Result<rtdb_plan::CastTarget> {
+    use rtdb_plan::{IntervalField as F, IntervalQualifier};
+    let Some(start) = leading else {
+        return Ok(rtdb_plan::CastTarget::IntervalDefault);
+    };
+    let start = interval_field(start)?;
+    let end = trailing.map(interval_field).transpose()?;
+    let digits = sql_step::interval_digits(precision, start == F::Second, end == Some(F::Second))
+        .ok_or_else(|| error("Interval precision requires a SECOND field"))?;
+    Ok(rtdb_plan::CastTarget::Interval(IntervalQualifier {
+        start,
+        end,
+        leading_precision: Some(2),
+        fractional_precision: Some(i64::try_from(digits).map_err(error)?),
+    }))
 }
 
 pub(crate) fn interval_field(field: ast::DateTimeField) -> Result<rtdb_plan::IntervalField> {
@@ -119,8 +110,8 @@ fn fraction_digits(precision: Option<u64>) -> Result<Option<u32>> {
     precision.map(|digits| rtdb_plan::fractional_precision(i64::try_from(digits).unwrap_or(i64::MAX), false)).transpose()
 }
 
-fn precision_unit(precision: Option<u64>) -> TimeUnit {
-    match sql_step::cast_precision_unit(precision) {
+fn precision_unit(unit: TemporalUnit) -> TimeUnit {
+    match unit {
         TemporalUnit::Nanosecond => TimeUnit::Nanosecond,
         TemporalUnit::Microsecond => TimeUnit::Microsecond,
     }
@@ -190,8 +181,7 @@ fn decimal_type(precision: Option<u64>, scale: Option<i64>) -> Result<ScalarType
 fn time_unit(precision: Option<u64>) -> Result<TimeUnit> {
     match sql_step::temporal_precision_unit(precision) {
         None => Err(error("Temporal precision cannot exceed nine digits")),
-        Some(TemporalUnit::Nanosecond) => Ok(TimeUnit::Nanosecond),
-        Some(TemporalUnit::Microsecond) => Ok(TimeUnit::Microsecond),
+        Some(unit) => Ok(precision_unit(unit)),
     }
 }
 

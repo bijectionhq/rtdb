@@ -127,6 +127,8 @@
     "proof::sql_step::decimal_cast": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::temporal_precision_unit": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::cast_precision_unit": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::temporal_target": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::interval_digits": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::interval_precision_allowed": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::overlaps_arity_valid": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::derived_window_valid": "rust/crates/sql/src/sql_step.rs",
@@ -1860,6 +1862,58 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "sql_cast_implicit_zone": {
+      "defect": "Introduce the session timezone on a local timestamp.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "TemporalSyntax::Timestamp(false) => Target::Local,",
+        "replace": "TemporalSyntax::Timestamp(false) => Target::Session,"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "temporal_target",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sql_cast_drops_zone": {
+      "defect": "Ignore an explicit zone on a zoned cast.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "Some(name) => Target::Explicit(name),",
+        "replace": "Some(_) => Target::Session,"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "temporal_target",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sql_interval_defaults_to_zero": {
+      "defect": "Give an unqualified fractional precision zero digits.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "None => Some(6),",
+        "replace": "None => Some(0),"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "interval_digits",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sql_interval_drops_explicit_precision": {
+      "defect": "Replace the written fractional precision with the SQL default.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "Some(n) => Some(n),\n        None => Some(6),",
+        "replace": "Some(_) => Some(6),\n        None => Some(6),"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "interval_digits",
+        "category": "postcondition not satisfied"
+      }]
     },
     "sql_cast_precision_unit_wrong_cutoff": {
       "defect": "Cast precision unit switches to nanoseconds at 6 instead of 7.",

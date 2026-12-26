@@ -232,6 +232,46 @@ pub(crate) fn cast_precision_unit(precision: Option<u64>) -> TemporalUnit {
     }
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum TemporalSyntax { Time(bool), Timestamp(bool), Duration }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum TemporalTarget<T> { Time, Local, Session, Explicit(T), Duration }
+
+/// Both zoned spellings yield a timestamp. An explicit zone overrides the session only there.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == match syntax {
+        TemporalSyntax::Time(false) => TemporalTarget::Time,
+        TemporalSyntax::Timestamp(false) => TemporalTarget::Local,
+        TemporalSyntax::Duration => TemporalTarget::Duration,
+        TemporalSyntax::Time(true) | TemporalSyntax::Timestamp(true) => match zone {
+            None => TemporalTarget::Session,
+            Some(name) => TemporalTarget::Explicit(name),
+        },
+    },
+    out.1 is Nanosecond <==> (precision matches Some(n) && n > 6),
+    out.1 is Microsecond <==> (precision is None || (precision matches Some(n) && n <= 6)),
+))]
+pub(crate) fn temporal_target<T>(
+    syntax: TemporalSyntax, precision: Option<u64>, zone: Option<T>,
+) -> (TemporalTarget<T>, TemporalUnit) {
+    use TemporalTarget as Target;
+    let target = match syntax {
+        TemporalSyntax::Time(false) => Target::Time,
+        TemporalSyntax::Timestamp(false) => Target::Local,
+        TemporalSyntax::Duration => Target::Duration,
+        TemporalSyntax::Time(true) | TemporalSyntax::Timestamp(true) => match zone {
+            Some(name) => Target::Explicit(name),
+            None => Target::Session,
+        },
+    };
+    (target, cast_precision_unit(precision))
+}
+
 /// Whether an interval cast qualifier with an explicit fractional precision includes a `SECOND` field.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (!has_precision || start_is_second || end_is_second),
@@ -242,6 +282,42 @@ pub(crate) fn interval_precision_allowed(
     end_is_second: bool,
 ) -> bool {
     !has_precision || start_is_second || end_is_second
+}
+
+/// Qualified interval casts default to six fractional digits. An explicit zero stays zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match written {
+        None => Some(6u64),
+        Some(n) => if start_second || end_second { Some(n) } else { None },
+    },
+))]
+pub(crate) fn interval_digits(written: Option<u64>, start_second: bool, end_second: bool) -> Option<u64> {
+    if !interval_precision_allowed(written.is_some(), start_second, end_second) {
+        return None;
+    }
+    match written {
+        Some(n) => Some(n),
+        None => Some(6),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn temporal_targets_preserve_written_zones_only_for_zoned_casts() {
+    use TemporalSyntax::*;
+    use TemporalTarget as Target;
+    use TemporalUnit::*;
+    for kind in [Time(true), Timestamp(true)] {
+        assert_eq!(temporal_target::<u8>(kind, None, None), (Target::Session, Microsecond));
+        assert_eq!(temporal_target(kind, Some(7), Some(4)), (Target::Explicit(4), Nanosecond));
+    }
+    assert_eq!(temporal_target(Time(false), Some(6), Some(4)), (Target::Time, Microsecond));
+    assert_eq!(temporal_target(Timestamp(false), Some(9), Some(4)), (Target::Local, Nanosecond));
+    assert_eq!(temporal_target(Duration, Some(0), Some(4)), (Target::Duration, Microsecond));
+    assert_eq!(interval_digits(None, false, false), Some(6));
+    assert_eq!(interval_digits(Some(0), false, false), None);
+    assert_eq!(interval_digits(Some(0), true, false), Some(0));
+    assert_eq!(interval_digits(Some(u64::MAX), false, true), Some(u64::MAX));
 }
 
 /// Whether a SQL `OVERLAPS` call has at least two period operands.

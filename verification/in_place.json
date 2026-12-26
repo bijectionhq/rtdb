@@ -67908,6 +67908,7 @@
         "rtdb_sql::sql_step::hex_literal_len_valid": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::in_list_uses_subquery": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::interval_literal_fractional": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::interval_digits": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::interval_precision_allowed": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::lead_lag_arity_verdict": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::mixes_byte_kind_masks": "rust/crates/sql/src/sql_step.rs",
@@ -67928,6 +67929,7 @@
         "rtdb_sql::sql_step::sql_decimal_spec": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::temporal_call_precision_ok": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::temporal_precision_unit": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::temporal_target": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::window_append_compatible": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::window_argument": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::window_call": "rust/crates/sql/src/sql_step.rs",
@@ -68072,6 +68074,30 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "Some(p) if p > MAX_SQL_DECIMAL_PRECISION => DecimalCast::UnsupportedPrecision(p),",
           "replace": "Some(p) if p > MAX_SQL_DECIMAL_PRECISION => DecimalCast::Accepted(Some(0)),"
+        },
+        "sql_cast_implicit_zone": {
+          "function": "rtdb_sql::sql_step::temporal_target",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "TemporalSyntax::Timestamp(false) => Target::Local,",
+          "replace": "TemporalSyntax::Timestamp(false) => Target::Session,"
+        },
+        "sql_cast_drops_zone": {
+          "function": "rtdb_sql::sql_step::temporal_target",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(name) => Target::Explicit(name),",
+          "replace": "Some(_) => Target::Session,"
+        },
+        "sql_interval_defaults_to_zero": {
+          "function": "rtdb_sql::sql_step::interval_digits",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "None => Some(6),",
+          "replace": "None => Some(0),"
+        },
+        "sql_interval_drops_explicit_precision": {
+          "function": "rtdb_sql::sql_step::interval_digits",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(n) => Some(n),\n        None => Some(6),",
+          "replace": "Some(_) => Some(6),\n        None => Some(6),"
         },
         "sql_cast_precision_unit_wrong_cutoff": {
           "function": "rtdb_sql::sql_step::cast_precision_unit",
