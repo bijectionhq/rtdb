@@ -311,8 +311,8 @@ rust/crates/adapter-server/src/protocol/status/status_step.rs	rust/crates/adapte
 rust/crates/adapter-server/src/protocol/status/tests.rs	rust/crates/adapter-server	test	27	0	0	0	0	0	0	0	27	0	0	0	-
 rust/crates/adapter-server/src/protocol/status/write.rs	rust/crates/adapter-server	kernel+test	25	0	0	6	0	0	0	15	4	0	0	0	-
 rust/crates/adapter-server/src/protocol/status/write/write_step.rs	rust/crates/adapter-server	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w19_c07_steps
-rust/crates/adapter-server/src/protocol/verb.rs	rust/crates/adapter-server	kernel+test	8	0	0	5	0	2	0	0	1	0	0	0	-
-rust/crates/adapter-server/src/protocol/verb/ingress_step.rs	rust/crates/adapter-server	kernel+test	30	14	1	0	0	0	0	0	8	7	15	0	ingress_route;w19_c06_steps
+rust/crates/adapter-server/src/protocol/verb.rs	rust/crates/adapter-server	kernel+test	9	0	0	5	0	0	0	2	2	0	0	0	-
+rust/crates/adapter-server/src/protocol/verb/ingress_step.rs	rust/crates/adapter-server	kernel+test	31	15	1	0	0	0	0	0	8	7	16	0	ingress_route;w19_c06_steps
 rust/crates/adapter-server/src/protocol/verb/table.rs	rust/crates/adapter-server	kernel	8	6	0	0	0	0	0	0	0	2	6	0	ingress_route;refusal_effect;w19_c06_steps;writer_access
 rust/crates/adapter-server/src/protocol/watch.rs	rust/crates/adapter-server	kernel	4	0	0	1	0	0	0	3	0	0	0	0	-
 rust/crates/adapter-server/src/status_tests.rs	rust/crates/adapter-server	test	3	0	0	0	0	0	0	0	3	0	0	0	-

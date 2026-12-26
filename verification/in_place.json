@@ -3935,6 +3935,7 @@
         "rtdb_adapter_server::protocol::verb::ingress_step::handed_on": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::key_claim": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::loss": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+        "rtdb_adapter_server::protocol::verb::ingress_step::method_start": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::needs_witness": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::relay_absent": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::relay_requirement": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
@@ -4546,6 +4547,18 @@
           "file": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
           "find": "        at += 1;\n    }\n    false",
           "replace": "        at += 1;\n    }\n    true"
+        },
+        "rpc_includes_separator": {
+          "function": "rtdb_adapter_server::protocol::verb::ingress_step::method_start",
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "            return Some(at + 1);",
+          "replace": "            return Some(at);"
+        },
+        "rpc_accepts_bare_method": {
+          "function": "rtdb_adapter_server::protocol::verb::ingress_step::method_start",
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "            return Some(at + 1);\n        }\n    }\n    None",
+          "replace": "            return Some(at + 1);\n        }\n    }\n    Some(0)"
         },
         "empty_part_name": {
           "function": "rtdb_adapter_server::data::publication_step::name_fits",

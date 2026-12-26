@@ -8,6 +8,23 @@ use crate::route_step::{PoolRpc, ingress_only, owner_feed, pool_feature};
 
 verus! {
 
+/// The service prefix cannot shift the method boundary, even when it contains other slashes.
+fn method_frame_round_trip(path: &[u8], start: usize)
+    requires
+        0 < start <= path@.len(),
+        path@[start as int - 1] == 47,
+        forall|i: int| start <= i < path@.len() ==> #[trigger] path@[i] != 47,
+{
+    match crate::ingress_step::method_start(path) {
+        None => assert(false),
+        Some(found) => {
+            if found < start { assert(path@[start as int - 1] != 47); }
+            if start < found { assert(path@[found as int - 1] != 47); }
+            assert(found == start);
+        },
+    }
+}
+
 /// A client may name a home only for an owner feed or a member exchange.
 /// A private probe cannot use its family feature to acquire client authority.
 fn pool_path_authority(rpc: PoolRpc, target: u64, home: u64) {

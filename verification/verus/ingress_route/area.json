@@ -4,7 +4,8 @@
     "rust/crates/adapter-server/src/ingress.rs",
     "rust/crates/adapter-server/src/data/service/unary.rs",
     "rust/crates/adapter-server/src/ingress/family.rs",
-    "rust/crates/adapter-api/src/pool_relay.rs"
+    "rust/crates/adapter-api/src/pool_relay.rs",
+    "rust/crates/adapter-server/src/protocol/verb.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -54,7 +55,9 @@
     "proof::route_step::owner_feed": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
     "proof::route_step::ingress_only": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
     "proof::route_step::pool_feature": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
-    "proof::laws::pool_path_authority": "verification/verus/ingress_route/laws.rs"
+    "proof::laws::pool_path_authority": "verification/verus/ingress_route/laws.rs",
+    "proof::ingress_step::method_start": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+    "proof::laws::method_frame_round_trip": "verification/verus/ingress_route/laws.rs"
   },
   "controls": {
     "header_restarts_at_the_first_byte": {
@@ -530,6 +533,40 @@
         {
           "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
           "function": "pool_feature",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rpc_includes_separator": {
+      "defect": "Include the separator in a method name.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "            return Some(at + 1);",
+          "replace": "            return Some(at);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "function": "method_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rpc_accepts_bare_method": {
+      "defect": "Dispatch a method name even where the path has no slash.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "            return Some(at + 1);\n        }\n    }\n    None",
+          "replace": "            return Some(at + 1);\n        }\n    }\n    Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "function": "method_start",
           "category": "postcondition not satisfied"
         }
       ]

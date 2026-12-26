@@ -13,6 +13,31 @@ use rtdb_value::ending::WriteState;
 
 use crate::protocol::Verb;
 
+/// A gRPC method starts just after the final slash. A path without a separator has no method.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None ==> forall|i: int| 0 <= i < path@.len() ==> #[trigger] path@[i] != 47,
+        out matches Some(start) ==> 0 < start <= path@.len() && path@[start as int - 1] == 47
+            && forall|i: int| start <= i < path@.len() ==> #[trigger] path@[i] != 47,
+))]
+#[allow(clippy::indexing_slicing, reason = "The index is decremented within the unexamined prefix.")]
+pub(super) fn method_start(path: &[u8]) -> Option<usize> {
+    let mut at = path.len();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= path@.len(),
+            forall|i: int| at <= i < path@.len() ==> #[trigger] path@[i] != 47,
+        decreases at,
+    ))]
+    while at > 0 {
+        at -= 1;
+        if path[at] == b'/' {
+            return Some(at + 1);
+        }
+    }
+    None
+}
+
 /// Only watch sessions skip the request for a witness.
 /// A caller sees the witness only when it sent the forwarding marker.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

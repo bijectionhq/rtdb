@@ -130,7 +130,8 @@ verbs! {
 impl Verb {
     /// The verb of a gRPC path, by its method name.
     pub(crate) fn from_path(path: &str) -> Option<Self> {
-        path.rsplit_once('/').and_then(|(_, method)| Self::from_method(method))
+        let start = ingress_step::method_start(path.as_bytes())?;
+        Self::from_method(path.get(start..)?)
     }
 
     /// Whether this verb orders a write under the caller's retry key. The effect of its refusal covers every attempt
@@ -148,4 +149,23 @@ impl Verb {
 
     /// Whether this verb can mutate durable state.
     pub fn is_mutating(self) -> bool { table::is_mutating(self) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_refusal_verb_round_trips_only_as_a_complete_method() {
+        for &verb in Verb::ALL {
+            let method = verb.name();
+            assert_eq!(Verb::from_path(&format!("/服务/sub/{method}")), Some(verb));
+            assert_eq!(Verb::from_path(&format!("/{method}")), Some(verb));
+            assert_eq!(Verb::from_path(method), None);
+            assert_eq!(Verb::from_path(&format!("/{method}/")), None);
+            assert_eq!(Verb::from_path(&format!("/{method}.extra")), None);
+        }
+        assert_eq!(Verb::from_path(""), None);
+        assert_eq!(Verb::from_path("/Submit/Read"), Some(Verb::Read));
+    }
 }

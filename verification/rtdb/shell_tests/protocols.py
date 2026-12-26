@@ -69,6 +69,14 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
 
+    def test_refusal_method_framing(self):
+        self.check_rejected_replacements(
+            "cell-ingress", "The refusal verb uses only the final method of a delimited path",
+            "Self::from_method(path.get(start..)?)", ("Self::from_method(path)",))
+        self.check_rejected_replacements(
+            "cell-ingress", "The method decoder accepts exactly the named variants",
+            "Some(Self::$name),)+ _ => None", ("Some(Self::$name),)+ _ => Some(Self::Read)",))
+
     def test_reaction_lane_firing_and_loss(self):
         request = "An enrollment sends the exact firing with a present empty host cursor"
         response = "The scoped writer returns the matching lane or member answer and preserves typed history loss"

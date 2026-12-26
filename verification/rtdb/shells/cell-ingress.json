@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/adapter-server/src/protocol/verb.rs"],
+      "require": {
+        "The refusal verb uses only the final method of a delimited path": "fn from_path\\(path: &str\\) -> Option<Self> \\{\\s*let start = ingress_step::method_start\\(path\\.as_bytes\\(\\)\\)\\?;\\s*Self::from_method\\(path\\.get\\(start\\.\\.\\)\\?\\)\\s*\\}",
+        "The method decoder accepts exactly the named variants": "fn from_method\\(method: &str\\) -> Option<Self> \\{\\s*match method \\{ \\$\\(stringify!\\(\\$name\\) => Some\\(Self::\\$name\\),\\)\\+ _ => None \\}\\s*\\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/adapter-server/src/cell/service.rs"
       ],
