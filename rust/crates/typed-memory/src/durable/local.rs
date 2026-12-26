@@ -7,7 +7,7 @@ use std::{
 
 use rtdb_history::history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor};
 use rtdb_typed::{
-    changes::ChangeCursor, generation_floor::GenerationLease, query::Query, reservation::Order, read::{ReadRefusal, WorkClock},
+    changes::ChangeCursor, generation_floor::GenerationLease, query::Query, read::{ReadRefusal, WorkClock},
     submit::{Evidence, Refusal, Submit},
 };
 use rtdb_value::{
@@ -15,7 +15,7 @@ use rtdb_value::{
     labels::{DecisionVisibility, ReaderScope}, lapse::WitnessedLower, timestamp::Timestamp,
 };
 
-use super::{Directory, Opening, Restored, SingleWriter, checkpoint::save_full, invalid, wal::Medium};
+use super::{Directory, LocalSubmission, Opening, Projection, Restored, SingleWriter, checkpoint::save_full, invalid, wal::Medium};
 use crate::memory::{CursorPin, MemoryDatabase, MemoryRead, ReadOptions, SubmitOrder};
 
 const FORMAT: &[u8; 8] = b"RTDBWAL2";
@@ -174,6 +174,8 @@ impl LocalDatabase {
 
     /// The outer error is storage. The inner outcome is exactly the native judge's,
     /// including refusals which may have installed a retry receipt.
+    /// Call `witness_time` before using bounded keys with a physical clock.
+    /// Until the first witness, the supplied stamp is also the logical clock.
     pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp)
         -> io::Result<Result<Evidence, Refusal>>
     {
@@ -194,20 +196,24 @@ impl LocalDatabase {
         time: Timestamp, lease: Option<&GenerationLease>,
     ) -> io::Result<SubmitOrder> {
         self.ready()?;
-        let Some(writer) = &mut self.writer else {
-            return Ok(self.database.submit_ordered_with_erasure(request, principal, visibility, time, &Order::default(), None, lease));
+        let at = self.database.submission_time(time, None);
+        let prepared = match self.database.prepare_order(request, principal, at, false) {
+            Ok(prepared) => prepared,
+            Err(reason) => return Ok(SubmitOrder::Refused(reason)),
         };
-        let mut proposal = self.database.fork_snapshot();
-        let (answer, record) = proposal.submit_ordered_recording(
-            request, principal, visibility, time, &Order::default(), None, lease, None,
-        ).map_err(|_| invalid("unrequested epoch refusal"))?;
-        if let Some(record) = record {
-            let floor = self.database.retained_floor();
-            writer.journal.submit(&mut self.database, &record, proposal, None, floor, &[])?;
-        } else {
-            writer.journal.refused(&mut self.database, &proposal, &principal, &request.retry_key)?;
-        }
-        Ok(answer)
+        let input = LocalSubmission {
+            prepared: &prepared, principal, visibility, stamp: time, witness: None, cover: None, lease, epochs: None,
+        };
+        let answer = match &mut self.writer {
+            Some(writer) => {
+                let target = self.database.retained_floor();
+                writer.journal.submit(&mut self.database, input, |_, _| {
+                    Ok(Projection { target, metadata: Vec::new(), value: () })
+                })?.map_err(|_| invalid("unrequested epoch refusal"))?.answer
+            }
+            None => input.order(&mut self.database).map_err(|_| invalid("unrequested epoch refusal"))?.0,
+        };
+        answer.submitted(prepared.ordinals()).ok_or_else(|| invalid("missing submitted slot"))
     }
 
     pub fn pin_feed(&mut self, request: FeedPinRequest, principal: &[u8], terms: PinTerms, time: Timestamp)
@@ -319,6 +325,37 @@ mod tests {
     }
 
     #[test]
+    fn mixed_retry_compares_the_terminal_suffix_after_reopen() -> io::Result<()> {
+        use rtdb_typed::submit::{EraseUnits, HistoryWindow, WindowSide};
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut db = LocalDatabase::create(&path, ID, KEY)?;
+        let mut input = request();
+        input.within = Some(HistoryWindow::Before(Timestamp(10)));
+        input.ops.insert(0, Mutation::Erase(EraseUnits {
+            units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None, requested_at: None,
+        }));
+        let issue = |db: &mut LocalDatabase, body: &Submit| {
+            db.submit(body, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(10))
+        };
+        let decided = Ok(Evidence::Refused(Refusal::OutsideWindow(WindowSide::Late)));
+        assert_eq!(issue(&mut db, &input)?, decided);
+        let cut = db.snapshot()?.cut();
+        drop(db);
+        let mut reopened = LocalDatabase::open(&path, ID, KEY)?;
+        input.ops.swap(0, 1);
+        assert_eq!(issue(&mut reopened, &input)?, decided);
+        reopened.checkpoint()?;
+        drop(reopened);
+        let mut reopened = LocalDatabase::open(&path, ID, KEY)?;
+        assert_eq!(issue(&mut reopened, &input)?, decided);
+        input.ops.pop();
+        assert_eq!(issue(&mut reopened, &input)?, Err(Refusal::KeyConflict));
+        assert_eq!(reopened.snapshot()?.cut(), cut);
+        drop(reopened);
+        fs::remove_dir_all(path)
+    }
+
+    #[test]
     fn memory_wal_and_checkpoint_retain_the_same_cut_and_retry() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         assert!(LocalDatabase::open(&path, ID, KEY).is_err());
@@ -354,6 +391,44 @@ mod tests {
         assert_eq!(db.snapshot()?.cut(), cut);
         drop(db);
         assert_eq!(LocalDatabase::open(&path, ID, KEY)?.snapshot()?.cut(), cut);
+        fs::remove_dir_all(path)
+    }
+
+    #[test]
+    fn replay_preparation_never_admits_a_fresh_slot_and_the_host_cannot_publish_half_a_turn() -> io::Result<()> {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut local = LocalDatabase::create(&path, ID, KEY)?;
+        let original = local.database.cut();
+        let request = request();
+        let visibility = DecisionVisibility::unrestricted();
+        let writer = &mut local.writer.as_mut().unwrap().journal;
+        let replay = request.prepare_local(false, true).unwrap();
+        let input = LocalSubmission {
+            prepared: &replay, principal: [4; 32], visibility: &visibility,
+            stamp: Timestamp(10), witness: None, cover: None, lease: None, epochs: None,
+        };
+        let rejected = writer.submit::<()>(&mut local.database, input, |_, _| panic!("unadmitted turn"))?
+            .expect("no epoch premise");
+        assert!(matches!(rejected.answer, SubmitOrder::Refused(Refusal::EvidenceUnavailable)));
+        assert_eq!(writer.sequence(), 0);
+        let fresh = request.prepare_local(false, false).unwrap();
+        let input = LocalSubmission {
+            prepared: &fresh, principal: [4; 32], visibility: &visibility,
+            stamp: Timestamp(10), witness: None, cover: None, lease: None, epochs: None,
+        };
+        let failed = writer.submit::<()>(&mut local.database, input, |record, _| {
+            assert_eq!(record.head().cut.through, Version(1));
+            Err(io::Error::other("projection cancelled"))
+        });
+        assert!(failed.is_err());
+        assert_eq!(writer.sequence(), 0);
+        assert_eq!(local.database.cut(), original);
+        let applied = submit(&mut local);
+        drop(local);
+        let mut reopened = LocalDatabase::open(&path, ID, KEY)?;
+        assert_eq!(submit(&mut reopened), applied);
+        assert_eq!(reopened.writer.as_ref().unwrap().journal.sequence(), 1);
+        drop(reopened);
         fs::remove_dir_all(path)
     }
 

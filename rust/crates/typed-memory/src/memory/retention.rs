@@ -37,6 +37,12 @@ pub enum LocalClock {
     Logical,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StampRefusal {
+    ClockExhausted,
+    WindowPending,
+}
+
 impl LocalClock {
     /// The caller supplies an already safe lower bound, never a proposed stamp.
     pub fn external(lower: Timestamp) -> Self {
@@ -52,6 +58,29 @@ impl LocalClock {
 
     pub fn observation(self, ordered: Option<Timestamp>) -> Timestamp {
         ordered.max(self.witness(ordered).map(|bound| bound.as_timestamp())).unwrap_or(Timestamp(0))
+    }
+
+    /// A sibling constrains ordering only. An external clock cannot be moved
+    /// into a future window. Logical fixtures can use its start as their time.
+    /// A retained receipt needs no fresh stamp, even at the end of time.
+    pub fn fresh_stamp(
+        self, ordered: Option<Timestamp>, family: Option<Timestamp>, opens: Option<Timestamp>,
+    ) -> Result<Timestamp, StampRefusal> {
+        match self {
+            Self::External(_) => {
+                let stamp = self.next_stamp(ordered).ok_or(StampRefusal::ClockExhausted)?;
+                let stamp = family.map_or(stamp, |at| at.max(stamp));
+                if opens.is_some_and(|at| stamp < at) { return Err(StampRefusal::WindowPending); }
+                Ok(stamp)
+            }
+            Self::Logical => match ordered {
+                Some(_) => {
+                    let stamp = self.next_stamp(ordered).ok_or(StampRefusal::ClockExhausted)?;
+                    Ok(opens.map_or(stamp, |at| at.max(stamp)))
+                }
+                None => Ok(opens.unwrap_or(Timestamp(0))),
+            },
+        }
     }
 
     /// The first available stamp. Advancing the stamp never advances the witness.
@@ -74,6 +103,12 @@ fn observed_and_assigned_time_never_authorize_physical_expiry() {
     assert!(!rtdb_value::lapse::lapsed(Timestamp(100), physical.witness(head)));
     assert!(rtdb_value::lapse::lapsed(Timestamp(100), LocalClock::Logical.witness(head)));
     assert_eq!(physical.next_stamp(Some(Timestamp(i64::MAX))), None);
+    assert_eq!(physical.fresh_stamp(head, None, Some(Timestamp(122))), Err(StampRefusal::WindowPending));
+    let assigned = physical.fresh_stamp(head, Some(Timestamp(125)), Some(Timestamp(122))).unwrap();
+    assert_eq!(assigned, Timestamp(125));
+    assert_eq!(physical.witness(Some(assigned)).unwrap().as_micros(), 99);
+    assert_eq!(LocalClock::Logical.fresh_stamp(head, None, Some(Timestamp(122))), Ok(Timestamp(122)));
+    assert_eq!(physical.fresh_stamp(Some(Timestamp(i64::MAX)), None, None), Err(StampRefusal::ClockExhausted));
 }
 
 #[derive(Debug)]
@@ -698,7 +733,7 @@ impl MemoryDatabase {
 
     /// Called only when a detached ordering attempt returned no decided submission.
     /// If it settled armed pins in place, the owner journals this record before installing that settlement.
-    pub fn journal_refused_pins(
+    pub(crate) fn journal_refused_pins(
         &self, proposal: &Self, principal: &Digest, retry_key: &rtdb_value::retry_identity::RetryIdentity,
     ) -> Result<Option<Vec<u8>>> {
         if self.retention.armed.is_empty() { return Ok(None); }

@@ -11,6 +11,16 @@ An empty read set has an explicit zero maximum.
 
 Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-typed-memory`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
 
+## Admission of ranked answers
+
+The [native answer rules](../../rust/crates/typed/src/query/answer_admission.rs) govern vector coverage, fused ranks and join continuation.
+A scorer can report coverage without a physical observation.
+A transported report must also pass `VectorServed::observed_page`, which requires a route and permits a prior approximate page only on the router.
+The receiving client checks `VectorServed::answers` with the original recall override and closed distance ceiling.
+A finite omitted bound equal to the ceiling leaves a possible tie, unless the bound is the complete cosine range.
+`JoinCursor::admits_progress` checks the next probe and left boundary after the consumer has admitted the individual ranked pages.
+The consumer still authenticates the cursor and checks the requested projection, reader scope, dependencies and disclosed rows.
+
 ## Co-located binary frames
 
 [RTDBAF01](../../rust/crates/value/src/aligned.rs) has one builder and parser in `rtdb_value::aligned`.

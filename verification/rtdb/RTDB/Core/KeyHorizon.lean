@@ -75,6 +75,33 @@ def judged (horizon : Option Int) (sample : Int) (folded : Option Int) (cap : Na
 def admission (horizon : Option Int) (sample : Int) (folded : Option Int) (longest history : Nat) : WindowCheck :=
   judged horizon sample folded (min longest history)
 
+/-- The order stamp supplies a logical clock only in the absence of both witnesses. -/
+def localLower (stamp : Int) (folded incoming : Option Int) : Int :=
+  match incoming with
+  | none => folded.getD stamp
+  | some sample => max sample (folded.getD sample)
+
+/-- Once a witness exists, any two commit assignments give the same expiry verdict.
+This covers an idle host clock and a sibling advancing the family clock. -/
+theorem witnessed_expiry_ignores_order (a b : Int) (folded incoming horizon : Option Int)
+    (physical : folded ≠ none ∨ incoming ≠ none) :
+    reached (some (localLower a folded incoming)) horizon =
+      reached (some (localLower b folded incoming)) horizon := by
+  cases incoming <;> cases folded <;> simp_all [localLower]
+
+/-- At the same sample the expiry branch of hosted admission agrees with local routing,
+whether the local key is occupied or vacant. The upper window limit is a separate check. -/
+theorem same_expiry_at_sample (stamp sample : Int) (folded horizon : Option Int) (cap history : Nat) :
+    reached (some (localLower stamp folded (some sample))) horizon = true ↔
+      admission horizon sample folded cap history = .expired := by
+  cases horizon with
+  | none => simp [reached, admission, judged]
+  | some h =>
+    by_cases closed : h ≤ max sample (folded.getD sample)
+    · simp [localLower, reached, admission, judged, closed]
+    · simp [localLower, reached, admission, judged, closed]
+      <;> split <;> simp
+
 /-- It is the check of the ordering turn. -/
 theorem admission_is_the_check (s : State A) (t : Turn A) :
     checkWindow s t = admission t.request.slot.horizon t.sample s.floor hour t.historyWindow := by

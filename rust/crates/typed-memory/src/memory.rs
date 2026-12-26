@@ -56,6 +56,9 @@ mod snapshot;
 pub use snapshot::MaterializedSnapshot;
 
 mod ancestry;
+pub mod family;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod family_step;
 mod controls;
 mod deadlines;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -90,7 +93,7 @@ mod source_step;
 
 pub use decided::DecidedSubmit;
 pub use controls::RegisterBasis;
-pub use retention::{CursorPin, IndexedSealedChanges, LocalClock};
+pub use retention::{CursorPin, IndexedSealedChanges, LocalClock, StampRefusal};
 
 use engine_step::{CountAction, Covered, PriorSight, TakenImage};
 use rtdb_history::certificate::CutEvidence;
@@ -198,6 +201,20 @@ pub enum SubmitOrder {
     Refused(Refusal),
     ReservationRefused(reservation::Refusal),
     Deferred { until: Timestamp },
+}
+
+impl SubmitOrder {
+    /// Project only after journaling. Retained evidence always stays in its
+    /// physical order, so a replay can project through its own input slots.
+    pub fn submitted(mut self, ordinals: &rtdb_typed::submit::SubmissionOrdinals) -> Option<Self> {
+        let mapped = match &mut self {
+            Self::Settled(evidence) => ordinals.evidence(evidence),
+            Self::RecordedRefusal { cause, .. } | Self::Refused(cause) | Self::Conflict { refusal: cause, .. } =>
+                ordinals.refusal(cause),
+            Self::ReservationRefused(_) | Self::Deferred { .. } => Some(()),
+        };
+        mapped.map(|()| self)
+    }
 }
 
 enum OrderedDecision {
@@ -1348,7 +1365,13 @@ impl MemoryDatabase {
         let at = basis.cut().position();
         let retained = basis.into_coverage();
         let mut family = self.erasures.lock().expect("memory erase ledger");
-        let mut state = self.inherited_state(&family, retained, share)?;
+        self.fork_locked(id, at, token_key, share, retained, &mut family)
+    }
+
+    fn fork_locked(&self, id: [u8; 16], at: u64, token_key: [u8; 32], share: ForkShare<'_>,
+        retained: &Arc<State>, family: &mut purge::Family,
+    ) -> Result<Self> {
+        let mut state = self.inherited_state(family, retained, share)?;
         self.pass_on_deadlines(Arc::make_mut(&mut state), id, at, share)?;
         let member = family.join(DatabaseId(id), Some((DatabaseId(self.id), Version(at))))?;
         let mut child = Self::born(id, token_key, Arc::clone(&self.row_iids), at, state, Arc::clone(&self.erasures), member);
@@ -1362,7 +1385,7 @@ impl MemoryDatabase {
         // A filtered child can lack the rows that a recorded answer tells of, so there a key may be decided once more.
         if engine_step::keeps_receipts(matches!(share, ForkShare::Branch(_)), !matches!(share, ForkShare::Branch(None))) {
             child.receipts = self.receipts_through(at);
-            child.redact_receipts(&family);
+            child.redact_receipts(family);
         }
         self.retention.fork(at, &mut child.retention);
         Ok(child)
@@ -1428,6 +1451,14 @@ impl MemoryDatabase {
     }
 
     pub fn restore(&mut self, cap: u64, time: Timestamp) -> Result<TimedCut> {
+        self.restore_with_copy(cap, time, None).map(|(marker, _)| marker)
+    }
+
+    /// The copy is born at the pre-restore head. The last fallible step is
+    /// registering it after every restore check and before either head is published.
+    pub fn restore_with_copy(
+        &mut self, cap: u64, time: Timestamp, keep: Option<family::KeptCopy>,
+    ) -> Result<(TimedCut, Option<Self>)> {
         let basis = self.open_retained(BasisSelector::Exact(Version(cap)))?;
         let cap = basis.cut().position();
         let retained = basis.into_coverage().as_ref();
@@ -1436,7 +1467,7 @@ impl MemoryDatabase {
             self.retained(after)?;
         }
         let family = Arc::clone(&self.erasures);
-        let family = family.lock().expect("memory erase ledger");
+        let mut family = family.lock().expect("memory erase ledger");
         let id = DatabaseId(self.id);
         if !family.open(id) {
             return Err(Anomaly::gone("The memory database is sealed"));
@@ -1457,10 +1488,13 @@ impl MemoryDatabase {
         let changes = self.state.tables.keys().chain(state.tables.keys()).map(|table| (table.clone(), TableChanges {
             wholesale: Some(Version(marker)), ..TableChanges::default()
         })).collect();
+        let copy = keep.map(|child| self.fork_with_birth_locked(
+            child.id, self.head, child.token_key, ForkShare::Branch(None), &mut family,
+        )).transpose()?;
         self.restores.push((cap, marker));
         self.undo_after(cap, cap_time);
         self.publish(marker, state, Effects { changes, ..Effects::default() }, &ancestry::Step::Restored(cap));
-        Ok(self.cut())
+        Ok((self.cut(), copy))
     }
 
     /// Drops what the embedded host keeps beside its history of the cuts after `cap`.

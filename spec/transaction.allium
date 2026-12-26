@@ -328,6 +328,9 @@
 -- A closed key stays closed however late the earlier attempt arrives. A bounded key's receipt is dropped only under a witnessed bound that reached its horizon, that bound never falls, and from there on the key is refused KeyExpired. A perpetual key keeps its receipt row, so it is never decided again, but its answer to an adapter retry lapses after the configured retention, at most 24 hours or the history window.
 -- KeyExpired hides what was decided: an applied write and a refused one answer alike. If only a writer's fresh sample reached the horizon, the refusal does not even close the key, because the next writer can hold a weaker sample (RTDB.Core.KeyHorizon).
 -- A closing request answered KeyExpired settled nothing, so a caller closes a bounded key before its horizon.
+-- Embedded admission judges an unused key and an occupied key against the same greater of folded and incoming lower bounds.
+-- A later assigned stamp alone cannot expire either key in the presence of a witness.
+-- A local logical fixture without either witness takes its expiry clock from the supplied stamp.
 -- A native Transact closes its key in the same way, with a window whose end is before = 0. It records rtdb/window-expired, and the earlier attempt then returns rtdb/idempotency-key.
 -- Pins armed on a submission refused before the comparison stay armed until a definite answer to that key or their fence.
 -- The Cell service refuses a served revision set, because Control or another node can apply the action it admits.
@@ -1627,6 +1630,13 @@ entity TypedSubmit {
 -- Each Observe consumes a guard slot and no mutation slot.
 -- Mixed erases and repartitions require publication. All terminal erases together occupy one indivisible part.
 -- An epoch premise cannot be dropped to admit an oversized request. Replays retain the first order of both arms.
+-- A replay-only preparation has no authority over a vacant receipt slot, even if the request fits.
+-- The local physical order of each arm is the ordinary edits followed by the erases, stable within each group.
+-- A hosted publication first separates Home and span and preserves the same terminal suffix.
+-- Moving an erase past an ordinary edit preserves the compared body. Swapping different erases does not.
+-- A comparable retry projects the original physical outcome onto the retrying arm's submitted slots.
+-- The inverse map never rewrites guard or condition slots, erasure identifiers or the persisted body.
+-- An absent submitted slot fails projection. It cannot be reported as a physical ordinal.
 -- The local profile charges the typed encoding and realizes staged work in one decision without a transport.
 -- The hosted profile measures encoded framing and decoded rows under a separate memory allowance.
 -- Exhausting that allowance is a resource refusal and cannot select a different publication route.

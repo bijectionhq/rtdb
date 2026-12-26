@@ -1,0 +1,508 @@
+//! Passive family directory. A caller holds one exclusive turn through a decision and
+//! publishes the heads it changed together. Intake cursors retain an epoch, not a roster.
+
+use std::{collections::{BTreeMap, BTreeSet, VecDeque}, ops::Bound::{Excluded, Included}, time::Duration};
+
+use bincode::Options;
+use rtdb_index::read_token::{TokenPayload, TokenSealer};
+use sha2::{Digest as _, Sha256};
+use rtdb_typed::{
+    erase::{binding::{SubjectHit, SubjectPage}, member_reply::{Next, Reply, answers}},
+    filter::{Keyset, Predicate},
+    query::effective_limit,
+};
+use rtdb_value::{error::{Anomaly, IncorrectKind, Kind}, labels::ReaderScope, timestamp::Timestamp};
+
+use super::{ForkShare, LocalClock, MemoryDatabase};
+
+type Id = [u8; 16];
+type Heads = VecDeque<(u64, u64)>;
+type Snapshot = (u64, BTreeMap<Id, Id>, Vec<(Id, Id, u64, Vec<Id>, Heads)>);
+
+#[derive(Clone, Default)]
+pub struct Families {
+    epoch: u64,
+    members: BTreeMap<Id, Member>,
+    roots: BTreeMap<Id, BTreeMap<u64, Id>>,
+    retired: BTreeMap<Id, Id>,
+    revisions: BTreeMap<Id, u64>,
+}
+
+#[derive(Clone)]
+struct Member {
+    root: Id,
+    born: u64,
+    ancestors: BTreeSet<Id>,
+    heads: Heads,
+}
+
+fn invalid(message: &'static str) -> Anomaly {
+    Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message)
+}
+
+/// All heads observed through one turn, including those changed by a linked purge
+/// and a restore's optional retained copy, get the same intake epoch.
+pub struct Turn<'a> {
+    families: &'a mut Families,
+    added: bool,
+}
+
+impl Families {
+    #[cfg(feature = "test-support")]
+    pub fn simulate_remaining_turns(&mut self, remaining: u64) {
+        self.epoch = self.epoch.max(u64::MAX - remaining);
+    }
+
+    pub fn epoch(&self) -> u64 { self.epoch }
+
+    pub fn len(&self) -> usize { self.members.len() }
+
+    pub fn is_empty(&self) -> bool { self.members.is_empty() }
+
+    pub fn root(&self, id: Id) -> Option<Id> { Some(self.members.get(&id)?.root) }
+
+    pub fn birth(&self, id: Id) -> Option<u64> { Some(self.members.get(&id)?.born) }
+
+    pub fn descends_from(&self, id: Id, ancestor: Id) -> bool {
+        self.members.get(&id).is_some_and(|member| member.ancestors.contains(&ancestor))
+    }
+
+    /// The greatest causal stamp of the current family. Never use it to release
+    /// an externally timed right or retire a receipt.
+    pub fn ordered_time<'a>(
+        &self, id: Id, mut member: impl FnMut(Id) -> Option<&'a MemoryDatabase>,
+    ) -> Result<Option<rtdb_value::order_time::OrderTime>, Anomaly> {
+        let missing = || invalid("Missing family member");
+        let root = self.root(id).ok_or_else(missing)?;
+        let mut maximum = None;
+        for &id in self.roots.get(&root).ok_or_else(missing)?.values() {
+            let db = member(id).filter(|db| db.id == id).ok_or_else(missing)?;
+            maximum = maximum.max(db.order_time());
+        }
+        Ok(maximum)
+    }
+
+    pub fn head_at(&self, id: Id, intake: u64) -> Option<u64> {
+        let member = self.members.get(&id)?;
+        let index = member.heads.partition_point(|(epoch, _)| *epoch <= intake).checked_sub(1)?;
+        Some(member.heads.get(index)?.1)
+    }
+
+    /// Check capacity before any irreversible mutation (including child registration).
+    pub fn check_turn(&self) -> Result<(), Anomaly> {
+        self.epoch.checked_add(1).map(|_| ()).ok_or_else(|| invalid("The family intake sequence is exhausted"))
+    }
+
+    pub fn begin(&mut self) -> Result<Turn<'_>, Anomaly> {
+        self.check_turn()?;
+        self.epoch += 1;
+        Ok(Turn { families: self, added: false })
+    }
+
+    /// Remove one member, keeping descendants reachable even if a direct parent retires.
+    pub fn retire(&mut self, id: Id) -> bool {
+        let Some(member) = self.members.remove(&id) else { return false };
+        self.retired.insert(id, member.root);
+        // There is at most one retirement per birth, and one birth per turn.
+        *self.revisions.entry(member.root).or_default() += 1;
+        if let Some(roster) = self.roots.get_mut(&member.root) {
+            roster.remove(&member.born);
+            if roster.is_empty() { self.roots.remove(&member.root); }
+        }
+        true
+    }
+
+    pub fn trim(&mut self, id: Id, floor: u64) -> Result<(), Anomaly> {
+        let member = self.members.get_mut(&id).ok_or_else(|| invalid("Unknown family member"))?;
+        if member.heads.back().is_none_or(|(_, head)| *head < floor) {
+            return Err(invalid("The family floor exceeds its head"));
+        }
+        let expired = member.heads.partition_point(|(_, head)| *head < floor);
+        member.heads.drain(..expired);
+        Ok(())
+    }
+
+    /// Copy the live engines of each supplied family as one independent unit.
+    /// A snapshot must never turn a linked purge into a local-only operation.
+    pub fn fork_members<'a>(
+        &self, members: impl IntoIterator<Item = &'a MemoryDatabase>,
+    ) -> Result<BTreeMap<Id, MemoryDatabase>, Anomaly> {
+        use std::sync::{Arc, Mutex};
+        use rtdb_value::coord::DatabaseId;
+
+        let mut groups = BTreeMap::<Id, Vec<&MemoryDatabase>>::new();
+        for database in members {
+            let root = self.root(database.id).ok_or_else(super::snapshot::invalid)?;
+            groups.entry(root).or_default().push(database);
+        }
+        let mut copies = BTreeMap::new();
+        for (root, group) in groups {
+            let owner = group.first().ok_or_else(super::snapshot::invalid)?;
+            let mut histories = BTreeMap::new();
+            for db in &group {
+                let member = db.member.as_ref().ok_or_else(super::snapshot::invalid)?;
+                if !Arc::ptr_eq(&db.erasures, &owner.erasures)
+                    || histories.insert(DatabaseId(db.id), member.snapshot_clone()).is_some()
+                { return Err(super::snapshot::invalid()); }
+            }
+            if self.roots.get(&root).is_none_or(|roster| histories.len() != roster.len()) {
+                return Err(super::snapshot::invalid());
+            }
+            let detached = owner.erasures.lock().expect("memory erase ledger").detach_family(&histories)?;
+            let family = Arc::new(Mutex::new(detached));
+            for db in group {
+                let history = histories.remove(&DatabaseId(db.id)).ok_or_else(super::snapshot::invalid)?;
+                copies.insert(db.id, db.copy_for_family(Some(history), Arc::clone(&family)));
+            }
+        }
+        Ok(copies)
+    }
+
+    /// Single-image capture, including parents that retired before their descendants.
+    pub fn snapshot(&self) -> Result<Vec<u8>, Anomaly> {
+        let image: Snapshot = (self.epoch, self.retired.clone(), self.members.iter().map(|(&id, member)| {
+            (id, member.root, member.born, member.ancestors.iter().copied().collect(), member.heads.clone())
+        }).collect());
+        bincode::serialize(&image).map_err(|_| invalid("Cannot encode family membership"))
+    }
+
+    pub fn reopen(bytes: &[u8]) -> Result<Self, Anomaly> {
+        let bad = || invalid("Invalid family membership image");
+        let (epoch, retired, members): Snapshot = bincode::DefaultOptions::new().with_fixint_encoding()
+            .with_limit(bytes.len() as u64).deserialize(bytes).map_err(|_| bad())?;
+        if retired.len().saturating_add(members.len()) as u64 > epoch { return Err(bad()); }
+        let mut index = Self { epoch, retired, ..Self::default() };
+        for root in index.retired.values() {
+            *index.revisions.entry(*root).or_default() += 1;
+        }
+        let mut births = BTreeSet::new();
+        for (id, root, born, ancestry, heads) in members {
+            let ancestors: BTreeSet<_> = ancestry.iter().copied().collect();
+            if born == 0 || born > epoch || !births.insert(born) || index.members.contains_key(&id) || index.retired.contains_key(&id)
+                || ancestors.len() != ancestry.len() || ancestors.contains(&id)
+                || (id == root && !ancestors.is_empty()) || (id != root && !ancestors.contains(&root))
+                || heads.is_empty() || heads.iter().any(|&(at, _)| at < born || at > epoch)
+                || !heads.iter().is_sorted_by(|a, b| a.0 < b.0 && a.1 < b.1)
+            {
+                return Err(bad());
+            }
+            index.roots.entry(root).or_default().insert(born, id);
+            index.members.insert(id, Member { root, born, ancestors, heads });
+        }
+        for member in index.members.values() {
+            if member.ancestors.iter().any(|id| {
+                !index.members.contains_key(id) && index.retired.get(id) != Some(&member.root)
+            }) { return Err(bad()); }
+            if member.ancestors.iter().filter_map(|id| index.members.get(id)).any(|parent| {
+                parent.root != member.root || parent.born >= member.born || !parent.ancestors.is_subset(&member.ancestors)
+            }) { return Err(bad()); }
+        }
+        Ok(index)
+    }
+}
+
+impl Turn<'_> {
+    pub fn birth(&mut self, id: Id, parent: Option<Id>, head: u64) -> Result<(), Anomaly> {
+        let born = self.families.epoch;
+        let (root, ancestors) = match parent {
+            None => (id, BTreeSet::new()),
+            Some(parent) => {
+                let prior = self.families.members.get(&parent).ok_or_else(|| invalid("Unknown family parent"))?;
+                let mut ancestors = prior.ancestors.clone();
+                ancestors.insert(parent);
+                (prior.root, ancestors)
+            }
+        };
+        if self.families.members.contains_key(&id) || self.families.retired.contains_key(&id) {
+            return Err(invalid("Reused family member"));
+        }
+        if self.added { return Err(invalid("Repeated birth in a family turn")); }
+        let roster = self.families.roots.entry(root).or_default();
+        self.added = true;
+        roster.insert(born, id);
+        self.families.members.insert(id, Member { root, born, ancestors, heads: VecDeque::from([(born, head)]) });
+        Ok(())
+    }
+
+    pub fn descends_from(&self, id: Id, ancestor: Id) -> bool {
+        self.families.descends_from(id, ancestor)
+    }
+
+    pub fn observe(&mut self, id: Id, head: u64, floor: u64) -> Result<(), Anomaly> {
+        let member = self.families.members.get_mut(&id).ok_or_else(|| invalid("Unknown family member"))?;
+        let Some(&(last, previous)) = member.heads.back() else { return Err(invalid("Missing family head")); };
+        if head < previous || floor > head { return Err(invalid("Invalid family head")); }
+        if head != previous {
+            if last == self.families.epoch { member.heads.pop_back(); }
+            member.heads.push_back((self.families.epoch, head));
+        }
+        self.families.trim(id, floor)
+    }
+}
+
+/// A terminal hold uses the host's tier limit. A zero hold grants no right to fork.
+pub fn retain_until(now: Timestamp, duration: Duration, max_micros: u64) -> Result<Option<Timestamp>, Anomaly> {
+    if duration.is_zero() { return Ok(None); }
+    let micros = duration.as_micros();
+    if micros > u128::from(max_micros) { return Err(invalid("The terminal hold exceeds the tier cap")); }
+    i64::try_from(micros).ok().and_then(|delta| now.0.checked_add(delta))
+        .map(|until| Some(Timestamp(until))).ok_or_else(|| invalid("The terminal retention deadline is out of range"))
+}
+
+/// Drop is ordered after all prior entries. The unreadability obligation starts no earlier than the hold end.
+pub fn retirement(last: Timestamp, hold: Option<Timestamp>) -> Result<(Timestamp, Timestamp), Anomaly> {
+    let at = Timestamp(last.0.checked_add(1).ok_or_else(|| invalid("The drop time is out of range"))?);
+    let deadline = rtdb_history::erasure_time::legal_erase_by(hold.map_or(at, |until| until.max(at)))
+        .ok_or_else(|| invalid("The drop deadline is out of range"))?;
+    Ok((at, deadline))
+}
+
+pub struct KeptCopy {
+    pub id: [u8; 16],
+    pub token_key: [u8; 32],
+}
+
+impl MemoryDatabase {
+    /// Seal at the named head in favour of a live direct child forked there.
+    pub fn seal_to(&mut self, head: u64, successor: Id) -> Result<rtdb_value::coord::TimedCut, Anomaly> {
+        use rtdb_value::coord::{DatabaseId, Version};
+        self.require_live()?;
+        let mut family = self.erasures.lock().expect("memory erase ledger");
+        let id = DatabaseId(self.id);
+        if !family.open(id) { return Err(Anomaly::gone("The memory database is sealed")); }
+        let direct = family.live_child_of(DatabaseId(successor), id, Version(head));
+        match super::family_step::seal(head == self.head, direct) {
+            super::family_step::Seal::HeadMoved => Err(invalid("The head moved before seal")),
+            super::family_step::Seal::WrongParent => Err(invalid("The successor does not continue this head")),
+            super::family_step::Seal::Admit => {
+                family.seal(id);
+                Ok(self.cut())
+            }
+        }
+    }
+
+    /// A named child starts with one native control frame. Its birth never installs
+    /// a user global, a retry receipt, or an external time witness.
+    pub fn fork_with_birth(&self, id: Id, at: u64, token_key: [u8; 32], share: ForkShare<'_>) -> Result<Self, Anomaly> {
+        let mut family = self.erasures.lock().expect("memory erase ledger");
+        self.fork_with_birth_locked(id, at, token_key, share, &mut family)
+    }
+
+    pub(super) fn fork_with_birth_locked(
+        &self, id: Id, at: u64, token_key: [u8; 32], share: ForkShare<'_>, family: &mut super::purge::Family,
+    ) -> Result<Self, Anomaly> {
+        let basis = self.open_retained(rtdb_history::basis::BasisSelector::Exact(rtdb_value::coord::Version(at)))?;
+        let retained = basis.into_coverage();
+        let inherited = retained.as_ref().time;
+        let time = LocalClock::Logical.next_stamp(inherited).ok_or_else(|| invalid("Child birth time exhausted"))?;
+        let stamp = self.state.time.map_or(time, |parent| parent.max(time));
+        let position = at.checked_add(1).ok_or_else(|| invalid("Child birth position exhausted"))?;
+        let mut child = self.fork_locked(id, at, token_key, share, retained, family)?;
+        let mut state = child.state.as_ref().clone();
+        state.end_shown_erased(stamp, &family.closed_units(rtdb_value::coord::DatabaseId(id)));
+        state.time = Some(stamp);
+        child.publish(position, state, super::Effects::default(), &super::ancestry::Step::Control);
+        Ok(child)
+    }
+
+    pub fn purge_after(&mut self, cause: Timestamp) -> Result<Option<rtdb_value::coord::TimedCut>, Anomaly> {
+        let before = self.head;
+        let observed = match self.state.time {
+            Some(last) => LocalClock::Logical.next_stamp(Some(last))
+                .ok_or_else(|| invalid("Linked purge time exhausted"))?.max(cause),
+            None => cause,
+        };
+        self.purge(observed)?;
+        Ok((self.head > before).then(|| self.cut()))
+    }
+}
+
+pub struct SubjectRequest<'a> {
+    pub routes: &'a Predicate,
+    pub subject: [u8; 32],
+    pub scope: &'a ReaderScope,
+    pub after: Option<&'a [u8]>,
+    pub visits: u32,
+    pub limit: u32,
+    pub member_bytes: usize,
+    pub cursor_bytes: usize,
+}
+
+struct SubjectCursor;
+
+impl TokenPayload for SubjectCursor {
+    const PURPOSE: &'static str = "rtdb.typed-memory/family-subject/v1";
+    const MAX_BYTES: usize = 8 * rtdb_typed::model::MAX_KEY_BYTES + 512;
+
+    fn invalid() -> Anomaly { invalid("Invalid family cursor") }
+}
+
+#[derive(Debug)]
+pub struct ScanFailure<E> {
+    pub error: ScanError<E>,
+    pub custody_edep: Option<u64>,
+}
+
+#[derive(Debug)]
+pub enum ScanError<E> {
+    InvalidCursor,
+    Retired(Id),
+    Member(E),
+    Database(Anomaly),
+}
+
+pub struct FamilyPage {
+    pub hits: Vec<SubjectHit>,
+    pub next: Option<Vec<u8>>,
+    pub custody_edep: Option<u64>,
+}
+
+impl Families {
+    /// Start at the current cohort, then use that exact epoch across every page.
+    /// The caller admits each selected member under its own policy before any rows are read.
+    /// A removed member's continuation can never become a position in the next member.
+    pub async fn subjects<'a, E>(
+        &self, root: &MemoryDatabase, request: SubjectRequest<'_>,
+        mut admit: impl FnMut(Id, u64) -> Result<&'a MemoryDatabase, E>,
+    ) -> Result<FamilyPage, ScanFailure<E>> {
+        let mut cover = None;
+        self.visit(root, request, &mut admit, &mut cover).await
+            .map_err(|error| ScanFailure { error, custody_edep: cover })
+    }
+
+    async fn visit<'a, E>(
+        &self, root: &MemoryDatabase, request: SubjectRequest<'_>,
+        admit: &mut impl FnMut(Id, u64) -> Result<&'a MemoryDatabase, E>, observed: &mut Option<u64>,
+    ) -> Result<FamilyPage, ScanError<E>> {
+        use ScanError::{Database, InvalidCursor, Member};
+        let SubjectRequest { routes, subject, scope, after, visits, limit, member_bytes, cursor_bytes } = request;
+        let roster = self.roots.get(&root.id).filter(|_| self.root(root.id) == Some(root.id))
+            .ok_or_else(|| Database(invalid("The database is not a family root")))?;
+        if visits == 0 || limit == 0 || member_bytes == 0 {
+            return Err(Database(invalid("Empty family scan budget")));
+        }
+        let binding = bincode::serialize(&(root.id, routes, subject, scope)).map_err(|_| InvalidCursor)?;
+        let context: [u8; 32] = Sha256::digest(binding).into();
+        let sealer = TokenSealer::new(root.id);
+        let revision = self.revisions.get(&root.id).copied().unwrap_or_default();
+        let (intake, mut current, mut position) = if let Some(after) = after {
+            if after.len() > cursor_bytes { return Err(InvalidCursor); }
+            let bytes = sealer.open::<SubjectCursor>(0, &root.key, after).map_err(|_| InvalidCursor)?;
+            let (given, issued, intake, current, position): ([u8; 32], u64, u64, u64, Option<Keyset>) =
+                bincode::DefaultOptions::new().with_fixint_encoding().with_limit(cursor_bytes as u64)
+                    .deserialize(bytes.as_slice()).map_err(|_| InvalidCursor)?;
+            if given != context { return Err(InvalidCursor); }
+            if issued != revision { return Err(ScanError::Retired(root.id)); }
+            (intake, current, position)
+        } else { (self.epoch, 0, None) };
+        if intake > self.epoch || current > intake || current == 0 && position.is_some() {
+            return Err(InvalidCursor);
+        }
+        let mut hits = Vec::new();
+        let mut remaining = visits;
+        while remaining != 0 {
+            let lower = if position.is_some() { Included(current) } else { Excluded(current) };
+            let Some((&born, &id)) = roster.range((lower, Included(intake))).next() else { break };
+            remaining -= 1;
+            let ceiling = self.head_at(id, intake).ok_or(ScanError::Retired(id))?;
+            let database = admit(id, ceiling).map_err(Member)?;
+            if database.id != id { return Err(Database(invalid("Family read selected another database"))); }
+            let prior = position.take().filter(|_| current == born);
+            let SubjectPage { ceiling: actual, hits: found, next, custody_edep: cover } = database
+                .family_subject_member_page(routes, subject, Some(ceiling), limit, prior.clone(), scope, member_bytes)
+                .await.map_err(|error| {
+                    *observed = (*observed).max(error.cover);
+                    Database(error.reason)
+                })?;
+            *observed = (*observed).max(cover);
+            let reply = Reply {
+                of_member: database.id == id, ceiling: actual,
+                hits: found.len(), hits_fit: found.iter().all(|hit| {
+                    hit.member_database_id.0 == id && routes.admits_place(&hit.place)
+                }),
+                next: if next.is_none() { Next::End } else if next == prior { Next::Stuck } else { Next::Further },
+            };
+            if !answers(reply, Some(ceiling), effective_limit(limit)) {
+                return Err(Database(invalid("Family page did not answer the selected member")));
+            }
+            current = born;
+            position = next;
+            hits = found;
+            if !hits.is_empty() || position.is_some() { break; }
+        }
+        let next = if remaining == 0 || position.is_some() || roster.range((Excluded(current), Included(intake))).next().is_some() {
+            let body = bincode::serialize(&(context, revision, intake, current, position)).map_err(|_| InvalidCursor)?;
+            let bytes = sealer.seal::<SubjectCursor>(0, &root.key, &body).map_err(Database)?.into_bytes();
+            if bytes.len() > cursor_bytes { return Err(Database(invalid("Family cursor exceeds its budget"))); }
+            Some(bytes)
+        } else { None };
+        Ok(FamilyPage { hits, next, custody_edep: *observed })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retained_copy_and_marker_have_one_commit_point() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let original = db.cut();
+        let copy = || Some(KeptCopy { id: [2; 16], token_key: [8; 32] });
+        assert!(db.restore_with_copy(1, Timestamp(1), copy()).is_err());
+        assert_eq!(db.cut(), original);
+        let (marker, child) = db.restore_with_copy(0, Timestamp(1), copy()).unwrap();
+        let child = child.unwrap();
+        assert_eq!(child.cut().basis.position(), 1);
+        assert!(child.receipts.is_empty());
+        assert!(child.named_global_history.is_empty());
+        assert!(db.restore_with_copy(0, Timestamp(2), copy()).is_err());
+        assert_eq!(db.cut(), marker);
+        assert!(db.seal_to(1, [2; 16]).is_err());
+        let next = db.fork_with_birth([3; 16], 1, [7; 32], ForkShare::Continue).unwrap();
+        assert_eq!(next.cut().basis.position(), 2);
+        assert_eq!(db.seal_to(1, [3; 16]).unwrap(), marker);
+        assert!(db.restore(0, Timestamp(3)).is_err());
+    }
+
+    #[test]
+    fn a_family_snapshot_preserves_succession_without_sealing_the_source() {
+        let root = [1; 16];
+        let child = [2; 16];
+        let mut db = MemoryDatabase::create(root, [7; 32]);
+        let next = db.fork_with_birth(child, 0, [8; 32], ForkShare::Continue).unwrap();
+        let mut directory = Families::default();
+        directory.begin().unwrap().birth(root, None, 0).unwrap();
+        directory.begin().unwrap().birth(child, Some(root), 1).unwrap();
+        assert!(directory.fork_members([&db]).is_err());
+        let mut copies = directory.fork_members([&db, &next]).unwrap();
+        let copy = copies.get_mut(&root).unwrap();
+        assert_eq!(copy.seal_to(0, child).unwrap(), db.cut());
+        assert!(copy.restore(0, Timestamp(1)).is_err());
+        assert!(db.restore(0, Timestamp(1)).is_ok());
+    }
+
+    #[test]
+    fn simultaneous_restore_and_birth_survive_capture_and_parent_retirement() {
+        let (root, child, grandchild) = ([1; 16], [2; 16], [3; 16]);
+        let mut directory = Families::default();
+        directory.begin().unwrap().birth(root, None, 2).unwrap();
+        let old = directory.epoch();
+        let mut turn = directory.begin().unwrap();
+        turn.observe(root, 3, 0).unwrap();
+        turn.birth(child, Some(root), 3).unwrap();
+        let intake = directory.epoch();
+        directory.begin().unwrap().birth(grandchild, Some(child), 4).unwrap();
+        assert!(directory.retire(child));
+        let mut copy = Families::reopen(&directory.snapshot().unwrap()).unwrap();
+        assert_eq!(copy.head_at(root, old), Some(2));
+        assert_eq!(copy.head_at(root, intake), Some(3));
+        assert_eq!(copy.head_at(grandchild, intake), None);
+        assert!(copy.descends_from(grandchild, root));
+        assert!(copy.descends_from(grandchild, child));
+        assert!(copy.begin().unwrap().birth(child, Some(root), 4).is_err());
+        copy.trim(root, 3).unwrap();
+        assert_eq!(copy.head_at(root, old), None);
+        assert_eq!(copy.head_at(root, intake), Some(3));
+    }
+}

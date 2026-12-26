@@ -53,7 +53,8 @@ mod family_subjects_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_step;
 use family_subjects_step::{self as step, Failure, RootNamed, Told};
-use member_step::{ActorKey, ClientClaim, Next, Reply, Seat, Stands, Work, admits_client, admits_delegate, answers, completes, position_fits, reads_at, stands, work};
+use member_step::{ActorKey, ClientClaim, Seat, Stands, Work, admits_client, admits_delegate, completes, position_fits, reads_at, stands, work};
+use rtdb_typed::erase::member_reply::{Next, Reply, routed};
 use cursor::{Cursor, MAX_MEMBERS, Progress};
 use super::FamilyRelay;
 use crate::data::{adapter::right_of, writer_step::read_needs};
@@ -149,7 +150,6 @@ impl Selection {
         let judged = Reply {
             of_member: reply.member_database_id.as_ref() == member.0.as_slice(),
             ceiling: reply.ceiling.ok_or_else(incomplete)?,
-            rows: reply.rows_scanned,
             hits: reply.hits.len(),
             next: match &reply.next {
                 None => Next::End,
@@ -164,7 +164,7 @@ impl Selection {
                     && BoundUnit::from_bytes(&hit.unit).is_some()
             }),
         };
-        if !answers(judged, ceiling, rows, effective_limit(self.limit)) {
+        if !routed(judged, ceiling, reply.rows_scanned, rows, effective_limit(self.limit)) {
             return Err(incomplete());
         }
         Ok(())

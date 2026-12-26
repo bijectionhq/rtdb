@@ -48,7 +48,8 @@ fn submission(ops: Vec<Mutation>) -> Submit {
 fn decide(db: &mut MemoryDatabase, request: &Submit) -> (SubmitOrder, Option<DecidedSubmit>) { decide_at(db, request, 3) }
 
 fn decide_at(db: &mut MemoryDatabase, request: &Submit, time: i64) -> (SubmitOrder, Option<DecidedSubmit>) {
-    db.submit_ordered_recording(request, PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(time),
+    let prepared = request.prepare_local(false, false).unwrap();
+    db.submit_ordered_recording(&prepared, PRINCIPAL, &DecisionVisibility::unrestricted(), db.submission_time(Timestamp(time), None),
         &reservation::Order { attempt: None }, Some(7), None, None).expect("no epoch was asked for")
 }
 

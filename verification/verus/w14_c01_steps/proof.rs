@@ -12,6 +12,8 @@ mod images_step;
 mod mover_step;
 #[path = "../../../rust/crates/adapter-api/src/typed/answer_step.rs"]
 mod answer_step;
+#[path = "../../../rust/crates/typed/src/query/answer_admission.rs"]
+mod answer_admission;
 
 mod laws;
 

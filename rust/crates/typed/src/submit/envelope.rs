@@ -1,6 +1,8 @@
 //! Submission boundaries. The codec supplies the byte charge. Both arms share
 //! one guard allowance and one mutation allowance, including a terminal erase.
-use super::{Condition, Guard, Mutation, SUBMIT_ENVELOPE, Submit, reaction::ReactionMutation};
+use std::borrow::Cow;
+use super::order::{self, Lane};
+use super::{Condition, Guard, Mutation, SUBMIT_ENVELOPE, SubmissionOrdinals, Submit, reaction::ReactionMutation};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SubmitRecords {
@@ -40,34 +42,55 @@ impl SubmissionPlan {
     }
 }
 
-/// Mapping from physical publication order back to the submitted arm.
-#[derive(Default)]
-pub struct SubmissionOrdinals {
-    primary: Vec<u32>,
-    alternative: Vec<u32>,
+/// One order owns the request compared against the receipt and the inverse
+/// map for its response. A retained request bypasses today's size limits.
+pub struct PreparedSubmission<'a> {
+    request: Cow<'a, Submit>,
+    ordinals: SubmissionOrdinals,
+    admission: Admission,
 }
 
-impl SubmissionOrdinals {
-    pub fn original(&self, site: super::SubmitSite, ordinal: u32) -> u32 {
-        use super::SubmitSite;
-        let arm = match site {
-            SubmitSite::Condition => return ordinal,
-            SubmitSite::Primary => &self.primary,
-            SubmitSite::Alternative => &self.alternative,
-        };
-        arm.get(ordinal as usize).copied().unwrap_or(ordinal)
+enum Admission {
+    Retained,
+    Inline { expects_epochs: bool },
+    Staged,
+}
+
+impl PreparedSubmission<'_> {
+    pub fn request(&self) -> &Submit { self.request.as_ref() }
+    pub fn ordinals(&self) -> &SubmissionOrdinals { &self.ordinals }
+    pub fn staged(&self) -> bool { matches!(self.admission, Admission::Staged) }
+
+    /// The ordering owner checks this again after routing the actual key.
+    /// A replay preparation cannot authorize a different fresh request.
+    pub fn admits_fresh(&self, expects_epochs: bool) -> bool {
+        match self.admission {
+            Admission::Retained => false,
+            Admission::Inline { expects_epochs: measured } => measured == expects_epochs,
+            Admission::Staged => !expects_epochs,
+        }
     }
 }
 
-fn terminal_order(ops: &mut Vec<Mutation>) -> Vec<u32> {
-    let (ordinary, erasures): (Vec<_>, Vec<_>) = std::mem::take(ops)
-        .into_iter().enumerate().partition(|(_, op)| !matches!(op, Mutation::Erase(_)));
-    let mut ordinals = Vec::with_capacity(ordinary.len() + erasures.len());
-    for (original, op) in ordinary.into_iter().chain(erasures) {
-        ordinals.push(original as u32);
-        ops.push(op);
+impl Mutation {
+    /// Local orders and hosted terminal retries do not consult table placement.
+    pub fn unplaced_lane(&self) -> Lane {
+        match self {
+            Self::Erase(_) => Lane::Terminal,
+            _ => Lane::Home,
+        }
     }
-    ordinals
+}
+
+fn terminal_order(ops: &mut Vec<Mutation>) -> Option<Vec<u32>> {
+    let lanes = ops.iter().map(Mutation::unplaced_lane).collect::<Vec<_>>();
+    let mut ordinals = order::select(&lanes, Lane::Home);
+    ordinals.extend(order::select(&lanes, Lane::Terminal));
+    let mut original: Vec<_> = ops.drain(..).map(Some).collect();
+    for &slot in &ordinals {
+        ops.push(original.get_mut(slot)?.take()?);
+    }
+    ordinals.into_iter().map(|slot| u32::try_from(slot).ok()).collect()
 }
 
 fn size(item: &impl serde::Serialize) -> usize {
@@ -81,8 +104,10 @@ impl Submit {
     }
 
     fn mixed_erase(&self) -> bool {
-        self.erases() && (self.alternative.is_some() || !self.guards.is_empty()
-            || !self.ops.iter().all(|op| matches!(op, Mutation::Erase(_))))
+        // Row deadlines are already ordinary mutations in this representation.
+        let erases = self.erases();
+        order::mixed_erase(erases, self.alternative.is_some(), !self.guards.is_empty(), false,
+            erases && self.ops.iter().any(|op| !matches!(op, Mutation::Erase(_))))
     }
 
     /// The local profile measures the typed encoding in memory. It needs no
@@ -147,26 +172,40 @@ impl Submit {
         plan
     }
 
-    /// Prepare a local decision after admission, including retries. The
-    /// stable partition preserves the relative order within both parts.
-    pub fn order_terminal_erases(&mut self) -> Option<SubmissionOrdinals> {
-        if !self.mixed_erase() { return Some(SubmissionOrdinals::default()); }
-        if u32::try_from(self.ops.len()).is_err()
-            || self.alternative.as_ref().is_some_and(|arm| u32::try_from(arm.on_false.len()).is_err())
-        {
-            return None;
-        }
-        Some(SubmissionOrdinals {
-            primary: terminal_order(&mut self.ops),
-            alternative: self.alternative.as_mut().map_or_else(Vec::new, |arm| terminal_order(&mut arm.on_false)),
-        })
+    /// Compare retries over the executed order. Moving an erase past an
+    /// ordinary edit preserves identity, changing order inside either group
+    /// changes identity. Guard and condition positions are never permuted.
+    pub fn prepare_local(&self, expects_epochs: bool, retained: bool) -> Option<PreparedSubmission<'_>> {
+        let admission = if retained { Admission::Retained } else {
+            match self.local_plan(expects_epochs) {
+                SubmissionPlan::Exceeded => return None,
+                SubmissionPlan::Staged => Admission::Staged,
+                SubmissionPlan::Inline => Admission::Inline { expects_epochs },
+            }
+        };
+        let alternate = self.alternative.as_ref().map_or(0, |arm| arm.on_false.len());
+        u32::try_from(self.ops.len()).ok()?;
+        u32::try_from(alternate).ok()?;
+        let mut request = Cow::Borrowed(self);
+        let ordinals = if self.mixed_erase() {
+            let sorted = request.to_mut();
+            let primary = terminal_order(&mut sorted.ops)?;
+            let fallback = match &mut sorted.alternative {
+                Some(arm) => terminal_order(&mut arm.on_false)?,
+                None => Vec::new(),
+            };
+            SubmissionOrdinals::permuted(primary, fallback)
+        } else {
+            SubmissionOrdinals::identity(self.ops.len(), alternate)
+        };
+        Some(PreparedSubmission { request, ordinals, admission })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::submit::{Alternative, AssertionGroup, EraseUnits};
+    use crate::submit::{Alternative, AssertionGroup, EraseUnits, Refusal, SubmitSite};
     use rtdb_value::retry_identity::RetryIdentity;
 
     fn erase(n: u32) -> Mutation {
@@ -200,7 +239,35 @@ mod tests {
         assert_eq!(request.records(), SubmitRecords { mutations: SUBMIT_ENVELOPE.max_mutations as usize, guards: 2 });
         assert_eq!(request.local_plan(false), SubmissionPlan::Staged);
         assert_eq!(request.local_plan(true), SubmissionPlan::Exceeded);
-        assert_eq!(request.order_terminal_erases().unwrap().alternative, [1, 0]);
+        let prepared = request.prepare_local(false, false).unwrap();
+        let mut cause = Refusal::CounterType { mutation: 0 }.at(SubmitSite::Alternative);
+        prepared.ordinals().refusal(&mut cause).unwrap();
+        assert_eq!(cause, Refusal::CounterType { mutation: 1 }.at(SubmitSite::Alternative));
+    }
+
+    #[test]
+    fn replay_uses_execution_order_but_reports_the_callers_slots() {
+        let mut request = batch();
+        let op = Mutation::Observe(Guard::Witnessed { sealed: vec![7] });
+        request.ops = vec![erase(1), op.clone(), erase(2)];
+        let fresh = request.prepare_local(false, false).unwrap();
+        assert!(fresh.staged() && fresh.admits_fresh(false));
+        assert!(!fresh.admits_fresh(true));
+        assert!(request.prepare_local(true, false).is_none());
+        let mut resent = batch();
+        resent.ops = vec![op, erase(1), erase(2)];
+        let replay = resent.prepare_local(true, true).unwrap();
+        assert!(!replay.admits_fresh(false) && !replay.admits_fresh(true));
+        assert_eq!(fresh.request(), replay.request());
+        let mut reason = Refusal::Erased { mutation: 0, unit: vec![5] };
+        let mut retry_reason = reason.clone();
+        fresh.ordinals().refusal(&mut reason).unwrap();
+        replay.ordinals().refusal(&mut retry_reason).unwrap();
+        assert_eq!(reason, Refusal::Erased { mutation: 1, unit: vec![5] });
+        assert_eq!(retry_reason, Refusal::Erased { mutation: 0, unit: vec![5] });
+        assert!(fresh.ordinals().refusal(&mut Refusal::CounterType { mutation: 3 }).is_none());
+        resent.ops.swap(1, 2);
+        assert_ne!(fresh.request(), resent.prepare_local(false, true).unwrap().request());
     }
 
     #[test]

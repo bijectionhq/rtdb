@@ -16,6 +16,7 @@ mod ranked_step;
 use page_hits::{Ended, Hit, PageHits, end, evict_last, has_no_room, is_over, may_enter, no_hits, take_in, turn_away};
 use ranked_step::AfterKind;
 
+use super::answer_admission as admission;
 use super::{Projection, binding::{self, Ranking, Taken, at_cut, same_digest}, leaf_walk::LeafPlace};
 use crate::{
     errors::read_page_bytes_exceeded,
@@ -275,6 +276,62 @@ pub struct VectorServed {
     pub beyond: u64,
     /// An earlier page of this continuation was approximate, so a row can be absent from the pages together.
     pub after_approximate: bool,
+}
+
+fn vector_route_kind(route: &VectorRoute) -> admission::VectorRouteKind {
+    match route {
+        VectorRoute::Unknown => admission::VectorRouteKind::Unknown,
+        VectorRoute::Flat => admission::VectorRouteKind::Flat,
+        VectorRoute::Fallback(_) => admission::VectorRouteKind::Fallback,
+        VectorRoute::Router => admission::VectorRouteKind::Router,
+    }
+}
+
+fn vector_served_recall(asked: Option<Nearness>, served_mode: Nearness) -> Option<F64> {
+    let (has_asked, asked_exact, asked_recall) = match asked {
+        Some(Nearness::Exact) => (true, true, F64(1.0)),
+        Some(Nearness::Approximate { recall }) => (true, false, recall),
+        None => (false, false, F64(0.0)),
+    };
+    let (served_exact_mode, served_recall) = match served_mode {
+        Nearness::Exact => (true, F64(1.0)),
+        Nearness::Approximate { recall } => (false, recall),
+    };
+    admission::admits_vector_mode(has_asked, asked_exact, served_exact_mode, asked_recall == served_recall)
+        .then_some(served_recall)
+}
+
+impl VectorServed {
+    /// A physical page must disclose its route. An independent scorer can
+    /// report coverage without making a claim about a page source.
+    pub fn observed_page(&self) -> bool {
+        self.consistent(true)
+    }
+
+    fn consistent(&self, observed: bool) -> bool {
+        let recall = match self.mode {
+            Nearness::Exact => 1.0,
+            Nearness::Approximate { recall } => recall.0,
+        };
+        recall > 0.0 && recall <= 1.0 && (0.0..=2.0).contains(&self.bound.0)
+            && admission::admits_vector_counts(self.examined, self.beyond, true)
+            && admission::admits_vector_route(
+                vector_route_kind(&self.route), self.exact, recall == 1.0, observed, self.after_approximate,
+            )
+            && (recall != 1.0 || self.exact)
+    }
+
+    /// Check the request-dependent evidence as well as the report itself.
+    /// A closed distance ceiling requires a strictly greater omitted bound.
+    pub fn answers(&self, asked: Option<Nearness>, within: Option<F64>) -> bool {
+        let Some(recall) = vector_served_recall(asked, self.mode) else { return false };
+        self.consistent(false)
+            && admission::admits_vector_exactness(
+                recall.0 == 1.0, self.exact, self.after_approximate, self.bound == F64(2.0),
+                within.is_some_and(|w| self.bound.0 > w.0),
+            )
+            && admission::admits_vector_counts(self.examined, self.beyond, within.is_some())
+    }
 }
 
 /// Disclosure-safe baseline corpus metadata for an exact pattern-free text read on an
@@ -1646,5 +1703,61 @@ mod tests {
         let err = window.finish_bounded(None, Some(footprint), Some(meta), 0).unwrap_err();
         assert_eq!(err.code, crate::errors::READ_PAGE_BYTES);
         assert_eq!(err.context.get("max-page-bytes").and_then(|v| v.as_u64()), Some(tight_cap));
+    }
+}
+
+#[cfg(test)]
+mod report_tests {
+    use super::{F64, Nearness, VectorRoute, VectorServed};
+
+    #[test]
+    fn a_vector_report_binds_explicit_recall_and_proves_exact_coverage() {
+        let approximate = |recall| Nearness::Approximate { recall: F64(recall) };
+        let mut served = VectorServed {
+            route: VectorRoute::Unknown,
+            mode: approximate(0.8), exact: false, bound: F64(0.5), examined: 12, beyond: 0,
+            after_approximate: false,
+        };
+        assert!(served.answers(None, None));
+        assert!(served.answers(Some(approximate(0.8)), None));
+        assert!(!served.answers(Some(approximate(0.9)), None));
+        assert!(!served.answers(Some(Nearness::Exact), None));
+        // Omitted cells beyond the ceiling make an approximate read exact under it, never without one.
+        served.exact = true;
+        assert!(served.answers(None, Some(F64(0.4))));
+        assert!(!served.answers(None, Some(F64(0.5))));
+        assert!(!served.answers(None, None));
+        served.beyond = 3;
+        assert!(served.answers(None, Some(F64(0.4))));
+        served.beyond = 13;
+        assert!(!served.answers(None, Some(F64(0.4))));
+        served.beyond = 0;
+        served.exact = false;
+        served.mode = Nearness::Exact;
+        assert!(!served.answers(Some(Nearness::Exact), None));
+        served.exact = true;
+        served.bound = F64(2.0);
+        assert!(served.answers(Some(Nearness::Exact), None));
+        assert!(!served.answers(None, None));
+        served.beyond = 1;
+        assert!(!served.answers(Some(Nearness::Exact), None), "only a ceiling excludes candidates");
+    }
+
+    #[test]
+    fn only_a_routed_page_can_resume_approximate_results() {
+        let mut report = VectorServed {
+            route: VectorRoute::Unknown, mode: Nearness::Approximate { recall: F64(0.8) },
+            exact: true, bound: F64(2.0), examined: 1, beyond: 0, after_approximate: false,
+        };
+        assert!(report.answers(None, None));
+        assert!(!report.observed_page());
+        report.route = VectorRoute::Flat;
+        assert!(report.observed_page());
+        report.after_approximate = true;
+        assert!(!report.observed_page());
+        assert!(!report.answers(None, None));
+        report.route = VectorRoute::Router;
+        assert!(report.answers(None, None));
+        assert!(report.observed_page());
     }
 }

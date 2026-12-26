@@ -14,6 +14,8 @@ use rtdb_value::{coord::{Cut, TimedCut}, error};
 use serde::{Deserialize, Serialize};
 
 mod aggregate;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod answer_admission;
 pub mod equijoin;
 #[allow(clippy::indexing_slicing, reason = "The order walk proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

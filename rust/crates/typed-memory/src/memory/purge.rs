@@ -299,6 +299,30 @@ impl Family {
         erases
     }
 
+    /// Rebind every weak history and outstanding purge obligation to the copies
+    /// in this snapshot. No live member may be silently left behind.
+    pub(super) fn detach_family(&self, histories: &BTreeMap<DatabaseId, Arc<MemberHistory>>) -> Result<Self> {
+        let mut detached = self.clone();
+        let lease = |id: &DatabaseId| histories.get(id).map(Arc::downgrade).unwrap_or_default();
+        if histories.keys().any(|id| !self.members.contains_key(id)) {
+            return Err(super::snapshot::invalid());
+        }
+        for (id, member) in detached.members.iter_mut() {
+            if (member.lease.strong_count() > 0) != histories.contains_key(id) {
+                return Err(super::snapshot::invalid());
+            }
+            member.lease = lease(id);
+        }
+        for erase in detached.erases.values_mut() {
+            for (id, obligation) in &mut erase.members {
+                if let MemberPurge::Awaiting(history) = obligation {
+                    *history = lease(id);
+                }
+            }
+        }
+        Ok(detached)
+    }
+
     /// Create a completely detached copy-on-write snapshot of `id`'s erase family state.
     pub(super) fn detach_snapshot(&self, id: DatabaseId, lease: Option<Weak<MemberHistory>>) -> Self {
         let own_lease = match lease { Some(lease) => lease, None => Weak::new() };
@@ -691,6 +715,12 @@ impl Family {
             }
         }
         (digests, closed)
+    }
+
+    pub(super) fn live_child_of(&self, child: DatabaseId, parent: DatabaseId, at: Version) -> bool {
+        self.members.get(&child).is_some_and(|entry| {
+            entry.lease.strong_count() > 0 && entry.parent == Some((parent, at))
+        })
     }
 
     pub(super) fn seal(&mut self, id: DatabaseId) {

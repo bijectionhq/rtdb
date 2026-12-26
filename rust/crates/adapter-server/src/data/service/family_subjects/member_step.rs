@@ -161,50 +161,6 @@ pub(super) fn work(ceiling: Option<u64>, rows: u32, resumes: bool, most: u32) ->
     }
 }
 
-/// Where the reply says that the scan of the member goes on.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Next {
-    /// The member is read to its end.
-    End,
-    Further,
-    /// The position that the page was asked from, or none that can be read.
-    Stuck,
-}
-
-/// The reply of a member, as far as the scan judges it.
-#[derive(Clone, Copy)]
-pub(super) struct Reply {
-    pub(super) of_member: bool,
-    pub(super) ceiling: u64,
-    pub(super) rows: u32,
-    pub(super) hits: usize,
-    pub(super) next: Next,
-    /// Each hit is of the member and lies in the routes that were asked for.
-    pub(super) hits_fit: bool,
-}
-
-/// Whether the reply answers the page of `rows` rows and at most `limit` hits under `ceiling`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (reply.of_member && (ceiling is None || ceiling->0 == reply.ceiling) && reply.rows <= rows
-        && reply.hits <= reply.rows && reply.hits <= limit && !(reply.next is Stuck)
-        && (rows == 0 ==> reply.next is End) && reply.hits_fit),
-))]
-pub(super) fn answers(reply: Reply, ceiling: Option<u64>, rows: u32, limit: usize) -> bool {
-    let at_ceiling = match ceiling {
-        None => true,
-        Some(ceiling) => reply.ceiling == ceiling,
-    };
-    let goes_on = match reply.next {
-        Next::End => true,
-        Next::Further => rows != 0,
-        Next::Stuck => false,
-    };
-    reply.of_member && at_ceiling && reply.rows <= rows && reply.hits as u64 <= reply.rows as u64
-        && reply.hits <= limit && goes_on && reply.hits_fit
-}
-
 /// Whether the counts of a cursor fit: the members are taken in before the first of them is scanned, and a position belongs
 /// to a member that is being scanned.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

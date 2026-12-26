@@ -64,6 +64,25 @@ theorem no_marker_at_the_head {cut head : Nat} (reaches : head ≤ cut) (custody
       (custody = false → appended (K := K) (V := V) (order cut head custody rooted) = []) := by
   cases custody <;> simp [order, reaches, appended, Record.undoes]
 
+/-- The selected time and retained coordinate must still name a surviving cut. -/
+def restoreTarget (own : Bool) (cap head floor : Nat) (undone sameTime : Bool) : Prop :=
+  own = true ∧ floor ≤ cap ∧ cap ≤ head ∧ undone = false ∧ sameTime = true
+
+/-- A local rewind needs one representable position beyond the old head. -/
+def restoreMarker (cap head marker : Nat) : Prop :=
+  cap < head ∧ head < 18446744073709551615 ∧ marker = head + 1
+
+/-- The local marker denotes exactly the rooted restore of the hosted writer.
+The host may add a custody dependency without changing the rewind interval. -/
+theorem local_marker_is_ordered {own undone sameTime : Bool} {cap head floor marker : Nat}
+    (target : restoreTarget own cap head floor undone sameTime)
+    (step : restoreMarker cap head marker) (custody : Bool) :
+    appended (K := K) (V := V) (order cap head custody true) = [.restore cap] ∧
+    floor ≤ cap ∧ cap < head ∧ marker ≤ 18446744073709551615 ∧
+      ∀ pos, (cap < pos ∧ pos < marker) ↔ (cap < pos ∧ pos ≤ head) := by
+  obtain ⟨behind, room, rfl⟩ := step
+  exact ⟨(one_marker_with_the_ordered_cap (K := K) (V := V) behind custody).1, target.2.1, behind, room, fun _ => by omega⟩
+
 /-- An order that appends no record and is no refusal had reached the head. -/
 theorem nothing_is_the_head {cut head : Nat} {custody rooted : Bool} (told : order cut head custody rooted = .nothing) :
     head ≤ cut := by

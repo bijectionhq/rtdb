@@ -1,6 +1,7 @@
 use vstd::prelude::*;
 
-use crate::member_step::{admits_client, admits_delegate, answers, completes, cursor_fits, reads_at, stands, work, ActorKey, ClientClaim, Reply, Seat};
+use crate::member_step::{admits_client, admits_delegate, completes, cursor_fits, reads_at, stands, work, ActorKey, ClientClaim, Seat};
+use crate::member_reply::{answers, routed, Reply};
 
 verus! {
 
@@ -34,17 +35,17 @@ pub(crate) fn a_peer_sends_no_call_on() {
 }
 
 /// The answer to an intake has neither hits nor a place to go on from.
-pub(crate) fn an_intake_brings_no_hit(reply: Reply, limit: usize) {
+pub(crate) fn an_intake_brings_no_hit(reply: Reply, scanned: u32, limit: usize) {
     let asked = work(None, 0, false, 1);
     assert(asked is Intake);
-    if answers(reply, None, 0, limit) {
+    if routed(reply, None, scanned, 0, limit) {
         assert(reply.hits == 0 && reply.next is End);
     }
 }
 
 /// A scan that answers goes on from another place than before, or it is at the end of the member.
-pub(crate) fn a_scan_makes_progress(reply: Reply, ceiling: Option<u64>, rows: u32, limit: usize) {
-    if answers(reply, ceiling, rows, limit) {
+pub(crate) fn a_scan_makes_progress(reply: Reply, ceiling: Option<u64>, limit: usize) {
+    if answers(reply, ceiling, limit) {
         assert(reply.next is End || reply.next is Further);
     }
 }

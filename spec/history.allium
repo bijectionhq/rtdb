@@ -1792,3 +1792,13 @@ invariant AlignedBirth {
 -- A filtered birth takes a retained count or grouped residue only at a place an entry selects whole, and leaves out those of every other place.
 -- A filtered birth takes no named global of its parent, whose name and change versions no selected row stands behind, and only the census declaration in force at its cut.
 -- A filter that splits by row id a place holding one is refused `rtdb/fork-range` before the child's custody, since the summary names no row.
+
+-- Local family ownership.
+-- One exclusive local turn publishes at most one birth together with every changed member head, all at the same intake epoch.
+-- A named fork consumes exactly the first child position above the inherited cap, with a stamp strictly above the inherited time and no earlier than the current parent stamp.
+-- Its control entry creates no user global, retry receipt or witnessed lower bound.
+-- A retained copy of a rewind takes the original head before truncation, after all fallible rewind checks and before either result is visible.
+-- Refusal of the cap, copy identity, deadline reconciliation or marker publishes neither result.
+-- Terminal succession compares the standing head before checking that the live child forked directly at that exact position.
+-- A successful terminal succession closes further write admission in the shared family ledger.
+-- A detached simulation copies every live family member or refuses the capture, rebinding pending purge leases exclusively to the copied histories.

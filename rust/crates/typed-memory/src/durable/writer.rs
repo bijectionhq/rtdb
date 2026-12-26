@@ -4,13 +4,61 @@ use std::io;
 use bincode::Options as _;
 use rtdb_history::history_pin::RaisedFloor;
 use rtdb_value::codec::{image, read_image};
-use rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, lapse::WitnessedLower};
+use rtdb_typed::{generation_floor::GenerationLease, reservation::Order, submit::PreparedSubmission};
+use rtdb_value::{
+    coord::{TimedCut, Version}, epochs::{EpochExpectation, EpochRefusal}, error::Anomaly, hash::Digest,
+    labels::DecisionVisibility, lapse::WitnessedLower, timestamp::Timestamp,
+};
 
 use crate::memory::{DecidedSubmit, MemoryDatabase, MemoryRead, SubmitOrder};
 use super::{Directory, Stamp, invalid, wal::{Ended, FinishError, Log, Medium, Stop}};
 use super::stored::{DecisionKind, InvalidDecision, checked_kind};
 
 type Collection = RaisedFloor<TimedCut>;
+
+/// One single-writer request. The caller has already folded its physical
+/// witness, if any. A logical fixture can also advance time after a commit.
+pub struct LocalSubmission<'a> {
+    pub prepared: &'a PreparedSubmission<'a>,
+    pub principal: Digest,
+    pub visibility: &'a DecisionVisibility,
+    pub stamp: Timestamp,
+    pub witness: Option<WitnessedLower>,
+    pub cover: Option<u64>,
+    pub lease: Option<&'a GenerationLease>,
+    pub epochs: Option<&'a EpochExpectation>,
+}
+
+impl LocalSubmission<'_> {
+    /// Volatile family members must decide against their shared ledger.
+    pub fn order(&self, db: &mut MemoryDatabase) -> Result<(SubmitOrder, Option<DecidedSubmit>), EpochRefusal> {
+        let at = db.submission_time(self.stamp, self.witness);
+        db.submit_ordered_recording(
+            self.prepared, self.principal, self.visibility, at, &Order::default(), self.cover, self.lease, self.epochs,
+        )
+    }
+}
+
+/// A host may project a native record and request a collection target.
+/// Only RTDB can create, install or publish the corresponding decision.
+pub struct Projection<T> {
+    pub target: Version,
+    pub metadata: Vec<u8>,
+    pub value: T,
+}
+
+pub struct Published<T> {
+    pub answer: SubmitOrder,
+    pub projection: Option<(T, Collection)>,
+}
+
+/// Consumed exactly once, under the exclusive database and writer borrows.
+/// No caller may pair a record with another proposal or supply an answer.
+struct PreparedTurn {
+    proposal: MemoryDatabase,
+    record: DecidedSubmit,
+    after: Option<WitnessedLower>,
+}
 
 /// A host can reconstruct its projection from these results and its own opaque metadata.
 /// A changed register may or may not have taken a position. The before and after heads decide.
@@ -213,34 +261,58 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
         Ok(())
     }
 
-    /// The caller supplies its policy target and any witness that follows the ordered submission.
-    /// The proposal is a detached result of submit_ordered_recording, never serialized as a database image.
-    pub fn submit(
-        &mut self, db: &mut MemoryDatabase, record: &DecidedSubmit, mut proposal: MemoryDatabase,
-        after: Option<WitnessedLower>, target: Version, host: &[u8],
-    ) -> io::Result<Collection> {
+    /// One publication path for native and host-integrated databases. The
+    /// host supplies policy only for a new position. No replay or refusal
+    /// bypasses a pending witness or the settlement of an armed pin.
+    pub fn submit<T>(
+        &mut self, db: &mut MemoryDatabase, input: LocalSubmission<'_>,
+        project: impl FnOnce(&DecidedSubmit, &SubmitOrder) -> io::Result<Projection<T>>,
+    ) -> io::Result<Result<Published<T>, EpochRefusal>> {
+        require!(!self.stopped(), "cannot submit on a stopped writer");
+        let mut proposal = db.fork_snapshot();
+        let (answer, record) = match input.order(&mut proposal) {
+            Ok(decision) => decision,
+            Err(epoch) => {
+                self.flush(db)?;
+                return Ok(Err(epoch));
+            }
+        };
+        let Some(record) = record else {
+            let effect = db.journal_refused_pins(&proposal, &input.principal, &input.prepared.request().retry_key)
+                .map_err(io::Error::other)?;
+            if let Some(record) = effect {
+                self.publish(db, Decision::Register(&record), &[])?;
+            } else {
+                self.flush(db)?;
+            }
+            return Ok(Ok(Published { answer, projection: None }));
+        };
+        let turn = PreparedTurn { proposal, record, after: input.witness };
+        let projection = match project(&turn.record, &answer) {
+            Ok(projection) => projection,
+            Err(error) => {
+                self.flush(db)?;
+                return Err(error);
+            }
+        };
+        self.publish_turn(db, turn, projection).map(Ok)
+    }
+
+    fn publish_turn<T>(
+        &mut self, db: &mut MemoryDatabase, turn: PreparedTurn, projection: Projection<T>,
+    ) -> io::Result<Published<T>> {
+        let PreparedTurn { mut proposal, record, after } = turn;
         let clock = match after {
             Some(lower) => proposal.journal_clock(lower.as_timestamp()).map_err(io::Error::other)?.unwrap_or_default(),
             None => Vec::new(),
         };
         if !clock.is_empty() { proposal.install_clock(&clock).map_err(io::Error::other)?; }
-        let collection = proposal.journal_collection(target).map_err(io::Error::other)?;
+        let collection = proposal.journal_collection(projection.target).map_err(io::Error::other)?;
         drop(proposal);
         let encoded = record.encode().map_err(io::Error::other)?;
         let decision = Decision::Submit { record: &encoded, after: &clock, collection: &collection };
-        let Installed::Submission { raised, .. } = self.publish(db, decision, host)? else { unreachable!() };
-        Ok(raised)
-    }
-
-    /// Only a refusal which settled an armed request contributes a register decision.
-    pub fn refused(
-        &mut self, db: &mut MemoryDatabase, proposal: &MemoryDatabase, principal: &[u8; 32],
-        retry_key: &rtdb_value::retry_identity::RetryIdentity,
-    ) -> io::Result<()> {
-        if let Some(record) = db.journal_refused_pins(proposal, principal, retry_key).map_err(io::Error::other)? {
-            self.publish(db, Decision::Register(&record), &[])?;
-        }
-        Ok(())
+        let Installed::Submission { answer, raised, .. } = self.publish(db, decision, &projection.metadata)? else { unreachable!() };
+        Ok(Published { answer: *answer, projection: Some((projection.value, raised)) })
     }
 
     pub fn register<T>(
@@ -283,7 +355,6 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::timestamp::Timestamp;
 
     #[test]
     fn each_decision_has_one_tag_and_five_length_delimited_fields() -> io::Result<()> {

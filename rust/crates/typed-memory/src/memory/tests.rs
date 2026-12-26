@@ -369,6 +369,26 @@ fn embedded_family_subject_hits_keep_the_members_exact_labels_and_ceiling() {
         valid: ValidSelect::All, filter: None,
     };
     let unrestricted = ReaderScope::Unrestricted;
+    let mut directory = family::Families::default();
+    directory.begin().unwrap().birth(parent.id, None, parent.head).unwrap();
+    directory.begin().unwrap().birth(child.id, Some(parent.id), child.head).unwrap();
+    let scan = |directory: &family::Families, db: &MemoryDatabase, scope: &ReaderScope, after: Option<&[u8]>| {
+        let request = family::SubjectRequest {
+            routes: &routes, scope, subject, after, visits: 1, limit: 4, member_bytes: 1 << 20, cursor_bytes: 8192,
+        };
+        complete(directory.subjects(&parent, request, |id, _| {
+            if id == parent.id { Ok(&parent) } else if id == db.id { Ok(db) } else { Err(()) }
+        }))
+    };
+    let intake = scan(&directory, &child, &unrestricted, None).unwrap();
+    let token = intake.next.as_deref().unwrap();
+    assert_eq!(intake.hits.len(), 1);
+    assert!(matches!(scan(&directory, &child, &ReaderScope::PublicOnly, Some(token)),
+        Err(family::ScanFailure { error: family::ScanError::InvalidCursor, .. })));
+    let mut retired = directory.clone();
+    assert!(retired.retire(child.id));
+    assert!(matches!(scan(&retired, &child, &unrestricted, Some(token)),
+        Err(family::ScanFailure { error: family::ScanError::Retired(_), .. })));
     let member_database_id = DatabaseId([2; 16]);
     let first = complete(child.family_subject_member_page(
         &routes, subject, None, 1, None, &unrestricted, 1 << 20,
@@ -378,6 +398,12 @@ fn embedded_family_subject_hits_keep_the_members_exact_labels_and_ceiling() {
     assert!(child.answers.lock().unwrap().is_empty());
 
     issue(&mut child, 4, b"family\0later");
+    directory.begin().unwrap().observe(child.id, child.head, child.retained_floor().0).unwrap();
+    let resumed = scan(&directory, &child, &unrestricted, Some(token)).unwrap();
+    assert_eq!(resumed.hits.len(), 2);
+    assert!(resumed.hits.iter().all(|hit| hit.unit == own || hit.unit == inherited));
+    let end = scan(&directory, &child, &unrestricted, Some(resumed.next.as_deref().unwrap())).unwrap();
+    assert!(end.next.is_none() && end.hits.is_empty());
     let rest = complete(child.family_subject_member_page(
         &routes, subject, Some(first.ceiling), 2, first.next, &unrestricted, 1 << 20,
     )).unwrap();
@@ -584,8 +610,17 @@ fn a_bounded_key_replays_until_the_witnessed_bound_reaches_its_horizon_and_is_re
     let first = database.submit(&request(100, 1), principal, &scope, Timestamp(20)).unwrap();
     database.witness_time(Timestamp(99));
     assert_eq!(database.submit(&request(100, 1), principal, &scope, Timestamp(120)).unwrap(), first);
+    let fresh = Submit {
+        retry_key: rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(100), [8; 16]).unwrap(),
+        ..request(100, 2)
+    };
+    let second = database.submit(&fresh, principal, &scope, Timestamp(121)).unwrap();
+    assert!(matches!(second, Evidence::Applied { .. }));
+    assert_eq!(database.submit(&fresh, principal, &scope, Timestamp(122)).unwrap(), second);
     database.witness_time(Timestamp(100));
+    database.witness_time(Timestamp(99));
     let head = database.head;
+    assert_eq!(database.submit(&fresh, principal, &scope, Timestamp(130)), Err(Refusal::KeyExpired));
     assert_eq!(database.submit(&request(100, 1), principal, &scope, Timestamp(130)), Err(Refusal::KeyExpired));
     assert_eq!(database.submit(&request(100, 2), principal, &scope, Timestamp(130)), Err(Refusal::KeyExpired));
     assert_eq!(database.head, head);
@@ -7763,7 +7798,8 @@ fn decided_consume(rows: &mut TwoValues, through: u64, lost: Option<rtdb_typed::
         guards: Vec::new(), alternative: None, within: None, ops: vec![Mutation::Reaction(ReactionMutation::Lane(edit))],
     };
     let time = Timestamp(rows.db.cut().system_time.0 + 1);
-    rows.db.submit_ordered_recording(&request, [4; 32], &DecisionVisibility::unrestricted(), time,
+    let prepared = request.prepare_local(false, false).unwrap();
+    rows.db.submit_ordered_recording(&prepared, [4; 32], &DecisionVisibility::unrestricted(), rows.db.submission_time(time, None),
         &reservation::Order { attempt: None }, None, None, None).expect("no epoch was asked for").1.expect("a recorded consume")
 }
 

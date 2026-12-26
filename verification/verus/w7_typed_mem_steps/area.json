@@ -96,6 +96,7 @@
     "proof::source_step::row_admit_precheck": "rust/crates/typed-memory/src/memory/source_step.rs",
     "proof::source_step::place_keys_at_limit": "rust/crates/typed-memory/src/memory/source_step.rs",
     "proof::source_step::section_mask_needed": "rust/crates/typed-memory/src/memory/source_step.rs",
+    "proof::submissions_step::submission_lower": "rust/crates/typed-memory/src/memory/submissions_step.rs",
     "proof::submissions_step::next_cut_position": "rust/crates/typed-memory/src/memory/submissions_step.rs",
     "proof::submissions_step::reserve_member_admitted": "rust/crates/typed-memory/src/memory/submissions_step.rs",
     "proof::submissions_step::guard_count_within_envelope": "rust/crates/typed-memory/src/memory/submissions_step.rs",
@@ -1092,6 +1093,23 @@
         {
           "file": "rust/crates/typed-memory/src/memory/source_step.rs",
           "function": "budget_checked_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w7_assigned_stamp_overrides_witness": {
+      "defect": "The proposed commit time expires a key while the external clock is paused.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "find": "(Some(t), None) | (None, Some(t)) => t,",
+          "replace": "(Some(t), None) | (None, Some(t)) => stamp,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "function": "submission_lower",
           "category": "postcondition not satisfied"
         }
       ]

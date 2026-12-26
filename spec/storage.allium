@@ -10,6 +10,9 @@
 -- A clock decision retires exactly its listed receipts and installs any resulting register change at the recorded witness.
 -- A register decision binds the previous register, including stationary acknowledgements. A firing binds the affected slots.
 -- Each positioned submission records its effective collection cut and clamp with the decision.
+-- The writer alone prepares the detached decision and reports its installed answer.
+-- A declined host projection leaves the receipt and database position unchanged.
+-- On a stationary refusal the writer retains the armed pin settlement and any pending witness before replying.
 -- Installation checks the recorded clamp against the retained holds and reaction needs before discarding history.
 -- A standalone submit with generation evidence journals its native decision under the same retention rules as an ordinary submit.
 -- Named feed holds and releases survive both WAL reopen and checkpoint replacement before returning success.

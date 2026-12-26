@@ -69,6 +69,34 @@ pub struct JoinCursor {
 }
 
 impl JoinCursor {
+    /// After validating the individual rankings, check whether a page
+    /// continued the pending probe, skipped completed left rows or moved
+    /// to a strictly later left ranking.
+    pub fn admits_progress(
+        area: &super::SpatialArea, start: Option<&Self>, next: Option<&Self>,
+        pending: Option<&super::RankedCursor>, right_len: usize, pairs: usize, limit: u32,
+    ) -> bool {
+        use super::answer_admission as admission;
+        let prior_left = start.and_then(|cursor| cursor.left.as_ref());
+        let prior_right = start.and_then(|cursor| cursor.right.as_ref());
+        let decision = admission::decide_spatial_progress(
+            start.map_or(0, |cursor| cursor.skip), right_len, JOIN_LEFT_ROWS, prior_right.is_some(),
+            pending.is_some(), next.is_some(), next.is_some_and(|n| n.right.as_ref() == pending),
+            next.map_or(0, |n| n.skip), pairs, limit,
+        );
+        match decision {
+            admission::SpatialProgressDecision::Reject => false,
+            admission::SpatialProgressDecision::Done => true,
+            // The right page has already been checked against its own ranked request.
+            admission::SpatialProgressDecision::ResumeRight | admission::SpatialProgressDecision::ResumeSkip =>
+                next.is_some_and(|n| n.left.as_ref() == prior_left),
+            admission::SpatialProgressDecision::ResumeLeft =>
+                next.and_then(|n| n.left.as_ref()).is_some_and(|left| {
+                    super::RankedPageOrder::spatial(area).advances(prior_left, left)
+                }),
+        }
+    }
+
     /// Check the cut of the complete continuation, including both embedded rankings.
     pub fn check_cut(&self, cut: Cut) -> rtdb_value::error::Result<()> {
         check_ranked_cut(self.cut, cut)?;

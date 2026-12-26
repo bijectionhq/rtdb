@@ -1,5 +1,12 @@
 [
   {
+    "name": "order_replaces_the_observed_floor",
+    "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+    "find": "Some(known) => known,",
+    "replace": "Some(known) => stamp,",
+    "theorem": "link_local_lower"
+  },
+  {
     "name": "the_history_window_is_forgotten",
     "file": "rust/crates/tx/src/ledger/key_admission.rs",
     "find": "    window(horizon, sample, folded, if history < longest { history } else { longest })",

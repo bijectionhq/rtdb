@@ -2251,3 +2251,10 @@ rule FamilyEraseCompletesInTwoPhases {
 -- An ordered lineage mask identifies the newly reflected issuer prefixes.
 -- A receiver derives the census and the rewritten series from the same opened ledger ranges and installs them together.
 -- A child needs no subsequent local application transaction to remove inherited samples.
+
+-- In a single-owner memory family an intake epoch fixes membership and issuance ceilings together.
+-- A cursor binds that epoch, its root, effective reader scope, routes, subject, retirement revision and exclusive member position.
+-- Any member retirement in that family invalidates the intake and requires a restart.
+-- A retired head, changed selection or repeated continuation never advances a successful page.
+-- The member-answer judgement is shared with routed reads, including ceiling, member, place and progress checks.
+-- Every member's observed custody cover joins the page even when a subsequent visit refuses.

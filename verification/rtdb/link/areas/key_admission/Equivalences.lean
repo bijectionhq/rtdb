@@ -48,6 +48,18 @@ theorem link_admission (horizon : Option Int) (sample : Int) (folded : Option In
         lower]
       exact from_lower h (max sample w) (min longest history)
 
+theorem link_local_lower (stamp : Int) (folded incoming : Option Int) :
+    local_lower stamp folded incoming = KeyHorizon.localLower stamp folded incoming := by
+  cases incoming with
+  | none => cases folded <;> rfl
+  | some sample =>
+    cases folded with
+    | none => simp [local_lower, KeyHorizon.localLower]
+    | some known =>
+      simp only [local_lower, KeyHorizon.localLower, Option.getD_some]
+      split <;> omega
+
+#print axioms link_local_lower
 #print axioms link_admission
 
 end RTDB.Link.key_admission

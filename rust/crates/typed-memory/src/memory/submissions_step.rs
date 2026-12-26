@@ -32,6 +32,41 @@ pub enum PinSettlementAction {
     NoOp,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: key_admission = RTDB.Core.KeyHorizon.localLower
+pub open spec fn local_lower(stamp: i64, folded: Option<i64>, incoming: Option<i64>) -> i64 {
+    match incoming {
+        Some(sample) => match folded {
+            Some(known) => if sample < known { known } else { sample },
+            None => sample,
+        },
+        None => match folded {
+            Some(known) => known,
+            None => stamp,
+        },
+    }
+}
+}
+
+/// A logical fixture uses the proposed stamp only in the absence of both
+/// physical samples. Once observed, a lower bound can only advance.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == local_lower(stamp, folded, incoming),
+        folded is None && incoming is None ==> out == stamp,
+        (folded matches Some(f) ==> out >= f),
+        (incoming matches Some(i) ==> out >= i),
+        (folded is Some || incoming is Some) ==> (folded == Some(out) || incoming == Some(out)),
+))]
+pub fn submission_lower(stamp: i64, folded: Option<i64>, incoming: Option<i64>) -> i64 {
+    match (folded, incoming) {
+        (None, None) => stamp,
+        (Some(t), None) | (None, Some(t)) => t,
+        (Some(a), Some(b)) => if a >= b { a } else { b },
+    }
+}
+
 /// Computes the next memory cut position, requiring no `u64` overflow and strictly advancing time.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

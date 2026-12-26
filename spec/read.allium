@@ -212,6 +212,10 @@
 -- Data capability typed.vector-route requires an explicit execution route in every vector service report, including each vector slot of a fused answer.
 -- Missing or unrecognized route codes invalidate the result before delivery.
 -- Unknown is local to passive scoring and is refused on the wire.
+-- Only routed vector pages may continue an approximate page, including a page that now proves exact coverage.
+-- Both local and transported answers admit a fallback only for approximate recall below one and only with an exact page.
+-- The omitted bound of an exact page is two or strictly above the closed request ceiling.
+-- Excluded and returned hits fit together within the examined population, including ranks of fused component hits.
 -- Data capability typed.vector-closed-distance compares cosine distances numerically against the inclusive ceiling for vector reads and fused components.
 -- Either signed zero ceiling includes a zero-distance hit, including through a relay.
 -- A statement as of a system time holds every commit acknowledged before the request with a time at or before the one asked.

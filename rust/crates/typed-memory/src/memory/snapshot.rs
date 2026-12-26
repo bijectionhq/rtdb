@@ -119,6 +119,12 @@ impl MemoryDatabase {
         let lease = member.as_ref().map(Arc::downgrade);
         let family = self.erasures.lock().expect("memory erase ledger")
             .detach_snapshot(DatabaseId(self.id), lease);
+        self.copy_for_family(member, Arc::new(Mutex::new(family)))
+    }
+
+    pub(super) fn copy_for_family(
+        &self, member: Option<Arc<purge::MemberHistory>>, erasures: Arc<Mutex<purge::Family>>,
+    ) -> Self {
         let answers = self.answers.lock().expect("memory answer holds").clone();
         Self {
             id: self.id,
@@ -136,7 +142,7 @@ impl MemoryDatabase {
             reservations: self.reservations.clone(),
             reservation_limits: self.reservation_limits,
             restores: self.restores.clone(),
-            erasures: Arc::new(Mutex::new(family)),
+            erasures,
             masked_armings: self.masked_armings.clone(),
             answers: Mutex::new(answers),
             member,

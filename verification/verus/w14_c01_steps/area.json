@@ -6,7 +6,9 @@
     "rust/crates/fold-persisted/src/census/fold.rs",
     "rust/crates/erasure/src/passes/erasure/images.rs",
     "rust/crates/cell/src/agent/mover.rs",
-    "rust/crates/adapter-api/src/typed/answer.rs"
+    "rust/crates/adapter-api/src/typed/answer.rs",
+    "rust/crates/typed/src/query/ranked.rs",
+    "rust/crates/typed/src/query/spatial_join.rs"
   ],
   "flags": [
     "--edition",
@@ -68,8 +70,6 @@
     "proof::answer_step::ranks_sound": "rust/crates/adapter-api/src/typed/answer_step.rs",
     "proof::answer_step::origin_sound": "rust/crates/adapter-api/src/typed/answer_step.rs",
     "proof::answer_step::join_paired": "rust/crates/adapter-api/src/typed/answer_step.rs",
-    "proof::answer_step::exclusion_sound": "rust/crates/adapter-api/src/typed/answer_step.rs",
-    "proof::answer_step::route_sound": "rust/crates/adapter-api/src/typed/answer_step.rs",
     "proof::laws::earliest_fence_ignores_the_order": "verification/verus/w14_c01_steps/laws.rs",
     "proof::laws::a_constant_has_constant_operands": "verification/verus/w14_c01_steps/laws.rs",
     "proof::laws::a_later_moment_regresses_from_neither": "verification/verus/w14_c01_steps/laws.rs",
@@ -78,7 +78,18 @@
     "proof::laws::a_root_that_owes_nothing_settles_the_wait": "verification/verus/w14_c01_steps/laws.rs",
     "proof::laws::a_drain_orders_every_two_databases": "verification/verus/w14_c01_steps/laws.rs",
     "proof::laws::a_drain_order_is_transitive": "verification/verus/w14_c01_steps/laws.rs",
-    "proof::laws::a_ranked_hit_needs_a_component": "verification/verus/w14_c01_steps/laws.rs"
+    "proof::laws::a_ranked_hit_needs_a_component": "verification/verus/w14_c01_steps/laws.rs",
+    "proof::answer_admission::admits_nearest_join_bounds": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::answer_admission::admits_vector_counts": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::answer_admission::admits_vector_exactness": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::answer_admission::admits_vector_mode": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::answer_admission::admits_vector_route": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::answer_admission::admits_vector_served_rows": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::answer_admission::decide_spatial_progress": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::answer_admission::fused_page_header_valid": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::answer_admission::fused_rank_in_window": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::answer_admission::nearest_cursor_clean": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::answer_admission::spatial_join_page_bounds": "rust/crates/typed/src/query/answer_admission.rs"
   },
   "controls": {
     "w14_c01_pin_bound_bounded_window": {
@@ -965,36 +976,189 @@
         }
       ]
     },
-    "w14_c01_answer_exclusion_sound": {
-      "defect": "Refuses a page that excludes all that it examined.",
+    "query_admit_step__admits_nearest_join_bounds_ignores_exact": {
+      "defect": "admits nearest join bounds ignores exact.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
-          "find": "    beyond <= examined\n",
-          "replace": "    beyond < examined\n"
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "    exact\n        && limit >= 1 && limit <= join_left_rows",
+          "replace": "    limit >= 1 && limit <= join_left_rows"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
-          "function": "exclusion_sound",
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "function": "admits_nearest_join_bounds",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w14_c01_answer_route_sound": {
-      "defect": "Accepts a flat scan that is not exact.",
+    "query_admit_step__admits_vector_counts_allows_beyond_without_within": {
+      "defect": "admits vector counts allows beyond without within.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
-          "find": "(!scans || exact) && (!routed || allows_router)\n",
-          "replace": "(!routed || allows_router)\n"
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "    beyond <= examined && (has_within || beyond == 0)",
+          "replace": "    beyond <= examined"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
-          "function": "route_sound",
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "function": "admits_vector_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_admit_step__admits_vector_exactness_drops_bound_check": {
+      "defect": "admits vector exactness drops bound check.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": ") -> bool {\n    (!recall_is_one || (served_exact && !after_approximate))\n        && (!served_exact || bound_is_two || bound_gt_within)",
+          "replace": ") -> bool {\n    (!recall_is_one || (served_exact && !after_approximate))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "function": "admits_vector_exactness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_admit_step__admits_vector_mode_accepts_exact_unasked": {
+      "defect": "admits vector mode accepts exact unasked.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "    } else {\n        !served_exact_mode\n    }",
+          "replace": "    } else {\n        true\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "function": "admits_vector_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_admit_step__admits_vector_route_allows_router_with_recall_one": {
+      "defect": "admits vector route allows router with recall one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "        VectorRouteKind::Router => !recall_is_one,\n    }\n}\n\n/// Whether exactness",
+          "replace": "        VectorRouteKind::Router => true,\n    }\n}\n\n/// Whether exactness"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "function": "admits_vector_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_admit_step__admits_vector_served_rows_ignores_beyond": {
+      "defect": "admits vector served rows ignores beyond.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "    beyond <= examined && row_count <= examined - beyond",
+          "replace": "    row_count <= examined"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "function": "admits_vector_served_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_admit_step__decide_spatial_progress_allows_done_with_pending": {
+      "defect": "decide spatial progress allows done with pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "        return if !has_pending {\n            SpatialProgressDecision::Done\n        } else {\n            SpatialProgressDecision::Reject\n        };",
+          "replace": "        return SpatialProgressDecision::Done;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "function": "decide_spatial_progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_admit_step__fused_page_header_valid_missing_truncation": {
+      "defect": "fused page header valid missing truncation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "        && truncated_len == components_len\n}",
+          "replace": "\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "function": "fused_page_header_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_admit_step__fused_rank_in_window_allows_zero_rank": {
+      "defect": "fused rank in window allows zero rank.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "    rank >= 1\n        && rank <= max_hits",
+          "replace": "    rank <= max_hits"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "function": "fused_rank_in_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_admit_step__nearest_cursor_clean_ignores_has_right": {
+      "defect": "nearest cursor clean ignores has right.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "    skip == 0 && !has_right",
+          "replace": "    skip == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "function": "nearest_cursor_clean",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_admit_step__spatial_join_page_bounds_allows_empty_last_at_limit": {
+      "defect": "spatial join page bounds allows empty last at limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "        && (pairs < limit as usize || last_right_non_empty)",
+          "replace": "        && true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "function": "spatial_join_page_bounds",
           "category": "postcondition not satisfied"
         }
       ]

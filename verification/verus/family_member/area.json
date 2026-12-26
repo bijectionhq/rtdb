@@ -1,6 +1,7 @@
 {
   "summary": "A page of one member of a family: the one authority that it stands on, where the member may be read, what the page asks for, which reply answers it, and the counts of the cursor over the members.",
   "caller_sources": [
+    "rust/crates/typed-memory/src/memory/family.rs",
     "rust/crates/adapter-server/src/data/service/family_subjects.rs",
     "rust/crates/adapter-server/src/data/service/family_subjects/cursor.rs",
     "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"
@@ -16,7 +17,11 @@
     "proof::member_step::admits_delegate": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::reads_at": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::work": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-    "proof::member_step::answers": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_reply::routed": "rust/crates/typed/src/erase/member_reply.rs",
+    "proof::member_reply::answers": "rust/crates/typed/src/erase/member_reply.rs",
+    "proof::family_step::restore_target": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::fork_cut": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::seal": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::member_step::cursor_fits": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::position_fits": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::completes": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
@@ -171,14 +176,14 @@
       "defect": "A member answers at another cut than the one it was taken in at.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "file": "rust/crates/typed/src/erase/member_reply.rs",
           "find": "        Some(ceiling) => reply.ceiling == ceiling,",
           "replace": "        Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "file": "rust/crates/typed/src/erase/member_reply.rs",
           "function": "answers",
           "category": "postcondition not satisfied"
         }
@@ -188,14 +193,14 @@
       "defect": "A member gives the position that it was asked from, and the scan never ends.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "file": "rust/crates/typed/src/erase/member_reply.rs",
           "find": "        Next::Stuck => false,",
-          "replace": "        Next::Stuck => rows != 0,"
+          "replace": "        Next::Stuck => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "file": "rust/crates/typed/src/erase/member_reply.rs",
           "function": "answers",
           "category": "postcondition not satisfied"
         }
@@ -205,14 +210,14 @@
       "defect": "The reply of another member is taken.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "file": "rust/crates/typed/src/erase/member_reply.rs",
           "find": "    reply.of_member && at_ceiling",
           "replace": "    at_ceiling"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "file": "rust/crates/typed/src/erase/member_reply.rs",
           "function": "answers",
           "category": "postcondition not satisfied"
         }
@@ -316,6 +321,74 @@
         {
           "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
           "function": "phase_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_read__restore_undone": {
+      "defect": "Restore a cut undone by an earlier marker while its frame remains in memory.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "} else if cap < floor || undone {",
+          "replace": "} else if cap < floor {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "restore_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_read__restore_marker": {
+      "defect": "Reuse the old head as the marker so the last undone write escapes the open interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "RestoreTarget::Rewind(head + 1)",
+          "replace": "RestoreTarget::Rewind(head)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "restore_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expired_fork": {
+      "defect": "A child can fork a sealed head after the hold expires.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "if terminal.is_some() && !held",
+          "replace": "if terminal.is_some() && !held && cap > head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "fork_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "indirect_seal": {
+      "defect": "An indirect child can seal the parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "else if !direct_child",
+          "replace": "else if !same_head && !direct_child"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "seal",
           "category": "postcondition not satisfied"
         }
       ]

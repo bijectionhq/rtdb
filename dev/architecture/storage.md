@@ -805,6 +805,10 @@ The passive owner is [rtdb-typed-memory](../../rust/crates/typed-memory/src/dura
 The [standalone example](../../rust/crates/typed-memory/examples/local.rs) creates a table, checkpoints it, writes a row, reopens and reads its changes without a server.
 Use `LocalDatabase::memory` for volatile use and `create` once under an existing parent, followed by `open` with the same database identity and secret token key.
 The caller supplies the principal, visibility and time and keeps the key outside the directory.
+Call `witness_time` before admitting physically bounded retry keys and advance it explicitly as physical time passes.
+The database folds that lower bound monotonically across restarts.
+Without a witness the supplied stamp is also the logical admission time.
+A new submission and a replay use the same horizon rule.
 Use `LocalDatabase::read` for observations that a later submission will present as guards.
 It records the answer by default and syncs any issued handles before returning.
 Use `read_with_options` with `AnswerWitness::Inline` or `Unasked` for reads that require no durable answer.
@@ -839,11 +843,15 @@ Inside the writer lock, call `witness` with the clock lower bound before admissi
 The first decision carries the clock effect, including retired receipt keys and any changed register.
 Call `flush` before returning from every turn, even a refusal.
 For a group, withhold all replies until `end_group` succeeds.
-On a detached snapshot call `submit_ordered_recording`.
-Give each positioned decision, its proposal, a collection target and any post-decision clock to `SingleWriter::submit`.
+Give `SingleWriter::submit` a `LocalSubmission` carrying the admitted order, decision time and authority.
+The writer decides against a detached snapshot and retains exclusive ownership of the record and proposal.
+Only a positioned decision calls the host projection for a collection target and opaque metadata.
+A failed projection publishes neither the proposal nor a receipt.
+An armed pin settled by a stationary refusal publishes its register effect under the same writer.
+The installed decision supplies the live answer through the same decoder used at recovery.
 The record exposes the exact submitted custody cover, including an observed zero, for projecting host metadata.
 The submission, any intervening clock update and its effective collection cut and clamp share one WAL entry.
-Use `refused` for stationary pin settlements, `register` for other pin and cursor operations, `fire` for deadline slots, `collect` for explicit collection and `answers` for recorded reads.
+Use `register` for explicit pin and cursor operations, `fire` for deadline slots, `collect` for explicit collection and `answers` for recorded reads.
 Protect answer bodies and fused inputs like a snapshot.
 A changed register costs one bounded register image and includes end-of-commit acknowledgements.
 Full and materialized snapshots use version 11 and preserve live grants through their warning interval.

@@ -606,13 +606,25 @@ mod tests {
         let submit = |db: &mut Memory, body: &str, at| db.submit_named(Database::Parent, &write(body, at), key.clone());
         let first = submit(&mut runner, "first", 2_000_000)?;
         let Decision::Applied(receipt) = &first else { return Err("bounded write did not commit".into()) };
-        let position = receipt.position;
+        let initial_position = receipt.position;
         runner.wait_until(Timestamp(2_999_999)).await?;
         let replay = submit(&mut runner, "first", 4_000_000)?;
         assert_eq!(replay, first);
         let conflict = submit(&mut runner, "other", 4_000_000)?;
         assert_eq!(conflict, Decision::Refused(Refusal::KeyConflict));
+        // The commit stamp has crossed the horizon, but the witness has not.
+        let unused = RetryIdentity::bounded(Timestamp(3_000_000), [10; 24])?;
+        let later = write("later", 4_000_000);
+        let fresh = runner.submit_named(Database::Parent, &later, unused.clone())?;
+        let Decision::Applied(newer) = &fresh else { return Err("unused key expired on an assigned stamp".into()) };
+        let position = newer.position;
+        assert!(position > initial_position);
+        assert_eq!(newer.time, Some(Timestamp(4_000_000)));
+        assert_eq!(runner.parent.storage_witness(), Some(Timestamp(2_999_999)));
+        assert_eq!(runner.submit_named(Database::Parent, &later, unused.clone())?, fresh);
+        assert_eq!(submit(&mut runner, "first", 4_000_000)?, first);
         runner.wait_until(Timestamp(3_000_000)).await?;
+        assert_eq!(runner.submit_named(Database::Parent, &later, unused)?, Decision::Refused(Refusal::KeyExpired));
         let expired = submit(&mut runner, "first", 4_000_000)?;
         assert_eq!(expired, Decision::Refused(Refusal::KeyExpired));
         runner.wait_until(Timestamp(1)).await?;
@@ -621,7 +633,7 @@ mod tests {
         let perpetual = runner.submit(&schema).await?;
         assert_eq!(perpetual, defined);
         assert_eq!(runner.parent.cut().basis.position(), position);
-        Ok(vec![defined, first, replay, conflict, expired, changed, perpetual])
+        Ok(vec![defined, first, replay, conflict, fresh, expired, changed, perpetual])
     }
 
     #[tokio::test]

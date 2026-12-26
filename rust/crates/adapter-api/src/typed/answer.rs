@@ -856,20 +856,9 @@ pub fn footprint_from_wire(footprint: &proto::ReadFootprint) -> Result<ReadFootp
 pub fn vector_served(served: Option<&proto::VectorServed>) -> Result<VectorServed, Status> {
     let served = served.ok_or_else(|| invalid("a vector answer requires the served mode"))?;
     let mode = vector_mode(served)?;
-    if !(0.0..=2.0).contains(&served.bound) {
-        return Err(invalid(
-            "an omitted-vector distance bound must lie in [0, 2]",
-        ));
-    }
-    if !step::exclusion_sound(served.beyond, served.examined) {
-        return Err(invalid("a vector answer cannot exclude more candidates than it examined"));
-    }
-    let route = vector_route(served, mode)?;
+    let route = vector_route(served)?;
     let after_approximate = present("vector_served.after_approximate", served.after_approximate).map_err(field_refused)?;
-    if !step::part_belongs(after_approximate, route == VectorRoute::Router) {
-        return Err(invalid("only a routed vector page follows an approximate page"));
-    }
-    Ok(VectorServed {
+    let report = VectorServed {
         route,
         mode,
         exact: served.exact,
@@ -877,7 +866,8 @@ pub fn vector_served(served: Option<&proto::VectorServed>) -> Result<VectorServe
         examined: served.examined,
         beyond: served.beyond,
         after_approximate,
-    })
+    };
+    if report.observed_page() { Ok(report) } else { Err(invalid("inconsistent vector execution report")) }
 }
 
 fn vector_mode(served: &proto::VectorServed) -> Result<Nearness, Status> {
@@ -891,20 +881,18 @@ fn vector_mode(served: &proto::VectorServed) -> Result<Nearness, Status> {
     }
 }
 
-fn vector_route(served: &proto::VectorServed, mode: Nearness) -> Result<VectorRoute, Status> {
+fn vector_route(served: &proto::VectorServed) -> Result<VectorRoute, Status> {
     use proto::vector_served::Route;
     use rtdb_typed::read::ExactFallback;
 
-    let refused = || invalid("missing or inconsistent vector execution route");
-    let allows_router = matches!(mode, Nearness::Approximate { recall } if recall.0 < 1.0);
-    let (route, scans, routed) = match Route::try_from(served.route) {
-        Ok(Route::Flat) => (VectorRoute::Flat, true, false),
-        Ok(Route::ReaderLabels) => (VectorRoute::Fallback(ExactFallback::ReaderLabels), true, true),
-        Ok(Route::NoActiveRouter) => (VectorRoute::Fallback(ExactFallback::NoActiveRouter), true, true),
-        Ok(Route::Router) => (VectorRoute::Router, false, true),
-        _ => return Err(refused()),
-    };
-    if step::route_sound(scans, routed, served.exact, allows_router) { Ok(route) } else { Err(refused()) }
+    match Route::try_from(served.route) {
+        Ok(Route::Flat) => Ok(VectorRoute::Flat),
+        Ok(Route::ReaderLabels) => Ok(VectorRoute::Fallback(ExactFallback::ReaderLabels)),
+        Ok(Route::NoActiveRouter) => Ok(VectorRoute::Fallback(ExactFallback::NoActiveRouter)),
+        Ok(Route::Router) => Ok(VectorRoute::Router),
+        Ok(Route::Unknown) => Ok(VectorRoute::Unknown),
+        _ => Err(invalid("unrecognized vector execution route")),
+    }
 }
 
 fn origin(extra: &typed_rows::ReadExtra) -> AdapterOrigin {

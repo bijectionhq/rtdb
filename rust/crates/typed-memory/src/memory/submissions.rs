@@ -3,7 +3,16 @@
 use super::*;
 use super::erase_turn::EraseTurn;
 use super::submissions_step;
-use rtdb_typed::generation_floor::GenerationLease;
+use rtdb_typed::{generation_floor::GenerationLease, submit::PreparedSubmission};
+
+/// The stamp orders writes and tests commit windows. Only the witnessed
+/// lower bound closes a bounded retry key. With no witness the caller is
+/// driving an explicitly logical fixture by its supplied stamp.
+#[derive(Clone, Copy)]
+pub(crate) struct SubmissionTime {
+    pub(crate) stamp: Timestamp,
+    pub(crate) lower: Timestamp,
+}
 
 impl SubmitOrder {
     pub(crate) fn unticketed(self) -> Result<Evidence, Refusal> {
@@ -29,6 +38,15 @@ impl MemoryDatabase {
 
     pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp) -> Result<Evidence, Refusal> {
         self.submit_ordered(request, principal, visibility, time, &reservation::Order::default()).unticketed()
+    }
+
+    pub(crate) fn submission_time(
+        &self, stamp: Timestamp, incoming: Option<rtdb_value::lapse::WitnessedLower>,
+    ) -> SubmissionTime {
+        let lower = submissions_step::submission_lower(
+            stamp.0, self.retention.witnessed_lower().map(|t| t.0), incoming.map(|t| t.as_micros()),
+        );
+        SubmissionTime { stamp, lower: Timestamp(lower) }
     }
 
     /// Probe under the same exclusive ordering owner as submit. The optional
@@ -117,25 +135,40 @@ impl MemoryDatabase {
             .expect("an unconditional decision cannot refuse an epoch")
     }
 
+    pub(crate) fn prepare_order<'a>(
+        &self, request: &'a Submit, principal: Digest, at: SubmissionTime, expects_epochs: bool,
+    ) -> Result<PreparedSubmission<'a>, Refusal> {
+        let retained = match self.retry_route(principal, &request.retry_key, Some(at.lower)) {
+            RetryRoute::Expired => return Err(Refusal::KeyExpired),
+            RetryRoute::Retained => true,
+            RetryRoute::Fresh => false,
+        };
+        request.prepare_local(expects_epochs, retained)
+            .ok_or(Refusal::Unsupported { feature: "local submission envelope".into() })
+    }
+
     /// The exclusive ordering owner checks a fresh decision before spending a reservation or judging any guard.
     pub fn submit_ordered_with_epochs(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
         order: &reservation::Order<'_>, cover: Option<u64>, lease: Option<&GenerationLease>,
         epochs: Option<&rtdb_value::epochs::EpochExpectation>,
     ) -> Result<SubmitOrder, rtdb_value::epochs::EpochRefusal> {
-        self.submit_ordered_recording(request, principal, visibility, time, order, cover, lease, epochs).map(|(answer, _)| answer)
+        let at = self.submission_time(time, None);
+        let prepared = match self.prepare_order(request, principal, at, epochs.is_some()) {
+            Ok(prepared) => prepared,
+            Err(reason) => return Ok(SubmitOrder::Refused(reason)),
+        };
+        let (answer, _) = self.submit_ordered_recording(
+            &prepared, principal, visibility, at, order, cover, lease, epochs,
+        )?;
+        Ok(answer.submitted(prepared.ordinals()).unwrap_or(SubmitOrder::Refused(Refusal::EvidenceUnavailable)))
     }
 
-    /// Orders the submit and returns the record of the decision exactly when it took a position, which this engine has then
-    /// installed. A journal keeps the record in place of the request ([`DecidedSubmit`]).
-    ///
-    /// The engine must not go on with a decision its journal does not hold. An owner decides on a
-    /// [`fork_snapshot`](Self::fork_snapshot), journals the record and then calls [`install_decided`](Self::install_decided).
-    /// When no record is returned an armed pin can still settle. Check [`journal_refused_pins`](Self::journal_refused_pins).
-    /// An owner that decides here and cannot tell that the record was written calls [`fence`](Self::fence).
+    /// On a durable path only the journal orders a detached proposal.
+    /// On a volatile path ordering installs the decision in the shared family.
     #[allow(clippy::too_many_arguments)]
-    pub fn submit_ordered_recording(
-        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
+    pub(crate) fn submit_ordered_recording(
+        &mut self, prepared: &PreparedSubmission<'_>, principal: Digest, visibility: &DecisionVisibility, at: SubmissionTime,
         order: &reservation::Order<'_>, cover: Option<u64>, lease: Option<&GenerationLease>,
         epochs: Option<&rtdb_value::epochs::EpochExpectation>,
     ) -> Result<(SubmitOrder, Option<DecidedSubmit>), rtdb_value::epochs::EpochRefusal> {
@@ -143,15 +176,20 @@ impl MemoryDatabase {
         if self.check_fault("submit").is_err() {
             return unrecorded(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
         }
-        let route = self.retry_route(principal, &request.retry_key, None);
+        let request = prepared.request();
+        let time = at.stamp;
+        let route = self.retry_route(principal, &request.retry_key, Some(at.lower));
         if rtdb_effects::buggify!("typed_memory.submissions.recheck_retry_route", 150_000) {
-            let recheck = self.retry_route(principal, &request.retry_key, None);
+            let recheck = self.retry_route(principal, &request.retry_key, Some(at.lower));
             debug_assert_eq!(route, recheck);
         }
         match route {
             RetryRoute::Expired => return unrecorded(SubmitOrder::Refused(Refusal::KeyExpired)),
             RetryRoute::Retained => return unrecorded(self.replay_ordered(request, principal, cover)),
             RetryRoute::Fresh => {}
+        }
+        if !prepared.admits_fresh(epochs.is_some()) {
+            return unrecorded(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
         }
         if self.require_submit_scope(request).is_ok() && self.resolve_before_write(time).is_err() {
             return unrecorded(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
@@ -169,7 +207,7 @@ impl MemoryDatabase {
             Ok(turn) => turn,
             Err(refusal) => return unrecorded(SubmitOrder::ReservationRefused(refusal)),
         };
-        let decided = self.decide_ordered(request, principal, visibility, time, turn, cover, lease);
+        let decided = self.decide_ordered(request, principal, visibility, at, turn, cover, lease);
         let answer = match decided {
             Ok(OrderedDecision::Decided(decided)) => {
                 self.reservations.finish(turn);
@@ -255,14 +293,14 @@ impl MemoryDatabase {
     }
 
     fn decide_ordered(
-        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, at: SubmissionTime,
         turn: Option<u64>, cover: Option<u64>, lease: Option<&GenerationLease>,
     ) -> Result<OrderedDecision, Refusal> {
         if !self.retention.has_settlements() {
-            return self.decide_unsettled(request, principal, visibility, time, turn, cover, lease);
+            return self.decide_unsettled(request, principal, visibility, at, turn, cover, lease);
         }
         self.check_pin_fence(&principal, &request.retry_key, request.within)?;
-        let decided = self.decide_unsettled(request, principal, visibility, time, turn, cover, lease);
+        let decided = self.decide_unsettled(request, principal, visibility, at, turn, cover, lease);
         match Self::classify_pin_settlement(&decided) {
             submissions_step::PinSettlementAction::SettlePrimary => self.settle_pins(&principal, &request.retry_key, true),
             submissions_step::PinSettlementAction::SettleNonPrimary => self.settle_pins(&principal, &request.retry_key, false),
@@ -274,11 +312,11 @@ impl MemoryDatabase {
 
     #[allow(clippy::too_many_arguments)]
     fn decide_unsettled(
-        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, at: SubmissionTime,
         turn: Option<u64>, cover: Option<u64>, lease: Option<&GenerationLease>,
     ) -> Result<OrderedDecision, Refusal> {
         self.require_submit_scope(request)?;
-        if request.retry_key.expired(Some(time)) { return Err(Refusal::KeyExpired); }
+        let time = at.stamp;
         request.require_reaction_admission(false).map_err(|error| Refusal::Reaction(Box::new(error)))?;
         // The right comes before any row is read, so a refusal for it tells nothing of one.
         if request.has_reaction_edits() {
@@ -309,7 +347,7 @@ impl MemoryDatabase {
         let identity = std::cell::OnceCell::new();
         let resolution = loop {
             let verdict = SubmitJudge::judge_at_with_fences(
-                &view, visibility, admitted, time, |request| {
+                &view, visibility, admitted, at.lower, |request| {
                     if identity.get().is_none() { let _ = identity.set(decided::Identity::of(request)?); }
                     identity.get().ok_or(Refusal::EvidenceUnavailable)?.fingerprint(cover)
                 },

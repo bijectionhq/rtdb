@@ -1,0 +1,330 @@
+//! Page validity independent of a particular transport, projection or token codec.
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Tag for `VectorRoute` without carrying fallback diagnostics.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum VectorRouteKind {
+    Unknown,
+    Flat,
+    Fallback,
+    Router,
+}
+
+/// Decision for `SpatialJoin::admits_progress` before checking cursor advancement.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum SpatialProgressDecision {
+    Reject,
+    Done,
+    ResumeRight,
+    ResumeSkip,
+    ResumeLeft,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn admits_vector_route_spec(
+    route: VectorRouteKind,
+    served_exact: bool,
+    recall_is_one: bool,
+    observed: bool,
+    follows_approximate: bool,
+) -> bool {
+    match route {
+        VectorRouteKind::Unknown => !observed && !follows_approximate,
+        VectorRouteKind::Flat => served_exact && !follows_approximate,
+        VectorRouteKind::Fallback => served_exact && !recall_is_one && !follows_approximate,
+        VectorRouteKind::Router => !recall_is_one,
+    }
+}
+
+pub open spec fn decide_spatial_progress_spec(
+    skip: u32,
+    right_len: usize,
+    join_left_rows: u32,
+    has_prior_right: bool,
+    has_pending: bool,
+    has_next: bool,
+    next_right_matches_pending: bool,
+    next_skip: u32,
+    pairs: usize,
+    limit: u32,
+) -> SpatialProgressDecision {
+    let visited = (skip as int) + (right_len as int);
+    if visited > (join_left_rows as int) || (right_len == 0usize && (skip > 0u32 || has_prior_right)) {
+        SpatialProgressDecision::Reject
+    } else if !has_next {
+        if !has_pending { SpatialProgressDecision::Done } else { SpatialProgressDecision::Reject }
+    } else if !next_right_matches_pending || next_skip >= join_left_rows {
+        SpatialProgressDecision::Reject
+    } else if has_pending {
+        if (next_skip as int) == visited - 1int {
+            SpatialProgressDecision::ResumeRight
+        } else {
+            SpatialProgressDecision::Reject
+        }
+    } else if next_skip > 0u32 {
+        if (next_skip as int) == visited && (pairs as int) == (limit as int) {
+            SpatialProgressDecision::ResumeSkip
+        } else {
+            SpatialProgressDecision::Reject
+        }
+    } else {
+        SpatialProgressDecision::ResumeLeft
+    }
+}
+} // verus!
+
+/// Whether the served vector mode matches the requested mode and recall override.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (
+        (has_asked && asked_exact && served_exact_mode)
+        || (!has_asked && !served_exact_mode)
+        || (has_asked && !asked_exact && !served_exact_mode && asked_recall_eq_served)
+    ),
+))]
+pub const fn admits_vector_mode(
+    has_asked: bool,
+    asked_exact: bool,
+    served_exact_mode: bool,
+    asked_recall_eq_served: bool,
+) -> bool {
+    if has_asked {
+        if asked_exact {
+            served_exact_mode
+        } else {
+            !served_exact_mode && asked_recall_eq_served
+        }
+    } else {
+        !served_exact_mode
+    }
+}
+
+/// Whether the vector execution route is consistent with exactness and recall target.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == admits_vector_route_spec(route, served_exact, recall_is_one, observed, follows_approximate),
+))]
+pub const fn admits_vector_route(
+    route: VectorRouteKind,
+    served_exact: bool,
+    recall_is_one: bool,
+    observed: bool,
+    follows_approximate: bool,
+) -> bool {
+    match route {
+        VectorRouteKind::Unknown => !observed && !follows_approximate,
+        VectorRouteKind::Flat => served_exact && !follows_approximate,
+        VectorRouteKind::Fallback => served_exact && !recall_is_one && !follows_approximate,
+        VectorRouteKind::Router => !recall_is_one,
+    }
+}
+
+/// Whether exactness, continuation-after-approximate, and distance bound satisfy vector admission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (
+        (!recall_is_one || (served_exact && !after_approximate))
+        && (!served_exact || bound_is_two || bound_gt_within)
+    ),
+))]
+pub const fn admits_vector_exactness(
+    recall_is_one: bool,
+    served_exact: bool,
+    after_approximate: bool,
+    bound_is_two: bool,
+    bound_gt_within: bool,
+) -> bool {
+    (!recall_is_one || (served_exact && !after_approximate))
+        && (!served_exact || bound_is_two || bound_gt_within)
+}
+
+/// Whether vector examined/beyond counts are consistent with an optional distance ceiling.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (beyond <= examined && (has_within || beyond == 0u64)),
+))]
+pub const fn admits_vector_counts(
+    examined: u64,
+    beyond: u64,
+    has_within: bool,
+) -> bool {
+    beyond <= examined && (has_within || beyond == 0)
+}
+
+/// Whether the examined vector population covers returned hits plus beyond-ceiling rejections.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == ((row_count as int) + (beyond as int) <= (examined as int)),
+))]
+pub const fn admits_vector_served_rows(
+    examined: u64,
+    beyond: u64,
+    row_count: u64,
+) -> bool {
+    beyond <= examined && row_count <= examined - beyond
+}
+
+/// Decide the structural progress step of a `SpatialJoin` page.
+#[allow(clippy::too_many_arguments)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == decide_spatial_progress_spec(
+        skip, right_len, join_left_rows, has_prior_right, has_pending,
+        has_next, next_right_matches_pending, next_skip, pairs, limit,
+    ),
+))]
+pub const fn decide_spatial_progress(
+    skip: u32,
+    right_len: usize,
+    join_left_rows: u32,
+    has_prior_right: bool,
+    has_pending: bool,
+    has_next: bool,
+    next_right_matches_pending: bool,
+    next_skip: u32,
+    pairs: usize,
+    limit: u32,
+) -> SpatialProgressDecision {
+    if skip > join_left_rows || right_len > (join_left_rows - skip) as usize {
+        return SpatialProgressDecision::Reject;
+    }
+    let visited = (skip as usize) + right_len;
+    if right_len == 0 && (skip > 0 || has_prior_right) {
+        return SpatialProgressDecision::Reject;
+    }
+    if !has_next {
+        return if !has_pending {
+            SpatialProgressDecision::Done
+        } else {
+            SpatialProgressDecision::Reject
+        };
+    }
+    if !next_right_matches_pending || next_skip >= join_left_rows {
+        return SpatialProgressDecision::Reject;
+    }
+    if has_pending {
+        if visited > 0 && (next_skip as usize) == visited - 1 {
+            SpatialProgressDecision::ResumeRight
+        } else {
+            SpatialProgressDecision::Reject
+        }
+    } else if next_skip > 0 {
+        if (next_skip as usize) == visited && pairs == (limit as usize) {
+            SpatialProgressDecision::ResumeSkip
+        } else {
+            SpatialProgressDecision::Reject
+        }
+    } else {
+        SpatialProgressDecision::ResumeLeft
+    }
+}
+
+/// Check core numeric and structural bounds of a `NearestJoin` page.
+#[allow(clippy::too_many_arguments)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (
+        exact
+        && 1u32 <= limit && limit <= join_left_rows
+        && 1u32 <= per && per <= nearest_per
+        && radius_valid
+        && left_len == right_len
+    ),
+))]
+pub const fn admits_nearest_join_bounds(
+    exact: bool,
+    limit: u32,
+    join_left_rows: u32,
+    per: u32,
+    nearest_per: u32,
+    radius_valid: bool,
+    left_len: usize,
+    right_len: usize,
+) -> bool {
+    exact
+        && limit >= 1 && limit <= join_left_rows
+        && per >= 1 && per <= nearest_per
+        && radius_valid
+        && left_len == right_len
+}
+
+/// Whether a `NearestJoin` cursor carries no right-side skip or cursor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (skip == 0u32 && !has_right),
+))]
+pub const fn nearest_cursor_clean(skip: u32, has_right: bool) -> bool {
+    skip == 0 && !has_right
+}
+
+/// Structural header bounds of a `FusedPage` answer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (
+        hits_len <= limit
+        && served_len == components_len
+        && truncated_len == components_len
+    ),
+))]
+pub const fn fused_page_header_valid(
+    hits_len: usize,
+    limit: usize,
+    served_len: usize,
+    truncated_len: usize,
+    components_len: usize,
+) -> bool {
+    hits_len <= limit
+        && served_len == components_len
+        && truncated_len == components_len
+}
+
+/// Whether a component rank lies in `1..=max_hits` and within the examined vector population.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (
+        1u32 <= rank && rank <= max_hits
+        && (!has_served || (beyond <= examined && (rank as u64) <= examined - beyond))
+    ),
+))]
+pub const fn fused_rank_in_window(
+    rank: u32,
+    max_hits: u32,
+    examined: u64,
+    beyond: u64,
+    has_served: bool,
+) -> bool {
+    rank >= 1
+        && rank <= max_hits
+        && (!has_served || (beyond <= examined && (rank as u64) <= examined - beyond))
+}
+
+/// Structural bounds of a `SpatialJoin` page before per-probe ranking checks.
+#[allow(clippy::too_many_arguments)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (
+        1u32 <= limit && limit <= max_answer_rows
+        && !left_has_resume
+        && left_len == right_len
+        && (right_len as int) <= (join_left_rows as int)
+        && (pairs as int) <= (limit as int)
+        && ((pairs as int) < (limit as int) || last_right_non_empty)
+    ),
+))]
+pub const fn spatial_join_page_bounds(
+    limit: u32,
+    max_answer_rows: u32,
+    left_has_resume: bool,
+    left_len: usize,
+    right_len: usize,
+    join_left_rows: u32,
+    pairs: usize,
+    last_right_non_empty: bool,
+) -> bool {
+    limit >= 1
+        && limit <= max_answer_rows
+        && !left_has_resume
+        && left_len == right_len
+        && right_len <= join_left_rows as usize
+        && pairs <= limit as usize
+        && (pairs < limit as usize || last_right_non_empty)
+}

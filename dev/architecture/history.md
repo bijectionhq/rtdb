@@ -417,3 +417,33 @@ Earlier undone intervals can be disjoint or nested.
 The opener drops subsumed intervals from its temporary stack and rejects a new cap strictly inside a surviving interval.
 The persisted links remain available for receipt and feed decisions after file reclaim.
 The published root digest still authenticates the newest end of the sequence.
+
+## Local database families
+
+A single caller serializes the passive [family directory](../../rust/crates/typed-memory/src/memory/family.rs) and its live memory databases.
+The [standalone example](../../rust/crates/typed-memory/examples/family.rs) drives a restore with a retained copy, continuation fork, terminal seal and retirement without a Store host.
+A named fork writes a control entry immediately after its inherited cut.
+It records no global, client key, retry receipt or external clock sample.
+The lower-level fork remains available for a replica already supplied with the authoritative birth position.
+
+A directory turn records all changed heads under one epoch.
+The restore implementation checks the cap, deadlines and marker before registering an optional copy under the same erase ledger lock.
+After registration, publication of the birth and marker is infallible.
+The visibility boundary for the directory, receipt and any host evidence is release of the caller's exclusive turn.
+The host owns child naming, its token key, suspension and custody, admission and signed evidence.
+The engine checks membership at the claimed parent cut before terminal succession and seals the shared ledger against further writes.
+The configured retention tier determines the maximum terminal hold.
+
+Each local subject intake seals its root, selection, effective scope, family retirement revision, epoch, current member and exclusive position.
+A later birth is outside the intake.
+Retirement invalidates a continuation even if the retired member had already been visited.
+This conservative choice allows bounded cursor size and never skips an unavailable member.
+Local traversal meters member visits and bytes, and caps returned hits.
+Hosted traversal also meters examined candidates on the routed reader.
+Both readers apply the typed member-answer predicate to fixed ceilings and check forward progress.
+
+Copy a linked simulation with Families::fork_members under the same lock.
+This creates one independent ledger per family, rebinding every member history and outstanding purge obligation.
+The directory image alone contains no engine history.
+The memory snapshot file format for an individual engine and the local WAL directory remain single-database formats.
+A family turn is not a distributed transaction or a persistent multi-database journal.

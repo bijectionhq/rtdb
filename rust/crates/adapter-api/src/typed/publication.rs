@@ -5,8 +5,9 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, num::TryFromIntError};
 use bytes::Bytes;
-use rtdb_typed::{model::TableName, submit::{AssertionGroup, Condition, Mutation, Submit}};
+use rtdb_typed::{model::TableName, submit::{AssertionGroup, Condition, Mutation, Submit, SubmitSite, SubmittedSlots}};
 use rtdb_value::coord::{DatabaseId, LogId};
+use rtdb_typed::submit::order::{self, Lane, Placement};
 use tonic::Status;
 
 use super::{invalid, proto, retry_key_to_wire, submit, table_to_wire};
@@ -94,7 +95,6 @@ pub fn descriptions(submit: &Submit) -> Result<Vec<TableName>, Status> {
     Ok(placements(submit)?.into_iter().filter_map(|(table, known)| known.is_none().then_some(table)).collect())
 }
 
-#[derive(Default)]
 struct Arm<'a> {
     home: Vec<Indexed<&'a Mutation>>,
     span: Vec<Indexed<&'a Mutation>>,
@@ -102,21 +102,26 @@ struct Arm<'a> {
 }
 
 fn route<'a>(edits: &'a [Mutation], placed: &BTreeSet<TableName>) -> Result<Option<Arm<'a>>, Status> {
-    let mut arm = Arm::default();
+    let mut lanes = Vec::with_capacity(edits.len());
     let mut written = BTreeSet::new();
-    for (i, edit) in edits.iter().enumerate() {
-        let lane = match address(edit)? {
-            Address::Schema(table, _) if written.contains(table) => return Ok(None),
-            Address::Row(table) if placed.contains(&table) => {
-                written.insert(table);
-                &mut arm.span
+    for edit in edits {
+        let placement = match address(edit)? {
+            Address::Schema(table, _) => Placement::Schema { after_placed_write: written.contains(table) },
+            Address::Row(table) => {
+                let placed = placed.contains(&table);
+                if placed { written.insert(table); }
+                Placement::Row { placed }
             }
-            Address::Terminal => &mut arm.terminal,
-            _ => &mut arm.home,
+            Address::Terminal => Placement::Erase,
+            Address::Home => Placement::Home,
         };
-        lane.push((i, edit));
+        let Some(lane) = order::route(placement) else { return Ok(None); };
+        lanes.push(lane);
     }
-    Ok(Some(arm))
+    let select = |lane| order::select(&lanes, lane).into_iter().map(|i| {
+        edits.get(i).map(|op| (i, op)).ok_or_else(|| invalid("absent publication slot"))
+    }).collect::<Result<Vec<_>, _>>();
+    Ok(Some(Arm { home: select(Lane::Home)?, span: select(Lane::Span)?, terminal: select(Lane::Terminal)? }))
 }
 
 // One Arrow stream per table across both arms, including an independently
@@ -149,11 +154,14 @@ fn encode<'a>(
 
 /// Rebuild the terminal contribution for a retry without consulting a new head.
 pub fn terminal(submit: &Submit) -> Result<Option<proto::PublicationPart>, Status> {
-    fn erases(ops: &[Mutation]) -> Vec<Indexed<&Mutation>> {
-        ops.iter().enumerate().filter(|(_, op)| matches!(op, Mutation::Erase(_))).collect()
+    fn erases(ops: &[Mutation]) -> Result<Vec<Indexed<&Mutation>>, Status> {
+        let lanes = ops.iter().map(Mutation::unplaced_lane).collect::<Vec<_>>();
+        order::select(&lanes, Lane::Terminal).into_iter().map(|i| {
+            ops.get(i).map(|op| (i, op)).ok_or_else(|| invalid("absent terminal slot"))
+        }).collect()
     }
-    let primary = erases(&submit.ops);
-    let alternative = erases(fallback(submit));
+    let primary = erases(&submit.ops)?;
+    let alternative = erases(fallback(submit))?;
     if primary.is_empty() && alternative.is_empty() { return Ok(None); }
     encode(&[], &primary, None, &alternative, None).map(Some)
 }
@@ -241,21 +249,22 @@ pub fn plan<E: From<Status> + From<TryFromIntError>>(
     Ok(Ok(Plan { parts: plan.parts, ordinals: plan.ordinals }))
 }
 
-pub fn original(ordinals: &[u32], index: u32) -> Result<u32, Status> {
-    ordinals.get(index as usize).copied().ok_or_else(|| invalid("absent staged ordinal"))
-}
-
 impl Ordinals {
+    pub fn slots(&self) -> SubmittedSlots<'_> {
+        SubmittedSlots::staged(&self.primary, &self.alternative)
+    }
+
     pub fn apply(&self, applied: &mut proto::Applied) -> Result<(), Status> {
-        let selected = if applied.took_alternative { &self.alternative } else { &self.primary };
+        let site = if applied.took_alternative { SubmitSite::Alternative } else { SubmitSite::Primary };
+        let original = |ordinal| self.slots().mutation(site, ordinal).ok_or_else(|| invalid("absent staged ordinal"));
         for receipt in &mut applied.row_deadlines {
-            receipt.mutation_ordinal = original(selected, receipt.mutation_ordinal)?;
+            receipt.mutation_ordinal = original(receipt.mutation_ordinal)?;
         }
         for receipt in &mut applied.cancelled_deadlines {
-            receipt.mutation_ordinal = original(selected, receipt.mutation_ordinal)?;
+            receipt.mutation_ordinal = original(receipt.mutation_ordinal)?;
         }
         for receipt in &mut applied.adds {
-            receipt.mutation_ordinal = original(selected, receipt.mutation_ordinal)?;
+            receipt.mutation_ordinal = original(receipt.mutation_ordinal)?;
         }
         applied.row_deadlines.sort_by_key(|receipt| receipt.mutation_ordinal);
         applied.cancelled_deadlines.sort_by_key(|receipt| receipt.mutation_ordinal);
@@ -323,6 +332,33 @@ mod tests {
         let terminal = terminal(&submit).unwrap().unwrap();
         assert_eq!(terminal.mutations.len(), 1);
         assert_eq!(terminal.alternative.unwrap().on_false.len(), 1);
+    }
+
+    #[test]
+    fn moving_only_an_erase_preserves_both_physical_arms_and_changes_the_inverse_map() {
+        let (submit, target, described) = fixture();
+        let mut reordered = submit.clone();
+        reordered.ops.swap(1, 2);
+        reordered.alternative.as_mut().unwrap().on_false.swap(0, 1);
+        let prepare = |input: &Submit| {
+            let Ok(Ok(planned)) = plan(input, &target, None, &described, |_| Ok::<_, Error>(true)) else {
+                panic!("a mixed publication fits")
+            };
+            planned
+        };
+        let left = prepare(&submit);
+        let right = prepare(&reordered);
+        assert_eq!(left.parts, right.parts);
+        assert_eq!(terminal(&submit).unwrap(), terminal(&reordered).unwrap());
+        assert_eq!(left.ordinals.slots().mutation(SubmitSite::Primary, 0), Some(2));
+        assert_eq!(right.ordinals.slots().mutation(SubmitSite::Primary, 0), Some(1));
+        assert_eq!(left.ordinals.slots().mutation(SubmitSite::Alternative, 0), Some(1));
+        assert_eq!(right.ordinals.slots().mutation(SubmitSite::Alternative, 0), Some(0));
+        assert_eq!(left.ordinals.slots().mutation(SubmitSite::Alternative, 3), None);
+        assert_eq!(left.ordinals.slots().mutation(SubmitSite::Condition, 0), None);
+        let local = submit.prepare_local(false, false).unwrap();
+        let resent = reordered.prepare_local(false, true).unwrap();
+        assert_eq!(local.request(), resent.request());
     }
 
     #[test]

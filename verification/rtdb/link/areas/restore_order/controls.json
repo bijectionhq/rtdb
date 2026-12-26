@@ -1,5 +1,19 @@
 [
   {
+    "name": "local_restore_ignores_earlier_marker",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "own && floor <= cap && cap <= head && !undone && same_time",
+    "replace": "own && floor <= cap && cap <= head && same_time",
+    "theorem": "link_restore_target_spec"
+  },
+  {
+    "name": "local_restore_marker_reuses_head",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "(marker as int) == (head as int) + 1",
+    "replace": "(marker as int) == (head as int)",
+    "theorem": "link_restore_marker_spec"
+  },
+  {
     "name": "a_cut_at_the_head_goes_back",
     "file": "rust/crates/writer/src/pipeline/restore/order_step.rs",
     "find": "    if cut >= head {\n        if custody",

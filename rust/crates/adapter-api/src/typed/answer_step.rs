@@ -160,20 +160,3 @@ pub(super) fn origin_sound(position: u64, names_database: bool) -> bool {
 pub(super) fn join_paired(left_resumes: bool, left: usize, right: usize, most: usize) -> bool {
     !left_resumes && left == right && right <= most
 }
-
-/// Whether a vector page excludes no more candidates than it examined.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (beyond <= examined),
-))]
-pub(super) fn exclusion_sound(beyond: u64, examined: u64) -> bool {
-    beyond <= examined
-}
-
-/// Whether a vector page can have taken its route. A flat scan and a fallback are exact, and only a read that a router may
-/// serve has a router or a fallback from one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> ((scans && !exact) || (routed && !allows_router)),
-))]
-pub(super) fn route_sound(scans: bool, routed: bool, exact: bool, allows_router: bool) -> bool {
-    (!scans || exact) && (!routed || allows_router)
-}

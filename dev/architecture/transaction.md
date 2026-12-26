@@ -940,6 +940,25 @@ Lowering emits a submit's `CloseUnits` before its rows, so a submit that both er
 Regular expressions across SQL run in guaranteed linear time via `rtdb-lang::regex`.
 # Staged publication receipts
 
+A typed arm numbers mutations and deadline edits in one input vector.
+The passive `rtdb_typed::submit::order` module selects exact increasing source slots in Home, span and terminal erase order.
+The standalone and hosted-in-process databases both take a `PreparedSubmission` over the local profile, which has no span.
+Its normalized request is the input to both the fresh decision and the retained comparison.
+Its admission binds the epoch premise and cannot be reused for a fresh decision after preparing a retry.
+The transport planner also uses `order::select`, after resolving which tables have a span.
+Its manifest, lease limits and publication claim remain transport-specific.
+The judgment of a schema change after a write to a placed table protects the hosted Home-before-span ordering.
+Local execution preserves ordinary edit order and requires no such transport restriction.
+
+Moving an erase past a normal edit leaves the same compared body, provided all other request and placement inputs stay fixed.
+Within each lane, order remains significant.
+For a comparable receipt, the same physical decision can therefore name different submitted slots on a resend.
+The database keeps the original physical evidence in its log.
+Only the response projects deadline edits, cancellations, adds and mutation refusals through the selected arm's checked inverse map.
+Guard and condition indices live in separate sequences.
+Physical erase identifiers retain their positions, including any preceding deadlines.
+Erasure redaction always takes precedence over comparing a retained body.
+
 The additive unary `rtdb.data.v1.Data.Stage`, `Publish`, and `Abandon` RPCs route to the database's serving writer and use its ordered queue.
 Each request names the database and publication key under the authenticated principal.
 Stage accepts the same bounded typed mutation and guard envelope as Submit, with a named Home cell or a half-open numeric cell span.
@@ -1157,7 +1176,11 @@ The passive MemoryDatabase maps (principal, retry identity) to the hosted adapte
 A live MemoryReceipt maps to a comparable StoredReceipt at its original head, an undone or masked one to occupied Redacted at that position, and a reached bounded horizon to Expired even after row removal.
 The family mask is read under the family lock.
 Only Fresh from judge_step::retry_route can admit a turn or settle new pin placements.
-A fresh assignment can exceed the folded clock and refuse a vacant key, but cannot expire a retained answer.
+The same admission lower bound judges fresh and occupied retry slots before reservation or epoch checks.
+The embedded bound is the greater of the already folded witness and an incoming sample.
+Only a logical fixture without either witness uses the supplied commit stamp for expiry.
+A stamp ahead of a physical witness can close an explicit commit window but leaves bounded retry rights unchanged.
+`EmbeddedSnapshot.probe` models the directory lookup and `submissions_step::submission_lower` selects its lower bound.
 Native Submit, Publish and fingerprint status use Retained::at_floor before comparing a request.
 It retains the armed deadline on lapse, including for a redacted row.
 Key-only status keeps its separate historical observation.
