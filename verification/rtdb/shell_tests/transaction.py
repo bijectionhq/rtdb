@@ -850,6 +850,23 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("held-image-erasure", law, original, (mutant,))
 
+    def test_held_history_needs_original_evidence(self):
+        for law, original, mutant in (
+            ("retained images need the event generation, original basis and row key",
+             "generations.get(&generation)", "generations.get(&0)"),
+            ("retained images need the event generation, original basis and row key",
+             "cells::event_written_basis(event), cells::event_binary(event, typed::ID)", "Some(head.meta.head().basis), None"),
+            ("retained definitions follow their own version and generation",
+             "entry(branch.generation)", "entry(0)"),
+            ("held history visits all primary generations before appending native samples",
+             ".chain(definitions.keys())", ""),
+            ("held history visits all primary generations before appending native samples",
+             "if !event_attached(event, &name, units)?", "if false"),
+            ("native held samples keep their writer and live label",
+             "step::sample_writer(ancestor,", "step::sample_writer(None,"),
+        ):
+            self.check_rejected_replacements("held-image-erasure", law, original, (mutant,))
+
     def test_embedded_retained_hold_capture_seeks_only_selected_unit_postings(self):
         law = "embedded retained hold capture seeks only the selected unit posting prefixes"
         for original, mutant in (

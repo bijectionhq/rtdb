@@ -87706,6 +87706,7 @@
         "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::attached": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
         "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::carries_units": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
         "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::dropped_with_index": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+        "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::image_source": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
         "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::primary_table": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
         "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::sample_writer": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
         "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::answer_validation": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
@@ -91051,6 +91052,12 @@
           "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
           "find": "    !defined && index_dropped\n",
           "replace": "    index_dropped\n"
+        },
+        "w21_c12_erasure_image_source": {
+          "function": "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::image_source",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "find": "(Some(origin), Some(id)) => Some((origin, id)),",
+          "replace": "(Some(_), Some(_)) => None,"
         },
         "w21_c12_erasure_primary_table": {
           "function": "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::primary_table",

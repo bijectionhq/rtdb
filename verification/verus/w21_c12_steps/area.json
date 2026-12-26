@@ -54,6 +54,7 @@
     "proof::format_step::reads_layout": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
     "proof::format_step::subtree_bytes": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
     "proof::format_step::subtree_fields": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
+    "proof::erasure_step::image_source": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::primary_table": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::active_branch": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::active_generation": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
@@ -539,6 +540,23 @@
         {
           "file": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
           "function": "subtree_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c12_erasure_image_source": {
+      "defect": "A retained image loses its source even with both coordinates present.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "find": "(Some(origin), Some(id)) => Some((origin, id)),",
+          "replace": "(Some(_), Some(_)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+          "function": "image_source",
           "category": "postcondition not satisfied"
         }
       ]

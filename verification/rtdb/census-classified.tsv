@@ -29779,10 +29779,14 @@ rust/crates/tx/src/transact/adapter_resolve/deadlines.rs	row_key	shell	reads sta
 rust/crates/tx/src/transact/adapter_resolve/deadlines.rs	slot_value	shell	borrows the binary value from the first stored put
 rust/crates/tx/src/transact/adapter_resolve/deadlines.rs	written_row	shell	borrows erase evidence and projects binary ids from write effects
 rust/crates/tx/src/transact/adapter_resolve/deadlines.rs	written_rows	shell	groups erase marks by typed row for a single history read
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	append_samples	shell	Reads retained samples and the live branch for each version, projecting sample_writer into the held version or returning fenced.
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	dropped_typed_tables	shell	Filters dropped names through the definition and unit index rule
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	event_attached	shell	Feeds each decoded unit membership into the attachment fold
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	held_event	shell	Reads the indexed definition for active_generation and decodes the event using image_source. Missing evidence returns fenced.
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	removal_ops	shell	Projects operations and continuation from named_ops for held copies
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	resolution_ops	shell	Passes the unit set, cut and byte budget to named_ops
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	retained_definitions	shell	Reads the retained registry, indexing active_branch results by their own table and generation. The held-image-erasure check pins both inputs.
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	retained_hold_versions	shell	Reads the union of retained and current tables through primary_table and event_attached. The held-image-erasure check pins the retained scan and sample append.
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	unerased_carriers	shell	Stops at the erase marker and retains operations selected by carries_units
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	versions	shell	Looks up the supplied row key in bound evidence and returns EvidenceUnavailable on a miss
 rust/crates/tx/src/transact/adapter_resolve/expiry.rs	expired_event	shell	Reads the unmasked predecessor at the requested time and forwards the selected event to expired_put

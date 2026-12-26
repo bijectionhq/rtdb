@@ -139,8 +139,9 @@ fn held_event(
     let generation = step::active_generation(branch.map(|b| (b.generation, b.dropped))).ok_or_else(fenced)?;
     let (defined, label_column) = definitions.get(table)
         .and_then(|generations| generations.get(&generation)).ok_or_else(fenced)?;
-    let basis = cells::event_written_basis(event).ok_or_else(fenced)?;
-    let key = cells::event_binary(event, typed::ID).ok_or_else(fenced)?;
+    let (basis, key) = step::image_source(
+        cells::event_written_basis(event), cells::event_binary(event, typed::ID),
+    ).ok_or_else(fenced)?;
     let row = cells::event_row(defined, event, key)?;
     let source = UnitVersion {
         table: name.clone(),

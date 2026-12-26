@@ -98,8 +98,8 @@ proof fn keyring_header_reads_back(n: u32)
 }
 
 proof fn a_matching_unit_never_revives_a_drop(generation: u64, earlier: bool, later: bool)
-    ensures erasure_step::seen(erasure_step::seen(earlier, true), later),
-        erasure_step::generation_at(Some((generation, true))) == None,
+    ensures erasure_step::attached_spec(erasure_step::attached_spec(earlier, true), later),
+        erasure_step::active_generation_spec(Some((generation, true))) == None,
 {
 }
 

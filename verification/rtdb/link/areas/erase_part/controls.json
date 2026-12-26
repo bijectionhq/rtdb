@@ -1,5 +1,47 @@
 [
   {
+    "name": "read_the_bound_ledger_as_primary",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "find": "out == (!hold && !system && !bound)",
+    "replace": "out == (!hold && !system)",
+    "theorem": "link_primary_table"
+  },
+  {
+    "name": "restore_a_dropped_branch",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "find": "-> bool { !dropped }",
+    "replace": "-> bool { dropped }",
+    "theorem": "link_active_branch_spec"
+  },
+  {
+    "name": "missing_generation_becomes_zero",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "find": "active_branch_spec(dropped) { Some(generation) } else { None },\n        None => None,",
+    "replace": "active_branch_spec(dropped) { Some(generation) } else { None },\n        None => Some(0),",
+    "theorem": "link_active_generation_spec"
+  },
+  {
+    "name": "a_later_unit_forgets_the_hit",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "find": "-> bool { previous || hit }",
+    "replace": "-> bool { hit }",
+    "theorem": "link_attached_spec"
+  },
+  {
+    "name": "discard_a_complete_image_source",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "find": "Some(id) => Some((origin, id)),",
+    "replace": "Some(_) => None,",
+    "theorem": "link_image_source_spec"
+  },
+  {
+    "name": "an_inherited_sample_is_local",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "find": "Some(writer) => writer, None => head",
+    "replace": "Some(_) => head, None => head",
+    "theorem": "link_sample_writer_spec"
+  },
+  {
     "name": "a_lift_skips_the_image",
     "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
     "find": "    copies || hold",
