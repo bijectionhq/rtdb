@@ -34,9 +34,23 @@ pub(super) enum Refused {
     Lent,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: overdraft = RTDB.System.Overdraft.charged
+pub open spec fn hold_spec(
+    maximum: nat, beyond: nat, bytes: nat, held: bool, acquired: bool, accepted: bool, balance: nat, owns: bool,
+) -> bool {
+    (accepted == (beyond + bytes <= maximum && (held || acquired)))
+        && (owns == (held || accepted))
+        && balance == (if accepted { beyond + bytes } else { beyond })
+}
+}
+
 /// Update both fields of the locked overdraft, keeping the very same permit on a repeated charge.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        hold_spec(usize::MAX as nat, *old(balance) as nat, bytes as nat, *old(turn) is Some,
+            acquired is Some, out is Ok, *final(balance) as nat, *final(turn) is Some),
         out == Err(Refused::TooLarge) <==> *old(balance) + bytes > usize::MAX,
         out == Err(Refused::Lent) <==> *old(balance) + bytes <= usize::MAX && *old(turn) == None && acquired == None,
         out is Err ==> *final(balance) == *old(balance) && *final(turn) == *old(turn),

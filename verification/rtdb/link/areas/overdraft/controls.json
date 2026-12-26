@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_second_charge_requires_another_permit",
+    "file": "rust/crates/budget/src/memory/overdraft.rs",
+    "find": "beyond + bytes <= maximum && (held || acquired)",
+    "replace": "beyond + bytes <= maximum && acquired",
+    "theorem": "link_hold_spec"
+  },
+  {
+    "name": "a_refused_charge_keeps_the_increment",
+    "file": "rust/crates/budget/src/memory/overdraft.rs",
+    "find": "balance == (if accepted { beyond + bytes } else { beyond })",
+    "replace": "balance == beyond + bytes",
+    "theorem": "link_hold_spec"
+  },
+  {
     "name": "a_reserve_at_the_word_boundary_cannot_acquire",
     "file": "rust/crates/budget/src/memory/overdraft.rs",
     "find": "!held && bytes <= usize::MAX - beyond",

@@ -7,6 +7,12 @@ namespace RTDB.System.Overdraft
 def requests (excess bytes : Nat) (held : Bool) : Prop :=
   held = false ∧ excess + bytes < 2 ^ 64
 
+def charged (maximum excess bytes : Nat) (held acquired accepted : Bool)
+    (balance : Nat) (owns : Bool) : Prop :=
+  (accepted = true ↔ excess + bytes ≤ maximum ∧ (held = true ∨ acquired = true)) ∧
+  (owns = true ↔ held = true ∨ accepted = true) ∧
+  balance = if accepted then excess + bytes else excess
+
 def repayment (excess bytes : Nat) : Nat := min excess bytes
 
 def retains (excess : Nat) (waited : Bool) : Prop := waited = true ∨ 0 < excess
@@ -18,6 +24,31 @@ theorem overflow_skips_the_turn {excess bytes : Nat} (held : Bool)
     (overflow : 2 ^ 64 ≤ excess + bytes) : ¬ requests excess bytes held := by
   intro h
   exact Nat.not_lt_of_ge overflow h.2
+
+/-- A successful charge has a turn, and cancelling it before any other release
+restores the original excess without refunding the parent. -/
+theorem cancel_charge {maximum excess bytes balance paid left : Nat}
+    {held acquired owns waited keep : Bool}
+    (charge : charged maximum excess bytes held acquired true balance owns)
+    (cancel : released balance bytes waited paid left keep) :
+    owns = true ∧ balance ≤ maximum ∧ paid = bytes ∧ left = excess ∧
+      (keep = true ↔ retains excess waited) := by
+  obtain ⟨admit, permit, exactBalance⟩ := charge
+  have balance_eq : balance = excess + bytes := by simpa using exactBalance
+  clear exactBalance
+  subst balance
+  obtain ⟨rfl, rfl, keeping⟩ := cancel
+  refine ⟨permit.mpr (.inr rfl), (admit.mp rfl).1, ?_, ?_, ?_⟩
+  · unfold repayment
+    omega
+  · omega
+  · simpa using keeping
+
+theorem refused_charge {maximum excess bytes balance : Nat} {held acquired owns : Bool}
+    (charge : charged maximum excess bytes held acquired false balance owns) :
+    (maximum < excess + bytes ∨ (held = false ∧ acquired = false)) ∧
+      balance = excess ∧ owns = held := by
+  cases held <;> cases acquired <;> cases owns <;> simp [charged] at charge ⊢ <;> omega
 
 /-- Every byte returned to the parent was funded there.
 After a release the remaining charge and the turn refer to the same balance. -/

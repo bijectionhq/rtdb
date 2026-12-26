@@ -9,6 +9,13 @@ theorem link_needs_turn (excess bytes : Nat) (held : Bool) :
     needs_turn excess bytes held ↔ Overdraft.requests excess bytes held := by
   cases held <;> simp [needs_turn, Overdraft.requests] <;> omega
 
+theorem link_hold_spec (maximum excess bytes : Nat) (held acquired accepted : Bool)
+    (balance : Nat) (owns : Bool) :
+    hold_spec maximum excess bytes held acquired accepted balance owns ↔
+      Overdraft.charged maximum excess bytes held acquired accepted balance owns := by
+  cases held <;> cases acquired <;> cases accepted <;> cases owns <;>
+    simp [hold_spec, Overdraft.charged]
+
 theorem link_repaid (excess bytes : Nat) :
     repaid excess bytes = Overdraft.repayment excess bytes := by
   unfold repaid Overdraft.repayment
@@ -24,6 +31,9 @@ theorem link_release_spec (excess bytes : Nat) (waited : Bool) (paid left : Nat)
     Overdraft.retains] <;> omega
 
 #print axioms link_needs_turn
+#print axioms link_hold_spec
+#print axioms Overdraft.cancel_charge
+#print axioms Overdraft.refused_charge
 #print axioms link_repaid
 #print axioms link_keeps_turn
 #print axioms link_release_spec
