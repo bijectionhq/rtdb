@@ -13,12 +13,6 @@ pub const MAX_CENSUS_ENTRIES: usize = 64;
 pub const MAX_CENSUS_NAME_BYTES: usize = 64;
 pub const COUNTER_FIELD: &str = "n";
 
-/// Whether `name` has the form of a fixed name: 1 to 64 bytes of lowercase ASCII letters, digits, `_` and `-`. That keeps out
-/// free text, addresses and long values. It does not tell a constant from an identifier of the same form.
-fn is_fixed_name(name: &str) -> bool {
-    step::name_length(name.len(), MAX_CENSUS_NAME_BYTES) && name.bytes().all(step::name_byte)
-}
-
 /// The rows of one table at the places a selector admits.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -75,7 +69,7 @@ impl TryFrom<Declaration> for CensusRegister {
 fn check_names(groups: &[CensusGroup], counters: &[CensusCounter]) -> Result<()> {
     let mut names = std::collections::BTreeSet::new();
     if groups.iter().map(|group| &group.name).chain(counters.iter().map(|counter| &counter.name))
-        .any(|name| !is_fixed_name(name) || !names.insert(name))
+        .any(|name| !step::fixed_name(name.as_bytes(), MAX_CENSUS_NAME_BYTES) || !names.insert(name))
     {
         return Err(invalid("Census entry names must be unique, and 1 to 64 lowercase ASCII letters, digits, '_' or '-'"));
     }
@@ -205,7 +199,8 @@ mod tests {
             assert!(CensusRegister::with_counters(1, Vec::new(), vec![counter(name)]).is_ok(), "{name}");
         }
         let long = "a".repeat(MAX_CENSUS_NAME_BYTES + 1);
-        for name in ["", "Ada", "ada@example.com", "two words", "caf\u{e9}", "a\nb", "a/b", long.as_str()] {
+        let bad_tail = format!("{}!", "a".repeat(MAX_CENSUS_NAME_BYTES - 1));
+        for name in ["", "Ada", "ada@example.com", "two words", "caf\u{e9}", "a\nb", "a/b", long.as_str(), bad_tail.as_str()] {
             assert!(CensusRegister::new(1, vec![group(name, family(b"x"))]).is_err(), "{name:?}");
             assert!(CensusRegister::with_counters(1, Vec::new(), vec![counter(name)]).is_err(), "{name:?}");
         }

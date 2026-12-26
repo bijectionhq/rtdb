@@ -12539,7 +12539,7 @@ verification/rtdb/shells/unit-binding-retirement.json	-	shell	keep	r-shard-xact	
 verification/rtdb/shells/unit-lineage-attach.json	-	shell	keep	eg-multi-holder	LW the exact descendant witness precedes ordered closure and attachment [rtdb-typed-memory, rtdb-database, rtdb-typed, rtdb-tx]	design	active
 verification/rtdb/shells/unknown-fields.json	-	shell	keep	eg-w8-access	a tagged value refuses every field that its variant does not have [rtdb-value, every crate]	design	active
 verification/rtdb/shells/unscoped-erase-mixed-unreachable.json	-	shell	retire	r-shard-xact	retired placed binding decision inputs (7a04365b49); former binding: scope-first dispatch handles placed erases before classifying a cross-owner write (R114 §4.2 and SHARD-v2 §5.1) [rtdb-tx]	design	retired
-verification/rtdb/shells/value-fields.json	-	shell	keep	r-w1-core	Record diagnostics, publication keys, partition times, row keys, domain and decimal adapters [rtdb-value]	design	active
+verification/rtdb/shells/value-fields.json	-	shell	keep	r-w1-core	Record diagnostics, census registers, publication keys, partition times, row keys, domain and decimal adapters [rtdb-value]	design	active
 verification/rtdb/shells/value-wide.json	-	shell	keep	r-w1-core	Exact-sum arithmetic forwards BigUint operands and digits under the trusted wide number model [rtdb-value]	design	active
 verification/rtdb/shells/version-ceiling.json	-	shell	keep	r-shard-xact	an annex with no version ceiling encodes the v4 tag and body, and one with a ceiling the v5 tag and the ceiling ahead of the same body [rtdb-log]	design	active
 verification/rtdb/shells/version-lease.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired

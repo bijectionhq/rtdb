@@ -108674,6 +108674,7 @@
       "required": {
         "rtdb_value::census::census_step::bucket_index": "rust/crates/value/src/census_step.rs",
         "rtdb_value::census::census_step::entries_fit": "rust/crates/value/src/census_step.rs",
+        "rtdb_value::census::census_step::fixed_name": "rust/crates/value/src/census_step.rs",
         "rtdb_value::census::census_step::hash_counters": "rust/crates/value/src/census_step.rs",
         "rtdb_value::census::census_step::intersects": "rust/crates/value/src/census_step.rs",
         "rtdb_value::census::census_step::name_byte": "rust/crates/value/src/census_step.rs",
@@ -110433,6 +110434,12 @@
           "file": "rust/crates/value/src/census_step.rs",
           "find": "    groups <= limit && counters <= limit - groups\n",
           "replace": "    groups < limit && counters <= limit - groups\n"
+        },
+        "w21_c16_census_fixed_name": {
+          "function": "rtdb_value::census::census_step::fixed_name",
+          "file": "rust/crates/value/src/census_step.rs",
+          "find": "    while at < name.len() {",
+          "replace": "    while at < name.len() - 1 {"
         },
         "w21_c16_census_hash_counters": {
           "function": "rtdb_value::census::census_step::hash_counters",

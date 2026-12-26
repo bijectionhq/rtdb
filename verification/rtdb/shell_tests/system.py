@@ -301,6 +301,43 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("key-range", law, original, (mutant,))
 
+    def test_census_names_and_bucket_order_survive_register_construction(self):
+        for law, original, mutant in (
+            ("the census checks all group and counter names in one bounded namespace",
+             ".chain(counters.iter().map(|counter| &counter.name))", ""),
+            ("the census checks all group and counter names in one bounded namespace",
+             "!step::fixed_name(name.as_bytes(), MAX_CENSUS_NAME_BYTES)", "false"),
+            ("the census checks all group and counter names in one bounded namespace",
+             "!names.insert(name)", "false"),
+            ("census counters name their bounded field and all group selectors are validated",
+             "counter.field == COUNTER_FIELD", "true"),
+            ("census counters name their bounded field and all group selectors are validated",
+             "group.selector.check().map_err(invalid)?;", ""),
+            ("census overlap compares each later selector on the same table",
+             "groups.iter().skip(index + 1)", "groups.iter().skip(index + 2)"),
+            ("census overlap compares each later selector on the same table",
+             "other.table == group.table", "true"),
+            ("both census constructors and deserialization share declaration validation",
+             "declaration.version, declaration.groups, declaration.counters", "declaration.version, declaration.groups, Vec::new()"),
+            ("the register sorts both lists and rejects invalid or overlapping declarations before publication",
+             "step::entries_fit(groups.len(), counters.len(), MAX_CENSUS_ENTRIES)", "step::entries_fit(groups.len(), 0, MAX_CENSUS_ENTRIES)"),
+            ("the register sorts both lists and rejects invalid or overlapping declarations before publication",
+             "groups.sort_unstable_by(|a, b| a.name.cmp(&b.name));", ""),
+            ("the register sorts both lists and rejects invalid or overlapping declarations before publication",
+             "if overlapping_groups(&groups) {", "if false {"),
+            ("the empty census starts at version one and failures keep the register code",
+             "crate::errors::CENSUS_REGISTER, message", "crate::errors::CENSUS_REGISTER, \"\""),
+            ("the census bucket uses the actual table and decoded place or the remainder",
+             "self.table == *table && ", ""),
+            ("the census bucket uses the actual table and decoded place or the remainder",
+             "group.admits(table, key)), self.groups.len()", "group.admits(table, key)), 0"),
+            ("the census digest frames version, group identities, selectors and all counter addresses in order",
+             "hash.update(group.selector.digest_bytes());", ""),
+            ("the census digest frames version, group identities, selectors and all counter addresses in order",
+             "counter.key.as_slice(), counter.field.as_bytes()", "counter.field.as_bytes(), counter.key.as_slice()"),
+        ):
+            self.check_rejected_replacements("value-fields", law, original, (mutant,))
+
     def test_decimal_carrier_and_digit_handoffs(self):
         for law, original, mutant in (
             ("decimal storage reads both parameters and the physical width through dictionaries",

@@ -9497,7 +9497,6 @@ rust/crates/value/src/census.rs	check_names	shell	checks all fixed names against
 rust/crates/value/src/census.rs	check_tables	shell	checks counter fields, table names and group selectors
 rust/crates/value/src/census.rs	digest	shell	streams the canonical register fields into the versioned digest
 rust/crates/value/src/census.rs	invalid	shell	maps the validation message to the register anomaly
-rust/crates/value/src/census.rs	is_fixed_name	shell	checks the bounded name and scans its bytes against the fixed alphabet
 rust/crates/value/src/census.rs	new	shell	delegates a group-only register to the shared constructor
 rust/crates/value/src/census.rs	overlapping_groups	shell	checks selector intersections for each pair of groups
 rust/crates/value/src/census.rs	try_from	shell	passes the deserialized register through declaration validation

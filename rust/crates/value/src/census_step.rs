@@ -15,6 +15,10 @@ pub open spec fn fits(groups: int, counters: int, limit: int) -> bool {
 pub open spec fn bucket(found: Option<usize>, count: usize) -> usize {
     match found { Some(i) => i, None => count }
 }
+
+pub open spec fn allowed(byte: u8) -> bool {
+    97 <= byte <= 122 || 48 <= byte <= 57 || byte == 95 || byte == 45
+}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -39,10 +43,37 @@ pub(crate) fn name_length(bytes: usize, limit: usize) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (97 <= byte <= 122 || 48 <= byte <= 57 || byte == 95 || byte == 45),
+    ensures out <==> allowed(byte),
 ))]
 pub(crate) fn name_byte(byte: u8) -> bool {
     (byte >= b'a' && byte <= b'z') || (byte >= b'0' && byte <= b'9') || byte == b'_' || byte == b'-'
+}
+
+/// Checks the entire spelling. The caller still answers for whether the name carries row data.
+#[allow(clippy::indexing_slicing, reason = "The loop stays inside the checked name.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (0 < name@.len() <= limit
+        && (forall|i: int| 0 <= i < name@.len() ==> allowed(#[trigger] name@[i]))),
+))]
+pub(crate) fn fixed_name(name: &[u8], limit: usize) -> bool {
+    if !name_length(name.len(), limit) { return false; }
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            0 < name@.len() <= limit,
+            at <= name@.len(),
+            forall|i: int| 0 <= i < at ==> allowed(#[trigger] name@[i]),
+        decreases name@.len() - at,
+    ))]
+    while at < name.len() {
+        if !name_byte(name[at]) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(!allowed(name@[at as int])); }
+            return false;
+        }
+        at += 1;
+    }
+    true
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

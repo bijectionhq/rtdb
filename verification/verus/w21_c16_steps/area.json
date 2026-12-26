@@ -69,6 +69,7 @@
     "proof::census_step::entries_fit": "rust/crates/value/src/census_step.rs",
     "proof::census_step::name_length": "rust/crates/value/src/census_step.rs",
     "proof::census_step::name_byte": "rust/crates/value/src/census_step.rs",
+    "proof::census_step::fixed_name": "rust/crates/value/src/census_step.rs",
     "proof::census_step::names_table": "rust/crates/value/src/census_step.rs",
     "proof::census_step::valid_counter": "rust/crates/value/src/census_step.rs",
     "proof::census_step::intersects": "rust/crates/value/src/census_step.rs",
@@ -936,6 +937,23 @@
         {
           "file": "rust/crates/value/src/census_step.rs",
           "function": "name_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c16_census_fixed_name": {
+      "defect": "The last byte of a bounded declaration name escapes the alphabet check.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/census_step.rs",
+          "find": "    while at < name.len() {",
+          "replace": "    while at < name.len() - 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/census_step.rs",
+          "function": "fixed_name",
           "category": "postcondition not satisfied"
         }
       ]
