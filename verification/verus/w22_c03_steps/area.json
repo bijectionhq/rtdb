@@ -16,6 +16,12 @@
     "silent"
   ],
   "required_functions": {
+    "proof::publication_step::edit_address": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+    "proof::publication_step::mention": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+    "proof::publication_step::choice_tables": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+    "proof::publication_step::span_write": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+    "proof::publication_step::receipt_site": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+    "proof::laws::publication_placement_sources": "verification/verus/w22_c03_steps/laws.rs",
     "proof::laws::routed_condition": "verification/verus/w22_c03_steps/laws.rs",
     "proof::publication_step::binds_target": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
     "proof::publication_step::known_place": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
@@ -73,6 +79,108 @@
     "proof::laws::a_second_of_the_day_has_one_clock": "verification/verus/w22_c03_steps/laws.rs"
   },
   "controls": {
+    "w22_c03_publication_terminal": {
+      "defect": "Send terminal erasures with Home writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "find": "Edit::Erase => Some(Address::Terminal),",
+          "replace": "Edit::Erase => Some(Address::Home),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "function": "edit_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_publication_fence": {
+      "defect": "Permit maintenance and fence writes in a publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "find": "Edit::Maintenance | Edit::Fence | Edit::Global | Edit::OwnerCounter => None,",
+          "replace": "Edit::Maintenance | Edit::Fence | Edit::Global | Edit::OwnerCounter => Some(Address::Home),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "function": "edit_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_publication_mention": {
+      "defect": "Treat a row as a definition of an unplaced table.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "find": "Address::Row(table) => Some((table, None)),",
+          "replace": "Address::Row(table) => Some((table, Some(false))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "function": "mention",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_publication_choice_scope": {
+      "defect": "Drop tables mentioned solely in a scoped choice.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "find": "Choice::ScopedUnique(table) => Tables::Scope(table),",
+          "replace": "Choice::ScopedUnique(table) => Tables::NoTables,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "function": "choice_tables",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_publication_span_write": {
+      "defect": "Let a schema change follow a placed write.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "find": "    if placed { Some(table) } else { None }",
+          "replace": "    if !placed { Some(table) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "function": "span_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c03_publication_receipt_site": {
+      "defect": "Restore the ordinal of the other arm.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "find": "    if took_alternative { alternative } else { primary }",
+          "replace": "    if took_alternative { primary } else { alternative }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "function": "receipt_site",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w22_c03_publication_choice_cells": {
       "defect": "Routes a partially placed bound check to the span.",
       "mutate": [{

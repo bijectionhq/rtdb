@@ -108,10 +108,10 @@ rust/crates/adapter-api/src/typed/owner_counter/identity.rs	rust/crates/adapter-
 rust/crates/adapter-api/src/typed/owner_counter_step.rs	rust/crates/adapter-api	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w24_c13_steps
 rust/crates/adapter-api/src/typed/planning.rs	rust/crates/adapter-api	kernel+test	37	0	0	0	0	0	0	33	3	1	0	0	-
 rust/crates/adapter-api/src/typed/planning/planning_step.rs	rust/crates/adapter-api	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w18_c10_steps
-rust/crates/adapter-api/src/typed/publication.rs	rust/crates/adapter-api	kernel+test	35	0	0	0	0	6	0	17	10	2	0	0	-
+rust/crates/adapter-api/src/typed/publication.rs	rust/crates/adapter-api	kernel+test	35	0	0	0	0	0	0	23	11	1	0	0	-
 rust/crates/adapter-api/src/typed/publication/contribution.rs	rust/crates/adapter-api	kernel	6	5	0	0	0	0	0	0	0	1	5	0	publication_parts
 rust/crates/adapter-api/src/typed/publication/contribution_step.rs	rust/crates/adapter-api	kernel	4	4	0	0	0	0	0	0	0	0	4	0	publication_parts;w24_c10_steps
-rust/crates/adapter-api/src/typed/publication/publication_step.rs	rust/crates/adapter-api	kernel	8	5	3	0	0	0	0	0	0	0	8	0	w22_c03_steps
+rust/crates/adapter-api/src/typed/publication/publication_step.rs	rust/crates/adapter-api	kernel	17	10	3	0	0	0	0	0	0	4	13	0	w22_c03_steps
 rust/crates/adapter-api/src/typed/publication/stage.rs	rust/crates/adapter-api	kernel	3	3	0	0	0	0	0	0	0	0	3	0	publication_parts
 rust/crates/adapter-api/src/typed/purge.rs	rust/crates/adapter-api	kernel+test	37	0	0	0	0	0	0	31	6	0	0	0	-
 rust/crates/adapter-api/src/typed/purge_step.rs	rust/crates/adapter-api	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w23_c01_steps

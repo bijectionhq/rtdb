@@ -363,12 +363,17 @@
         "rtdb_adapter_api::typed::publication::contribution::shared_guards": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
         "rtdb_adapter_api::typed::publication::publication_step::binds_target": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::publication_step::choice_cells": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+        "rtdb_adapter_api::typed::publication::publication_step::choice_tables": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+        "rtdb_adapter_api::typed::publication::publication_step::edit_address": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::publication_step::has_no_terminal": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::publication_step::has_second_arm": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::publication_step::known_place": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+        "rtdb_adapter_api::typed::publication::publication_step::mention": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::publication_step::owes_description": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::publication_step::part_number": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+        "rtdb_adapter_api::typed::publication::publication_step::receipt_site": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::publication_step::sections": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+        "rtdb_adapter_api::typed::publication::publication_step::span_write": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::stage::finish_claim": "rust/crates/adapter-api/src/typed/publication/stage.rs",
         "rtdb_adapter_api::typed::publication::stage::plan": "rust/crates/adapter-api/src/typed/publication/stage.rs",
         "rtdb_adapter_api::typed::purge::purge_step::happened_by": "rust/crates/adapter-api/src/typed/purge_step.rs",
@@ -3047,6 +3052,20 @@
           "find": "Some(true) => (empty, piece),\n        Some(false) | None => (piece, empty),",
           "replace": "Some(_) => (empty, piece),\n        None => (piece, empty),"
         },
+        "w22_c03_publication_choice_scope": {
+          "function": "rtdb_adapter_api::typed::publication::publication_step::choice_tables",
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "find": "Choice::ScopedUnique(table) => Tables::Scope(table),",
+          "replace": "Choice::ScopedUnique(table) => Tables::NoTables,",
+          "defect": "Drop tables mentioned solely in a scoped choice."
+        },
+        "w22_c03_publication_fence": {
+          "function": "rtdb_adapter_api::typed::publication::publication_step::edit_address",
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "find": "Edit::Maintenance | Edit::Fence | Edit::Global | Edit::OwnerCounter => None,",
+          "replace": "Edit::Maintenance | Edit::Fence | Edit::Global | Edit::OwnerCounter => Some(Address::Home),",
+          "defect": "Permit maintenance and fence writes in a publication."
+        },
         "w22_c03_publication_has_no_terminal": {
           "function": "rtdb_adapter_api::typed::publication::publication_step::has_no_terminal",
           "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
@@ -3065,6 +3084,13 @@
           "find": "        Some(placed) => Some(placed),\n",
           "replace": "        Some(_) => held,\n"
         },
+        "w22_c03_publication_mention": {
+          "function": "rtdb_adapter_api::typed::publication::publication_step::mention",
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "find": "Address::Row(table) => Some((table, None)),",
+          "replace": "Address::Row(table) => Some((table, Some(false))),",
+          "defect": "Treat a row as a definition of an unplaced table."
+        },
         "w22_c03_publication_owes_description": {
           "function": "rtdb_adapter_api::typed::publication::publication_step::owes_description",
           "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
@@ -3076,6 +3102,13 @@
           "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
           "find": "    ordinal as u64\n",
           "replace": "    0\n"
+        },
+        "w22_c03_publication_receipt_site": {
+          "function": "rtdb_adapter_api::typed::publication::publication_step::receipt_site",
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "find": "    if took_alternative { alternative } else { primary }",
+          "replace": "    if took_alternative { primary } else { alternative }",
+          "defect": "Restore the ordinal of the other arm."
         },
         "w22_c03_publication_sections": {
           "function": "rtdb_adapter_api::typed::publication::publication_step::sections",
@@ -3094,6 +3127,20 @@
           "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
           "find": "complete_tail(form.receipt.len(), finished)",
           "replace": "complete_tail(form.receipt.len(), true)"
+        },
+        "w22_c03_publication_span_write": {
+          "function": "rtdb_adapter_api::typed::publication::publication_step::span_write",
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "find": "    if placed { Some(table) } else { None }",
+          "replace": "    if !placed { Some(table) } else { None }",
+          "defect": "Let a schema change follow a placed write."
+        },
+        "w22_c03_publication_terminal": {
+          "function": "rtdb_adapter_api::typed::publication::publication_step::edit_address",
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "find": "Edit::Erase => Some(Address::Terminal),",
+          "replace": "Edit::Erase => Some(Address::Home),",
+          "defect": "Send terminal erasures with Home writes."
         },
         "w22_c17_purge_complete_tail": {
           "function": "rtdb_adapter_api::evidence::purge::purge_step::complete_tail",

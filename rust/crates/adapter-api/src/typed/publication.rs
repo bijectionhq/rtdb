@@ -3,7 +3,7 @@
 //! Only a measured overflow permits subdivision. All measurement errors stop
 //! planning before the caller can send a prefix.
 
-use std::{collections::{BTreeMap, BTreeSet}, num::TryFromIntError};
+use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, num::TryFromIntError};
 use bytes::Bytes;
 use rtdb_typed::{instant, model::{TableDef, TableName}, submit::{
     Alternative, AssertionGroup, BoundedAdd, Condition, FieldDelta, Mutation, RowDeadlineEdit, Submit, SubmitSite,
@@ -16,6 +16,7 @@ use tonic::Status;
 use super::{invalid, proto, retry_key_to_wire, submit, table_to_wire};
 use contribution::{Indexed, shared_guards};
 use proto::publication_cell::{Location, Span};
+use publication_step::{Address, Choice, Edit, Tables};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod contribution;
@@ -38,29 +39,25 @@ pub enum Refusal {
     EnvelopeExceeded,
 }
 
-enum Address<'a> {
-    Schema(&'a TableName, Option<bool>),
-    Row(TableName),
-    Home,
-    Terminal,
-}
-
-fn address(edit: &Mutation) -> Result<Address<'_>, Status> {
+fn address(edit: &Mutation) -> Result<Address<Cow<'_, TableName>>, Status> {
     use Mutation::*;
-    Ok(match edit {
+    let input = match edit {
         Define(def) | DefineGoverned { def, .. } | DefineWithCoverage { def, .. } =>
-            Address::Schema(&def.table, Some(def.place_by.is_some())),
-        PrepareIndex { def: TableDef { table, .. }, .. } | DropTable { table, .. } => Address::Schema(table, None),
+            Edit::Define(Cow::Borrowed(&def.table), def.place_by.is_some()),
+        PrepareIndex { def: TableDef { table, .. }, .. } | DropTable { table, .. } => Edit::Schema(Cow::Borrowed(table)),
         Put { table, .. } | PutBound { table, .. } | Delete { table, .. } | Retract { table, .. }
         | InstantSeries(instant::Edit { table, .. }) | Delta(FieldDelta { table, .. }) | Add(BoundedAdd { table, .. })
-        | RequireUnique(UniqueCondition { table, .. }) => Address::Row(table.clone()),
-        RowDeadline(edit) => Address::Row(deadline_table(edit)?),
-        Erase(_) => Address::Terminal,
-        Observe(_) | Reaction(_) => Address::Home,
-        SweepExpired(_) | ReclaimBounds(_) | SeedBound(_) | ExpireIndexStage(_) | Fence(_)
-        | SetGlobal { .. } | AddOwnerCounter(_) | SettleOwnerCounter(_) =>
-            return Err(invalid("operation outside the staged publication contract")),
-    })
+        | RequireUnique(UniqueCondition { table, .. }) => Edit::Row(Cow::Borrowed(table)),
+        RowDeadline(edit) => Edit::Row(Cow::Owned(deadline_table(edit)?)),
+        Erase(_) => Edit::Erase,
+        Observe(_) => Edit::Observe,
+        Reaction(_) => Edit::Reaction,
+        SweepExpired(_) | ReclaimBounds(_) | SeedBound(_) | ExpireIndexStage(_) => Edit::Maintenance,
+        Fence(_) => Edit::Fence,
+        SetGlobal { .. } => Edit::Global,
+        AddOwnerCounter(_) | SettleOwnerCounter(_) => Edit::OwnerCounter,
+    };
+    publication_step::edit_address(input).ok_or_else(|| invalid("operation outside the staged publication contract"))
 }
 
 fn deadline_table(edit: &RowDeadlineEdit) -> Result<TableName, Status> {
@@ -85,10 +82,8 @@ fn note(tables: &mut Places, table: TableName, stated: Option<bool>) {
 fn placements(submit: &Submit) -> Result<Places, Status> {
     let mut tables = BTreeMap::new();
     for edit in submit.ops.iter().chain(fallback(submit)) {
-        match address(edit)? {
-            Address::Schema(table, Some(placed)) => note(&mut tables, table.clone(), Some(placed)),
-            Address::Row(table) => note(&mut tables, table, None),
-            Address::Schema(_, None) | Address::Home | Address::Terminal => {}
+        if let Some((table, stated)) = publication_step::mention(address(edit)?) {
+            note(&mut tables, table.into_owned(), stated);
         }
     }
     if let Some(arm) = &submit.alternative { note_choice(&mut tables, arm)?; }
@@ -96,11 +91,19 @@ fn placements(submit: &Submit) -> Result<Places, Status> {
 }
 
 fn note_choice(tables: &mut Places, arm: &Alternative) -> Result<(), Status> {
-    match &arm.condition {
-        Condition::AdmittedBoundFit(fit) => for group in fit.groups() { note(tables, group.table.clone(), None); },
-        Condition::ScopedUnique(check) => note(tables, check.table().clone(), None),
-        Condition::Guards(_) | Condition::RequireUniqueAll(_) => {}
-        Condition::RequireUnique(_) | Condition::Adds(_) => return Err(invalid("unsupported staged choice")),
+    let input = match &arm.condition {
+        Condition::AdmittedBoundFit(fit) => Choice::Bounds(fit.groups()),
+        Condition::ScopedUnique(check) => Choice::ScopedUnique(check.table()),
+        Condition::Guards(_) => Choice::Guards,
+        Condition::RequireUniqueAll(_) => Choice::RequireUniqueAll,
+        Condition::RequireUnique(_) => Choice::RequireUnique,
+        Condition::Adds(_) => Choice::Adds,
+    };
+    match publication_step::choice_tables(input) {
+        Tables::Groups(groups) => for group in groups { note(tables, group.table.clone(), None); },
+        Tables::Scope(table) => note(tables, table.clone(), None),
+        Tables::NoTables => {}
+        Tables::Unsupported => return Err(invalid("unsupported staged choice")),
     }
     Ok(())
 }
@@ -117,12 +120,12 @@ struct Arm<'a> {
 }
 
 /// How an edit is ordered. A row of a placed table joins `written`, which no later definition of that table may follow.
-fn placement(address: Address<'_>, placed: &BTreeSet<TableName>, written: &mut BTreeSet<TableName>) -> Placement {
+fn placement(address: Address<Cow<'_, TableName>>, placed: &BTreeSet<TableName>, written: &mut BTreeSet<TableName>) -> Placement {
     match address {
-        Address::Schema(table, _) => Placement::Schema { after_placed_write: written.contains(table) },
+        Address::Schema(table, _) => Placement::Schema { after_placed_write: written.contains(table.as_ref()) },
         Address::Row(table) => {
-            let placed = placed.contains(&table);
-            if placed { written.insert(table); }
+            let placed = placed.contains(table.as_ref());
+            if let Some(write) = publication_step::span_write(table, placed) { written.insert(write.into_owned()); }
             Placement::Row { placed }
         }
         Address::Terminal => Placement::Erase,
@@ -322,7 +325,7 @@ impl Ordinals {
     }
 
     pub fn apply(&self, applied: &mut proto::Applied) -> Result<(), Status> {
-        let site = if applied.took_alternative { SubmitSite::Alternative } else { SubmitSite::Primary };
+        let site = publication_step::receipt_site(applied.took_alternative, SubmitSite::Primary, SubmitSite::Alternative);
         let original = |ordinal| self.slots().mutation(site, ordinal).ok_or_else(|| invalid("absent staged ordinal"));
         restore(applied.row_deadlines.iter_mut().map(|receipt| &mut receipt.mutation_ordinal), &original)?;
         restore(applied.cancelled_deadlines.iter_mut().map(|receipt| &mut receipt.mutation_ordinal), &original)?;
@@ -390,6 +393,20 @@ mod tests {
         let (home, span) = choice(Some(&condition), &placed);
         assert!(matches!(home, Contribution::NamedCondition(None)));
         assert!(matches!(span, Contribution::NamedCondition(Some(c)) if c == &condition));
+    }
+
+    #[test]
+    fn a_fallback_schema_cannot_follow_its_own_span_write_or_borrow_one_from_primary() {
+        let (mut submit, target, described) = fixture();
+        let fallback = &mut submit.alternative.as_mut().unwrap().on_false;
+        let table = TableName::new("app", "spread").unwrap();
+        fallback.push(Mutation::DropTable { table, permit: [1; 32] });
+        assert!(matches!(plan(&submit, &target, None, &described, |_| Err(Error::Pressure)),
+            Ok(Err(Refusal::SchemaAfterWrite))));
+        submit.alternative.as_mut().unwrap().on_false.swap(2, 3);
+        assert!(matches!(plan(&submit, &target, None, &described, |_| Err(Error::Pressure)), Err(Error::Pressure)));
+        submit.ops.push(Mutation::SweepExpired(Vec::new()));
+        assert!(descriptions(&submit).is_err());
     }
 
     #[test]

@@ -1,9 +1,31 @@
 //! Composition laws for the decisions used by the six production callers.
 
 use crate::{basis_step, iso_step, procedure_step, publication_step};
+use crate::publication_step::{Edit, edit_address, mention, known_place, owes_description, span_write};
 use vstd::prelude::*;
 
 verus! {
+
+/// Only definitions discharge a row's description obligation, even when the answer is Home.
+fn publication_placement_sources(table: u32, placed: bool, described: Option<bool>) {
+    let definition = edit_address(Edit::Define(table, placed));
+    let row = edit_address(Edit::Row(table));
+    assert(definition is Some && row is Some);
+    if let (Some(d), Some(r)) = (definition, row) {
+        let stated = mention(d);
+        let asked = mention(r);
+        assert(stated == Some((table, Some(placed))));
+        assert(asked == Some((table, None)));
+        if let (Some((_, fact)), Some((_, request))) = (stated, asked) {
+            let from_request = known_place(request, fact);
+            let final_place = known_place(from_request, described);
+            let owes = owes_description(from_request);
+            let blocked = span_write(table, placed);
+            assert(!owes && final_place == Some(placed));
+            assert(blocked is Some <==> final_place == Some(true));
+        }
+    }
+}
 
 /// Only one of the two choice sections can carry a condition.
 /// A condition without fallback edits still announces the alternative in its own cell.

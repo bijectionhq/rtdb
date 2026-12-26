@@ -829,6 +829,18 @@ class ProtocolsShellTests(ShellCase):
             "pub(crate) fn verify<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",
             ("pub(crate) fn verify_cose<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",))
 
+    def test_staged_admission_and_receipt_sites_follow_the_same_order(self):
+        for law, original, mutant in (
+            ("only the typed mutation projection reaches edit admission", "Erase(_) => Edit::Erase,", "Erase(_) => Edit::Reaction,"),
+            ("both arms and the choice supply their own table placements", ".chain(fallback(submit))", ""),
+            ("schema exclusion uses only span writes in the current routing pass", "span_write(table, placed)", "span_write(table, false)"),
+            ("a plan binds the target and routes both arms before measuring sections and the remaining claim",
+             "route(fallback(submit), &placed)?", "route(&submit.ops, &placed)?"),
+            ("all mutation receipts use the chosen arm and restore their source order",
+             "receipt_site(applied.took_alternative,", "receipt_site(false,"),
+        ):
+            self.check_rejected_replacements("publication-pages", law, original, (mutant,))
+
     def test_publication_choice_and_arms_reach_their_cells(self):
         bounds = "the choice checks every bound table and keeps guard groups intact"
         arms = "the section order receives the two cells and both arms without terminal edits"
