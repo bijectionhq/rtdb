@@ -4,6 +4,10 @@
 mod peer_cache_server_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/acts/verbs_step.rs"]
 mod verbs_step;
+#[path = "../../../rust/crates/lang/src/like_step.rs"]
+mod like_step;
+#[path = "../../../rust/crates/lang/src/like_runs.rs"]
+mod like_runs;
 #[path = "../../../rust/crates/tx/src/decide_step.rs"]
 mod decide_step;
 #[path = "../../../rust/crates/adapter-server/src/data/service/fences_step.rs"]

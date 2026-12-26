@@ -67,7 +67,7 @@ impl LikeProgram {
 
 impl Run {
     fn of(places: Vec<Place>) -> Self {
-        let exact: Option<String> = places.iter().map(|place| if let Place::Char(ch) = place { Some(*ch) } else { None }).collect();
+        let exact: Option<String> = places.iter().map(Place::literal).collect();
         exact.map_or(Self::Places(places), Self::Exact)
     }
 
@@ -77,7 +77,7 @@ impl Run {
             Self::Exact(run) => text.strip_prefix(run.as_str()),
             Self::Places(places) => {
                 let mut chars = text.chars();
-                places.iter().all(|place| chars.next().is_some_and(|ch| place.admits(ch))).then(|| chars.as_str())
+                places.iter().all(|place| place.fits_next(chars.next())).then(|| chars.as_str())
             }
         }
     }
@@ -88,7 +88,7 @@ impl Run {
             Self::Exact(run) => text.strip_suffix(run.as_str()),
             Self::Places(places) => {
                 let mut chars = text.chars();
-                places.iter().rev().all(|place| chars.next_back().is_some_and(|ch| place.admits(ch))).then(|| chars.as_str())
+                places.iter().rev().all(|place| place.fits_next(chars.next_back())).then(|| chars.as_str())
             }
         }
     }

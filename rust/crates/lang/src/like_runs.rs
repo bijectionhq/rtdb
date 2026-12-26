@@ -22,20 +22,54 @@ pub(crate) enum Place {
     OneOf(Vec<char>),
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Place {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match *self {
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(crate) open spec fn admits_scalar(place: Place, ch: char) -> bool {
+    match place {
         Place::Any => true,
         Place::Char(wanted) => wanted == ch,
         Place::FoldedI => ch == 'I' || ch == 'i' || ch == 'İ' || ch == 'ı',
         Place::OneOf(cases) => cases@.contains(ch),
-    }))]
+    }
+}
+
+pub(crate) open spec fn matches_next(place: Place, next: Option<char>) -> bool {
+    next matches Some(ch) && admits_scalar(place, ch)
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Place {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == admits_scalar(*self, ch)))]
     pub(crate) fn admits(&self, ch: char) -> bool {
         match self {
             Self::Any => true,
             Self::Char(wanted) => admits_literal(*wanted, ch),
             Self::FoldedI => i_variant(ch),
             Self::OneOf(cases) => in_class(cases.as_slice(), ch),
+        }
+    }
+
+    /// Even a wildcard needs a scalar at the requested end of the run.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == matches_next(*self, next)))]
+    pub(crate) fn fits_next(&self, next: Option<char>) -> bool {
+        match next {
+            Some(ch) => self.admits(ch),
+            None => false,
+        }
+    }
+
+    /// Only a literal place can participate in the exact string fast path.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some <==> ((*self) is Char),
+        out matches Some(ch) ==> *self == Place::Char(ch),
+    ))]
+    pub(crate) fn literal(&self) -> Option<char> {
+        match self {
+            Self::Char(ch) => Some(*ch),
+            Self::Any | Self::FoldedI | Self::OneOf(_) => None,
         }
     }
 }
@@ -70,6 +104,12 @@ pub(crate) fn token(ch: char, escape: Option<char>, first: bool, empty: bool) ->
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn each_place_consumes_one_admitted_scalar() {
+    assert!(!Place::Any.fits_next(None));
+    assert!(Place::Any.fits_next(Some('\0')));
+    assert_eq!(Place::Char('_').literal(), Some('_'));
+    assert_eq!(Place::Any.literal(), None);
+    assert_eq!(Place::FoldedI.literal(), None);
+    assert_eq!(Place::OneOf(vec!['Σ', 'σ']).literal(), None);
     assert!(Place::Any.admits('\n'));
     assert!(!Place::Char('i').admits('I'));
     for ch in ['I', 'i', 'İ', 'ı'] {

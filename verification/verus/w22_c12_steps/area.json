@@ -32,14 +32,19 @@
     "proof::verbs_step::seal_order": "rust/crates/cell/src/lifecycle/acts/verbs_step.rs",
     "proof::verbs_step::for_caller": "rust/crates/cell/src/lifecycle/acts/verbs_step.rs",
     "proof::verbs_step::seal_point": "rust/crates/cell/src/lifecycle/acts/verbs_step.rs",
-    "proof::like_program_step::run_flags": "rust/crates/lang/src/like_program_step.rs",
-    "proof::like_program_step::folding": "rust/crates/lang/src/like_program_step.rs",
-    "proof::like_program_step::use_class": "rust/crates/lang/src/like_program_step.rs",
-    "proof::like_program_step::retained": "rust/crates/lang/src/like_program_step.rs",
-    "proof::like_program_step::place_matches": "rust/crates/lang/src/like_program_step.rs",
-    "proof::like_program_step::remainder": "rust/crates/lang/src/like_program_step.rs",
-    "proof::like_program_step::recompile": "rust/crates/lang/src/like_program_step.rs",
-    "proof::like_program_step::same_pattern": "rust/crates/lang/src/like_program_step.rs",
+    "proof::like_step::run_flags": "rust/crates/lang/src/like_step.rs",
+    "proof::like_step::case_mode": "rust/crates/lang/src/like_step.rs",
+    "proof::like_step::i_variant": "rust/crates/lang/src/like_step.rs",
+    "proof::like_step::needs_class": "rust/crates/lang/src/like_step.rs",
+    "proof::like_step::retained_size": "rust/crates/lang/src/like_step.rs",
+    "proof::like_step::compile_needed": "rust/crates/lang/src/like_step.rs",
+    "proof::like_step::admits_literal": "rust/crates/lang/src/like_step.rs",
+    "proof::like_step::in_class": "rust/crates/lang/src/like_step.rs",
+    "proof::like_runs::Place::admits": "rust/crates/lang/src/like_runs.rs",
+    "proof::like_runs::Place::fits_next": "rust/crates/lang/src/like_runs.rs",
+    "proof::like_runs::Place::literal": "rust/crates/lang/src/like_runs.rs",
+    "proof::like_runs::token": "rust/crates/lang/src/like_runs.rs",
+    "proof::like_runs::like": "rust/crates/lang/src/like_runs.rs",
     "proof::decide_step::first_reads": "rust/crates/tx/src/decide_step.rs",
     "proof::decide_step::bounded_write": "rust/crates/tx/src/decide_step.rs",
     "proof::decide_step::prefetch_write": "rust/crates/tx/src/decide_step.rs",
@@ -81,6 +86,45 @@
     "proof::laws::a_nonempty_page_advances": "verification/verus/w22_c12_steps/laws.rs"
   },
   "controls": {
+    "w22_c12_like_accepts_missing_scalar": {
+      "defect": "A missing character satisfies the next place.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/like_runs.rs",
+        "find": "Some(ch) => self.admits(ch),\n            None => false,",
+        "replace": "Some(ch) => self.admits(ch),\n            None => true,"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/like_runs.rs",
+        "function": "fits_next",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w22_c12_like_erases_case_class": {
+      "defect": "A folded I becomes an exact literal during run compilation.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/like_runs.rs",
+        "find": "Self::Any | Self::FoldedI | Self::OneOf(_) => None,",
+        "replace": "Self::FoldedI => Some('I'),\n            Self::Any | Self::OneOf(_) => None,"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/like_runs.rs",
+        "function": "literal",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w22_c12_like_cache_length_is_identity": {
+      "defect": "Equal byte lengths hide a changed LIKE pattern.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/like_step.rs",
+        "find": "if previous.len() != pattern.len() { return true; }",
+        "replace": "if previous.len() == pattern.len() { return false; }\n    if previous.len() != pattern.len() { return true; }"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/like_step.rs",
+        "function": "compile_needed",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "w22_c12_peer_cache_server_whole_bounds": {
       "defect": "Omits the first byte of a whole object.",
       "mutate": [
