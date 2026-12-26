@@ -33,6 +33,18 @@ class SystemShellTests(ShellCase):
              "if crate::deterministic::try_fill_thread_entropy(dest)", "if !crate::deterministic::try_fill_thread_entropy(dest)"),
             ("an injected UUID propagates the draw failure before formatting",
              "entropy.fill_bytes(&mut bytes)?;", "let _ = entropy.fill_bytes(&mut bytes);"),
+            ("the act runs under its own watch",
+             "WATCHED.scope(Arc::clone(&self.0), act).await", "act.await"),
+            ("asking only sets the shared request flag",
+             "self.0.asks.asked.store(true, Ordering::Relaxed);", "self.0.asks.short.store(true, Ordering::Relaxed);"),
+            ("the watch reads the short flag independently of the request",
+             "self.0.asks.short.load(Ordering::Relaxed)", "self.0.asks.asked.load(Ordering::Relaxed)"),
+            ("the task reads the short flag and reports false outside the watch",
+             "act.asks.short.load(Ordering::Relaxed)).unwrap_or(false)", "act.asks.short.load(Ordering::Relaxed)).unwrap_or(true)"),
+            ("only taking a watched turn marks it acquired",
+             "act.had_turn.store(true, Ordering::Relaxed);", "act.had_turn.store(false, Ordering::Relaxed);"),
+            ("dropping a watched wait releases exactly one count",
+             "act.waiting.fetch_sub(1, Ordering::Relaxed);", "act.waiting.fetch_sub(2, Ordering::Relaxed);"),
         ):
             self.check_rejected_replacements("host-effects", law, original, (mutant,))
 

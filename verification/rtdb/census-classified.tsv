@@ -7374,6 +7374,11 @@ rust/crates/domain/src/tenant.rs	serialize	shell	writes the hexadecimal text of 
 rust/crates/domain/src/tenant.rs	try_from	shell	audience_stands, take_right and ceiling_stands decide; compares neighbours of the sorted ceilings
 rust/crates/domain/src/tenant.rs	valid	shell	subject_stands and issuer_stands decide over the fields of the selector
 rust/crates/domain/src/tenant.rs	within	shell	keeps the ceilings whose identity the audience holds
+rust/crates/effects/src/act.rs	ask	shell	stores the stop request in the shared atomic flag
+rust/crates/effects/src/act.rs	drop	shell	releases one waiting count when a watch is present
+rust/crates/effects/src/act.rs	over	shell	runs the supplied future in the task-local scope of this watch
+rust/crates/effects/src/act.rs	stopped_short	shell	reads the shared short flag from the watch or task scope and reports false outside a scope
+rust/crates/effects/src/act.rs	taken	shell	marks the watched turn as acquired when a watch is present
 rust/crates/effects/src/core_dumps.rs	disable	shell	sets the Unix core limit and Linux dumpable flag to zero and propagates syscall errors
 rust/crates/effects/src/cpu.rs	thread_cpu	shell	forwards the CPU meter read through a reference or Arc
 rust/crates/effects/src/deterministic.rs	active_at	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step

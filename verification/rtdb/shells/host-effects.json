@@ -31,6 +31,19 @@
         "the entropy port opens the host": "pub fn entropy\\(\\) -> Arc<dyn Entropy> \\{\\s*Arc::new\\(Host::new\\(\\)\\)\\s*\\}",
         "the wall port opens the host": "pub fn wall\\(\\) -> Arc<dyn WallClock> \\{\\s*Arc::new\\(Host::new\\(\\)\\)\\s*\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/effects/src/act.rs"
+      ],
+      "require": {
+        "the act runs under its own watch": "pub async fn over<T>\\(&self, act: impl Future<Output = T>\\) -> T \\{\\s*WATCHED\\.scope\\(Arc::clone\\(&self\\.0\\), act\\)\\.await\\s*\\}",
+        "asking only sets the shared request flag": "pub fn ask\\(&self\\) \\{\\s*self\\.0\\.asks\\.asked\\.store\\(true, Ordering::Relaxed\\);\\s*\\}",
+        "the watch reads the short flag independently of the request": "pub fn stopped_short\\(&self\\) -> bool \\{\\s*self\\.0\\.asks\\.short\\.load\\(Ordering::Relaxed\\)\\s*\\}",
+        "the task reads the short flag and reports false outside the watch": "pub fn stopped_short\\(\\) -> bool \\{\\s*WATCHED\\.try_with\\(\\|act\\| act\\.asks\\.short\\.load\\(Ordering::Relaxed\\)\\)\\.unwrap_or\\(false\\)\\s*\\}",
+        "only taking a watched turn marks it acquired": "impl TurnWait \\{\\s*pub fn taken\\(self\\) \\{\\s*if let Some\\(act\\) = &self\\.0 \\{\\s*act\\.had_turn\\.store\\(true, Ordering::Relaxed\\);\\s*\\}\\s*\\}\\s*\\}",
+        "dropping a watched wait releases exactly one count": "impl Drop for TurnWait \\{\\s*fn drop\\(&mut self\\) \\{\\s*if let Some\\(act\\) = &self\\.0 \\{\\s*act\\.waiting\\.fetch_sub\\(1, Ordering::Relaxed\\);\\s*\\}\\s*\\}\\s*\\}"
+      }
     }
   ]
 }
