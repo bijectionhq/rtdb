@@ -30211,6 +30211,7 @@ rust/crates/tx/src/transact/decide/router.rs	router_fingerprint	shell	decodes a 
 rust/crates/tx/src/transact/decide/router.rs	takes	shell	resolves the table and place inputs to takes_model
 rust/crates/tx/src/transact/decide/router.rs	target_generation	shell	checks the plan basis and reads the target lifecycle row
 rust/crates/tx/src/transact/decide/router.rs	validate_admission	shell	decodes the request and dispatches admitted records to their shape checks
+rust/crates/tx/src/transact/ended_labels.rs	unknown_label	shell	Copies the reserved UNKNOWN_LABEL bytes of the fold into the batch.
 rust/crates/tx/src/transact/entry.rs	addressed_table	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
 rust/crates/tx/src/transact/entry.rs	carries_application_events	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
 rust/crates/tx/src/transact/entry.rs	check_custody_edep	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step

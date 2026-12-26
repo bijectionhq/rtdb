@@ -4139,7 +4139,7 @@ rust/crates/tx/src/anchors.rs	rust/crates/tx	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/tx/src/claim_step.rs	rust/crates/tx	kernel	10	3	6	0	0	0	0	0	0	1	9	0	claim_step
 rust/crates/tx/src/decide.rs	rust/crates/tx	kernel+test	34	0	0	7	0	1	0	8	16	2	0	0	-
 rust/crates/tx/src/decide_step.rs	rust/crates/tx	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w22_c12_steps
-rust/crates/tx/src/ended_label_step.rs	rust/crates/tx	kernel+test	7	2	0	0	0	0	0	0	2	3	2	0	ended_label_step
+rust/crates/tx/src/ended_label_step.rs	rust/crates/tx	kernel+test	10	0	3	0	0	0	0	0	4	3	3	0	ended_label_step
 rust/crates/tx/src/erased_units.rs	rust/crates/tx	kernel+test	14	0	0	0	0	3	0	2	9	0	0	0	-
 rust/crates/tx/src/erased_units/posting.rs	rust/crates/tx	kernel+test	4	0	3	0	0	0	0	0	1	0	3	0	record_shape
 rust/crates/tx/src/errors.rs	rust/crates/tx	kernel	4	0	0	0	0	1	0	3	0	0	0	0	-
@@ -4306,7 +4306,7 @@ rust/crates/tx/src/transact/decide/resolve_step.rs	rust/crates/tx	kernel	8	8	0	0
 rust/crates/tx/src/transact/decide/router.rs	rust/crates/tx	kernel+test	33	0	0	0	0	0	0	31	1	1	0	0	-
 rust/crates/tx/src/transact/decide/router/router_step.rs	rust/crates/tx	kernel	18	0	18	0	0	0	0	0	0	0	18	0	-
 rust/crates/tx/src/transact/decide/sql_indexes.rs	rust/crates/tx	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
-rust/crates/tx/src/transact/ended_labels.rs	rust/crates/tx	kernel	5	0	0	1	0	3	0	0	0	1	0	0	-
+rust/crates/tx/src/transact/ended_labels.rs	rust/crates/tx	kernel	5	0	0	1	0	2	0	1	0	1	0	0	-
 rust/crates/tx/src/transact/entry.rs	rust/crates/tx	kernel+test	70	0	0	17	0	1	0	50	1	1	0	0	-
 rust/crates/tx/src/transact/entry/entry_step.rs	rust/crates/tx	kernel	14	13	0	0	0	0	0	0	0	1	13	0	w10_wte_steps
 rust/crates/tx/src/transact/erasure_ids.rs	rust/crates/tx	kernel	2	2	0	0	0	0	0	0	0	0	2	0	system_time

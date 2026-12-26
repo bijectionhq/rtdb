@@ -86794,6 +86794,7 @@
         "rtdb_tx::decide::decide_step::progress": "rust/crates/tx/src/decide_step.rs",
         "rtdb_tx::decide::decide_step::valid_from": "rust/crates/tx/src/decide_step.rs",
         "rtdb_tx::decide::decide_step::witness": "rust/crates/tx/src/decide_step.rs",
+        "rtdb_tx::ended_label_step::asks_history": "rust/crates/tx/src/ended_label_step.rs",
         "rtdb_tx::ended_label_step::part": "rust/crates/tx/src/ended_label_step.rs",
         "rtdb_tx::ended_label_step::takes_unnamed": "rust/crates/tx/src/ended_label_step.rs",
         "rtdb_tx::erased_units::posting::delete_units": "rust/crates/tx/src/erased_units/posting.rs",
@@ -88062,6 +88063,18 @@
           "file": "rust/crates/tx/src/typed/derive_step.rs",
           "find": "    has_position && tx_nonneg && at > after_pos\n}",
           "replace": "    has_position && tx_nonneg && at >= after_pos\n}"
+        },
+        "ended_label_step_absent_table_reads_history": {
+          "function": "rtdb_tx::ended_label_step::asks_history",
+          "file": "rust/crates/tx/src/ended_label_step.rs",
+          "find": "present && !matches!(named_unknown, Some(true))",
+          "replace": "present || !matches!(named_unknown, Some(true))"
+        },
+        "ended_label_step_retains_an_earlier_generation": {
+          "function": "rtdb_tx::ended_label_step::takes_unnamed",
+          "file": "rust/crates/tx/src/ended_label_step.rs",
+          "find": "-> bool { !at.same_label || !at.same_generation }",
+          "replace": "-> bool { !at.same_label }"
         },
         "ended_label_step_part_returns_out_instead_of_labels": {
           "function": "rtdb_tx::ended_label_step::part",

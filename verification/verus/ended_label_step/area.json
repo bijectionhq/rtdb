@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::production::asks_history": "rust/crates/tx/src/ended_label_step.rs",
     "proof::production::part": "rust/crates/tx/src/ended_label_step.rs",
     "proof::production::takes_unnamed": "rust/crates/tx/src/ended_label_step.rs",
     "proof::laws::an_erase_of_the_row_names_the_most": "verification/verus/ended_label_step/laws.rs",
@@ -14,6 +15,23 @@
     "proof::laws::an_earlier_table_ended_under_the_unknown_label": "verification/verus/ended_label_step/laws.rs"
   },
   "controls": {
+    "any_partial_erase_skips_the_history": {
+      "defect": "The first part omits every affected scope when no earlier effect supplied an unknown label.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/ended_label_step.rs",
+          "find": "present && !matches!(named_unknown, Some(true))",
+          "replace": "present && !matches!(named_unknown, Some(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/ended_label_step.rs",
+          "function": "asks_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_erase_leaves_out_an_earlier_table": {
       "defect": "A reader at an older instant holds a row of an earlier table and is not told of its erase.",
       "mutate": [

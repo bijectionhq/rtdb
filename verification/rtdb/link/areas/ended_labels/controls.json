@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_named_erase_names_every_row",
+    "file": "rust/crates/tx/src/ended_label_step.rs",
+    "find": "left is Whole && (taking is Row || named)",
+    "replace": "left is Whole && (taking is Row || !named)",
+    "theorem": "link_part_spec"
+  },
+  {
+    "name": "an_erase_skips_the_first_unknown_lookup",
+    "file": "rust/crates/tx/src/ended_label_step.rs",
+    "find": "present && named_unknown != Some(true)",
+    "replace": "present && named_unknown != Some(false)",
+    "theorem": "link_asks_history_spec"
+  },
+  {
+    "name": "a_drop_preserves_the_old_label",
+    "file": "rust/crates/tx/src/ended_label_step.rs",
+    "find": "!(same_label && same_generation)",
+    "replace": "!(same_label || same_generation)",
+    "theorem": "link_takes_unnamed_spec"
+  }
+]

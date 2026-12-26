@@ -14,7 +14,7 @@ use rtdb_typed::{changes::prior_images, model::ValidTime};
 use rtdb_value::{error::Result, id::{Iid, TableRef}, labels::Visibility, time::Interval};
 
 use super::db_writer::{DbHead, HeadState};
-use crate::ended_label_step::{Declared, Left, Part, Taking, Version, part, takes_unnamed};
+use crate::ended_label_step::{Declared, Left, Part, Taking, Version, asks_history, part, takes_unnamed};
 use crate::typed::derive::RowHistories;
 
 /// The part of a stored row that an effect takes from its readers.
@@ -33,9 +33,9 @@ pub(super) fn ended_labels(
     base: &HeadState, after: &DbHead, histories: &dyn RowHistories, table: &TableRef, iid: Iid, ended: Ended<'_>,
     labels: &mut BTreeSet<Vec<u8>>,
 ) -> Result<()> {
-    if !base.snapshot().contains_table(table) { return Ok(()); }
     // The unknown label already counts for every scope, so a part of an erase reads no history to name the others.
-    if matches!(ended, Ended::Versions(_)) && labels.contains(UNKNOWN_LABEL) { return Ok(()); }
+    let named_unknown = matches!(ended, Ended::Versions(_)).then(|| labels.contains(UNKNOWN_LABEL));
+    if !asks_history(base.snapshot().contains_table(table), named_unknown) { return Ok(()); }
     let columns: BTreeSet<&str> = base.meta.visibility_columns(table)
         .chain(after.visibility(table).map(|visibility| visibility.column.as_str())).collect();
     if columns.is_empty() { return Ok(()); }
