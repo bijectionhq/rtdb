@@ -1214,11 +1214,11 @@ class TrustShellTests(ShellCase):
              "sealer.seal_retained(retained).ok()?;",
              ""),
             ("rows, cuts, floors and witness state are change feed answers",
-             " | Outcome::RetainedFloorAdvanced(_)",
-             ""),
+             "Some(Outcome::RetainedFloorAdvanced(_)) => Event::RetainedFloorAdvanced,",
+             "Some(Outcome::RetainedFloorAdvanced(_)) => Event::Missing,"),
             ("rows, cuts, floors and witness state are change feed answers",
-             " | Outcome::FloorsAdvanced(_)",
-             ""),
+             "Some(Outcome::FloorsAdvanced(_)) => Event::FloorsAdvanced,",
+             "Some(Outcome::FloorsAdvanced(_)) => Event::Missing,"),
         ):
             self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
 

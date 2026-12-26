@@ -475,7 +475,7 @@ class LogShellTests(ShellCase):
             ("cut(database), cap, lowest_birth.map(cut)", "cut(database), cap, None"),
             ("Incarnation::opened_by(restore.previous_marker)", "Incarnation::opened_by(live_marker)"),
             ("FloorCut { position: cap.0, time: cap_time_micros }", "FloorCut { position: cap.0, time: database.time_micros }"),
-            ("time_micros: selected.time", "time_micros: database.time_micros"),
+            ("time_micros: selected.time }\n        };", "time_micros: database.time_micros }\n        };"),
         ):
             self.check_rejected_replacements("restore-scales", law, original, (replacement,))
 
@@ -875,8 +875,8 @@ class LogShellTests(ShellCase):
     def test_an_error_is_told_neither_as_absent_nor_as_no(self):
         self.check_forbidden_replacements(
             "error-as-answer", "an unread thing is not told as absent",
-            "        let head = self.head().await?;\n        self.check_head(&head.value)?;\n        if head.pool == self.db.pool &&",
-            ("        let head = self.head().await.ok().flatten();\n        if head.pool == self.db.pool &&",),
+            "self.store.get(&held_votes::ledger_key(segment.db())).await?",
+            ("self.store.get(&held_votes::ledger_key(segment.db())).await.ok().flatten()",),
         )
         self.check_forbidden_replacements(
             "error-as-answer", "a refusal that finds nothing is not a yes or a no",

@@ -302,7 +302,7 @@ class NativeDecisions(ShellCase):
              "event_step::seen_of(is_receipts_table(table), header.version().transaction_version().0)",
              "event_step::seen_of(is_receipts_table(table), 0)"),
             ("only receipts supply their decision position",
-             "if receipt { Some(recorded) } else { None }", "Some(recorded)"),
+             "\n    if receipt { Some(recorded) } else { None }", "\n    Some(recorded)"),
             ("receipt routing checks both names used to construct the receipt table",
              "matches_name(table, RECEIPTS_TABLE.0, RECEIPTS_TABLE.1)",
              "matches_name(table, RECEIPTS_TABLE.0, super::table_class::BATCHES)"),

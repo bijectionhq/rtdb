@@ -2595,8 +2595,10 @@ class TransactionShellTests(ShellCase):
         shell = "share-row-addresses"
         for law, original, mutants in (
             ("a record applies only the addresses of its own version and database (SHARD-v2 R61)",
-             "addresses.version().0 != position || addresses.database() != receipt.basis.database_id()",
-             ("false", "addresses.version().0 != position")),
+             "position, addresses.version().0, u128::from_be_bytes(receipt.basis.database_id()), u128::from_be_bytes(addresses.database())",
+             ("position, position, u128::from_be_bytes(receipt.basis.database_id()), u128::from_be_bytes(addresses.database())",
+              "position, addresses.version().0, u128::from_be_bytes(addresses.database()), u128::from_be_bytes(addresses.database())",
+              "position, position, u128::from_be_bytes(addresses.database()), u128::from_be_bytes(addresses.database())")),
             ("the share's row addresses are one additive optional field (SHARD-v2 R61)",
              "optional OwnerSection row_addresses = 11;",
              ("optional OwnerSection row_addresses = 10;", "repeated OwnerSection row_addresses = 11;")),
@@ -3379,7 +3381,8 @@ class TransactionShellTests(ShellCase):
             ("a publication manifest binds the cell range independently of the part name",
              "manifest.append(key.cell.0, &key.name, part);", "manifest.append(None, &key.name, part);"),
             ("the cell manifest starts in its own domain and returns the completed digest",
-             "staged-publication/cell-manifest", "staged-publication/manifest"),
+             'Self(Sha256::new_with_prefix(b"rtdb.tx/staged-publication/cell-manifest',
+             'Self(Sha256::new_with_prefix(b"rtdb.tx/staged-publication/manifest'),
             ("Home and inclusive endpoints precede the length, exact name and part",
              "header::frame(endpoints, name.len())", "header::frame(None, name.len())"),
             ("Home and inclusive endpoints precede the length, exact name and part",
