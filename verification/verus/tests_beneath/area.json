@@ -1,6 +1,7 @@
 {
   "summary": "The mark of a short list of constants is true just where one of the equalities is, and a scan that tests the stored cell of a backfilled column leaves out no row whose shown cell passes the test.",
   "caller_sources": [
+    "rust/crates/plan/src/access.rs",
     "rust/crates/plan/src/rules/membership.rs",
     "rust/crates/plan/src/backfill.rs"
   ],
@@ -10,6 +11,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::tests_beneath::byte_key": "rust/crates/plan/src/tests_beneath.rs",
     "proof::tests_beneath::needle": "rust/crates/plan/src/tests_beneath.rs",
     "proof::tests_beneath::scalar_domain": "rust/crates/plan/src/tests_beneath.rs",
     "proof::tests_beneath::point_operand": "rust/crates/plan/src/tests_beneath.rs",
@@ -19,6 +21,11 @@
     "proof::laws::no_row_of_the_answer_is_left_out": "verification/verus/tests_beneath/laws.rs"
   },
   "controls": {
+    "a_binary_id_is_discarded": {
+      "defect": "Equal binary keys disappear from scans by text or UUID.",
+      "mutate": [{"file":"rust/crates/plan/src/tests_beneath.rs","find":"ScalarType::Binary => Some(ByteKey::Binary),","replace":"ScalarType::Binary => None,"}],
+      "expect": [{"file":"rust/crates/plan/src/tests_beneath.rs","function":"byte_key","category":"postcondition not satisfied"}]
+    },
     "a_substitute_alone_passes_the_guard": {
       "defect": "The missing cell and the substitute comparison become alternatives.",
       "mutate": [{"file":"rust/crates/plan/src/tests_beneath.rs","find":"Probe { guard: BinaryOp::And, alternative }","replace":"Probe { guard: BinaryOp::Or, alternative }"}],

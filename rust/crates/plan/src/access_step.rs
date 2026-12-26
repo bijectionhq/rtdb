@@ -48,6 +48,36 @@ pub(crate) fn scan_path(claimed: bool, points: bool) -> ScanPath {
     if claimed { ScanPath::Claimed } else if points { ScanPath::Points } else { ScanPath::Full }
 }
 
+/// Explicit row keys already encode their place on a partitioned table.
+/// Otherwise the locality column determines which predicate supplies places.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ScanRoute<'a, T> {
+    Points { keys: T, home: bool },
+    Home,
+    ById,
+    ByColumn(&'a str),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match points {
+        Some(keys) => ScanRoute::Points { keys, home: locality is None },
+        None => match locality {
+            None => ScanRoute::Home,
+            Some(name) => if name@ == "_id"@ { ScanRoute::ById } else { ScanRoute::ByColumn(name) },
+        },
+    },
+))]
+pub(crate) fn scan_route<T>(points: Option<T>, locality: Option<&str>) -> ScanRoute<'_, T> {
+    if let Some(keys) = points {
+        return ScanRoute::Points { keys, home: locality.is_none() };
+    }
+    match locality {
+        None => ScanRoute::Home,
+        Some(name) if name == "_id" => ScanRoute::ById,
+        Some(name) => ScanRoute::ByColumn(name),
+    }
+}
+
 /// Maximum keys or places materialized by one table selection.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const SELECTION_LIMIT: usize = 4096;
@@ -283,6 +313,17 @@ pub(crate) fn identity_read(width: Option<i32>, utf8: bool, tag: IdentityTag) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_keys_have_priority_over_both_placement_columns() {
+        assert!(matches!(scan_route(Some(42), None), ScanRoute::Points { keys: 42, home: true }));
+        for name in ["_id", "region"] {
+            assert!(matches!(scan_route(Some(42), Some(name)), ScanRoute::Points { keys: 42, home: false }));
+        }
+        assert!(matches!(scan_route::<u32>(None, None), ScanRoute::Home));
+        assert!(matches!(scan_route::<u32>(None, Some("_id")), ScanRoute::ById));
+        assert!(matches!(scan_route::<u32>(None, Some("region")), ScanRoute::ByColumn("region")));
+    }
 
     #[test]
     fn claims_compare_in_cost_kind_name_generation_order() {

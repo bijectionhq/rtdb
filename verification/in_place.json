@@ -69724,6 +69724,7 @@
         "rtdb_plan::access_step::point_list": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::reads_ended": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::scan_path": "rust/crates/plan/src/access_step.rs",
+        "rtdb_plan::access_step::scan_route": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::selection_fits": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::standing_claim": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::system_demand": "rust/crates/plan/src/access_step.rs",
@@ -70071,6 +70072,7 @@
         "rtdb_plan::test_stages::one_stage": "rust/crates/plan/src/test_stages.rs",
         "rtdb_plan::test_stages::rising": "rust/crates/plan/src/test_stages.rs",
         "rtdb_plan::tests_beneath::beneath": "rust/crates/plan/src/tests_beneath.rs",
+        "rtdb_plan::tests_beneath::byte_key": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::guarded_probe": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::needle": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::point_operand": "rust/crates/plan/src/tests_beneath.rs",
@@ -70491,6 +70493,12 @@
           "find": "BinaryOp::And => JoinTerm::Both",
           "replace": "BinaryOp::And | BinaryOp::Or => JoinTerm::Both"
         },
+        "plan_access_accepts_short_uuid": {
+          "function": "rtdb_plan::tests_beneath::byte_key",
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "find": "ScalarType::Uuid if width == 16 =>",
+          "replace": "ScalarType::Uuid if width <= 16 =>"
+        },
         "plan_access_claim_foreign_table": {
           "function": "rtdb_plan::access_step::claim_scope",
           "file": "rust/crates/plan/src/access_step.rs",
@@ -70532,6 +70540,12 @@
           "file": "rust/crates/plan/src/access_step.rs",
           "find": "    !default_time || includes_expired",
           "replace": "    !default_time && includes_expired"
+        },
+        "plan_access_routes_all_columns_by_id": {
+          "function": "rtdb_plan::access_step::scan_route",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "Some(name) => ScanRoute::ByColumn(name),",
+          "replace": "Some(_) => ScanRoute::ById,"
         },
         "plan_access_selection_fits": {
           "function": "rtdb_plan::access_step::selection_fits",

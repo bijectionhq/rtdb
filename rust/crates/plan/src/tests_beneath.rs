@@ -17,6 +17,27 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum IdDomain { Integer, String, Keyword, Uuid }
 
+/// A point lookup needs one physical key for each column type with equal bytes.
+/// A UUID always has sixteen bytes, even when the compared value came from binary or text.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ByteKey { String, Keyword, Uuid, Binary }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(ByteKey::String) <==> (*leg) is Utf8,
+    out == Some(ByteKey::Keyword) <==> (*leg) is Keyword,
+    out == Some(ByteKey::Uuid) <==> ((*leg) is Uuid && width == 16),
+    out == Some(ByteKey::Binary) <==> (*leg) is Binary,
+))]
+pub(crate) fn byte_key(leg: &ScalarType, width: usize) -> Option<ByteKey> {
+    match leg {
+        ScalarType::Utf8 => Some(ByteKey::String),
+        ScalarType::Keyword => Some(ByteKey::Keyword),
+        ScalarType::Uuid if width == 16 => Some(ByteKey::Uuid),
+        ScalarType::Binary => Some(ByteKey::Binary),
+        _ => None,
+    }
+}
+
 /// Signed integers share a domain across widths. Text, keywords and UUIDs never do.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == Some(IdDomain::Integer) <==> ((*ty) is I8 || (*ty) is I16 || (*ty) is I32 || (*ty) is I64),

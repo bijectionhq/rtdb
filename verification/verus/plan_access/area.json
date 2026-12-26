@@ -10,6 +10,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::access_step::scan_route": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::union_inputs": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::locality_product": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::point_list": "rust/crates/plan/src/access_step.rs",
@@ -27,6 +28,11 @@
     "proof::access_step::identity_read": "rust/crates/plan/src/access_step.rs"
   },
   "controls": {
+    "a_partitioned_point_is_sent_home": {
+      "defect": "An explicit point on a partitioned table is read from the home partition.",
+      "mutate": [{"file":"rust/crates/plan/src/access_step.rs","find":"home: locality.is_none()","replace":"home: true"}],
+      "expect": [{"file":"rust/crates/plan/src/access_step.rs","function":"scan_route","category":"postcondition not satisfied"}]
+    },
     "union_reverses_the_second_placement": {
       "defect": "The two place sets are paired with the opposite row sets.",
       "mutate": [{"file":"rust/crates/plan/src/access_step.rs","find":"=> Rows { iids: (a, b), places: (p, q) }","replace":"=> Rows { iids: (a, b), places: (q, p) }"}],

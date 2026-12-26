@@ -3345,8 +3345,8 @@ rust/crates/pgwire/src/signature.rs	rust/crates/pgwire	out-of-scope+test	8	0	0	0
 rust/crates/pgwire/src/sqlstate.rs	rust/crates/pgwire	out-of-scope+test	7	0	0	0	0	0	0	0	7	0	0	0	-
 rust/crates/pgwire/src/startup.rs	rust/crates/pgwire	out-of-scope+test	9	0	0	0	0	0	0	0	9	0	0	0	-
 rust/crates/pgwire/src/wire.rs	rust/crates/pgwire	out-of-scope+test	68	0	0	0	0	0	0	0	68	0	0	0	-
-rust/crates/plan/src/access.rs	rust/crates/plan	kernel+test	28	0	0	0	0	5	0	12	11	0	0	0	-
-rust/crates/plan/src/access_step.rs	rust/crates/plan	kernel+test	31	8	9	0	0	0	0	0	6	8	17	0	plan_access;w19_c07_steps;w19_c16_steps
+rust/crates/plan/src/access.rs	rust/crates/plan	kernel+test	28	0	0	0	0	2	0	14	12	0	0	0	-
+rust/crates/plan/src/access_step.rs	rust/crates/plan	kernel+test	34	9	9	0	0	0	0	0	7	9	18	0	plan_access;w19_c07_steps;w19_c16_steps
 rust/crates/plan/src/allocation.rs	rust/crates/plan	kernel	17	0	0	0	0	0	0	17	0	0	0	0	-
 rust/crates/plan/src/allocation_step.rs	rust/crates/plan	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w23_c17_steps
 rust/crates/plan/src/apply_push.rs	rust/crates/plan	kernel+test	4	0	1	0	0	0	0	0	2	1	1	0	-
@@ -3419,7 +3419,7 @@ rust/crates/plan/src/statement.rs	rust/crates/plan	kernel	9	0	0	0	0	0	0	4	0	5	0	
 rust/crates/plan/src/statement_step.rs	rust/crates/plan	kernel+test	7	5	0	0	0	0	0	0	1	1	5	0	w25_c14_steps
 rust/crates/plan/src/test_places.rs	rust/crates/plan	test	6	0	0	0	0	0	0	0	6	0	0	0	-
 rust/crates/plan/src/test_stages.rs	rust/crates/plan	test	8	0	0	0	0	0	0	0	8	0	0	0	-
-rust/crates/plan/src/tests_beneath.rs	rust/crates/plan	kernel+test	9	5	0	0	0	0	0	0	2	2	5	0	tests_beneath
+rust/crates/plan/src/tests_beneath.rs	rust/crates/plan	kernel+test	11	6	0	0	0	0	0	0	2	3	6	0	tests_beneath
 rust/crates/plan/tests/aggregate_forms.rs	rust/crates/plan	test	4	0	0	0	0	0	0	0	4	0	0	0	-
 rust/crates/plan/tests/between.rs	rust/crates/plan	test	4	0	0	0	0	0	0	0	4	0	0	0	-
 rust/crates/plan/tests/binding.rs	rust/crates/plan	test	27	0	0	0	0	0	0	0	27	0	0	0	-

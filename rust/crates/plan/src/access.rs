@@ -10,7 +10,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::access_step::{self, ClaimScope, Coverage, IdentityRead, IdentityTag, Restriction, UuidCell};
+use crate::access_step::{self, ClaimScope, Coverage, IdentityRead, IdentityTag, Restriction, ScanRoute, UuidCell};
 use crate::{Expr, PlaceDemand, QualifiedTable, Relation, RelationNode, Scan, TableSource, TemporalFilter, SystemCatalog};
 
 /// The bound parameter cells relevant to point access and routing.
@@ -42,31 +42,26 @@ impl TableKeys {
         parameters: &(impl IdentityParameters + ?Sized),
         rows: &dyn RowKeying,
     ) -> Self {
-        let locality_column = rows.class().column();
-        if let Some(iids) = scan.access.points() {
-            let places = if locality_column.is_none() {
-                BTreeSet::from([Place::Home])
-            } else {
-                iids.iter()
-                    .map(|iid| {
-                        let [a, b, c, d, ..] = iid.0;
-                        Place::At([a, b, c, d])
-                    })
-                    .collect()
-            };
-            return Self::bounded(
-                access_step::selection_fits(0, iids.len()).then(|| iids.clone()),
-                places,
-            );
-        }
-
-        let ids = selected_ids(scan, parameters, "_id");
-        match locality_column {
-            None => Self::bounded(
-                ids.map(|ids| ids.iter().map(|id| rows.iid(id)).collect()),
+        let selected = || selected_ids(scan, parameters, "_id");
+        match access_step::scan_route(scan.access.points(), rows.class().column()) {
+            ScanRoute::Points { keys: iids, home } => {
+                let places = if home {
+                    BTreeSet::from([Place::Home])
+                } else {
+                    iids.iter()
+                        .map(|iid| {
+                            let [a, b, c, d, ..] = iid.0;
+                            Place::At([a, b, c, d])
+                        })
+                        .collect()
+                };
+                Self::bounded(access_step::selection_fits(0, iids.len()).then(|| iids.clone()), places)
+            }
+            ScanRoute::Home => Self::bounded(
+                selected().map(|ids| ids.iter().map(|id| rows.iid(id)).collect()),
                 BTreeSet::from([Place::Home]),
             ),
-            Some("_id") => match ids {
+            ScanRoute::ById => match selected() {
                 Some(ids) => {
                     let mut iids = BTreeSet::new();
                     let mut places = BTreeSet::new();
@@ -79,7 +74,8 @@ impl TableKeys {
                 }
                 None => Self::Unbounded,
             },
-            Some(column) => {
+            ScanRoute::ByColumn(column) => {
+                let ids = selected();
                 let places = selected_ids(scan, parameters, column).map(|localities| {
                     let places: BTreeSet<_> = localities.iter().map(|locality| rows.place(locality)).collect();
                     (places.len(), places)
@@ -304,7 +300,8 @@ fn selected_ids(
 /// Every id in a column of `data_type` that SQL finds equal to `id`: byte-backed values of any two types compare by
 /// their bytes, while each type of id names its own row.
 fn equal_ids(id: EntityId, data_type: &rtdb_value::logical::LogicalType) -> Vec<EntityId> {
-    use rtdb_value::{id::Keyword, logical::ScalarType};
+    use crate::tests_beneath::{ByteKey, byte_key};
+    use rtdb_value::id::Keyword;
     let bytes = match &id {
         EntityId::Integer(_) => return vec![id],
         EntityId::String(text) => text.as_bytes(),
@@ -315,12 +312,12 @@ fn equal_ids(id: EntityId, data_type: &rtdb_value::logical::LogicalType) -> Vec<
     let text = || std::str::from_utf8(bytes).ok().map(str::to_owned);
     let mut ids = Vec::new();
     data_type.any_scalar_leg(|leg| {
-        ids.extend(match leg {
-            ScalarType::Utf8 => text().map(EntityId::String),
-            ScalarType::Keyword => text().map(|name| EntityId::Keyword(Keyword::from_name(name))),
-            ScalarType::Uuid => bytes.try_into().ok().map(EntityId::Uuid),
-            ScalarType::Binary => Some(EntityId::Binary(bytes.to_vec())),
-            _ => None,
+        ids.extend(match byte_key(leg, bytes.len()) {
+            Some(ByteKey::String) => text().map(EntityId::String),
+            Some(ByteKey::Keyword) => text().map(|name| EntityId::Keyword(Keyword::from_name(name))),
+            Some(ByteKey::Uuid) => bytes.try_into().ok().map(EntityId::Uuid),
+            Some(ByteKey::Binary) => Some(EntityId::Binary(bytes.to_vec())),
+            None => None,
         });
         false
     });
@@ -369,16 +366,10 @@ fn collect_array_ids(
 }
 /// The UUID a literal or parameter is, or that the cast of a string one to UUID gives, which is how `UUID '...'` is bound.
 fn uuid_constant(expr: &Expr, parameters: &(impl IdentityParameters + ?Sized)) -> Option<[u8; 16]> {
-    fn constant<'v>(
-        expr: &'v Expr,
-        parameters: &'v (impl IdentityParameters + ?Sized),
-    ) -> Option<&'v Value> {
-        match expr {
-            Expr::Literal(value) => Some(value),
-            Expr::Parameter { index, .. } => parameters.known(*index),
-            _ => None,
-        }
-    }
+    let parse = |text: &str| match EntityId::uuid(text).ok()? {
+        EntityId::Uuid(bytes) => Some(bytes),
+        _ => None,
+    };
     let uuid = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Uuid);
     let (operand, cast) = match expr {
         Expr::Cast { expr, plan } if *plan.result_type() == uuid => (expr.as_ref(), true),
@@ -395,29 +386,18 @@ fn uuid_constant(expr: &Expr, parameters: &(impl IdentityParameters + ?Sized)) -
                 .value(cell.row)
                 .try_into()
                 .ok(),
-            UuidCell::Parse => {
-                match EntityId::uuid(cell.array.as_string::<i32>().value(cell.row)).ok()? {
-                    EntityId::Uuid(bytes) => Some(bytes),
-                    _ => None,
-                }
-            }
+            UuidCell::Parse => parse(cell.array.as_string::<i32>().value(cell.row)),
             UuidCell::NoUuid => None,
         };
     }
-    let value = match expr {
-        Expr::Cast { expr, plan } if *plan.result_type() == uuid => match constant(expr, parameters)? {
-            Value::Utf8(text) => {
-                return match EntityId::uuid(text).ok()? {
-                    EntityId::Uuid(bytes) => Some(bytes),
-                    _ => None,
-                };
-            }
-            value => value,
-        },
-        expr => constant(expr, parameters)?,
+    let value = match operand {
+        Expr::Literal(value) => value,
+        Expr::Parameter { index, .. } => parameters.known(*index)?,
+        _ => return None,
     };
     match value {
         Value::Uuid(bytes) => Some(*bytes),
+        Value::Utf8(text) if matches!(access_step::uuid_cell(IdentityRead::Text, cast, false), UuidCell::Parse) => parse(text),
         _ => None,
     }
 }
@@ -492,6 +472,19 @@ mod tests {
         id::TableRef,
         logical::{LogicalType, ScalarType},
     };
+
+    #[test]
+    fn byte_equal_ids_keep_the_original_and_only_add_representable_keys() {
+        let uuid = LogicalType::Scalar(ScalarType::Uuid);
+        let text = LogicalType::Scalar(ScalarType::Utf8);
+        let narrow = EntityId::Binary(vec![1; 15]);
+        let exact = EntityId::Binary(vec![2; 16]);
+        let invalid = EntityId::Binary(vec![255]);
+        assert_eq!(equal_ids(narrow.clone(), &uuid), [narrow]);
+        assert_eq!(equal_ids(exact.clone(), &uuid), [EntityId::Uuid([2; 16]), exact]);
+        assert_eq!(equal_ids(invalid.clone(), &text), [invalid]);
+        assert_eq!(equal_ids(EntityId::String("value".into()), &text), [EntityId::String("value".into())]);
+    }
 
     #[test]
     fn a_table_union_requires_both_scans_to_bound_each_dimension() {
