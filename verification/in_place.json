@@ -62932,6 +62932,8 @@
         "rtdb_session::txn::unasked_step::stays_open": "rust/crates/session/src/txn/unasked_step.rs",
         "rtdb_session::txn::unasked_step::unasked": "rust/crates/session/src/txn/unasked_step.rs",
         "rtdb_session::txn::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs",
+        "rtdb_session::serving::multi::cut_step::WriteRead::into_read": "rust/crates/session/src/serving/multi/cut_step.rs",
+        "rtdb_session::serving::multi::cut_step::from_local": "rust/crates/session/src/serving/multi/cut_step.rs",
         "rtdb_session::serving::multi::cut_step::micros": "rust/crates/session/src/serving/multi/cut_step.rs"
       },
       "controls": {
@@ -63976,6 +63978,24 @@
           "file": "rust/crates/session/src/connection/write_retry_step.rs",
           "find": "    if taken { conflict } else if held { erase } else { other }\n",
           "replace": "    if taken { conflict } else { other }\n"
+        },
+        "session_cut_forgets_quorum": {
+          "function": "rtdb_session::serving::multi::cut_step::WriteRead::into_read",
+          "file": "rust/crates/session/src/serving/multi/cut_step.rs",
+          "find": "Self::Linearizable(read) => (read, true),",
+          "replace": "Self::Linearizable(read) => (read, false),"
+        },
+        "session_cut_confirms_a_local_read": {
+          "function": "rtdb_session::serving::multi::cut_step::from_local",
+          "file": "rust/crates/session/src/serving/multi/cut_step.rs",
+          "find": "Ok(Some(cut)) => Ok(Some(WriteRead::Local(cut))),",
+          "replace": "Ok(Some(cut)) => Ok(Some(WriteRead::Linearizable(cut))),"
+        },
+        "session_cut_swallows_refusal": {
+          "function": "rtdb_session::serving::multi::cut_step::from_local",
+          "file": "rust/crates/session/src/serving/multi/cut_step.rs",
+          "find": "Err(refusal) => Err(refusal),",
+          "replace": "Err(_) => Ok(None),"
         },
         "w21_c04_cut_micros": {
           "function": "rtdb_session::serving::multi::cut_step::micros",

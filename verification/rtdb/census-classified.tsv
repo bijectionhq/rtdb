@@ -23822,7 +23822,7 @@ rust/crates/session/src/connection/open_write.rs	apply	shell	passes the call on 
 rust/crates/session/src/connection/open_write.rs	prepare_basis	shell	passes the call on with its own arguments; open callees: capture (session/src/connection/placed_write.rs)
 rust/crates/session/src/connection/placed_write.rs	admit_first_attempt	shell	projects the staged result, cancellation token and error kinds into staged_failure and resolution_basis and returns their choice
 rust/crates/session/src/connection/placed_write.rs	apply	shell	passes the call on with its own arguments
-rust/crates/session/src/connection/placed_write.rs	open_batch_optimistic	shell	takes one optimistic read with its confirmation and opens the batch over it; open callees: write_read_optimistic (session/src/serving/multi.rs), into_read (session/src/serving/multi.rs)
+rust/crates/session/src/connection/placed_write.rs	open_batch_optimistic	shell	WriteRead::into_read gives the cut and its confirmation, then the batch opens at that cut
 rust/crates/session/src/connection/placed_write.rs	resolve_with_fallback	shell	take_mode consumes the attempt before I/O, then settled and resolution_basis decide whether to reuse the outcome or open a quorum read
 rust/crates/session/src/connection/write_retry.rs	cause	shell	passes the writer error tags to erase_held and send_cause
 rust/crates/session/src/connection/write_retry.rs	complete_write	shell	dispatches the decision to taken_key or receipt_result and redacts errors
@@ -23912,7 +23912,7 @@ rust/crates/session/src/scoped_writer.rs	reads_rows	shell	passes the call on wit
 rust/crates/session/src/scoped_writer.rs	tx_status	shell	passes the call on with its own arguments; open callees: receipt (this file)
 rust/crates/session/src/scoped_writer.rs	uses_erasure	shell	passes the call on with its own arguments
 rust/crates/session/src/serving/held_query_delivery.rs	still_reads	shell	passes the call on with its own arguments; open callees: still_reads (session/src/restart.rs), delivering (this file)
-rust/crates/session/src/serving/multi.rs	admit	shell	passes the call to admit_query; open callees: admit_query (this file)
+rust/crates/session/src/serving/multi.rs	admit	shell	passes the call to admit_query
 rust/crates/session/src/serving/multi.rs	applied_head	shell	runs the call of the hosted database under the caller's cancellation
 rust/crates/session/src/serving/multi.rs	changes	shell	passes the call on with its own arguments; open callees: changes (session/src/admission.rs or session/src/visibility.rs)
 rust/crates/session/src/serving/multi.rs	interrupted	shell	constructs REQUEST_CANCELLED with fixed wording
@@ -34946,11 +34946,9 @@ rust/crates/row-deadlines/src/page_sweep.rs	read_named	shell	reads live and reta
 rust/crates/row-deadlines/src/page_sweep.rs	step	shell	dispatches the saved round using its wake time and reader grace
 rust/crates/session/src/serving/multi.rs	admit_query	shell	admits one read under the cancellation of the caller; cut_step::micros reports its time
 rust/crates/session/src/serving/multi.rs	changes_with_delivery	shell	reads one page under the read context of the statement and grants its delivery before it answers
-rust/crates/session/src/serving/multi.rs	into_read	shell	hands out the read, and whether a quorum confirmed it
-rust/crates/session/src/serving/multi.rs	query_scoped	shell	one admitted statement cut: head, replica admission, query, cut check, and a claim where the statement is tracked
 rust/crates/session/src/serving/multi.rs	require_recorded	shell	runs the call of the handle under the caller's cancellation
 rust/crates/session/src/serving/multi.rs	write_read	shell	admits one linearizable read and opens every table under the cancellation of the caller; cut_step::micros reports its times
-rust/crates/session/src/serving/multi.rs	write_read_optimistic	shell	takes the local cut where the writer has one, else the linearizable read; cut_step::micros reports its times
+rust/crates/session/src/serving/multi.rs	write_read_optimistic	shell	from_local decides whether to open a quorum read after local admission and micros reports the elapsed time
 rust/crates/tx/src/index_settlement.rs	edits	shell	puts each place of the counted rows into its edit
 rust/crates/tx/src/index_settlement.rs	leaves_room	shell	index_settlement_step::fits_record decides over the measured bytes
 rust/crates/tx/src/index_settlement.rs	require_later_counts_fit	shell	index_settlement_step::exceeded_room decides over the largest counts

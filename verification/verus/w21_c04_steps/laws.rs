@@ -59,6 +59,21 @@ proof fn an_exact_total_is_the_only_one(one: Option<u64>, other: Option<u64>, su
 {
 }
 
+/// A local read retains its identity without confirmation, and only absence can trigger a fallback.
+fn local_reads_preserve_the_cut_and_refusal(local: Result<Option<u64>, u8>) -> (out: Result<Option<(u64, bool)>, u8>)
+    ensures out == match local {
+        Ok(Some(read)) => Ok(Some((read, false))),
+        Ok(None) => Ok(None),
+        Err(error) => Err(error),
+    },
+{
+    match cut_step::from_local(local) {
+        Ok(Some(read)) => Ok(Some(read.into_read())),
+        Ok(None) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 /// A longer time is never reported as a shorter one.
 proof fn a_longer_cut_reports_no_less(short: u128, long: u128)
     requires short <= long,

@@ -20,22 +20,7 @@ use crate::{AdmittedQuery, ServingScope, connection::Writer, statement_read::Mat
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_step;
-
-/// The read a session write resolves against: either quorum-confirmed linearizable, or taken from
-/// the local seated writer's committed head without a pre-write quorum round.
-pub enum WriteRead {
-    Linearizable(DatabaseRead),
-    Local(DatabaseRead),
-}
-
-impl WriteRead {
-    pub fn into_read(self) -> (DatabaseRead, bool) {
-        match self {
-            Self::Linearizable(read) => (read, true),
-            Self::Local(read) => (read, false),
-        }
-    }
-}
+pub use cut_step::WriteRead;
 
 /// A placed database with the SQL admission and write-resolution ports.
 pub struct Attachment {
@@ -90,7 +75,7 @@ impl Attachment {
 
     /// Optimistic write read over the local seated writer's committed head without a pre-write
     /// quorum round, falling back to [`Self::write_read`] whenever no live local head is available.
-    async fn write_read_optimistic(&self, cancellation: &CancellationToken) -> Result<WriteRead> {
+    async fn write_read_optimistic(&self, cancellation: &CancellationToken) -> Result<WriteRead<DatabaseRead>> {
         let local = cancellation.run_until_cancelled(async {
             let start = self.placed.runtime_now();
             let Some(admitted) = self.placed.handle().admit_local_write_cut(self.placed.files()).await? else {
@@ -103,9 +88,9 @@ impl Attachment {
                 write_cut_us = cut_step::micros(cut.saturating_duration_since(start).as_micros()),
                 residency_us = cut_step::micros(self.placed.runtime_now().saturating_duration_since(cut).as_micros()));
             Ok::<_, Anomaly>(Some(DatabaseRead::from(read)))
-        }).await.ok_or_else(interrupted)??;
-        match local {
-            Some(read) => Ok(WriteRead::Local(read)),
+        }).await.ok_or_else(interrupted)?;
+        match cut_step::from_local(local)? {
+            Some(read) => Ok(read),
             None => self.write_read(cancellation).await.map(WriteRead::Linearizable),
         }
     }
@@ -139,7 +124,7 @@ impl QueryPort<'_> {
     }
 
     /// Optimistic write read over the local seated writer's committed head ([`Attachment::write_read_optimistic`]).
-    pub async fn write_read_optimistic(&self, cancellation: &CancellationToken) -> Result<WriteRead> {
+    pub async fn write_read_optimistic(&self, cancellation: &CancellationToken) -> Result<WriteRead<DatabaseRead>> {
         self.0.write_read_optimistic(cancellation).await
     }
 

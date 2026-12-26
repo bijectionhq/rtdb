@@ -45,7 +45,10 @@
     "proof::size_step::child_depth": "rust/crates/value/src/canonical_size/size_step.rs",
     "proof::size_step::bound": "rust/crates/value/src/canonical_size/size_step.rs",
     "proof::size_step::no_number": "rust/crates/value/src/canonical_size/size_step.rs",
+    "proof::cut_step::WriteRead::into_read": "rust/crates/session/src/serving/multi/cut_step.rs",
+    "proof::cut_step::from_local": "rust/crates/session/src/serving/multi/cut_step.rs",
     "proof::cut_step::micros": "rust/crates/session/src/serving/multi/cut_step.rs",
+    "proof::laws::local_reads_preserve_the_cut_and_refusal": "verification/verus/w21_c04_steps/laws.rs",
     "proof::laws::a_told_basis_is_read_back": "verification/verus/w21_c04_steps/laws.rs",
     "proof::laws::a_digest_names_no_database": "verification/verus/w21_c04_steps/laws.rs",
     "proof::laws::a_cursor_hands_its_trailing_forks_on": "verification/verus/w21_c04_steps/laws.rs",
@@ -432,6 +435,57 @@
         {
           "file": "rust/crates/value/src/canonical_size/size_step.rs",
           "function": "no_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_local_read_claims_quorum": {
+      "defect": "The unconfirmed cut is treated as final when the batch opens.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/serving/multi/cut_step.rs",
+          "find": "Self::Local(read) => (read, false),",
+          "replace": "Self::Local(read) => (read, true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/serving/multi/cut_step.rs",
+          "function": "into_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_local_refusal_retries_at_quorum": {
+      "defect": "An error opening the local read is mistaken for an absent writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/serving/multi/cut_step.rs",
+          "find": "Err(refusal) => Err(refusal),",
+          "replace": "Err(_) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/serving/multi/cut_step.rs",
+          "function": "from_local",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_caller_discards_a_live_local_cut": {
+      "defect": "The caller asks for a quorum read even when the writer supplied a live cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c04_steps/laws.rs",
+          "find": "Ok(Some(read)) => Ok(Some(read.into_read())),",
+          "replace": "Ok(Some(_)) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c04_steps/laws.rs",
+          "function": "local_reads_preserve_the_cut_and_refusal",
           "category": "postcondition not satisfied"
         }
       ]

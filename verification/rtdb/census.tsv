@@ -3616,7 +3616,8 @@ rust/crates/session/src/restart/told_step.rs	rust/crates/session	kernel+test	4	1
 rust/crates/session/src/scan_dispatch.rs	rust/crates/session	kernel+test	7	0	0	0	0	0	1	5	1	0	0	0	-
 rust/crates/session/src/scoped_writer.rs	rust/crates/session	kernel	10	0	0	1	0	4	0	4	0	1	0	0	-
 rust/crates/session/src/serving/held_query_delivery.rs	rust/crates/session	kernel	4	0	0	1	0	2	0	1	0	0	0	0	-
-rust/crates/session/src/serving/multi.rs	rust/crates/session	kernel	34	0	0	7	0	9	1	16	0	1	0	0	-
+rust/crates/session/src/serving/multi.rs	rust/crates/session	kernel	32	0	0	7	0	1	1	23	0	0	0	0	-
+rust/crates/session/src/serving/multi/cut_step.rs	rust/crates/session	kernel+test	5	3	0	0	0	0	0	0	1	1	3	0	w21_c04_steps
 rust/crates/session/src/serving/viewed_query_delivery.rs	rust/crates/session	kernel	3	0	0	1	0	0	0	2	0	0	0	0	-
 rust/crates/session/src/session.rs	rust/crates/session	kernel	17	0	0	3	0	4	0	7	0	3	0	0	-
 rust/crates/session/src/session/commit_result.rs	rust/crates/session	kernel	2	1	0	0	0	0	0	0	0	1	1	0	session_values
