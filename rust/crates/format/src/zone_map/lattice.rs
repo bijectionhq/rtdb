@@ -105,6 +105,15 @@ pub(super) open spec fn laid(lattice: CompiledLabelLattice) -> Seq<u8> {
     }
 }
 
+/// Every list length can be written back in its original field.
+pub(super) open spec fn encodable(lattice: CompiledLabelLattice) -> bool {
+    match lattice {
+        CompiledLabelLattice::Compact { stems, .. } => (*stems).list().len() <= WIDTH,
+        CompiledLabelLattice::Overflow(pages) => forall|i: int| 0 <= i < pages@.len()
+            ==> (#[trigger] pages@[i]).list().len() <= u32::MAX,
+    }
+}
+
 /// Every page has labels, and they agree with its summary.
 pub(super) open spec fn fits(lattice: CompiledLabelLattice, summaries: Seq<PageZoneMap>) -> bool {
     match lattice {
@@ -190,7 +199,8 @@ fn read_slots(input: &mut &[u8], stems: &Dictionary) -> Result<Slots, Misread> {
 
 /// Takes the list of the next page.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Ok(stems) ==> stems.well() && (*old(input))@ == listed(stems) + (*final(input))@,
+    out matches Ok(stems) ==> stems.well() && stems.list().len() <= u32::MAX
+        && (*old(input))@ == listed(stems) + (*final(input))@,
 ))]
 fn read_list(input: &mut &[u8]) -> Result<Stems, Misread> {
     let count = match field::u32_le(input) { Some(count) => count, None => return Err(Misread::Truncated) };
@@ -216,7 +226,8 @@ fn agrees(summary: &PageZoneMap, marks: u64) -> bool {
 
 /// Takes the labels of the pages with these summaries. A refusal leaves the cursor where it was.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Ok(lattice) ==> fits(lattice, summaries@) && (*old(rest))@ == laid(lattice) + (*final(rest))@,
+    out matches Ok(lattice) ==> fits(lattice, summaries@) && encodable(lattice)
+        && (*old(rest))@ == laid(lattice) + (*final(rest))@,
     out is Err ==> *final(rest) == *old(rest),
 ))]
 pub(super) fn read_lattice<'a>(rest: &mut &'a [u8], summaries: &[PageZoneMap]) -> Result<CompiledLabelLattice, Misread> {
@@ -273,6 +284,7 @@ pub(super) fn read_lattice<'a>(rest: &mut &'a [u8], summaries: &[PageZoneMap]) -
             invariant
                 *rest == *old(rest), pages@.len() <= summaries@.len(),
                 (*old(rest))@ == seq![LISTS] + joined(list_entries(pages@)) + input@,
+                forall|i: int| 0 <= i < pages@.len() ==> (#[trigger] pages@[i]).list().len() <= u32::MAX,
                 forall|i: int| 0 <= i < pages@.len() ==> (#[trigger] pages@[i]).well()
                     && agreed(summaries@[i], marks_of_list(pages@[i])),
             decreases summaries@.len() - pages@.len(),
@@ -329,7 +341,10 @@ fn write_tags(out: &mut Vec<u8>, tags: &[Tag]) {
 }
 
 /// Writes the stored form of `lattice` behind what `out` holds.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok ==> final(bytes)@ == old(bytes)@ + laid(*lattice)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    encodable(*lattice) ==> out is Ok,
+    out is Ok ==> final(bytes)@ == old(bytes)@ + laid(*lattice),
+))]
 pub(super) fn write_lattice(lattice: &CompiledLabelLattice, bytes: &mut Vec<u8>) -> Result<(), Unwritable> {
     let mut at = 0usize;
     match lattice {
@@ -377,6 +392,8 @@ pub(super) fn write_lattice(lattice: &CompiledLabelLattice, bytes: &mut Vec<u8>)
             #[cfg_attr(verus_keep_ghost, verus_spec(
                 invariant
                     at <= pages@.len(),
+                    encodable(*lattice) ==> forall|i: int| 0 <= i < pages@.len()
+                        ==> (#[trigger] pages@[i]).list().len() <= u32::MAX,
                     bytes@ == old(bytes)@ + (seq![LISTS] + joined(list_entries(pages@.take(at as int)))),
                 decreases pages@.len() - at,
             ))]
@@ -402,18 +419,27 @@ pub(super) fn write_lattice(lattice: &CompiledLabelLattice, bytes: &mut Vec<u8>)
     Ok(())
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Unwritable {
-    pub(super) fn reason(self) -> &'static str {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out@ == "A list of labels is longer than its stored length can say"@,
+    ))]
+    pub(super) fn write_reason(self) -> &'static str {
         match self { Self::Long => "A list of labels is longer than its stored length can say" }
     }
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Misread {
-    pub(super) fn reason(self) -> &'static str {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        self is Truncated ==> out@ == "Truncated label lattice"@,
+        self is Length ==> out@ == "Label lattice length overflow"@,
+        self is Order ==> out@ == "Noncanonical label lattice"@,
+        self is Slot ==> out@ == "Unknown label slot"@,
+        self is Summary ==> out@ == "Label lattice disagrees with page summary"@,
+        self is Width ==> out@ == "Invalid label lattice width"@,
+    ))]
+    pub(super) fn read_reason(self) -> &'static str {
         match self {
             Self::Truncated => "Truncated label lattice",
             Self::Length => "Label lattice length overflow",
@@ -467,5 +493,16 @@ mod tests {
         let mut again = Vec::new();
         write_lattice(&lattice, &mut again).unwrap();
         assert_eq!(again, list);
+
+        let mut stored = vec![WIDTH as u8];
+        for tag in 0..WIDTH as u8 { stored.extend_from_slice(&[tag; 32]); }
+        stored.extend_from_slice(&(1u128 << 127).to_le_bytes());
+        stored.extend_from_slice(&[1, 2]);
+        let (lattice, left) = read(&stored, &[page(0, UNLABELED)]).unwrap();
+        assert_eq!(left, 2);
+        let mut prefixed = vec![42];
+        write_lattice(&lattice, &mut prefixed).unwrap();
+        assert_eq!(prefixed[0], 42);
+        assert_eq!(&prefixed[1..], &stored[..stored.len() - left]);
     }
 }

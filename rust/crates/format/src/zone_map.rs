@@ -456,11 +456,11 @@ pub fn may_match_zone_map(
 
 impl CompiledLabelLattice {
     pub(crate) fn encode(&self, bytes: &mut Vec<u8>) -> Result<()> {
-        write_lattice(self, bytes).map_err(|why| invalid(why.reason()))
+        write_lattice(self, bytes).map_err(|why| invalid(why.write_reason()))
     }
 
     pub(crate) fn decode(rest: &mut &[u8], summaries: &[PageZoneMap]) -> Result<Self> {
-        read_lattice(rest, summaries).map_err(|why| damaged(why.reason()))
+        read_lattice(rest, summaries).map_err(|why| damaged(why.read_reason()))
     }
 }
 

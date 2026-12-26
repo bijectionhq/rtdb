@@ -46950,6 +46950,8 @@
         "rtdb_format::zone_map::lattice::CompiledLabelLattice::intersects": "rust/crates/format/src/zone_map/compiled.rs",
         "rtdb_format::zone_map::lattice::CompiledLabelLattice::new": "rust/crates/format/src/zone_map/compiled.rs",
         "rtdb_format::zone_map::lattice::agrees": "rust/crates/format/src/zone_map/lattice.rs",
+        "rtdb_format::zone_map::lattice::Misread::read_reason": "rust/crates/format/src/zone_map/lattice.rs",
+        "rtdb_format::zone_map::lattice::Unwritable::write_reason": "rust/crates/format/src/zone_map/lattice.rs",
         "rtdb_format::zone_map::lattice::read_lattice": "rust/crates/format/src/zone_map/lattice.rs",
         "rtdb_format::zone_map::lattice::read_list": "rust/crates/format/src/zone_map/lattice.rs",
         "rtdb_format::zone_map::lattice::read_slots": "rust/crates/format/src/zone_map/lattice.rs",
@@ -46990,6 +46992,24 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "lattice_drops_full_dictionary": {
+          "function": "rtdb_format::zone_map::lattice::write_lattice",
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "find": "if tags.len() > WIDTH { return Err(Unwritable::Long); }",
+          "replace": "if tags.len() >= WIDTH { return Err(Unwritable::Long); }"
+        },
+        "lattice_summary_reported_as_missing_slot": {
+          "function": "rtdb_format::zone_map::lattice::Misread::read_reason",
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "find": "Self::Summary => \"Label lattice disagrees with page summary\"",
+          "replace": "Self::Summary => \"Unknown label slot\""
+        },
+        "lattice_length_reported_as_order": {
+          "function": "rtdb_format::zone_map::lattice::Unwritable::write_reason",
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "find": "Self::Long => \"A list of labels is longer than its stored length can say\"",
+          "replace": "Self::Long => \"Noncanonical label lattice\""
+        },
         "seventeenth_partition_column": {
           "function": "rtdb_format::spatial_index_spec::frame::partition_width",
           "file": "rust/crates/format/src/spatial_index_spec/frame.rs",

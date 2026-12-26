@@ -1,5 +1,5 @@
 {
-  "summary": "The labels of a page directory in their stored bytes. The reader gives back what the bytes say, with distinct tags in order, no slot without a tag, one entry for each page, and labels whose marks are those of the page. What is read is written back as the same bytes. Two tags can have the same mark, so a page that lost one of them is not found here. That the reader takes everything that the writer puts is not stated.",
+  "summary": "The reader requires ordered distinct tags, declared slots, one entry per page and agreement with each summary. M59 covers every accepted lattice. Its lengths fit the writer, which appends the consumed prefix verbatim at any offset. A refusal leaves the cursor unchanged. Distinct tags may share a mark. Acceptance of arbitrary writer output is outside this law.",
   "caller_sources": [
     "rust/crates/format/src/zone_map.rs"
   ],
@@ -14,11 +14,28 @@
     "proof::lattice::read_lattice": "rust/crates/format/src/zone_map/lattice.rs",
     "proof::lattice::write_tags": "rust/crates/format/src/zone_map/lattice.rs",
     "proof::lattice::write_lattice": "rust/crates/format/src/zone_map/lattice.rs",
+    "proof::lattice::Unwritable::write_reason": "rust/crates/format/src/zone_map/lattice.rs",
+    "proof::lattice::Misread::read_reason": "rust/crates/format/src/zone_map/lattice.rs",
     "proof::laws::no_slot_has_no_mark": "verification/verus/label_lattice/laws.rs",
     "proof::laws::a_labelled_page_keeps_a_label": "verification/verus/label_lattice/laws.rs",
     "proof::laws::what_is_read_is_written_back": "verification/verus/label_lattice/laws.rs"
   },
   "controls": {
+    "full_dictionary_cannot_be_rewritten": {
+      "defect": "The writer refuses a legal 128-tag dictionary, leaving an accepted prefix without a stored form.",
+      "mutate": [{"file":"rust/crates/format/src/zone_map/lattice.rs","find":"if tags.len() > WIDTH { return Err(Unwritable::Long); }","replace":"if tags.len() >= WIDTH { return Err(Unwritable::Long); }"}],
+      "expect": [{"file":"rust/crates/format/src/zone_map/lattice.rs","function":"write_lattice","category":"postcondition not satisfied"}]
+    },
+    "summary_reported_as_missing_slot": {
+      "defect": "A mismatching summary reports a missing slot.",
+      "mutate": [{"file":"rust/crates/format/src/zone_map/lattice.rs","find":"Self::Summary => \"Label lattice disagrees with page summary\"","replace":"Self::Summary => \"Unknown label slot\""}],
+      "expect": [{"file":"rust/crates/format/src/zone_map/lattice.rs","function":"read_reason","category":"postcondition not satisfied"}]
+    },
+    "length_reported_as_order": {
+      "defect": "A list that cannot fit its encoded length reports disorder instead.",
+      "mutate": [{"file":"rust/crates/format/src/zone_map/lattice.rs","find":"Self::Long => \"A list of labels is longer than its stored length can say\"","replace":"Self::Long => \"Noncanonical label lattice\""}],
+      "expect": [{"file":"rust/crates/format/src/zone_map/lattice.rs","function":"write_reason","category":"postcondition not satisfied"}]
+    },
     "a_list_is_one_tag_short": {
       "defect": "A list is read without its last tag.",
       "mutate": [

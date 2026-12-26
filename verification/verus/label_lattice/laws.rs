@@ -37,15 +37,20 @@ fn a_labelled_page_keeps_a_label(stored: &[u8], summaries: &[PageZoneMap], at: G
     }
 }
 
-/// LABEL-LATTICE-2: what is read is written back as the same bytes.
-fn what_is_read_is_written_back(stored: &[u8], summaries: &[PageZoneMap]) {
+/// M59 / LABEL-LATTICE-2. Every accepted lattice rewrites at any output offset.
+/// The rewritten span followed by the unread suffix reconstructs the original input.
+fn what_is_read_is_written_back(stored: &[u8], summaries: &[PageZoneMap], mut again: Vec<u8>) {
     let mut rest = stored;
+    let ghost prefix = again@;
     if let Ok(lattice) = read_lattice(&mut rest, summaries) {
-        let mut again: Vec<u8> = Vec::new();
-        if let Ok(()) = write_lattice(&lattice, &mut again) {
-            assert(again@ =~= laid(lattice));
-            assert(stored@ == again@ + rest@);
-        }
+        let result = write_lattice(&lattice, &mut again);
+        assert(result is Ok);
+        assert(again@ == prefix + laid(lattice));
+        assert(again@.take(prefix.len() as int) =~= prefix);
+        assert(again@.skip(prefix.len() as int) =~= laid(lattice));
+        assert(stored@ == again@.skip(prefix.len() as int) + rest@);
+    } else {
+        assert(rest@ == stored@);
     }
 }
 
