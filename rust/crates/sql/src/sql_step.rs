@@ -9,6 +9,53 @@ use vstd::prelude::*;
 use rtdb_lang::IntervalField;
 use rtdb_sql_syntax::ast::{DateTimeField, DateTimeField as A};
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Extraction<T> { Named, Second, Epoch, MissingOffset, DateEpoch(T) }
+
+/// Only offset parts inspect zone support. EPOCH reports the full offending date type.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        (field is TimezoneHour || field is TimezoneMinute) ==> call_requires(missing_offset, ()),
+        field is Epoch ==> call_requires(date, ()),
+    ensures
+        out is Second <==> field is Second,
+        (out is Epoch || out is DateEpoch) <==> field is Epoch,
+        out is Epoch ==> call_ensures(date, (), None::<T>),
+        out matches Extraction::DateEpoch(ty) ==> call_ensures(date, (), Some(ty)),
+        out is MissingOffset ==> (field is TimezoneHour || field is TimezoneMinute)
+            && call_ensures(missing_offset, (), true),
+        out is Named && (field is TimezoneHour || field is TimezoneMinute)
+            ==> call_ensures(missing_offset, (), false),
+))]
+pub(crate) fn extraction<T, Z: FnOnce() -> bool, D: FnOnce() -> Option<T>>(
+    field: DateTimeField, missing_offset: Z, date: D,
+) -> Extraction<T> {
+    match field {
+        A::TimezoneHour | A::TimezoneMinute => {
+            if missing_offset() { Extraction::MissingOffset } else { Extraction::Named }
+        }
+        A::Second => Extraction::Second,
+        A::Epoch => match date() {
+            Some(ty) => Extraction::DateEpoch(ty),
+            None => Extraction::Epoch,
+        },
+        _ => Extraction::Named,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn extraction_checks_only_the_requested_field_and_keeps_the_rejected_type() {
+    let unused = || -> Option<u8> { panic!() };
+    assert_eq!(extraction(A::TimezoneHour, || true, unused), Extraction::MissingOffset);
+    assert_eq!(extraction(A::TimezoneMinute, || false, unused), Extraction::Named);
+    assert_eq!(extraction(A::Second, || panic!(), unused), Extraction::Second);
+    assert_eq!(extraction(A::Day, || panic!(), unused), Extraction::Named);
+    assert_eq!(extraction(A::Epoch, || panic!(), || Some(8)), Extraction::DateEpoch(8));
+    assert_eq!(extraction(A::Epoch, || panic!(), || None::<u8>), Extraction::Epoch);
+}
+
 /// Interval syntax accepts only the six fields with a place in a qualifier.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out == Some(IntervalField::Year)) <==> field is Year,

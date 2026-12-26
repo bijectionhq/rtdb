@@ -649,29 +649,29 @@ impl ExpressionBinder<'_, '_> {
                 }
             }
             ast::ExprKind::Extract { field, expr } => {
+                use sql_step::Extraction;
                 let name = crate::types::extract_field_name(*field)?;
                 let source = self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?;
-                if matches!(field, ast::DateTimeField::TimezoneHour | ast::DateTimeField::TimezoneMinute)
-                    && source.data_type().legs().iter().any(has_no_offset)
-                {
-                    return Err(Anomaly::from_code(
+                let missing_offset = || source.data_type().legs().iter().any(has_no_offset);
+                let date = || {
+                    let ty = source.data_type();
+                    let has_date = ty.legs().iter().any(|leg| matches!(leg,
+                        LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli)
+                    ));
+                    has_date.then_some(ty)
+                };
+                match sql_step::extraction(*field, missing_offset, date) {
+                    Extraction::MissingOffset => return Err(Anomaly::from_code(
                         rtdb_lang::errors::INVALID_FIELD,
                         format!("EXTRACT {name} requires a timestamp with a time zone"),
-                    ));
-                }
-                match field {
-                    ast::DateTimeField::Second => call(B::SqlSecond, vec![source])?,
-                    ast::DateTimeField::Epoch => {
-                        let source_type = source.data_type();
-                        if source_type.legs().iter().any(|leg| matches!(leg, LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli))) {
-                            return Err(Anomaly::from_code(
-                                rtdb_lang::errors::INVALID_FIELD,
-                                format!("EXTRACT {name} is unsupported for {source_type:?}"),
-                            ));
-                        }
-                        call(B::SqlEpoch, vec![source])?
-                    }
-                    _ => call(B::Extract, vec![Expr::Literal(Value::Utf8(name.into())), source])?,
+                    )),
+                    Extraction::DateEpoch(ty) => return Err(Anomaly::from_code(
+                        rtdb_lang::errors::INVALID_FIELD,
+                        format!("EXTRACT {name} is unsupported for {ty:?}"),
+                    )),
+                    Extraction::Second => call(B::SqlSecond, vec![source])?,
+                    Extraction::Epoch => call(B::SqlEpoch, vec![source])?,
+                    Extraction::Named => call(B::Extract, vec![Expr::Literal(Value::Utf8(name.into())), source])?,
                 }
             }
             ast::ExprKind::Array(elements) => {
