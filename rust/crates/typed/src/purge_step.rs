@@ -8,6 +8,17 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+/// Every position is above all that stand before it.
+pub open spec fn rising(positions: Seq<u64>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < positions.len() ==> #[trigger] positions[i] < #[trigger] positions[j]
+}
+
+/// Something that may have a time has none after `observed`.
+pub open spec fn dated_by(at: Option<i64>, observed: i64) -> bool { at is None || at->0 <= observed }
+
+/// A retirement stands above the erase that it covers.
+pub open spec fn covered(erased: u64, floor: u64) -> bool { erased < floor }
+
 pub open spec fn source(recorded: Option<u64>, erased: u64) -> u64 {
     match recorded { Some(at) => at, None => erased }
 }
@@ -135,4 +146,68 @@ pub(crate) fn replica_punctured(objects: bool, logged: bool) -> bool {
 ))]
 pub(crate) fn log_time(complete: bool, logged: bool, frames: Option<i64>) -> Option<i64> {
     if logged && complete { frames } else { None }
+}
+
+/// Whether the positions rise from each to the next, so none is stated twice.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> rising(positions@)))]
+pub(super) fn positions_rise(positions: &[u64]) -> bool {
+    let mut at = 1usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            1 <= at, at == 1 || at <= positions@.len(),
+            forall|i: int, j: int| 0 <= i < j < at && j < positions@.len()
+                ==> #[trigger] positions@[i] < #[trigger] positions@[j],
+        decreases positions@.len() - at,
+    ))]
+    while at < positions.len() {
+        if positions[at - 1] >= positions[at] {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(positions@[at - 1] >= positions@[at as int]); }
+            return false;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int, j: int| 0 <= i < j < at + 1 && j < positions@.len()
+                implies #[trigger] positions@[i] < #[trigger] positions@[j] by {
+                if j == at && i < at - 1 { assert(positions@[i] < positions@[at - 1]); }
+            }
+        }
+        at += 1;
+    }
+    true
+}
+
+/// Whether a retirement covers the erase.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> covered(erased, floor)))]
+pub(super) fn is_retired(erased: u64, floor: u64) -> bool {
+    erased < floor
+}
+
+/// Whether something that may have a time had it by `observed`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> dated_by(at, observed)))]
+pub(super) fn happened_by(at: Option<i64>, observed: i64) -> bool {
+    match at {
+        Some(at) => at <= observed,
+        None => true,
+    }
+}
+
+/// Whether the times of a receipt are in order: asked for, then erased, then observed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> dated_by(requested, erased) && dated_by(Some(erased), observed),
+))]
+pub(super) fn times_in_order(requested: Option<i64>, erased: i64, observed: i64) -> bool {
+    happened_by(requested, erased) && erased <= observed
+}
+
+/// Whether a decoded receipt stands.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> well_formed && in_order && lines && regions))]
+pub(super) fn receipt_stands(well_formed: bool, in_order: bool, lines: bool, regions: bool) -> bool {
+    well_formed && in_order && lines && regions
+}
+
+/// A kept total identifies an actual database and a declared generation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !database_zero && generation > 0))]
+pub(super) fn kept_total_valid(database_zero: bool, generation: u64) -> bool {
+    !database_zero && generation > 0
 }

@@ -1,6 +1,7 @@
 //! The typed data plane’s erasure outcome and purge evidence.
 
 #[path = "purge_step.rs"]
+#[allow(clippy::indexing_slicing, reason = "The loop invariants bound every index.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod purge_step;
 use purge_step as step;
@@ -176,6 +177,7 @@ pub struct DurableSettlement {
     #[serde(with = "settlement_members")]
     pub members: BTreeMap<DatabaseId, MemberDischarge>,
     /// Issuer erase positions whose punctured keyrings settled in both regions.
+    #[serde(deserialize_with = "decode_shredded_positions")]
     pub key_shredded_positions: BTreeSet<u64>,
 }
 
@@ -192,22 +194,43 @@ impl DurableSettlement {
     }
 }
 
+/// Refuse repetitions and permutations before collecting any evidence into a set.
+pub fn shredded_positions(positions: &[u64]) -> Option<BTreeSet<u64>> {
+    step::positions_rise(positions).then(|| positions.iter().copied().collect())
+}
+
+/// Shared by native archives and Store receipts.
+pub fn decode_shredded_positions<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeSet<u64>, D::Error> {
+    shredded_positions(&Vec::<u64>::deserialize(d)?)
+        .ok_or_else(|| serde::de::Error::custom("shredded positions must strictly increase"))
+}
+
+fn valid_total(total: &KeptTotalIdentity) -> bool {
+    step::kept_total_valid(total.database == [0; 16], total.generation)
+        && crate::model::typed_table(&total.table.schema, &total.table.table)
+        && crate::model::declared_identifier(&total.index)
+}
+
+/// Admit the complete identity, including projection, in native identity order.
+pub fn kept_totals(ordered: Vec<KeptTotalIdentity>) -> Option<BTreeSet<KeptTotalIdentity>> {
+    (ordered.is_sorted_by(|left, right| left < right) && ordered.iter().all(valid_total))
+        .then(|| ordered.into_iter().collect())
+}
+
+pub fn decode_kept_totals<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeSet<KeptTotalIdentity>, D::Error> {
+    kept_totals(Vec::deserialize(d)?)
+        .ok_or_else(|| serde::de::Error::custom("kept total identities must be valid and strictly increasing"))
+}
+
 mod settlement_members {
-    use super::{BTreeMap, DatabaseId, Deserialize, MemberDischarge, Serialize};
+    use super::{BTreeMap, DatabaseId, Deserialize, MemberDischarge};
     use serde::{Deserializer, Serializer, de::Error};
 
     pub fn serialize<S: Serializer>(members: &BTreeMap<DatabaseId, MemberDischarge>, serializer: S) -> Result<S::Ok, S::Error> {
-        if serializer.is_human_readable() {
-            serializer.collect_seq(members.iter())
-        } else {
-            members.serialize(serializer)
-        }
+        serializer.collect_seq(members.iter())
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<DatabaseId, MemberDischarge>, D::Error> {
-        if !deserializer.is_human_readable() {
-            return BTreeMap::deserialize(deserializer);
-        }
         let entries = Vec::<(DatabaseId, MemberDischarge)>::deserialize(deserializer)?;
         if !entries.is_sorted_by(|earlier, later| earlier.0 < later.0) {
             return Err(D::Error::custom("purge settlement members must be unique and ordered by database ID"));
@@ -287,21 +310,18 @@ pub struct PurgeEvidence {
     /// The digest of the objects the audit read clean.
     pub audit: [u8; 32],
     /// Totals whose owners confirmed a payload-free carry through this erase.
-    pub kept_totals: std::collections::BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
+    #[serde(deserialize_with = "decode_kept_totals")]
+    pub kept_totals: BTreeSet<KeptTotalIdentity>,
     pub durable_settlement: Option<DurableSettlement>,
     /// Digest of the committed family mask authenticated alongside hosted settlement.
     pub family_mask_digest: Option<[u8; 32]>,
     /// What still holds the Log line, one entry per database and in database order. Empty once the line has settled.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub log_holds: Vec<LogHold>,
     /// The lost regions the issuer's family was imported from, oldest first. A purged erase names every one of them.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lost_regions: Vec<DestroyedLostRegion>,
     /// Where the keys lay that the settling store opened, as its key home stated it at open. `None` where it stated
     /// nothing. It speaks for that home alone and not for the home of a region in `lost_regions`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_home: Option<rtdb_domain::key_home::KeyHomeKind>,
-    #[serde(skip)]
     pub retired: Option<Retirement>,
 }
 
@@ -330,14 +350,20 @@ pub enum PurgeReport {
 impl PurgeEvidence {
     /// Admit a report after transport or reconstruction. Missing lines and undated terminal claims
     /// are malformed. Only an explicit pending line can keep an otherwise valid report open.
-    pub fn report_at(&self, erased: Cut, observed: Timestamp) -> Option<PurgeReport> {
+    pub fn report_at(&self, erased: Cut, requested: Option<Timestamp>, observed: Timestamp) -> Option<PurgeReport> {
         let issuer = DatabaseId(erased.basis.database_id());
-        if !self.well_formed() || self.databases.first() != Some(&issuer) || erased.system_time > observed
-            || self.surfaces.iter().any(|line| match line.settled {
-                Some(at) => at > observed,
-                None => line.state != SurfaceState::Pending,
-            })
-            || self.lost_regions.iter().any(|lost| lost.recorded_at > observed)
+        if !step::receipt_stands(
+            self.well_formed() && self.databases.first() == Some(&issuer),
+            step::times_in_order(requested.map(|at| at.0), erased.system_time.0, observed.0),
+            self.surfaces.iter().all(|line| match line.settled {
+                Some(at) => step::happened_by(Some(at.0), observed.0),
+                None => line.state == SurfaceState::Pending,
+            }),
+            self.lost_regions.iter().all(|lost| step::happened_by(Some(lost.recorded_at.0), observed.0)),
+        ) || self.retired.is_some_and(|retired| !step::is_retired(erased.basis.position(), retired.floor))
+            || !self.log_holds.is_sorted_by(|a, b| a.database < b.database)
+            || self.log_holds.iter().any(|hold| !self.databases.contains(&hold.database)
+                || !step::happened_by(hold.since.map(|at| at.0), observed.0))
         {
             return None;
         }
@@ -379,7 +405,7 @@ impl PurgeEvidence {
         if !step::inventory(
             self.databases.len(), databases.len(), self.surfaces.len(), named.len(),
             StoreSurface::BASE.iter().all(|surface| named.contains_key(surface)),
-        ) || !self.lines_well_formed() {
+        ) || !self.lines_well_formed() || !self.kept_totals.iter().all(valid_total) {
             return false;
         }
         let Some(settlement) = &self.durable_settlement else {
@@ -724,6 +750,37 @@ mod tests {
     }
 
     #[test]
+    fn archive_decode_preserves_retirement_and_refuses_normalization() {
+        let none = BTreeSet::new();
+        let routers = BTreeSet::new();
+        let purge = facts(&none, &routers, 2, 2, 2, Some(Timestamp(85)), Some(Timestamp(95)));
+        let erased = purge.erased;
+        let mut evidence = purge.evidence();
+        let total = KeptTotalIdentity {
+            database: [1; 16], table: rtdb_value::id::TableRef::new("app", "events"),
+            index: "by_place".into(), generation: 1, projection: [7; 32],
+        };
+        evidence.kept_totals.insert(total.clone());
+        evidence.retired = Some(Retirement { floor: 8, digest: [9; 32] });
+        let value = serde_json::to_value(&evidence).unwrap();
+        assert_eq!(serde_json::from_value::<PurgeEvidence>(value.clone()).unwrap(), evidence);
+        for positions in [[7, 7], [8, 7]] {
+            let mut bad = value.clone();
+            bad["durable_settlement"]["key_shredded_positions"] = serde_json::json!(positions);
+            assert!(serde_json::from_value::<PurgeEvidence>(bad).is_err());
+        }
+        let mut bad = value;
+        bad["kept_totals"] = serde_json::json!([total, total]);
+        assert!(serde_json::from_value::<PurgeEvidence>(bad).is_err());
+        assert_eq!(evidence.report_at(erased, Some(Timestamp(11)), Timestamp(95)), None);
+        evidence.retired.as_mut().unwrap().floor = 7;
+        assert_eq!(evidence.report_at(erased, None, Timestamp(95)), None);
+        evidence.retired = None;
+        evidence.kept_totals.insert(KeptTotalIdentity { generation: 0, ..total });
+        assert_eq!(evidence.report_at(erased, None, Timestamp(95)), None);
+    }
+
+    #[test]
     fn report_binds_the_cut_and_both_inventories_even_after_reconstruction() {
         let none = BTreeSet::new();
         let routers = BTreeSet::new();
@@ -731,26 +788,26 @@ mod tests {
         let erased = purge(2).erased;
         let observed = Timestamp(100);
         let mut open = purge(1).evidence();
-        assert_eq!(open.report_at(erased, observed), Some(PurgeReport::Pending));
+        assert_eq!(open.report_at(erased, None, observed), Some(PurgeReport::Pending));
         open.family_mask_digest = None;
-        assert_eq!(open.report_at(erased, observed), None);
+        assert_eq!(open.report_at(erased, None, observed), None);
         let mut evidence = purge(2).evidence();
-        assert_eq!(evidence.report_at(erased, observed), Some(PurgeReport::Durable(Timestamp(95))));
+        assert_eq!(evidence.report_at(erased, None, observed), Some(PurgeReport::Durable(Timestamp(95))));
         evidence.lost_regions.push(DestroyedLostRegion {
             cell: "cell".into(), region: "west".into(), loss: [3; 16], recorded_at: observed, statement: [4; 32],
         });
-        assert_eq!(evidence.report_at(erased, observed), Some(PurgeReport::Durable(observed)));
-        assert_eq!(evidence.report_at(erased, Timestamp(99)), None);
+        assert_eq!(evidence.report_at(erased, None, observed), Some(PurgeReport::Durable(observed)));
+        assert_eq!(evidence.report_at(erased, None, Timestamp(99)), None);
         evidence.audit = [7; 32];
-        assert_eq!(evidence.report_at(erased, observed), None);
+        assert_eq!(evidence.report_at(erased, None, observed), None);
 
         let mut local = purge(2);
         local.durable = None;
         local.family_mask_digest = None;
         let mut volatile = local.evidence();
-        assert_eq!(volatile.report_at(erased, observed), Some(PurgeReport::Volatile(Timestamp(80))));
+        assert_eq!(volatile.report_at(erased, None, observed), Some(PurgeReport::Volatile(Timestamp(80))));
         volatile.lost_regions = evidence.lost_regions;
-        assert_eq!(volatile.report_at(erased, observed), None);
+        assert_eq!(volatile.report_at(erased, None, observed), None);
     }
 
     #[test]

@@ -172,6 +172,12 @@ A positive sweep or puncture base needs the exact logged sibling even when a lis
 Loss links add reviewed logs independently of the member discharges.
 Ordered retirement reopens later contributing jobs for current regional deadlines and complete reviews without arming additional work in the exact invitation.
 
+Native, wire and archived purge reports share `PurgeEvidence::report_at`.
+Each decoder checks strictly increasing member IDs, shredded positions and complete kept-total identities before building collections.
+A kept total binds a nonzero database, a typed table and declared index name, a positive generation and the projection digest.
+A request can precede or coincide with its erase. Observation bounds every dated witness, including an open log hold.
+The archive stores the original receipt. A later retirement preserves the original evidence and adds a floor strictly above the erase position.
+
 Hosted EraseStatus archives the first complete R53 receipt at the issuer's erase cut.
 The archive requires the committed family-mask digest, the issuer's durable settlement and every surface settled.
 The first complete proposal reserves the evidence and its original observation time across repeated requests.

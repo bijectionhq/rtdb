@@ -1,7 +1,6 @@
 //! The typed evidence codec used by hosted and embedded purge callers.
 
 #[path = "purge_step.rs"]
-#[allow(clippy::indexing_slicing, reason = "The loop invariants bound every index.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod purge_step;
 
@@ -205,6 +204,10 @@ fn receipt_bytes<const N: usize>(bytes: &[u8]) -> Result<[u8; N], Status> {
 
 /// Decode the typed payload of a receipt. The transport seal is verified separately by the evidence codec.
 pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> {
+    admit_wire(receipt).map(|(outcome, _)| outcome)
+}
+
+fn admit_wire(receipt: &proto::PurgeReceipt) -> Result<(PurgeOutcome, PurgeReport), Status> {
     let erased = receipt.erased.as_ref().ok_or_else(invalid_receipt)?.told().map_err(field_refused)?;
     let time = erased.time_micros.ok_or_else(invalid_receipt)?;
     let erasure = rtdb_typed::submit::erasure_bytes(&receipt.erasure).ok_or_else(invalid_receipt)?;
@@ -218,8 +221,9 @@ pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> 
         erase_by: Timestamp(receipt.deadline_micros),
         evidence: evidence_from_wire(receipt, DatabaseId(erased.database), erased.position)?,
     };
-    if !stands(&outcome) { return Err(invalid_receipt()); }
-    Ok(outcome)
+    let report = outcome.evidence.report_at(outcome.erased, outcome.requested_at, outcome.observed)
+        .ok_or_else(invalid_receipt)?;
+    Ok((outcome, report))
 }
 
 /// A complete durable purge and the exact receipt from which it was read.
@@ -233,18 +237,17 @@ pub struct SettledPurge<'a> {
     settlement: DurableSettlement,
     family_mask_digest: [u8; 32],
     surfaces: Vec<SurfaceLine>,
+    kept_totals: BTreeSet<KeptTotalIdentity>,
     recorded_at: Timestamp,
     lost_regions: Vec<DestroyedLostRegion>,
     retired: Option<Retirement>,
 }
 
 impl<'a> SettledPurge<'a> {
-    /// Decode before projecting. The ordinary decoder admits open reports, checks
-    /// discharge coordinates and the exact shredded set, and bounds every date by
-    /// observation. A final report also requires the archive's complete log census.
+    /// All decoded reports share native admission, including the complete log census
+    /// for a terminal Log line. Only a durable report can be projected as settled.
     pub fn from_wire(receipt: &'a proto::PurgeReceipt) -> Result<Self, Status> {
-        let PurgeOutcome { erasure, erased, observed, evidence, .. } = from_wire(receipt)?;
-        let Some(PurgeReport::Durable(recorded_at)) = evidence.report_at(erased, observed) else {
+        let (PurgeOutcome { erasure, erased, evidence, .. }, PurgeReport::Durable(recorded_at)) = admit_wire(receipt)? else {
             return Err(invalid_settlement());
         };
         let settlement = evidence.durable_settlement.ok_or_else(invalid_settlement)?;
@@ -252,6 +255,7 @@ impl<'a> SettledPurge<'a> {
             receipt, erasure, erased, settlement, recorded_at,
             family_mask_digest: evidence.family_mask_digest.ok_or_else(invalid_settlement)?,
             surfaces: evidence.surfaces,
+            kept_totals: evidence.kept_totals,
             lost_regions: evidence.lost_regions,
             retired: evidence.retired,
         })
@@ -262,21 +266,11 @@ impl<'a> SettledPurge<'a> {
     pub fn erased(&self) -> TimedCut { self.erased }
     pub fn settlement(&self) -> &DurableSettlement { &self.settlement }
     pub fn family_mask_digest(&self) -> [u8; 32] { self.family_mask_digest }
+    pub fn kept_totals(&self) -> &BTreeSet<KeptTotalIdentity> { &self.kept_totals }
     pub fn surfaces(&self) -> &[SurfaceLine] { &self.surfaces }
     pub fn lost_regions(&self) -> &[DestroyedLostRegion] { &self.lost_regions }
     pub fn recorded_at(&self) -> Timestamp { self.recorded_at }
     pub fn retired(&self) -> Option<Retirement> { self.retired }
-}
-
-/// Whether the evidence is well formed and nothing in the receipt is dated after what it has to precede.
-fn stands(outcome: &PurgeOutcome) -> bool {
-    let (evidence, observed) = (&outcome.evidence, outcome.observed.0);
-    purge_step::receipt_stands(
-        evidence.well_formed(),
-        purge_step::times_in_order(outcome.requested_at.map(|at| at.0), outcome.erased.system_time.0, observed),
-        evidence.surfaces.iter().all(|line| purge_step::happened_by(line.settled.map(|at| at.0), observed)),
-        evidence.lost_regions.iter().all(|lost| purge_step::happened_by(Some(lost.recorded_at.0), observed)),
-    )
 }
 
 fn evidence_from_wire(receipt: &proto::PurgeReceipt, issuer: DatabaseId, erased: u64) -> Result<PurgeEvidence, Status> {
@@ -284,7 +278,9 @@ fn evidence_from_wire(receipt: &proto::PurgeReceipt, issuer: DatabaseId, erased:
     let databases = family_from_wire(&receipt.databases, issuer)?;
     let log_holds = log_holds_from_wire(&receipt.log_holds, &surfaces, &databases)?;
     let lost_regions = receipt.lost_regions.iter().map(lost_region_from_wire).collect::<Result<_, _>>()?;
-    let kept_totals = receipt.kept_totals.iter().map(kept_total_from_wire).collect::<Result<_, _>>()?;
+    let kept_totals = rtdb_typed::purge::kept_totals(
+        receipt.kept_totals.iter().map(kept_total_from_wire).collect::<Result<_, _>>()?,
+    ).ok_or_else(invalid_receipt)?;
     let durable_settlement = receipt.durable_settlement.as_ref()
         .map(|wire| settlement_from_wire(wire, erased, issuer, &databases)).transpose()?;
     Ok(PurgeEvidence {
@@ -299,7 +295,7 @@ fn evidence_from_wire(receipt: &proto::PurgeReceipt, issuer: DatabaseId, erased:
         lost_regions,
         key_home: key_home_from_wire(receipt.key_home)?,
         family_mask_digest: purge_step::read_mask(&receipt.family_mask_digest).map_err(|_| invalid_receipt())?,
-        retired: receipt.retired.as_ref().map(|retired| retirement_from_wire(retired, erased)).transpose()?,
+        retired: receipt.retired.as_ref().map(retirement_from_wire).transpose()?,
     })
 }
 
@@ -340,22 +336,21 @@ fn key_home_from_wire(home: i32) -> Result<Option<KeyHomeKind>, Status> {
     })
 }
 
-fn retirement_from_wire(retired: &proto::purge_receipt::Retirement, erased: u64) -> Result<Retirement, Status> {
-    if !purge_step::is_retired(erased, retired.floor) { return Err(invalid_receipt()); }
+fn retirement_from_wire(retired: &proto::purge_receipt::Retirement) -> Result<Retirement, Status> {
     Ok(Retirement { floor: retired.floor, digest: receipt_bytes(&retired.digest)? })
 }
 
 fn settlement_from_wire(
     wire: &WireSettlement, erased: u64, issuer: DatabaseId, databases: &[DatabaseId],
 ) -> Result<DurableSettlement, Status> {
-    if !purge_step::positions_rise(&wire.key_shredded_positions)
-        || !wire.members.is_sorted_by(|before, after| before.database_id < after.database_id)
-    {
+    let key_shredded_positions = rtdb_typed::purge::shredded_positions(&wire.key_shredded_positions)
+        .ok_or_else(invalid_settlement)?;
+    if !wire.members.is_sorted_by(|before, after| before.database_id < after.database_id) {
         return Err(invalid_settlement());
     }
     let databases: BTreeSet<_> = databases.iter().copied().collect();
     let members = wire.members.iter().map(|member| member_from_wire(member, erased, &databases)).collect::<Result<BTreeMap<_, _>, _>>()?;
-    let settlement = DurableSettlement { members, key_shredded_positions: wire.key_shredded_positions.iter().copied().collect() };
+    let settlement = DurableSettlement { members, key_shredded_positions };
     settlement.settles(issuer, erased).then_some(settlement).ok_or_else(invalid_settlement)
 }
 
@@ -561,7 +556,7 @@ mod tests {
             let settled = (state != SurfaceState::Pending).then_some(Timestamp(650));
             SurfaceLine { surface, state, deleted, punctured, digest: [surface as u8; 32], settled }
         };
-        let evidence = PurgeEvidence {
+        let mut evidence = PurgeEvidence {
             surfaces: vec![
                 line(StoreSurface::Pages, SurfaceState::Deleted, 3, 0),
                 line(StoreSurface::Log, SurfaceState::Punctured, 0, 2),
@@ -598,6 +593,10 @@ mod tests {
                 key_shredded_positions: [10, 11, 12, 13].into(),
             }),
         };
+        evidence.surfaces[1] = rtdb_typed::purge::destroyed_log_line(
+            TimedCut { basis: Cut::new(root.0, 10), system_time: Timestamp(51) },
+            evidence.audit, evidence.key_posture, &evidence.databases, Timestamp(650),
+        );
         let erased = proto::Cut { database_id: bytes::Bytes::copy_from_slice(&root.0), position: Some(10), time_micros: Some(51) };
         let outcome = PurgeOutcome {
             erasure: rtdb_typed::submit::erasure_id(rtdb_value::coord::Version(10), 0),
@@ -684,9 +683,30 @@ mod tests {
         assert_eq!(Some(settled.settlement()), complete.evidence.durable_settlement.as_ref());
         assert_eq!(settled.family_mask_digest(), [8; 32]);
 
+        assert_eq!(settled.kept_totals(), &complete.evidence.kept_totals);
+        let total = wire.kept_totals[0].clone();
+        let mut invalid = wire.clone();
+        invalid.kept_totals.push(total.clone());
+        assert!(from_wire(&invalid).is_err());
+        invalid.kept_totals[1].generation -= 1;
+        assert!(SettledPurge::from_wire(&invalid).is_err());
+        invalid.kept_totals.reverse();
+        assert_eq!(SettledPurge::from_wire(&invalid).unwrap().kept_totals().len(), 2);
+        invalid.kept_totals[0].generation = 0;
+        assert!(from_wire(&invalid).is_err());
+        invalid.kept_totals = vec![total.clone()];
+        invalid.kept_totals[0].database_id = Bytes::from_static(&[0; 16]);
+        assert!(from_wire(&invalid).is_err());
+        invalid.kept_totals[0] = total.clone();
+        invalid.kept_totals[0].table.as_mut().unwrap().name.clear();
+        assert!(from_wire(&invalid).is_err());
+        invalid.kept_totals[0] = total;
+        invalid.kept_totals[0].index.clear();
+        assert!(from_wire(&invalid).is_err());
+
         let mut stale = wire.clone();
         stale.surfaces[1].digest = Bytes::from_static(&[0; 32]);
-        assert!(from_wire(&stale).is_ok());
+        assert!(from_wire(&stale).is_err());
         assert!(SettledPurge::from_wire(&stale).is_err());
         let mut pending = wire.clone();
         pending.surfaces[0].status = Some(proto::surface_purge::Status::Pending(proto::Empty {}));

@@ -894,6 +894,39 @@ theorem settled_purge_bounds_both_inventories (surfaces losses : List (Option Na
   obtain ⟨t, settled, le⟩ := recordAt_bounds _ recorded dated l (List.mem_append.mpr member)
   exact ⟨t, settled, Nat.le_trans le visible⟩
 
+/-- Erasing the order into set membership is lossless only after admission.
+    This applies to issuer positions and to the full retained projection identity. -/
+theorem canonical_evidence_unique {α : Type} {r : α → α → Prop}
+    (asym : ∀ a b, r a b → r b a → False)
+    (xs ys : List α) (left : xs.Pairwise r) (right : ys.Pairwise r)
+    (same : ∀ x, x ∈ xs ↔ x ∈ ys) : xs = ys := by
+  induction xs generalizing ys with
+  | nil =>
+    cases ys with
+    | nil => rfl
+    | cons b bs => exact False.elim (List.not_mem_nil ((same b).mpr (by simp)))
+  | cons a as' ih =>
+    cases ys with
+    | nil => exact False.elim (List.not_mem_nil ((same a).mp (by simp)))
+    | cons b bs =>
+      obtain ⟨lessA, orderedA⟩ := List.pairwise_cons.mp left
+      obtain ⟨lessB, orderedB⟩ := List.pairwise_cons.mp right
+      have head : a = b := by
+        rcases List.mem_cons.mp ((same a).mp (by simp)) with eq | ha
+        · exact eq
+        rcases List.mem_cons.mp ((same b).mpr (by simp)) with eq | hb
+        · exact eq.symm
+        exact False.elim (asym a b (lessA b hb) (lessB a ha))
+      subst b
+      apply congrArg (List.cons a)
+      apply ih bs orderedA orderedB
+      intro x
+      by_cases eq : x = a
+      · subst x
+        exact iff_of_false (fun h => asym a a (lessA a h) (lessA a h))
+          (fun h => asym a a (lessB a h) (lessB a h))
+      · simpa only [List.mem_cons, eq, false_or] using same x
+
 /-- A deadline covers the exact reconstructed stamp iff it covers every surface and regional
     statement. The reverse implication excludes padding the recorded time with observation. -/
 theorem purge_deadline_iff (surfaces losses : List (Option Nat)) {recorded deadline : Nat}

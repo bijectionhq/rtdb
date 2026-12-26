@@ -56,7 +56,7 @@ impl ArchivedPurge {
             same_erase: self.erased.basis.database_id() == database.0 && self.erased.basis.position() == position,
             replica_matches: !replica_mismatch,
             not_retired: self.evidence.retired.is_none(),
-            durable: matches!(self.evidence.report_at(self.erased, self.observed), Some(PurgeReport::Durable(_))),
+            durable: matches!(self.evidence.report_at(self.erased, self.requested_at, self.observed), Some(PurgeReport::Durable(_))),
         });
         if !valid {
             return Err(Anomaly::from_code(PURGE_ARCHIVE, "The receipt does not settle the archived erase"));
@@ -341,6 +341,12 @@ pub(crate) mod tests {
         let issuer = Uuid::from_u128(1);
         let child = DatabaseId::from_uuid(Uuid::from_u128(2));
         let mut original = receipt(issuer, 8);
+        let mut malformed = original.clone();
+        malformed.requested_at = Some(Timestamp(11));
+        assert!(!malformed.is_settled());
+        malformed.requested_at = None;
+        malformed.evidence.retired = Some(rtdb_typed::purge::Retirement { floor: 9, digest: [3; 32] });
+        assert!(!malformed.is_settled());
         original.evidence.databases.push(child);
         original.evidence.durable_settlement.as_mut().unwrap().members.insert(child, MemberDischarge::Disposed { at: 8, end: 12 });
         assert!(!original.is_settled());

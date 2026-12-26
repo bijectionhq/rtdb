@@ -1776,6 +1776,9 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The receipt is a record that waits for its evidence (Logkeeper.Settlement): the erase stays pending while any line is pending or settled without a recorded time, and the receipt is dated by its latest line, never before one.
 -- The key posture binds landed and judged objects, logged punctures and the settled keyring set.
 -- The receipt records the audit digest and the number of copies in sys.held that the erase's record counted, however long ago its batch was collected.
+-- Before collecting sets, require strictly increasing shredded positions, member database identities and kept total identities.
+-- Compare each kept total by database, table, index, generation and projection. The database and generation are nonzero and the names are declared identifiers.
+-- Observe no report before the erase, or with a request later than the erase. Retirement covers the erase strictly below its floor.
 -- The pool signer authenticates the canonical receipt, including the mask digest, member discharges, surface lines and audit.
 -- Calls without a capability receive an unsealed receipt, and capability calls without an open pool signer refuse Unavailable.
 

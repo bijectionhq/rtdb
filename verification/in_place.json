@@ -443,17 +443,12 @@
         "rtdb_adapter_api::typed::publication::publication_step::span_write": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::stage::finish_claim": "rust/crates/adapter-api/src/typed/publication/stage.rs",
         "rtdb_adapter_api::typed::publication::stage::plan": "rust/crates/adapter-api/src/typed/publication/stage.rs",
-        "rtdb_adapter_api::typed::purge::purge_step::happened_by": "rust/crates/adapter-api/src/typed/purge_step.rs",
         "rtdb_adapter_api::typed::purge::purge_step::holds_admitted": "rust/crates/adapter-api/src/typed/purge_step.rs",
-        "rtdb_adapter_api::typed::purge::purge_step::is_retired": "rust/crates/adapter-api/src/typed/purge_step.rs",
         "rtdb_adapter_api::typed::purge::purge_step::leads_family": "rust/crates/adapter-api/src/typed/purge_step.rs",
         "rtdb_adapter_api::typed::purge::purge_step::log_is_held": "rust/crates/adapter-api/src/typed/purge_step.rs",
         "rtdb_adapter_api::typed::purge::purge_step::member_fits": "rust/crates/adapter-api/src/typed/purge_step.rs",
-        "rtdb_adapter_api::typed::purge::purge_step::positions_rise": "rust/crates/adapter-api/src/typed/purge_step.rs",
         "rtdb_adapter_api::typed::purge::purge_step::read_mask": "rust/crates/adapter-api/src/typed/purge_step.rs",
-        "rtdb_adapter_api::typed::purge::purge_step::receipt_stands": "rust/crates/adapter-api/src/typed/purge_step.rs",
         "rtdb_adapter_api::typed::purge::purge_step::states_mask": "rust/crates/adapter-api/src/typed/purge_step.rs",
-        "rtdb_adapter_api::typed::purge::purge_step::times_in_order": "rust/crates/adapter-api/src/typed/purge_step.rs",
         "rtdb_adapter_api::typed::purge::purge_step::write_mask": "rust/crates/adapter-api/src/typed/purge_step.rs",
         "rtdb_adapter_api::typed::reply_bytes::room_step::growth": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
         "rtdb_adapter_api::typed::reply_bytes::room_step::plus": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
@@ -3740,23 +3735,11 @@
           "find": "if generation.len() != event.len() { return false; }",
           "replace": "if generation.len() != event.len() { return true; }"
         },
-        "w23_c01_purge_happened_by": {
-          "function": "rtdb_adapter_api::typed::purge::purge_step::happened_by",
-          "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
-          "find": "        Some(at) => at <= observed,\n        None => true,",
-          "replace": "        Some(at) => at <= observed,\n        None => false,"
-        },
         "w23_c01_purge_holds_admitted": {
           "function": "rtdb_adapter_api::typed::purge::purge_step::holds_admitted",
           "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
           "find": "    in_order && (holds == 0 || pending)\n",
           "replace": "    in_order\n"
-        },
-        "w23_c01_purge_is_retired": {
-          "function": "rtdb_adapter_api::typed::purge::purge_step::is_retired",
-          "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
-          "find": "    erased < floor\n}",
-          "replace": "    erased <= floor\n}"
         },
         "w23_c01_purge_leads_family": {
           "function": "rtdb_adapter_api::typed::purge::purge_step::leads_family",
@@ -3776,12 +3759,6 @@
           "find": "    stated == erased && named\n}",
           "replace": "    stated == erased\n}"
         },
-        "w23_c01_purge_positions_rise": {
-          "function": "rtdb_adapter_api::typed::purge::purge_step::positions_rise",
-          "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
-          "find": "        if positions[at - 1] >= positions[at] {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(positions@[at - 1] >= positions@[at as int]); }\n            return false;",
-          "replace": "        if positions[at - 1] >= positions[at] {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(positions@[at - 1] >= positions@[at as int]); }\n            return true;"
-        },
         "w23_c01_purge_read_mask": {
           "function": "rtdb_adapter_api::typed::purge::purge_step::read_mask",
           "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
@@ -3794,23 +3771,11 @@
           "find": "Some(digest) => digest.as_slice(),",
           "replace": "Some(_) => &[],"
         },
-        "w23_c01_purge_receipt_stands": {
-          "function": "rtdb_adapter_api::typed::purge::purge_step::receipt_stands",
-          "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
-          "find": "    well_formed && in_order && lines && regions\n}",
-          "replace": "    well_formed && in_order && lines\n}"
-        },
         "w23_c01_purge_states_mask": {
           "function": "rtdb_adapter_api::typed::purge::purge_step::states_mask",
           "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
           "find": "    bytes != 0\n",
           "replace": "    true\n"
-        },
-        "w23_c01_purge_times_in_order": {
-          "function": "rtdb_adapter_api::typed::purge::purge_step::times_in_order",
-          "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
-          "find": "    happened_by(requested, erased) && erased <= observed\n",
-          "replace": "    happened_by(requested, erased)\n"
         },
         "w23_c02_request_domain": {
           "function": "rtdb_adapter_api::evidence::request::request_step::domain",
@@ -106716,6 +106681,12 @@
         "rtdb_typed::purge::purge_step::objects_punctured": "rust/crates/typed/src/purge_step.rs",
         "rtdb_typed::purge::purge_step::replica_matches": "rust/crates/typed/src/purge_step.rs",
         "rtdb_typed::purge::purge_step::replica_punctured": "rust/crates/typed/src/purge_step.rs",
+        "rtdb_typed::purge::purge_step::happened_by": "rust/crates/typed/src/purge_step.rs",
+        "rtdb_typed::purge::purge_step::is_retired": "rust/crates/typed/src/purge_step.rs",
+        "rtdb_typed::purge::purge_step::positions_rise": "rust/crates/typed/src/purge_step.rs",
+        "rtdb_typed::purge::purge_step::receipt_stands": "rust/crates/typed/src/purge_step.rs",
+        "rtdb_typed::purge::purge_step::times_in_order": "rust/crates/typed/src/purge_step.rs",
+        "rtdb_typed::purge::purge_step::kept_total_valid": "rust/crates/typed/src/purge_step.rs",
         "rtdb_typed::purge::purge_step::settles": "rust/crates/typed/src/purge_step.rs",
         "rtdb_typed::purge::purge_step::valid_loss": "rust/crates/typed/src/purge_step.rs",
         "rtdb_typed::purge::purge_step::volatile_shape": "rust/crates/typed/src/purge_step.rs",
@@ -114002,6 +113973,42 @@
           "file": "rust/crates/typed/src/purge_step.rs",
           "find": "    logged && objects",
           "replace": "    objects"
+        },
+        "w22_c18_purge_happened_by": {
+          "function": "rtdb_typed::purge::purge_step::happened_by",
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "        Some(at) => at <= observed,\n        None => true,",
+          "replace": "        Some(at) => at <= observed,\n        None => false,"
+        },
+        "w22_c18_purge_is_retired": {
+          "function": "rtdb_typed::purge::purge_step::is_retired",
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    erased < floor\n}",
+          "replace": "    erased <= floor\n}"
+        },
+        "w22_c18_purge_positions_rise": {
+          "function": "rtdb_typed::purge::purge_step::positions_rise",
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "        if positions[at - 1] >= positions[at] {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(positions@[at - 1] >= positions@[at as int]); }\n            return false;",
+          "replace": "        if positions[at - 1] >= positions[at] {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(positions@[at - 1] >= positions@[at as int]); }\n            return true;"
+        },
+        "w22_c18_purge_receipt_stands": {
+          "function": "rtdb_typed::purge::purge_step::receipt_stands",
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    well_formed && in_order && lines && regions\n}",
+          "replace": "    well_formed && in_order && lines\n}"
+        },
+        "w22_c18_purge_times_in_order": {
+          "function": "rtdb_typed::purge::purge_step::times_in_order",
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    happened_by(requested, erased) && erased <= observed\n",
+          "replace": "    happened_by(requested, erased)\n"
+        },
+        "w22_c18_purge_kept_total_valid": {
+          "function": "rtdb_typed::purge::purge_step::kept_total_valid",
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    !database_zero && generation > 0\n",
+          "replace": "    !database_zero\n"
         },
         "w22_c18_purge_settles": {
           "function": "rtdb_typed::purge::purge_step::settles",

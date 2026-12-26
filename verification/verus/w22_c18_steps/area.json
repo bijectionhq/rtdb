@@ -16,6 +16,12 @@
     "silent"
   ],
   "required_functions": {
+    "proof::purge_step::kept_total_valid": "rust/crates/typed/src/purge_step.rs",
+    "proof::purge_step::receipt_stands": "rust/crates/typed/src/purge_step.rs",
+    "proof::purge_step::times_in_order": "rust/crates/typed/src/purge_step.rs",
+    "proof::purge_step::happened_by": "rust/crates/typed/src/purge_step.rs",
+    "proof::purge_step::is_retired": "rust/crates/typed/src/purge_step.rs",
+    "proof::purge_step::positions_rise": "rust/crates/typed/src/purge_step.rs",
     "proof::purge_step::local_file_time": "rust/crates/typed/src/purge_step.rs",
     "proof::purge_step::issuer_position": "rust/crates/typed/src/purge_step.rs",
     "proof::purge_step::current_source": "rust/crates/typed/src/purge_step.rs",
@@ -119,6 +125,109 @@
         {
           "file": "rust/crates/typed/src/purge_step.rs",
           "function": "current_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_purge_positions_rise": {
+      "defect": "Takes a position that is stated twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "        if positions[at - 1] >= positions[at] {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(positions@[at - 1] >= positions@[at as int]); }\n            return false;",
+          "replace": "        if positions[at - 1] >= positions[at] {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(positions@[at - 1] >= positions@[at as int]); }\n            return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "function": "positions_rise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_purge_is_retired": {
+      "defect": "Takes a retirement at the erase itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    erased < floor\n}",
+          "replace": "    erased <= floor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "function": "is_retired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_purge_happened_by": {
+      "defect": "Refuses what has no time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "        Some(at) => at <= observed,\n        None => true,",
+          "replace": "        Some(at) => at <= observed,\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "function": "happened_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_purge_times_in_order": {
+      "defect": "Takes a receipt that was observed before the erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    happened_by(requested, erased) && erased <= observed\n",
+          "replace": "    happened_by(requested, erased)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "function": "times_in_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_purge_receipt_stands": {
+      "defect": "Takes a region that was stated lost after the receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    well_formed && in_order && lines && regions\n}",
+          "replace": "    well_formed && in_order && lines\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "function": "receipt_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+
+    "w22_c18_purge_kept_total_valid": {
+      "defect": "Admits an undeclared generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "find": "    !database_zero && generation > 0\n",
+          "replace": "    !database_zero\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_step.rs",
+          "function": "kept_total_valid",
           "category": "postcondition not satisfied"
         }
       ]

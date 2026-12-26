@@ -35,16 +35,11 @@
     "proof::outcome_step::read_event": "rust/crates/adapter-api/src/typed/outcome_step.rs",
     "proof::purge_step::write_mask": "rust/crates/adapter-api/src/typed/purge_step.rs",
     "proof::purge_step::read_mask": "rust/crates/adapter-api/src/typed/purge_step.rs",
-    "proof::purge_step::positions_rise": "rust/crates/adapter-api/src/typed/purge_step.rs",
     "proof::purge_step::log_is_held": "rust/crates/adapter-api/src/typed/purge_step.rs",
     "proof::purge_step::holds_admitted": "rust/crates/adapter-api/src/typed/purge_step.rs",
     "proof::purge_step::leads_family": "rust/crates/adapter-api/src/typed/purge_step.rs",
     "proof::purge_step::member_fits": "rust/crates/adapter-api/src/typed/purge_step.rs",
-    "proof::purge_step::is_retired": "rust/crates/adapter-api/src/typed/purge_step.rs",
     "proof::purge_step::states_mask": "rust/crates/adapter-api/src/typed/purge_step.rs",
-    "proof::purge_step::happened_by": "rust/crates/adapter-api/src/typed/purge_step.rs",
-    "proof::purge_step::times_in_order": "rust/crates/adapter-api/src/typed/purge_step.rs",
-    "proof::purge_step::receipt_stands": "rust/crates/adapter-api/src/typed/purge_step.rs",
     "proof::firing_authority_step::standing_version": "rust/crates/host/src/firing_authority_step.rs",
     "proof::ended_nodes_step::has_lasted": "rust/crates/host/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
     "proof::ended_nodes_step::turn_of": "rust/crates/host/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
@@ -274,23 +269,6 @@
         }
       ]
     },
-    "w23_c01_purge_positions_rise": {
-      "defect": "Takes a position that is stated twice.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
-          "find": "        if positions[at - 1] >= positions[at] {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(positions@[at - 1] >= positions@[at as int]); }\n            return false;",
-          "replace": "        if positions[at - 1] >= positions[at] {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(positions@[at - 1] >= positions@[at as int]); }\n            return true;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
-          "function": "positions_rise",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w23_c01_purge_log_is_held": {
       "defect": "Takes any pending surface for the log.",
       "mutate": [
@@ -359,23 +337,6 @@
         }
       ]
     },
-    "w23_c01_purge_is_retired": {
-      "defect": "Takes a retirement at the erase itself.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
-          "find": "    erased < floor\n}",
-          "replace": "    erased <= floor\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
-          "function": "is_retired",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w23_c01_purge_states_mask": {
       "defect": "Reads a mask out of no bytes.",
       "mutate": [
@@ -389,57 +350,6 @@
         {
           "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
           "function": "states_mask",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c01_purge_happened_by": {
-      "defect": "Refuses what has no time.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
-          "find": "        Some(at) => at <= observed,\n        None => true,",
-          "replace": "        Some(at) => at <= observed,\n        None => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
-          "function": "happened_by",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c01_purge_times_in_order": {
-      "defect": "Takes a receipt that was observed before the erase.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
-          "find": "    happened_by(requested, erased) && erased <= observed\n",
-          "replace": "    happened_by(requested, erased)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
-          "function": "times_in_order",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c01_purge_receipt_stands": {
-      "defect": "Takes a region that was stated lost after the receipt.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
-          "find": "    well_formed && in_order && lines && regions\n}",
-          "replace": "    well_formed && in_order && lines\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/purge_step.rs",
-          "function": "receipt_stands",
           "category": "postcondition not satisfied"
         }
       ]
