@@ -1078,6 +1078,11 @@ class ReadShellTests(ShellCase):
             "stored_length(u32::from_be_bytes(*length) as usize)", ("u32::from_be_bytes(*length)",),
         )
         self.check_rejected_replacements(
+            "sort-cutoff", "the stored length uses the full grid and untruncated token count",
+            "super::counts::floor_length(&LENGTHS, tokens)",
+            ("super::counts::floor_length(&LENGTHS[1..], tokens)", "super::counts::floor_length(&LENGTHS, tokens as u32 as usize)"),
+        )
+        self.check_rejected_replacements(
             "sort-cutoff", "the scalar folds the same term contributions in query order",
             "self.term_score(term, frequency, length)", ("self.term_score(term, 1, length)",),
         )

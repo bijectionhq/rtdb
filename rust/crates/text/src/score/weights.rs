@@ -4,10 +4,8 @@ const K1: f64 = 1.2;
 const B: f64 = 0.75;
 
 /// The document length used for BM25 normalization, rounded down on the analyzer's 256-value grid.
-#[allow(clippy::indexing_slicing, reason = "The grid starts at zero, so a length between two values has a lower one.")]
 pub fn stored_length(tokens: usize) -> u32 {
-    let tokens = u32::try_from(tokens).unwrap_or(u32::MAX);
-    LENGTHS[LENGTHS.binary_search(&tokens).unwrap_or_else(|index| index - 1)]
+    super::counts::floor_length(&LENGTHS, tokens)
 }
 
 const LENGTHS: [u32; 256] = [
@@ -93,6 +91,21 @@ mod tests {
         ] {
             assert_eq!(idf(documents, frequency).to_bits(), bits, "idf({documents}, {frequency})");
         }
+    }
+
+    #[test]
+    fn every_stored_length_starts_a_bucket_and_the_last_one_never_wraps() {
+        assert_eq!(LENGTHS.first(), Some(&0));
+        for pair in LENGTHS.windows(2) {
+            assert!(pair[0] < pair[1]);
+            assert_eq!(stored_length(pair[0] as usize), pair[0]);
+            assert_eq!(stored_length(pair[1] as usize - 1), pair[0]);
+            assert_eq!(stored_length(pair[1] as usize), pair[1]);
+        }
+        assert_eq!(stored_length(usize::MAX), 2_013_265_944);
+        assert_eq!(super::super::counts::floor_length(&[], 3), 0);
+        assert_eq!(super::super::counts::floor_length(&[5, 5, 7], 4), 0);
+        assert_eq!(super::super::counts::floor_length(&[5, 5, 7], 6), 5);
     }
 
     #[test]

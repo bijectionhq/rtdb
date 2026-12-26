@@ -1,5 +1,5 @@
 {
-  "summary": "Signed corpus totals, term frequency admission and inclusive publication drift bands [spec/search.allium]",
+  "summary": "Signed corpus totals, term frequency admission, inclusive publication drift bands and stable BM25 length rounding [spec/search.allium]",
   "caller_sources": [
     "rust/crates/text/src/score/epoch.rs",
     "rust/crates/text/src/score/stability.rs",
@@ -11,6 +11,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::stored_lengths_are_stable": "verification/verus/text_counts/proof.rs",
+    "proof::counts::floor_length": "rust/crates/text/src/score/counts.rs",
     "proof::counts::CountBand::zero_lower_weight": "rust/crates/text/src/score/counts.rs",
     "proof::counts::TextStatistics::exact_center": "rust/crates/text/src/score/counts.rs",
     "proof::counts::TextBounds::inside_box": "rust/crates/text/src/score/counts.rs",
@@ -26,6 +28,21 @@
     "proof::counts::within_bands": "rust/crates/text/src/score/counts.rs"
   },
   "controls": {
+    "a_grid_discards_the_length_it_found": {
+      "defect": "A nonempty document is stored at zero even when its exact length is on the grid.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"    best\n}","replace":"    0\n}"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"floor_length","category":"postcondition not satisfied"}]
+    },
+    "a_grid_skips_an_exact_hit": {
+      "defect": "A token count equal to a stored length rounds down to the preceding bucket.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"if (length as usize) <= tokens","replace":"if (length as usize) < tokens"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"floor_length","category":"assertion failed"}]
+    },
+    "the_posting_drops_the_rounded_length": {
+      "defect": "The posted value reads back as zero regardless of the stored result.",
+      "mutate": [{"file":"verification/verus/text_counts/proof.rs","find":"(stored, again, other)","replace":"(stored, 0, other)"}],
+      "expect": [{"file":"verification/verus/text_counts/proof.rs","function":"stored_lengths_are_stable","category":"postcondition not satisfied"}]
+    },
     "zero_frequency_still_has_weight": {
       "defect": "The lower score bound can exclude a term that disappears from the corpus.",
       "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"bool { self.min == 0 }","replace":"bool { self.min < 0 }"}],

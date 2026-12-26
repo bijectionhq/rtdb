@@ -76314,6 +76314,7 @@
         "rtdb_text::score::counts::can_center": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::climb": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::divisors": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::floor_length": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::idf_documents": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::keeps_order": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::retained": "rust/crates/text/src/score/counts.rs",
@@ -76358,6 +76359,12 @@
           "file": "rust/crates/text/src/score/counts.rs",
           "find": "Some((false, _)) | None => Climb::Unproved",
           "replace": "Some((false, _)) => Climb::Unproved, None => Climb::Tied"
+        },
+        "a_grid_discards_the_length_it_found": {
+          "function": "rtdb_text::score::counts::floor_length",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "    best\n}",
+          "replace": "    0\n}"
         },
         "a_box_widens_again": {
           "function": "rtdb_text::score::counts::divisors",

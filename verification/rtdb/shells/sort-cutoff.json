@@ -44,6 +44,7 @@
     {
       "paths": ["rust/crates/text/src/score/weights.rs"],
       "require": {
+        "the stored length uses the full grid and untruncated token count": "pub fn stored_length\\(tokens: usize\\) -> u32 \\{\\s*super::counts::floor_length\\(&LENGTHS, tokens\\)\\s*\\}\\s*const LENGTHS: \\[u32; 256\\] = \\[\\s*0, 1,",
         "the scalar folds the same term contributions in query order": "(?s)frequencies\\.iter\\(\\)\\.take\\(self\\.idfs\\.len\\(\\)\\)\\.enumerate\\(\\)\\.map.*?self\\.term_score\\(term, frequency, length\\)\\s*\\}\\)\\.fold\\(0\\.0, \\|total, term\\| total \\+ term\\)"
       }
     }

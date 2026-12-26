@@ -85,6 +85,10 @@ pub(super) open spec fn highest(most: i128, held: (i128, i128)) -> (i128, i128) 
     (most, held.0)
 }
 
+pub(super) open spec fn ordered_grid(grid: Seq<u32>) -> bool {
+    forall|i: int, j: int| 0 <= i <= j < grid.len() ==> #[trigger] grid[i] <= #[trigger] grid[j]
+}
+
 pub(super) open spec fn in_bands(bounds: &TextBounds, now: &TextStatistics, terms: usize) -> bool {
     &&& valid(now)
     &&& now.frequencies@.len() == terms
@@ -176,6 +180,56 @@ pub(super) fn within_bands(frequencies: &[i128], bands: &[CountBand]) -> bool {
         at += 1;
     }
     true
+}
+
+/// The greatest stored length at or below the token count, or zero below the first entry.
+/// Compare at the width of the count so a long document cannot wrap into a shorter bucket.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <= tokens,
+    out == 0 || (exists|i: int| 0 <= i < grid@.len() && #[trigger] grid@[i] == out),
+    ordered_grid(grid@) ==> (forall|i: int| 0 <= i < grid@.len() && #[trigger] grid@[i] <= tokens ==> grid@[i] <= out),
+))]
+pub(super) fn floor_length(grid: &[u32], tokens: usize) -> u32 {
+    let mut lo = 0usize;
+    let mut hi = grid.len();
+    let mut best = 0u32;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            lo <= hi <= grid@.len(), best <= tokens,
+            best == 0 || (exists|i: int| 0 <= i < grid@.len() && #[trigger] grid@[i] == best),
+            ordered_grid(grid@) ==> (forall|i: int| 0 <= i < lo ==> #[trigger] grid@[i] <= best),
+            ordered_grid(grid@) ==> (forall|i: int| hi <= i < grid@.len() ==> #[trigger] grid@[i] > tokens),
+        decreases hi - lo,
+    ))]
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let length = grid[mid];
+        if (length as usize) <= tokens {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(grid@[mid as int] == length);
+                if ordered_grid(grid@) {
+                    assert forall|i: int| 0 <= i <= mid implies #[trigger] grid@[i] <= length by {
+                        assert(grid@[i] <= grid@[mid as int]);
+                    }
+                }
+            }
+            best = length;
+            lo = mid + 1;
+        } else {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(length > tokens);
+                if ordered_grid(grid@) {
+                    assert forall|i: int| mid <= i < grid@.len() implies #[trigger] grid@[i] > tokens by {
+                        assert(grid@[mid as int] <= grid@[i]);
+                    }
+                }
+            }
+            hi = mid;
+        }
+    }
+    best
 }
 
 /// Published axes can drift independently. The IDF numerator uses at least the term frequency.
