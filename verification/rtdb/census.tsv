@@ -3829,7 +3829,7 @@ rust/crates/tx/src/transact/adapter_resolve/witness_line.rs	rust/crates/tx	kerne
 rust/crates/tx/src/transact/answer.rs	rust/crates/tx	kernel	8	0	8	0	0	0	0	0	0	0	8	0	-
 rust/crates/tx/src/transact/answer_replay.rs	rust/crates/tx	kernel+test	9	0	0	1	0	6	0	0	1	1	0	0	-
 rust/crates/tx/src/transact/answer_replay/ranked.rs	rust/crates/tx	kernel	15	0	0	4	0	11	0	0	0	0	0	0	-
-rust/crates/tx/src/transact/answer_writer.rs	rust/crates/tx	kernel	17	2	15	0	0	0	0	0	0	0	17	0	receipt_lifetime;receipt_visibility
+rust/crates/tx/src/transact/answer_writer.rs	rust/crates/tx	kernel	17	2	15	0	0	0	0	0	0	0	15	0	receipt_lifetime;receipt_visibility
 rust/crates/tx/src/transact/candidate.rs	rust/crates/tx	kernel+test	126	0	0	8	0	0	0	107	9	2	0	0	-
 rust/crates/tx/src/transact/candidate/counted_row.rs	rust/crates/tx	kernel	1	0	1	0	0	0	0	0	0	0	1	0	-
 rust/crates/tx/src/transact/candidate/segment_steps.rs	rust/crates/tx	kernel	1	1	0	0	0	0	0	0	0	0	1	0	segment_steps
