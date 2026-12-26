@@ -508,16 +508,9 @@ fn next_entry_kind(next: Next) -> MeetNextKind {
 }
 
 fn prepare_within(west: F64, south: F64, east: F64, north: F64) -> Result<Area, String> {
-    let ok = spatial_step::prepare_within_valid(
-        (-180.0..=180.0).contains(&west.0), (-90.0..=90.0).contains(&south.0),
-        (-180.0..=180.0).contains(&east.0), (-90.0..=90.0).contains(&north.0),
-        south.0 <= north.0,
-    );
-    if ok {
-        Ok(Area::Box(BoxRegion { west: west.0, south: south.0, east: east.0, north: north.0 }))
-    } else {
-        Err("Invalid spatial coordinates, distance, or WKB size".into())
-    }
+    BoxRegion { west: west.0, south: south.0, east: east.0, north: north.0 }
+        .admitted().map(Area::Box)
+        .ok_or_else(|| "Invalid spatial coordinates, distance, or WKB size".into())
 }
 
 impl SpatialArea {
@@ -752,6 +745,15 @@ mod tests {
         let empty = SpatialArea::Intersects { wkb: empty, distance_m: Some(F64(1.0e7)) }.prepare().unwrap();
         assert_eq!(score(&empty, 0.0, 0.0), None);
         assert!(empty.leaves(None).is_empty());
+    }
+
+    #[test]
+    fn indexed_boxes_refuse_unordered_or_nonfinite_bounds() {
+        for (west, south, east, north) in [
+            (0., 2., 1., 1.), (f64::NAN, 0., 1., 1.), (0., -91., 1., 1.), (0., 0., 181., 1.),
+        ] {
+            assert!(SpatialArea::Within { west: F64(west), south: F64(south), east: F64(east), north: F64(north) }.prepare().is_err());
+        }
     }
 
     #[test]

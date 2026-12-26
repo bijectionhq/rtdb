@@ -294,22 +294,29 @@ fn field_count(value: &crate::Gv) -> Option<usize> {
     if let crate::Gv::Object(fields) = value { Some(fields.len()) } else { None }
 }
 
+impl predicates::BoxRegion {
+    /// Index probes and expressions admit the same WGS84 bounds. The west
+    /// meridian may follow the east when the region crosses the date line.
+    pub fn admitted(self) -> Option<Self> {
+        self.admit_fields(Some(4))
+    }
+
+    fn admit_fields(self, fields: Option<usize>) -> Option<Self> {
+        step::box_shape(
+            fields, self.west.abs() <= 180.0, self.east.abs() <= 180.0,
+            self.south >= -90.0, self.north <= 90.0, self.south <= self.north,
+        ).then_some(self)
+    }
+}
+
 /// Admit the same closed WGS84 bounds for index selection and residual evaluation.
 pub fn box_region(value: &crate::Gv) -> anyhow::Result<predicates::BoxRegion> {
-    let bounds = crate::predicates::BoxRegion {
+    predicates::BoxRegion {
         west: quantity(value, "west")?,
         east: quantity(value, "east")?,
         south: quantity(value, "south")?,
         north: quantity(value, "north")?,
-    };
-    anyhow::ensure!(
-        step::box_shape(
-            field_count(value), bounds.west.abs() <= 180.0, bounds.east.abs() <= 180.0,
-            bounds.south >= -90.0, bounds.north <= 90.0, bounds.south <= bounds.north,
-        ),
-        "A box requires WGS84 west, south, east and north bounds"
-    );
-    Ok(bounds)
+    }.admit_fields(field_count(value)).context("A box requires WGS84 west, south, east and north bounds")
 }
 
 fn admit_box(

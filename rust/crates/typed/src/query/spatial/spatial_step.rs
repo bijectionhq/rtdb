@@ -262,20 +262,6 @@ pub fn map_geometry_refusal(has_bound: bool) -> RefusalMapping {
     }
 }
 
-/// Whether a `SpatialArea::Within` box has valid WGS84 corners and `south <= north`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (west_ok && south_ok && east_ok && north_ok && south_le_north),
-))]
-pub fn prepare_within_valid(
-    west_ok: bool,
-    south_ok: bool,
-    east_ok: bool,
-    north_ok: bool,
-    south_le_north: bool,
-) -> bool {
-    west_ok && south_ok && east_ok && north_ok && south_le_north
-}
-
 /// Whether a `SpatialArea::Intersects` payload fits `MAX_WKB_BYTES` and carries a valid optional distance.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (wkb_len <= MAX_WKB_BYTES && (!has_distance || distance_valid)),

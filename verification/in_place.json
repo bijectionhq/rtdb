@@ -105701,7 +105701,6 @@
         "rtdb_typed::query::spatial::spatial_step::leaf_continuation_action": "rust/crates/typed/src/query/spatial/spatial_step.rs",
         "rtdb_typed::query::spatial::spatial_step::map_geometry_refusal": "rust/crates/typed/src/query/spatial/spatial_step.rs",
         "rtdb_typed::query::spatial::spatial_step::prepare_intersects_valid": "rust/crates/typed/src/query/spatial/spatial_step.rs",
-        "rtdb_typed::query::spatial::spatial_step::prepare_within_valid": "rust/crates/typed/src/query/spatial/spatial_step.rs",
         "rtdb_typed::query::spatial::spatial_step::rank_cell_for_area": "rust/crates/typed/src/query/spatial/spatial_step.rs",
         "rtdb_typed::query::spatial::spatial_step::region_meets_here": "rust/crates/typed/src/query/spatial/spatial_step.rs",
         "rtdb_typed::query::spatial::spatial_step::resolve_meet_outcome": "rust/crates/typed/src/query/spatial/spatial_step.rs",
@@ -109020,12 +109019,6 @@
           "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
           "find": "    wkb_len <= MAX_WKB_BYTES && (!has_distance || distance_valid)\n}",
           "replace": "    !has_distance || distance_valid\n}"
-        },
-        "w10_spatial_prepare_within_ignores_south_north": {
-          "function": "rtdb_typed::query::spatial::spatial_step::prepare_within_valid",
-          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
-          "find": "    west_ok && south_ok && east_ok && north_ok && south_le_north\n}",
-          "replace": "    west_ok && south_ok && east_ok && north_ok\n}"
         },
         "w10_spatial_rank_cell_keeps_distance_cell": {
           "function": "rtdb_typed::query::spatial::spatial_step::rank_cell_for_area",
