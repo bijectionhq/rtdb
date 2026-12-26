@@ -21,8 +21,10 @@ use lanes_step::LaneStart;
 const ORIGIN_FORMAT: u32 = 1;
 const PROGRESS_FORMAT: u32 = 2;
 /// The charge of one pending lane while the hold is searched: its progress key, its start and their nodes.
-const WAITING_LANE_BYTES: usize = 192;
-/// Up to this many places with a pending wake are read one by one. More are read in one pass over their enrollment.
+const WAITING_LANE_BYTES: usize = 512;
+/// Bound the pending set independent of the number of places that woke. One place can span pages.
+const WAKE_PAGE: usize = 32;
+/// Scan the enrollment once only if all wakes fit one page and there are more than this many places.
 const READ_ALONE: usize = 16;
 
 /// One settlement value for the append that publishes a guarded lane edit.
@@ -51,6 +53,12 @@ pub trait LaneCursors: LaneHistory {
 /// The pending lanes of one enrollment by the key of their place's progress. A wake of an older layout has no lane in this one
 /// and is `None`.
 type WaitingLanes = BTreeMap<Vec<u8>, BTreeSet<Option<u32>>>;
+
+struct WaitingPage {
+    waiting: WaitingLanes,
+    resume: Option<Vec<u8>>,
+    _charge: Arc<rtdb_budget::memory::MemoryReservation>,
+}
 
 /// The lowest version that the pending lanes read so far stand at.
 struct LaneHold {
@@ -407,13 +415,22 @@ impl RowDeadlineIndex<'_> {
         let mut hold = LaneHold { origin: self.lane_origin(roots).await?, floor, held: None };
         for enrollment in self.reaction_enrollments(roots).await? {
             let Some(layout) = enrollment.layout() else { continue; };
-            let mut waiting = self.waiting_lanes(&root, &enrollment, layout).await?;
-            if waiting.is_empty() { continue; }
-            self.hold_stored(&root, enrollment.interest.id, layout, at, &mut waiting, &mut hold).await?;
-            // Every wake is staged with the progress of its place. Without it the lane holds from the start of the enrollment.
-            if lanes_step::search_on(hold.above(), waiting.len()) {
-                let initial = self.initial_progress(roots, &enrollment).await?;
-                hold.take_each(layout, &waiting, &initial)?;
+            let mut after = None;
+            while hold.above() {
+                let single = after.is_none();
+                let mut page = self.waiting_lanes(&root, &enrollment, layout, after.take()).await?;
+                if page.waiting.is_empty() { break; }
+                // Never scan the whole enrollment per page. When paging, read only the named places.
+                let scan = (single && page.resume.is_none() && !lanes_step::reads_alone(page.waiting.len(), READ_ALONE))
+                    .then_some(enrollment.interest.id);
+                self.hold_stored(&root, scan, layout, at, &mut page.waiting, &mut hold).await?;
+                // Without stored progress the lane holds from the start of the enrollment.
+                if lanes_step::search_on(hold.above(), page.waiting.len()) {
+                    let initial = self.initial_progress(roots, &enrollment).await?;
+                    hold.take_each(layout, &page.waiting, &initial)?;
+                }
+                let Some(next) = page.resume else { break; };
+                after = Some(next);
             }
             if !hold.above() { break; }
         }
@@ -422,9 +439,9 @@ impl RowDeadlineIndex<'_> {
 
     /// Holds the lanes of `waiting` whose place has stored progress, and leaves the others there.
     async fn hold_stored(
-        &self, root: &RootRef, id: Uuid, layout: Layout, at: Version, waiting: &mut WaitingLanes, hold: &mut LaneHold,
+        &self, root: &RootRef, scan: Option<Uuid>, layout: Layout, at: Version, waiting: &mut WaitingLanes, hold: &mut LaneHold,
     ) -> Result<()> {
-        if lanes_step::reads_alone(waiting.len(), READ_ALONE) {
+        let Some(id) = scan else {
             for (key, lanes) in std::mem::take(waiting) {
                 let row = rtdb_cow_tree::scan(&self.pages, root, key.clone()..strictly_after(key.clone()), self.memory).await?;
                 match row.first() {
@@ -434,7 +451,7 @@ impl RowDeadlineIndex<'_> {
                 }
             }
             return Ok(());
-        }
+        };
         rtdb_cow_tree::visit_prefix(&self.pages, root, progress_prefix(id), self.memory, |row| {
             if let Some(lanes) = waiting.remove(&row.key) { hold.take(layout, &lanes, &decoded_progress(&row.value, at)?)?; }
             Ok(lanes_step::search_on(hold.above(), waiting.len()))
@@ -444,15 +461,19 @@ impl RowDeadlineIndex<'_> {
 
     /// The pending wakes of one keyed enrollment.
     async fn waiting_lanes(
-        &self, root: &RootRef, enrollment: &AdmittedInterest, layout: Layout,
-    ) -> Result<WaitingLanes> {
+        &self, root: &RootRef, enrollment: &AdmittedInterest, layout: Layout, after: Option<Vec<u8>>,
+    ) -> Result<WaitingPage> {
         let table = enrollment.interest.table.table_ref();
         let (start, end) = rtdb_value::index_key::prefix_range(ReactionAddress::lane_prefix(enrollment.interest.id));
         let range = RowRange { table: Some(&table), start: &start, end: (!end.is_empty()).then_some(end.as_slice()) };
         let mut waiting = WaitingLanes::new();
         let mut charge = self.memory.reserve(0)?;
-        rtdb_cow_tree::visit(&self.pages, root, range.fired_keys(), self.memory, |row| {
-            let (row, slots): (RowAddress, Slots) = decode_value(super::ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
+        let mut keys = range.fired_keys();
+        if let Some(after) = after { keys.start = after; }
+        let mut count = 0;
+        let mut resume = None;
+        rtdb_cow_tree::visit(&self.pages, root, keys, self.memory, |entry| {
+            let (row, slots): (RowAddress, Slots) = decode_value(super::ROW_DEADLINE_SLOT_FORMAT, &entry.value)?;
             if slots.get(REACTION_PURPOSE).is_none() { return Ok(true); }
             let (_, _, generation, start) = ReactionAddress::lane_parts(&row.row_key)
                 .filter(|(_, id, ..)| *id == enrollment.interest.id)
@@ -462,9 +483,14 @@ impl RowDeadlineIndex<'_> {
             let address = ReactionAddress::try_from(row).map_err(invalid)?;
             waiting.entry(progress_key(self.progress_place(&address)?)).or_default()
                 .insert(lanes_step::lane_in_layout(generation.0, layout.generation.0, start));
+            count += 1;
+            if count == WAKE_PAGE {
+                resume = Some(strictly_after(entry.key));
+                return Ok(false);
+            }
             Ok(true)
         }).await?;
-        Ok(waiting)
+        Ok(WaitingPage { waiting, resume, _charge: charge })
     }
 
     async fn lane_origin(&self, roots: RowDeadlineRoots) -> Result<LaneOrigin> {
@@ -818,7 +844,8 @@ mod tests {
     async fn the_hold_is_the_lowest_of_all_pending_lanes_however_many_places_wait() {
         let mut f = Fixture::new();
         let table = f.interest.table.clone();
-        let cases = [(READ_ALONE, 2), (READ_ALONE + 5, 2), (READ_ALONE + 5, 0xff), (READ_ALONE + 5, 0xffff), (READ_ALONE + 5, u128::MAX)];
+        let cases = [(READ_ALONE, 2), (READ_ALONE + 5, 2), (READ_ALONE + 5, 0xff), (READ_ALONE + 5, 0xffff), (READ_ALONE + 5, u128::MAX),
+            (WAKE_PAGE, 3), (WAKE_PAGE + 1, 4)];
         for (db, (places, id)) in cases.into_iter().enumerate() {
             f.interest = ReactionInterest::new_keyed(
                 Uuid::from_u128(id), table.clone(), None, KeySelector::RowId, LaneCount::try_from(2).unwrap(),
@@ -828,7 +855,7 @@ mod tests {
                 .with_lineage(&rtdb_keys::memory::lineage_keys());
             let mut roots = index.stage_reaction_enroll(RowDeadlineRoots::default(), OWNER, f.interest.clone(), Version(2)).await.unwrap();
             for place in 0..places as u64 {
-                f.address = ReactionAddress::new(table.table_ref(), format!("place-{place}").as_bytes(), f.interest.id).unwrap();
+                f.address = ReactionAddress::new(table.table_ref(), format!("place-{place:03}").as_bytes(), f.interest.id).unwrap();
                 let progress = LaneProgress::new(WriterChangeCursor::commit(Version(50 - place)));
                 roots = index.write_reaction_progress(roots, &f.address, &progress).await.unwrap();
                 let row = f.address.lane(Version(2), 0).row().clone();

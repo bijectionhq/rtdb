@@ -767,6 +767,8 @@ entity FeedPin {
     -- At one owner a keyed lane with an armed or fired wake is an R62 history hold at its least advanced constituent frontier.
     -- A lane without a wake holds nothing, however far it lies behind, and neither does its enrollment: each row change, instant sample edit and erase wakes in its own commit every lane that it concerns, so without a wake none is owed.
     -- That includes an erase that names its rows in later records, by each of those records, and the mask of an ancestor's erase.
+    -- At one immutable root the search keeps one charged page of waking lanes at a time, through reading their progress.
+    -- It resumes strictly after the last stored wake key even where a place spans pages, until the end or a hold at or below the floor in force.
     -- A wake of an older layout holds for its whole place until it is converted.
     -- The commit that wakes an idle lane moves its frontier up to the commit before itself, at most to the head before its append group, in the reservation of the wake.
     -- A restore wakes for none of the changes that it undoes, and a definition wakes nobody. The lane stays at its frontier if a restore lies in between, or a definition that changes the generation of the table, drops it or changes its label column, or if the head no longer holds the definition before one in between. If the floor has passed the frontier, the lane then states the loss as BelowFloor.
