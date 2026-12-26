@@ -7,7 +7,7 @@
 
 use rtdb_value::error::{Anomaly, Overload};
 
-use super::{Cause, MemoryBudget, Refusal, levels::Up};
+use super::{CauseKind, MemoryBudget, Refusal, levels::Up};
 use crate::errors::{MEMORY_BUDGET_EXCEEDED, READ_OVER_MEMORY};
 
 const NEEDED: &str = "memory-needed";
@@ -16,7 +16,7 @@ const ALLOWED: &str = "memory-allowed";
 impl MemoryBudget {
     /// The refusal of `refusal.bytes` for a reservation that holds `held` already.
     pub(super) fn refused(&self, refusal: Refusal, held: usize) -> Anomaly {
-        let never = matches!(refusal.cause, Cause::Full).then(|| self.never_fits(held, refusal.bytes)).flatten();
+        let never = matches!(refusal.cause, CauseKind::Full).then(|| self.never_fits(held, refusal.bytes)).flatten();
         let error = refusal.into_anomaly();
         match never {
             Some((needed, allowed)) => out_of_reach(error, needed as u64, allowed as u64),

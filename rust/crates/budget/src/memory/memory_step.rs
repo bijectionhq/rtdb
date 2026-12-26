@@ -26,15 +26,20 @@ pub enum UpKind {
     Prepaid,
 }
 
-/// Pure tag mirroring `memory::Cause`.
+/// Why a budget refused a charge.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum CauseKind {
+    /// The limit has no room now.
     Full,
+    /// One erase alone reads more than the limit on its reads.
     EraseTooLong,
+    /// The pages of one erase hold more than the limit on large pages.
     PageTooLarge,
+    /// Another erase of the node holds the bytes beyond the budget.
     ReserveLent,
+    /// The budget stands under too many others, so it admits nothing. A larger limit does not help.
     TooManyLevels,
 }
 

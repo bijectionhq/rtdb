@@ -34,6 +34,7 @@ pub(crate) mod room;
 use held::{Account, Held};
 use kinds::{Beyond, Counts, Lease, Opened, Paid};
 use levels::{Books, Chain, Denied, Level, Up};
+use memory_step::CauseKind;
 use room::{Kind, Room, Short};
 
 pub use levels::MOST_LEVELS;
@@ -53,35 +54,21 @@ pub type MemoryBudget = Level<Counts, TenantShare, Mutex<Beyond>, Lease>;
 
 /// The limit that had no room for a reservation, as it stood when it refused.
 #[derive(Clone, Copy, Debug)]
-struct Refusal { bytes: usize, limit: usize, retained: usize, cause: Cause }
-
-#[derive(Clone, Copy, Debug)]
-enum Cause {
-    /// The limit has no room now.
-    Full,
-    /// One erase alone reads more than [`ERASE_READ_BYTES`].
-    EraseTooLong,
-    /// The pages that one erase goes through hold more than [`ERASE_PAGE_BYTES`].
-    PageTooLarge,
-    /// Another erase of the node holds the bytes beyond the budget.
-    ReserveLent,
-    /// The budget stands under too many others, so it admits nothing. A larger limit does not help.
-    TooManyLevels,
-}
+struct Refusal { bytes: usize, limit: usize, retained: usize, cause: CauseKind }
 
 impl Refusal {
     fn into_anomaly(self) -> Anomaly {
         let Self { bytes, limit, retained, cause } = self;
         match cause {
-            Cause::Full => Anomaly::from_code(crate::errors::MEMORY_BUDGET_EXCEEDED,
+            CauseKind::Full => Anomaly::from_code(crate::errors::MEMORY_BUDGET_EXCEEDED,
                 format!("Cannot reserve {bytes} bytes from budget {limit} with {retained} retained")),
-            Cause::EraseTooLong => Anomaly::from_code(crate::errors::ERASE_READS_TOO_LONG,
+            CauseKind::EraseTooLong => Anomaly::from_code(crate::errors::ERASE_READS_TOO_LONG,
                 format!("An erase that read {retained} bytes needs {bytes} more, and one erase may read {limit}")),
-            Cause::PageTooLarge => Anomaly::from_code(crate::errors::ERASE_PAGE_TOO_LARGE,
+            CauseKind::PageTooLarge => Anomaly::from_code(crate::errors::ERASE_PAGE_TOO_LARGE,
                 format!("A page of a file that an erase reads needs {bytes} bytes beside {retained}, and such a page may take {limit}")),
-            Cause::ReserveLent => Anomaly::from_code(crate::errors::ERASE_RESERVE_LENT,
+            CauseKind::ReserveLent => Anomaly::from_code(crate::errors::ERASE_RESERVE_LENT,
                 format!("An erase needs {bytes} bytes beyond the memory of the node, and another erase holds the reserve")),
-            Cause::TooManyLevels => Anomaly::from_code(crate::errors::TOO_MANY_BUDGET_LEVELS,
+            CauseKind::TooManyLevels => Anomaly::from_code(crate::errors::TOO_MANY_BUDGET_LEVELS,
                 format!("Cannot reserve {bytes} bytes: this budget stands under too many others, and a chain has at most {MOST_LEVELS}")),
         }
     }
@@ -275,12 +262,12 @@ impl MemoryBudget {
     }
 
     /// Why this budget's own limit refuses.
-    fn cause(&self) -> Cause {
+    fn cause(&self) -> CauseKind {
         let for_pages = match &self.up {
             Up::Beyond(_, beyond) => beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).for_pages,
             _ => false,
         };
-        cause_from_kind(memory_step::cause_for_level(self.up_kind(), for_pages))
+        memory_step::cause_for_level(self.up_kind(), for_pages)
     }
 
     /// Counts the reservation controls created by a successful `reserve`, including this budget and every ancestor.
@@ -298,7 +285,7 @@ impl MemoryBudget {
     }
 
     /// Counts a reservation this budget's own limit refused.
-    fn refuse(&self, bytes: usize, retained: usize, cause: Cause) -> Refusal {
+    fn refuse(&self, bytes: usize, retained: usize, cause: CauseKind) -> Refusal {
         self.state.refused.fetch_add(1, Ordering::Relaxed);
         Refusal { bytes, limit: self.limit, retained, cause }
     }
@@ -336,39 +323,19 @@ impl MemoryBudget {
     }
 }
 
-fn cause_from_kind(kind: memory_step::CauseKind) -> Cause {
-    match kind {
-        memory_step::CauseKind::Full => Cause::Full,
-        memory_step::CauseKind::EraseTooLong => Cause::EraseTooLong,
-        memory_step::CauseKind::PageTooLarge => Cause::PageTooLarge,
-        memory_step::CauseKind::ReserveLent => Cause::ReserveLent,
-        memory_step::CauseKind::TooManyLevels => Cause::TooManyLevels,
-    }
-}
-
-fn cause_to_kind(cause: Cause) -> memory_step::CauseKind {
-    match cause {
-        Cause::Full => memory_step::CauseKind::Full,
-        Cause::EraseTooLong => memory_step::CauseKind::EraseTooLong,
-        Cause::PageTooLarge => memory_step::CauseKind::PageTooLarge,
-        Cause::ReserveLent => memory_step::CauseKind::ReserveLent,
-        Cause::TooManyLevels => memory_step::CauseKind::TooManyLevels,
-    }
-}
-
 fn into_refusal(denied: Denied<'_, Counts, TenantShare, Mutex<Beyond>, Lease>) -> Refusal {
     match denied {
         Denied::Full { level, bytes, shown } => {
-            let kind = memory_step::cause_for_denied(memory_step::DeniedKind::Full, cause_to_kind(level.cause()));
-            level.refuse(bytes, shown, cause_from_kind(kind))
+            let kind = memory_step::cause_for_denied(memory_step::DeniedKind::Full, level.cause());
+            level.refuse(bytes, shown, kind)
         }
         Denied::TooLarge { level, bytes } => {
-            let kind = memory_step::cause_for_denied(memory_step::DeniedKind::TooLarge, memory_step::CauseKind::Full);
-            level.refuse(bytes, level.used_bytes(), cause_from_kind(kind))
+            let kind = memory_step::cause_for_denied(memory_step::DeniedKind::TooLarge, CauseKind::Full);
+            level.refuse(bytes, level.used_bytes(), kind)
         }
         Denied::Lent { level, bytes } => {
-            let kind = memory_step::cause_for_denied(memory_step::DeniedKind::Lent, memory_step::CauseKind::Full);
-            level.refuse(bytes, level.used_bytes(), cause_from_kind(kind))
+            let kind = memory_step::cause_for_denied(memory_step::DeniedKind::Lent, CauseKind::Full);
+            level.refuse(bytes, level.used_bytes(), kind)
         }
     }
 }
