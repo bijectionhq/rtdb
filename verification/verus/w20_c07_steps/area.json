@@ -314,8 +314,8 @@
     "an_unapplied_ancestor_erase_can_confirm": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
-        "find": "Ok(true) => Ok(None),",
-        "replace": "Ok(true) => Ok(Some(Refresh { mark })),"
+        "find": "Ok(true) => Ok(None),\n        Ok(false) => Ok(Some(Refresh { mark })),",
+        "replace": "Ok(true) => Ok(Some(Refresh { mark })),\n        Ok(false) => Ok(Some(Refresh { mark })),"
       }],
       "expect": [{"file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs", "function": "begin_refresh", "category": "postcondition not satisfied"}]
     },

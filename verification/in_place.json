@@ -115111,8 +115111,8 @@
         "lineage_refresh_swallows_a_failed_ancestor_read": {
           "function": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::begin_refresh",
           "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
-          "find": "Err(error) => Err(error),",
-          "replace": "Err(_) => Ok(None),"
+          "find": "match pending(mark) {\n        Err(error) => Err(error),",
+          "replace": "match pending(mark) {\n        Err(_) => Ok(None),"
         },
         "log_relief_an_absent_root_releases_pressure": {
           "function": "rtdb_writer::pipeline::log_pressure::relief_step::pressure_flushed",
