@@ -2,10 +2,13 @@
   "summary": "Routing a typed mutation preserves every submitted slot exactly once in its lane and keeps terminal erases after ordinary and deadline edits.",
   "caller_sources": [
     "rust/crates/typed/src/submit/envelope.rs",
+    "rust/crates/typed/src/submit/ordinal.rs",
     "rust/crates/adapter-api/src/typed/publication.rs"
   ],
   "flags": ["--no-external-by-default"],
   "required_functions": {
+    "proof::order::bounded_slot": "rust/crates/typed/src/submit/order.rs",
+    "proof::order::submitted_slot": "rust/crates/typed/src/submit/order.rs",
     "proof::order::mixed_erase": "rust/crates/typed/src/submit/order.rs",
     "proof::order::route": "rust/crates/typed/src/submit/order.rs",
     "proof::order::select": "rust/crates/typed/src/submit/order.rs",
@@ -14,6 +17,24 @@
     "proof::laws::partition": "verification/verus/submit_order/laws.rs"
   },
   "controls": {
+    "one_past_the_arm": {
+      "defect": "The original index can equal the number of submitted mutations.",
+      "mutate": [{
+        "file": "rust/crates/typed/src/submit/order.rs",
+        "find": "if (ordinal as usize) < count",
+        "replace": "if (ordinal as usize) <= count"
+      }],
+      "expect": [{"file": "rust/crates/typed/src/submit/order.rs", "function": "bounded_slot", "category": "postcondition not satisfied"}]
+    },
+    "physical_receipt": {
+      "defect": "The staged response ignores its permutation and reports physical slots.",
+      "mutate": [{
+        "file": "rust/crates/typed/src/submit/order.rs",
+        "find": "bounded_slot(slots[index], slots.len())",
+        "replace": "bounded_slot(physical, slots.len())"
+      }],
+      "expect": [{"file": "rust/crates/typed/src/submit/order.rs", "function": "submitted_slot", "category": "postcondition not satisfied"}]
+    },
     "unguarded_erase": {
       "defect": "A guard beside an erase does not require mixed routing.",
       "mutate": [{

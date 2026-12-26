@@ -6821,6 +6821,7 @@ rust/crates/typed/src/submit/global_changes/page_cut.rs	typed_steps	verus	keep	r
 rust/crates/typed/src/submit/instant.rs	valid_selection	verus	keep	r-w4-query	RTDB.Query.IndexBounds: an index window meets the stored slices of exactly the versions that a valid-time selection admits	design	active
 rust/crates/typed/src/submit/label_ceiling.rs	label_ceiling	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active
 rust/crates/typed/src/submit/order.rs	submit_order	verus	keep	r-w1-core	Stable lane selection partitions the original slots of each submitted arm [spec/transaction.allium]	design	active
+rust/crates/typed/src/submit/ordinal.rs	submit_order	verus	keep	r-w1-core	A receipt ordinal must address a submitted position of the same arm [spec/transaction.allium]	design	active
 rust/crates/typed/src/submit/reaction.rs	reaction_debt_counts	verus	keep	r-w4-query	REACTION-DEBT-1: the armed and fired counts of a place change by exactly the slot that turns and agree with its first due	design	active
 rust/crates/typed/src/submit/reaction.rs	reaction_key	verus	keep	r-w4-query	REACTION-KEY-1, REACTION-KEY-2, REACTION-KEY-3: the row key of a reaction deadline and the reaction, lane and place that it names determine each other, and no place has the key of an enrollment	design	active
 rust/crates/typed/src/submit/reaction.rs	w7_typed_mem_steps	verus	keep	r-w1-core	Pure decision steps carved from typed and typed-memory (w7_typed_mem_steps)	inferred	active

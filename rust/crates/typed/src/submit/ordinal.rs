@@ -1,6 +1,6 @@
 //! Positions in receipts refer to submitted slots. Erasure IDs are an exception:
 //! they address the physical decision log, including a terminal erase suffix.
-use super::{BoundCrossing, Evidence, Refusal, SubmitSite};
+use super::{BoundCrossing, Evidence, Refusal, SubmitSite, order::{ArmSlots, submitted_slot}};
 use std::collections::BTreeSet;
 
 pub struct SubmissionOrdinals(Layout);
@@ -14,28 +14,21 @@ enum Layout {
 /// A missing slot never silently falls back to its physical ordinal.
 #[derive(Clone, Copy)]
 pub struct SubmittedSlots<'a> {
-    primary: &'a [u32],
-    alternative: &'a [u32],
-    identity: Option<(usize, usize)>,
+    primary: ArmSlots<'a>,
+    alternative: ArmSlots<'a>,
 }
 
 impl<'a> SubmittedSlots<'a> {
     pub fn staged(primary: &'a [u32], alternative: &'a [u32]) -> Self {
-        Self { primary, alternative, identity: None }
+        Self { primary: ArmSlots::Staged(primary), alternative: ArmSlots::Staged(alternative) }
     }
 
     pub fn mutation(self, site: SubmitSite, ordinal: u32) -> Option<u32> {
-        let alternative = match site {
-            SubmitSite::Condition => return None,
-            SubmitSite::Primary => false,
-            SubmitSite::Alternative => true,
-        };
-        if let Some((left, right)) = self.identity {
-            let count = if alternative { right } else { left };
-            return ((ordinal as usize) < count).then_some(ordinal);
+        match site {
+            SubmitSite::Condition => None,
+            SubmitSite::Primary => submitted_slot(self.primary, ordinal),
+            SubmitSite::Alternative => submitted_slot(self.alternative, ordinal),
         }
-        let arm = if alternative { self.alternative } else { self.primary };
-        arm.get(ordinal as usize).copied().filter(|&original| (original as usize) < arm.len())
     }
 
     pub fn contributors(
@@ -67,7 +60,7 @@ impl SubmissionOrdinals {
     fn slots(&self) -> SubmittedSlots<'_> {
         match &self.0 {
             Layout::Identity { primary, alternative } => SubmittedSlots {
-                primary: &[], alternative: &[], identity: Some((*primary, *alternative)),
+                primary: ArmSlots::Identity(*primary), alternative: ArmSlots::Identity(*alternative),
             },
             Layout::Permuted { primary, alternative } => SubmittedSlots::staged(primary, alternative),
         }
@@ -130,6 +123,21 @@ impl SubmissionOrdinals {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_ends_of_a_receipt_mapping_belong_to_the_selected_arm() {
+        let layout = SubmissionOrdinals::identity(2, 0);
+        let local = layout.slots();
+        assert_eq!(local.mutation(SubmitSite::Primary, 1), Some(1));
+        assert_eq!(local.mutation(SubmitSite::Primary, 2), None);
+        assert_eq!(local.mutation(SubmitSite::Alternative, 0), None);
+        let staged = SubmittedSlots::staged(&[1, 0], &[1]);
+        assert_eq!(staged.mutation(SubmitSite::Condition, 0), None);
+        assert_eq!(staged.mutation(SubmitSite::Primary, 0), Some(1));
+        assert_eq!(staged.mutation(SubmitSite::Primary, 2), None);
+        assert_eq!(staged.mutation(SubmitSite::Alternative, 0), None);
+        assert_eq!(staged.mutation(SubmitSite::Alternative, u32::MAX), None);
+    }
 
     #[test]
     fn disclosure_projects_together_and_fails_closed_on_an_unbound_crossing() {

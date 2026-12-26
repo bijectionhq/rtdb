@@ -30767,6 +30767,8 @@ rust/crates/typed/src/submit/columnar.rs	validate_members	shell	columnar_step::m
 rust/crates/typed/src/submit/columnar.rs	validate_plain	shell	one downcast for each type
 rust/crates/typed/src/submit/columnar.rs	vector_items	shell	columnar_step::width_agrees, page::fixed_span and all_live decide
 rust/crates/typed/src/submit/columnar.rs	vector_type	shell	columnar_step::vector_dims decides
+rust/crates/typed/src/submit/ordinal.rs	mutation	shell	Conditions have no mutation arm. Dispatches each mutation site to submitted_slot on its own map.
+rust/crates/typed/src/submit/ordinal.rs	slots	shell	Borrows each arm of the stored layout as its matching identity count or staged slot slice.
 rust/crates/typed/src/submit/reaction.rs	admit	shell	thin reaction-submit shell delegating admission, interest, lane and gating rules to reaction_step
 rust/crates/typed/src/submit/reaction.rs	at	shell	thin reaction-submit shell delegating admission, interest, lane and gating rules to reaction_step
 rust/crates/typed/src/submit/reaction.rs	between	shell	thin reaction-submit shell delegating admission, interest, lane and gating rules to reaction_step

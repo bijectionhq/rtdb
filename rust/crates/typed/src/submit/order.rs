@@ -11,6 +11,44 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Lane { Home, Span, Terminal }
 
+/// One submitted arm has either its original order or a physical-to-submitted map.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ArmSlots<'a> {
+    Identity(usize),
+    Staged(&'a [u32]),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if (ordinal as int) < count { Some(ordinal) } else { None }),
+))]
+fn bounded_slot(ordinal: u32, count: usize) -> Option<u32> {
+    if (ordinal as usize) < count { Some(ordinal) } else { None }
+}
+
+/// Both ends of a staged mapping must name slots in the same arm.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match arm {
+        ArmSlots::Identity(size) => if (physical as int) < size { Some(physical) } else { None },
+        ArmSlots::Staged(slots) =>
+            if physical < slots@.len() && slots@[physical as int] < slots@.len() {
+                Some(slots@[physical as int])
+            } else {
+                None
+            },
+    },
+))]
+pub(super) fn submitted_slot(arm: ArmSlots<'_>, physical: u32) -> Option<u32> {
+    match arm {
+        ArmSlots::Identity(size) => bounded_slot(physical, size),
+        ArmSlots::Staged(slots) => {
+            let index = physical as usize;
+            if index >= slots.len() { return None; }
+            bounded_slot(slots[index], slots.len())
+        }
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (has_erase && (alternative || guarded || has_deadline || has_ordinary)),
 ))]

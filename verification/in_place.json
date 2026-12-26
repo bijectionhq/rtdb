@@ -71911,9 +71911,11 @@
         "rtdb_typed::submit::instant::Instant::at_commit": "rust/crates/typed/src/submit/instant.rs",
         "rtdb_typed::submit::instant::Instant::retract_interval": "rust/crates/typed/src/submit/instant.rs",
         "rtdb_typed::submit::label_ceiling::admits": "rust/crates/typed/src/submit/label_ceiling.rs",
+        "rtdb_typed::submit::order::bounded_slot": "rust/crates/typed/src/submit/order.rs",
         "rtdb_typed::submit::order::mixed_erase": "rust/crates/typed/src/submit/order.rs",
         "rtdb_typed::submit::order::route": "rust/crates/typed/src/submit/order.rs",
         "rtdb_typed::submit::order::select": "rust/crates/typed/src/submit/order.rs",
+        "rtdb_typed::submit::order::submitted_slot": "rust/crates/typed/src/submit/order.rs",
         "rtdb_typed::submit::order::terminal_slot": "rust/crates/typed/src/submit/order.rs",
         "rtdb_typed::submit::page::ascends": "rust/crates/typed/src/submit/page.rs",
         "rtdb_typed::submit::page::is_alone": "rust/crates/typed/src/submit/page.rs",
@@ -72456,6 +72458,18 @@
           "file": "rust/crates/typed/src/query/group_limits.rs",
           "find": "(None, _) => Ok(right),",
           "replace": "(None, _) => Ok(None),"
+        },
+        "the_first_absent_mutation_is_present": {
+          "function": "rtdb_typed::submit::order::bounded_slot",
+          "file": "rust/crates/typed/src/submit/order.rs",
+          "find": "if (ordinal as usize) < count",
+          "replace": "if (ordinal as usize) <= count"
+        },
+        "staged_refusal_uses_physical_slot": {
+          "function": "rtdb_typed::submit::order::submitted_slot",
+          "file": "rust/crates/typed/src/submit/order.rs",
+          "find": "bounded_slot(slots[index], slots.len())",
+          "replace": "bounded_slot(physical, slots.len())"
         },
         "a_mixed_erase_loses_the_alternative": {
           "function": "rtdb_typed::submit::order::mixed_erase",
