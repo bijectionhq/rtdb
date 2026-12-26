@@ -4,8 +4,25 @@ use crate::{family_step as family, ingress_call_step as feed};
 use crate::ingress_step::{authorizing_pool, key_claim, handed_on, needs_witness, writer_read_verb, KeyClaim, WriterRead};
 use crate::ingress_step::{slot_action, Slot};
 use crate::table::{is_mutating, is_repeatable, work, Verb};
+use crate::route_step::{PoolRpc, ingress_only, owner_feed, pool_feature};
 
 verus! {
+
+/// A client may name a home only for an owner feed or a member exchange.
+/// A private probe cannot use its family feature to acquire client authority.
+fn pool_path_authority(rpc: PoolRpc, target: u64, home: u64) {
+    let private = ingress_only(rpc);
+    let owner = owner_feed(rpc);
+    let feature = pool_feature(rpc, false, true);
+    let route = authorizing_pool(private, feature.is_some(), &target, Some(&home));
+    assert(route is Ok <==> (owner || rpc is MemberExchange));
+    if let Ok(pool) = route {
+        let required = crate::ingress_step::relay_requirement(*pool != target, feature);
+        assert(*pool == home);
+        assert(home == target ==> required is None);
+        assert(home != target ==> required == Some(!owner));
+    }
+}
 
 /// One probe compares the trimmed field and consumes exactly one separator, even for an empty field.
 fn header_probe_advances(names: &[u8], from: usize, feature: &[u8])

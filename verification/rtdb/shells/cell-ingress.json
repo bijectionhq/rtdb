@@ -90,7 +90,7 @@
         "rust/crates/adapter-api/src/pool_relay.rs"
       ],
       "require": {
-        "the owner relay allowlist names exactly Changes and SealedChanges": "pub fn owner_feed_path\\(path: &str\\) -> bool \\{\\s*matches!\\(path, data_paths::CHANGES \\| data_paths::SEALED_CHANGES\\)\\s*\\}",
+        "the owner relay allowlist names exactly Changes and SealedChanges": "fn rpc\\(path: &str\\) -> PoolRpc \\{\\s*match path \\{\\s*data_paths::CHANGES \\| data_paths::SEALED_CHANGES => PoolRpc::OwnerFeed,\\s*data_paths::FAMILY_SCAN => PoolRpc::FamilyScan,\\s*data_paths::FAMILY_RELAY_CAPABILITIES => PoolRpc::CapabilityProbe,\\s*data_paths::FAMILY_MEMBER_PAGE \\| data_paths::DESCENDANT_BINDING_PROBE => PoolRpc::MemberExchange,\\s*_ => PoolRpc::Other,\\s*\\}\\s*\\}[\\s\\S]*?pub fn owner_feed_path\\(path: &str\\) -> bool \\{\\s*owner_feed\\(rpc\\(path\\)\\)\\s*\\}",
         "the required owner relay capability is changes.owner-relay": "pub const OWNER_RELAY_FEATURE: &str = \"changes\\.owner-relay\";"
       }
     },

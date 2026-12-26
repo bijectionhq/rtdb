@@ -201,6 +201,9 @@
         "rtdb_adapter_api::message_step::may_have_applied": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::status_effect": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::with_list": "rust/crates/adapter-api/src/message_step.rs",
+        "rtdb_adapter_api::pool_relay::route_step::ingress_only": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+        "rtdb_adapter_api::pool_relay::route_step::owner_feed": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+        "rtdb_adapter_api::pool_relay::route_step::pool_feature": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::class_number": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::cut_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::early": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
@@ -682,6 +685,30 @@
           "file": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
           "find": "if decoded.catalog != claimed.catalog || decoded.erasure != claimed.erasure {",
           "replace": "if decoded.catalog != claimed.catalog {"
+        },
+        "relay_owner_overread": {
+          "function": "rtdb_adapter_api::pool_relay::route_step::owner_feed",
+          "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+          "find": "matches!(rpc, PoolRpc::OwnerFeed)",
+          "replace": "matches!(rpc, PoolRpc::OwnerFeed | PoolRpc::Other)"
+        },
+        "public_pool_probe": {
+          "function": "rtdb_adapter_api::pool_relay::route_step::ingress_only",
+          "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+          "find": "matches!(rpc, PoolRpc::FamilyScan | PoolRpc::CapabilityProbe)",
+          "replace": "matches!(rpc, PoolRpc::FamilyScan)"
+        },
+        "owner_uses_family_feature": {
+          "function": "rtdb_adapter_api::pool_relay::route_step::pool_feature",
+          "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+          "find": "PoolRpc::OwnerFeed => Some(owner),",
+          "replace": "PoolRpc::OwnerFeed => Some(family),"
+        },
+        "scan_accepts_a_home": {
+          "function": "rtdb_adapter_api::pool_relay::route_step::pool_feature",
+          "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+          "find": "PoolRpc::FamilyScan | PoolRpc::Other => None,",
+          "replace": "PoolRpc::FamilyScan | PoolRpc::Other => Some(family),"
         },
         "epoch_accepts_unchanged": {
           "function": "rtdb_adapter_api::typed::epochs::mismatch_step::changed",

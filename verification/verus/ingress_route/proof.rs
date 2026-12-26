@@ -14,6 +14,8 @@ mod ingress_step;
 mod family_step;
 #[path = "../../../rust/crates/adapter-server/src/ingress_call_step.rs"]
 mod ingress_call_step;
+#[path = "../../../rust/crates/adapter-api/src/pool_relay/route_step.rs"]
+mod route_step;
 mod laws;
 
 fn main() {}

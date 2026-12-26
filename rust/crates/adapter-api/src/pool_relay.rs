@@ -3,31 +3,38 @@
 
 use crate::data_paths;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod route_step;
+use route_step::{PoolRpc, ingress_only, owner_feed, pool_feature};
+
 /// The feature a pool advertises to serve an owner-scoped feed routed through a certified home pool.
 pub const OWNER_RELAY_FEATURE: &str = "changes.owner-relay";
 /// The feature a pool advertises to serve family member exchanges routed through the client's authorized root pool.
 pub const FAMILY_RELAY_FEATURE: &str = "typed.family-member-relay";
 
+fn rpc(path: &str) -> PoolRpc {
+    match path {
+        data_paths::CHANGES | data_paths::SEALED_CHANGES => PoolRpc::OwnerFeed,
+        data_paths::FAMILY_SCAN => PoolRpc::FamilyScan,
+        data_paths::FAMILY_RELAY_CAPABILITIES => PoolRpc::CapabilityProbe,
+        data_paths::FAMILY_MEMBER_PAGE | data_paths::DESCENDANT_BINDING_PROBE => PoolRpc::MemberExchange,
+        _ => PoolRpc::Other,
+    }
+}
+
 /// The feed RPC paths that can address a different pool through a certified home pool.
 pub fn owner_feed_path(path: &str) -> bool {
-    matches!(path, data_paths::CHANGES | data_paths::SEALED_CHANGES)
+    owner_feed(rpc(path))
 }
 
 /// The paths only a cell ingress connection may drive: a family scan and its capability probe.
 pub fn ingress_only_path(path: &str) -> bool {
-    matches!(path, data_paths::FAMILY_SCAN | data_paths::FAMILY_RELAY_CAPABILITIES)
+    ingress_only(rpc(path))
 }
 
 /// The finite set of RPCs with target-side cross-pool admission.
 pub fn authorized_pool_feature(path: &str) -> Option<&'static str> {
-    if owner_feed_path(path) {
-        return Some(OWNER_RELAY_FEATURE);
-    }
-    match path {
-        data_paths::FAMILY_RELAY_CAPABILITIES
-        | data_paths::FAMILY_MEMBER_PAGE | data_paths::DESCENDANT_BINDING_PROBE => Some(FAMILY_RELAY_FEATURE),
-        _ => None,
-    }
+    pool_feature(rpc(path), OWNER_RELAY_FEATURE, FAMILY_RELAY_FEATURE)
 }
 
 #[cfg(test)]
@@ -38,6 +45,7 @@ mod tests {
     fn only_the_owner_feeds_and_family_exchanges_cross_pools() {
         for path in [data_paths::CHANGES, data_paths::SEALED_CHANGES] {
             assert!(owner_feed_path(path));
+            assert!(!ingress_only_path(path));
             assert_eq!(authorized_pool_feature(path), Some(OWNER_RELAY_FEATURE));
         }
         for path in [data_paths::FAMILY_RELAY_CAPABILITIES, data_paths::FAMILY_MEMBER_PAGE, data_paths::DESCENDANT_BINDING_PROBE] {
@@ -49,5 +57,16 @@ mod tests {
         assert!(ingress_only_path(data_paths::FAMILY_SCAN));
         assert!(ingress_only_path(data_paths::FAMILY_RELAY_CAPABILITIES));
         assert!(!ingress_only_path(data_paths::FAMILY_MEMBER_PAGE));
+        assert!(!ingress_only_path(data_paths::DESCENDANT_BINDING_PROBE));
+    }
+
+    #[test]
+    fn a_method_name_cannot_authorize_another_service_or_a_longer_path() {
+        for path in ["", "/other/Changes", "/rtdb.data.v1.Data/SealedChanges/", "/other/FamilyMemberPage",
+            "/rtdb.data.v1.Data/FamilyRelayCapabilitiesExtra", "/rtdb.data.v1.Data/FamilyScan/"] {
+            assert!(!owner_feed_path(path));
+            assert!(!ingress_only_path(path));
+            assert_eq!(authorized_pool_feature(path), None);
+        }
     }
 }
