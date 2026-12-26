@@ -1070,8 +1070,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
-          "find": "    if has_failed && same_erase {\n        PauseSelect::UseFailedNext",
-          "replace": "    if has_failed {\n        PauseSelect::UseFailedNext"
+          "find": "    if failed == erase {\n        PauseSelect::UseFailedNext",
+          "replace": "    if failed <= erase {\n        PauseSelect::UseFailedNext"
         }
       ],
       "expect": [
@@ -1639,6 +1639,23 @@
         {
           "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
           "function": "gossip_parent_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_masks_the_writers_debt": {
+      "defect": "An advanced reader conceals a missing writer mask.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "Some(held) => held,",
+          "replace": "Some(held) => held || reader_holds,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "unmasked_erase_version",
           "category": "postcondition not satisfied"
         }
       ]

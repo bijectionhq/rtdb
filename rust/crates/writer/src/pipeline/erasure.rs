@@ -159,10 +159,7 @@ impl FinishPause {
     const MAX_DELAY: std::time::Duration = std::time::Duration::from_secs(32);
 
     fn due(&self, erase: u64, now: Tick) -> Tick {
-        match self.0.as_ref() {
-            Some(failed) if matches!(erasure_step::finish_pause_select(true, failed.erase == erase), erasure_step::PauseSelect::UseFailedNext) => failed.next,
-            _ => now,
-        }
+        self.repeated(erase).map_or(now, |failed| failed.next)
     }
 
     fn failed(&mut self, erase: u64, now: Tick) {
@@ -170,7 +167,13 @@ impl FinishPause {
         self.0 = Some(FailedFinish { erase, pause, next: now.saturating_add(pause) });
     }
 
-    fn repeated(&self, erase: u64) -> Option<&FailedFinish> { self.0.as_ref().filter(|failed| failed.erase == erase) }
+    fn repeated(&self, erase: u64) -> Option<&FailedFinish> {
+        let failed = self.0.as_ref()?;
+        match erasure_step::finish_pause_select(failed.erase, erase) {
+            erasure_step::PauseSelect::UseFailedNext => Some(failed),
+            erasure_step::PauseSelect::Immediate => None,
+        }
+    }
 }
 
 impl WriterCore {
@@ -180,20 +183,21 @@ impl WriterCore {
     /// A writer's masks are those of its pipeline. Another reader of the shared ledgers can have read an entry that they lack.
     pub(super) fn unmasked_erase(&self) -> Option<u64> {
         let folded = self.folded_erase();
-        let writer = self.seat.phase.writer();
-        let writer_holds = writer.zip(folded).is_some_and(|(w, at)| w.pipeline.lineage_erasures().hold_erase_at(&[], at));
-        let reader_holds = folded.is_some_and(|at| self.erasure_reader.reading().is_some_and(|r| r.erasures().hold_erase_at(&[], at)));
-        erasure_step::unmasked_erase_version(writer.is_some(), folded, writer_holds, reader_holds)
+        let writer_holds = self.seat.phase.writer().zip(folded)
+            .map(|(writer, (at, _))| writer.pipeline.lineage_erasures().hold_erase_at(&[], at));
+        erasure_step::unmasked_erase_version(folded, writer_holds)
     }
 
     /// The newest erase of this database's own log that the state folded and that the ledgers read here lack.
     pub(super) fn unread_erase(&self) -> Option<u64> {
-        self.folded_erase()
-            .filter(|&at| !self.erasure_reader.reading().is_some_and(|read| read.erasures().hold_erase_at(&[], at)))
+        erasure_step::unmasked_erase_version(self.folded_erase(), None)
     }
 
-    fn folded_erase(&self) -> Option<u64> {
-        self.seat.phase.prefix()?.transactions.owed_notice().map(|owed| owed.at().0)
+    /// The folded erase paired with its coverage in the ledger reader.
+    fn folded_erase(&self) -> Option<(u64, bool)> {
+        let at = self.seat.phase.prefix()?.transactions.owed_notice()?.at().0;
+        let held = self.erasure_reader.reading().is_some_and(|read| read.erasures().hold_erase_at(&[], at));
+        Some((at, held))
     }
 
     /// When this writer next tries to publish the erase that its masks lack. `None` where they lack none.

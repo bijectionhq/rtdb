@@ -29,40 +29,49 @@ pub enum PauseSelect {
     Immediate,
 }
 
-/// Reuses the previous failure's backoff tick only when retrying the same erase position.
+/// Reuse both the deadline and the backoff interval only for the same erase.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is UseFailedNext <==> (has_failed && same_erase),
-        out is Immediate <==> (!has_failed || !same_erase),
+        out is UseFailedNext <==> (failed == erase),
+        out is Immediate <==> (failed != erase),
 ))]
-pub fn finish_pause_select(has_failed: bool, same_erase: bool) -> PauseSelect {
-    if has_failed && same_erase {
+pub fn finish_pause_select(failed: u64, erase: u64) -> PauseSelect {
+    if failed == erase {
         PauseSelect::UseFailedNext
     } else {
         PauseSelect::Immediate
     }
 }
 
-/// Selects the unmasked erase position from the folded notice and whether the active writer or reader masks cover it.
+/// A writer has its own masks, even when a reader has already caught up.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        folded is None ==> out is None,
-        folded matches Some(at) ==> (
-            (has_writer && !writer_holds) || (!has_writer && !reader_holds) ==> out == Some(at)
-        ),
-        folded matches Some(_) ==> (
-            (has_writer && writer_holds) || (!has_writer && reader_holds) ==> out is None
-        ),
+    ensures out == (match folded {
+        None => None,
+        Some((at, reader_holds)) => match writer_holds {
+            Some(true) => None,
+            Some(false) => Some(at),
+            None => if reader_holds { None } else { Some(at) },
+        },
+    }),
 ))]
-pub fn unmasked_erase_version(
-    has_writer: bool,
-    folded: Option<u64>,
-    writer_holds: bool,
-    reader_holds: bool,
-) -> Option<u64> {
-    let at = folded?;
-    let holds = if has_writer { writer_holds } else { reader_holds };
+pub fn unmasked_erase_version(folded: Option<(u64, bool)>, writer_holds: Option<bool>) -> Option<u64> {
+    let (at, reader_holds) = folded?;
+    let holds = match writer_holds {
+        Some(held) => held,
+        None => reader_holds,
+    };
     if holds { None } else { Some(at) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_reader_cannot_cover_a_writer_or_delay_a_new_erase() {
+    assert_eq!(unmasked_erase_version(Some((0, true)), Some(false)), Some(0));
+    assert_eq!(unmasked_erase_version(Some((0, false)), Some(true)), None);
+    assert_eq!(unmasked_erase_version(Some((0, true)), None), None);
+    assert_eq!(unmasked_erase_version(Some((0, false)), None), Some(0));
+    assert_eq!(finish_pause_select(0, 0), PauseSelect::UseFailedNext);
+    assert_eq!(finish_pause_select(0, 1), PauseSelect::Immediate);
 }
 
 /// Fast path of `hold_family_closure_keeping`: requires an existing reading whose mark is own-only with no unresolved erases.
