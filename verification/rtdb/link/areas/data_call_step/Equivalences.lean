@@ -3,6 +3,11 @@ import RTDB.Read.DataAdmission
 
 namespace RTDB.Link.data_call_step
 
+theorem link_revision_set_admits (distinct checked : Nat) :
+    revision_set_admits distinct checked ↔ RTDB.Read.DataAdmission.revisions distinct checked := by
+  unfold revision_set_admits RTDB.Read.DataAdmission.revisions
+  omega
+
 theorem link_recovery_request_spec (database named : Bool) (epoch challenge : Nat) :
     recovery_request_spec database named epoch challenge ↔
       RTDB.Read.DataAdmission.recovery database named epoch challenge := by
@@ -17,6 +22,9 @@ theorem link_coverage_resume (sameScope : Bool) (revision : Nat) :
     coverage_resume sameScope revision ↔ RTDB.Read.DataAdmission.resume sameScope revision := by
   simp [coverage_resume, RTDB.Read.DataAdmission.resume]
 
+#print axioms link_revision_set_admits
+#print axioms RTDB.Read.DataAdmission.a_malformed_commit_blocks_the_set
+#print axioms RTDB.Read.DataAdmission.adding_a_new_build
 #print axioms link_recovery_request_spec
 #print axioms link_coverage_selector
 #print axioms link_coverage_resume

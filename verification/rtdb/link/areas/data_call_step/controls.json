@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_partial_revision_check_is_enough",
+    "file": "rust/crates/domain/src/names/syntax.rs",
+    "find": "distinct > 0 && distinct <= 8 && checked == distinct",
+    "replace": "distinct > 0 && distinct <= 8 && checked > 0",
+    "theorem": "link_revision_set_admits"
+  },
+  {
     "name": "recovery_without_a_writer",
     "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "find": "database && named && epoch > 0 && challenge == 32",

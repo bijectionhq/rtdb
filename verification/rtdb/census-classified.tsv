@@ -9031,6 +9031,8 @@ rust/crates/domain/src/principal_revocation.rs	rows	shell	iterates the rows in t
 rust/crates/domain/src/principal_revocation.rs	serialize	shell	writes the bytes as a Uuid
 rust/crates/domain/src/publication.rs	default	shell	staged-publication checks the fixed domain passed to the digest constructor
 rust/crates/domain/src/publication.rs	finish	shell	staged-publication checks the direct conversion of the completed digest
+rust/crates/domain/src/revision.rs	contains	shell	operator-names checks exact BTreeSet membership with the caller's full input
+rust/crates/domain/src/revision.rs	new	shell	operator-names checks deduplication and the bounded prefix of is_full_commit results passed to revision_set_admits
 rust/crates/domain/src/revision.rs	try_from	shell	operator-names checks conversion only translates failed set admission to the decoding error
 rust/crates/domain/src/tenant.rs	admits	shell	from_member names the selector, and the audience is asked for it
 rust/crates/domain/src/tenant.rs	cell	shell	gives the Cell that the selector names

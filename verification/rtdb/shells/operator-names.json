@@ -26,6 +26,8 @@
     {
       "paths": ["rust/crates/domain/src/revision.rs"],
       "require": {
+        "revision admission counts the full prefix of the distinct set and keeps exactly that set": "pub fn new\\(revisions: impl IntoIterator<Item = String>\\) -> Option<Self> \\{\\s*let revisions: BTreeSet<_> = revisions\\.into_iter\\(\\)\\.collect\\(\\);\\s*let checked = revisions\\.iter\\(\\)\\.take\\(MAX_REVISIONS\\)\\.take_while\\(\\|revision\\| is_full_commit\\(revision\\)\\)\\.count\\(\\);\\s*revision_set_admits\\(revisions\\.len\\(\\), checked\\)\\.then_some\\(Self\\(revisions\\)\\)\\s*\\}",
+        "membership looks up the complete compiled commit": "pub fn contains\\(&self, revision: &str\\) -> bool \\{\\s*self\\.0\\.contains\\(revision\\)\\s*\\}",
         "revision conversion propagates the result of set admission": "impl TryFrom<BTreeSet<String>> for RevisionSet \\{\\s*type Error = &'static str;\\s*fn try_from\\(revisions: BTreeSet<String>\\) -> Result<Self, Self::Error> \\{\\s*Self::new\\(revisions\\)\\.ok_or\\(\"[^\"]*\"\\)\\s*\\}\\s*\\}"
       }
     }

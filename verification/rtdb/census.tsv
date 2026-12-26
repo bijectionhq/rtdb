@@ -1261,13 +1261,13 @@ rust/crates/domain/src/claim_step.rs	rust/crates/domain	kernel	10	8	0	0	0	0	0	0	
 rust/crates/domain/src/key_home.rs	rust/crates/domain	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
 rust/crates/domain/src/name_validation_step.rs	rust/crates/domain	kernel	10	10	0	0	0	0	0	0	0	0	10	0	operator_names;w19_c14_steps
 rust/crates/domain/src/names.rs	rust/crates/domain	kernel+test	33	0	0	15	0	0	0	16	2	0	0	0	-
-rust/crates/domain/src/names/syntax.rs	rust/crates/domain	kernel	12	11	0	0	0	0	0	0	0	1	11	0	operator_names
+rust/crates/domain/src/names/syntax.rs	rust/crates/domain	kernel	13	11	1	0	0	0	0	0	0	1	12	0	operator_names
 rust/crates/domain/src/names_step.rs	rust/crates/domain	kernel	7	7	0	0	0	0	0	0	0	0	7	0	operator_names;w15_c01_steps
 rust/crates/domain/src/principal_revocation.rs	rust/crates/domain	kernel+test	30	0	0	7	0	12	0	6	4	1	0	0	-
 rust/crates/domain/src/principal_revocation/revocation_step.rs	rust/crates/domain	kernel	2	1	0	0	0	0	0	0	0	1	1	0	w18_c04_steps
 rust/crates/domain/src/publication.rs	rust/crates/domain	kernel	3	0	0	0	0	1	0	2	0	0	0	0	-
 rust/crates/domain/src/rendezvous.rs	rust/crates/domain	kernel+test	6	0	0	0	0	3	0	0	3	0	0	0	-
-rust/crates/domain/src/revision.rs	rust/crates/domain	kernel+test	6	0	0	2	0	2	0	1	1	0	0	0	-
+rust/crates/domain/src/revision.rs	rust/crates/domain	kernel+test	6	0	0	2	0	0	0	3	1	0	0	0	-
 rust/crates/domain/src/tenant.rs	rust/crates/domain	kernel+test	49	0	0	10	0	0	0	32	5	2	0	0	-
 rust/crates/domain/src/tenant/layout.rs	rust/crates/domain	kernel	2	0	1	0	0	0	0	0	0	1	1	0	-
 rust/crates/domain/src/tenant/renaming.rs	rust/crates/domain	kernel	4	1	0	0	0	0	0	0	0	3	1	0	audience_renaming

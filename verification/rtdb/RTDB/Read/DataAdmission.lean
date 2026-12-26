@@ -2,6 +2,20 @@ import Std
 
 namespace RTDB.Read.DataAdmission
 
+/-- Only the leading full commits have been checked, after deduplication. -/
+def revisions (distinct checked : Nat) : Prop :=
+  1 ≤ distinct ∧ distinct ≤ 8 ∧ checked = distinct
+
+theorem a_malformed_commit_blocks_the_set {distinct checked : Nat} (short : checked < distinct) :
+    ¬ revisions distinct checked := by
+  unfold revisions
+  omega
+
+theorem adding_a_new_build {distinct checked : Nat} (accepted : revisions distinct checked) :
+    revisions (distinct + 1) (checked + 1) ↔ distinct < 8 := by
+  unfold revisions at *
+  omega
+
 /-- Recovery addresses a nonzero database by name and a particular writer. -/
 def recovery (database named : Bool) (epoch challenge : Nat) : Prop :=
   database = true ∧ named = true ∧ 0 < epoch ∧ challenge = 32

@@ -193,6 +193,19 @@ pub(super) fn valid_data_pool(name: &str) -> bool {
 
 const REVISION_DIGITS: usize = 40;
 
+/// Enough distinct builds for an upgrade that overlaps a rollback.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const MAX_REVISIONS: usize = 8;
+
+/// The caller checks at most eight entries, even if the set is larger.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (distinct > 0 && distinct <= 8 && checked == distinct),
+))]
+// lean-link: data_call_step = RTDB.Read.DataAdmission.revisions
+pub(crate) fn revision_set_admits(distinct: usize, checked: usize) -> bool {
+    distinct != 0 && distinct <= MAX_REVISIONS && distinct == checked
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 

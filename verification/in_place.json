@@ -24944,6 +24944,7 @@
         "rtdb_domain::principal_revocation::revocation_step::news": "rust/crates/domain/src/principal_revocation/revocation_step.rs",
         "rtdb_domain::principal_revocation::unavailable": "rust/crates/domain/src/principal_revocation.rs",
         "rtdb_domain::names::syntax::is_full_commit": "rust/crates/domain/src/names/syntax.rs",
+        "rtdb_domain::names::syntax::revision_set_admits": "rust/crates/domain/src/names/syntax.rs",
         "rtdb_domain::tenant::layout::put_identity": "rust/crates/domain/src/tenant/layout.rs",
         "rtdb_domain::tenant::renaming::rename": "rust/crates/domain/src/tenant/renaming.rs",
         "rtdb_domain::tenant::renaming::the_same_members_are_admitted": "rust/crates/domain/src/tenant/renaming.rs",
@@ -25205,6 +25206,12 @@
           "file": "rust/crates/domain/src/names/syntax.rs",
           "find": "digits.len() == REVISION_DIGITS && ",
           "replace": ""
+        },
+        "an_empty_revision_set_names_a_build": {
+          "function": "rtdb_domain::names::syntax::revision_set_admits",
+          "file": "rust/crates/domain/src/names/syntax.rs",
+          "find": "distinct != 0 && distinct <= MAX_REVISIONS",
+          "replace": "distinct <= MAX_REVISIONS"
         },
         "a_snapshot_of_another_cell_covers": {
           "function": "rtdb_domain::principal_revocation::PrincipalRevocations::covers",

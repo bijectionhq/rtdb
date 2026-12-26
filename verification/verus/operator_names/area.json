@@ -19,10 +19,21 @@
     "proof::syntax::all_hex": "rust/crates/domain/src/names/syntax.rs",
     "proof::syntax::is_account_id": "rust/crates/domain/src/names/syntax.rs",
     "proof::syntax::is_full_commit": "rust/crates/domain/src/names/syntax.rs",
+    "proof::syntax::revision_set_admits": "rust/crates/domain/src/names/syntax.rs",
     "proof::external_identifiers_are_distinct_segments": "verification/verus/operator_names/proof.rs",
     "proof::a_segment_also_fits_a_root": "verification/verus/operator_names/proof.rs"
   },
   "controls": {
+    "partial_revision_check": {
+      "defect": "A proper prefix of full commits hides a malformed build.",
+      "mutate": [{"file":"rust/crates/domain/src/names/syntax.rs","find":"&& distinct == checked","replace":"&& checked <= distinct"}],
+      "expect": [{"file":"rust/crates/domain/src/names/syntax.rs","function":"revision_set_admits","category":"postcondition not satisfied"}]
+    },
+    "ninth_revision": {
+      "defect": "The bound on the number of distinct builds grows to nine.",
+      "mutate": [{"file":"rust/crates/domain/src/names/syntax.rs","find":"MAX_REVISIONS: usize = 8","replace":"MAX_REVISIONS: usize = 9"}],
+      "expect": [{"file":"rust/crates/domain/src/names/syntax.rs","function":"revision_set_admits","category":"postcondition not satisfied"}]
+    },
     "reserved_name_is_available_for_data": {
       "defect": "A data pool can use a reserved name that fits the segment grammar.",
       "mutate": [{"file":"rust/crates/domain/src/names/syntax.rs","find":"valid_segment(name) && !is_reserved_pool(name)","replace":"valid_segment(name)"}],
