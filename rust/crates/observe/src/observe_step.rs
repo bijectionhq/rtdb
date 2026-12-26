@@ -36,9 +36,20 @@ pub fn metric_name_parts_valid(
     is_rtdb && owner_valid && rest_count > 0 && rest_all_valid
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn nibble_value(byte: u8) -> Option<u8> {
+    if 48 <= byte <= 57 { Some((byte - 48) as u8) }
+    else if 65 <= byte <= 70 { Some((byte - 55) as u8) }
+    else if 97 <= byte <= 102 { Some((byte - 87) as u8) }
+    else { None }
+}
+}
+
 /// Decodes one ASCII hexadecimal digit to its 4-bit nibble value (`0..=15`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == nibble_value(byte),
         (b'0' <= byte && byte <= b'9') ==> out == Some((byte - b'0') as u8),
         (b'a' <= byte && byte <= b'f') ==> out == Some((byte - b'a' + 10) as u8),
         (b'A' <= byte && byte <= b'F') ==> out == Some((byte - b'A' + 10) as u8),
@@ -55,17 +66,28 @@ pub fn hex_nibble(byte: u8) -> Option<u8> {
     }
 }
 
-/// Validates W3C `traceparent` header structural framing (`<2-hex != ff>-<trace>-<span_id>-<2-hex>`).
+/// A pair contributes a byte only when both digits decode, high digit first.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (!has_extra && version_len == 2 && !version_is_ff && flags_len == 2),
+    ensures
+        out is None <==> nibble_value(first) is None || nibble_value(second) is None,
+        out matches Some(value) ==> value == nibble_value(first)->Some_0 * 16 + nibble_value(second)->Some_0,
 ))]
-pub fn traceparent_header_valid(
-    version_len: usize,
-    version_is_ff: bool,
-    flags_len: usize,
-    has_extra: bool,
-) -> bool {
-    !has_extra && version_len == 2 && !version_is_ff && flags_len == 2
+pub fn hex_byte(first: u8, second: u8) -> Option<u8> {
+    match (hex_nibble(first), hex_nibble(second)) {
+        (Some(high), Some(low)) => Some(high * 16 + low),
+        _ => None,
+    }
+}
+
+/// Version and flags must each decode to one byte. Version 255 is reserved.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!has_extra && version is Some && version != Some(255u8) && flags is Some),
+))]
+pub fn traceparent_header_valid(version: Option<u8>, flags: Option<u8>, has_extra: bool) -> bool {
+    match version {
+        Some(byte) => !has_extra && byte != 0xff && flags.is_some(),
+        None => false,
+    }
 }
 
 /// Validates that decoded W3C trace and span identifiers are both non-zero.

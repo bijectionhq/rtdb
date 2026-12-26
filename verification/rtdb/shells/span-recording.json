@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/observe/src/ports.rs"],
+      "require": {
+        "the parser decodes both header bytes and refuses any extra field": "pub fn parse_traceparent\\(header: &str\\) -> Option<SpanContext> \\{\\s*let mut parts = header\\.trim\\(\\)\\.split\\('-'\\);\\s*let version = decode_hex::<1>\\(parts\\.next\\(\\)\\?\\)\\.map\\(\\|\\[byte\\]\\| byte\\);\\s*let trace_hex = parts\\.next\\(\\)\\?;\\s*let span_hex = parts\\.next\\(\\)\\?;\\s*let flags = decode_hex::<1>\\(parts\\.next\\(\\)\\?\\)\\.map\\(\\|\\[byte\\]\\| byte\\);\\s*if !crate::observe_step::traceparent_header_valid\\(version, flags, parts\\.next\\(\\)\\.is_some\\(\\)\\) \\{\\s*return None;\\s*\\}",
+        "the context retains both nonzero identifiers at their exact widths": "let trace_id = decode_hex::<16>\\(trace_hex\\)\\?;\\s*let span_id = decode_hex::<8>\\(span_hex\\)\\?;\\s*if !crate::observe_step::traceparent_ids_nonzero\\(trace_id != \\[0; 16\\], span_id != \\[0; 8\\]\\) \\{\\s*return None;\\s*\\}\\s*Some\\(SpanContext \\{ trace_id, span_id \\}\\)\\s*\\}",
+        "the decoder requires exactly one complete pair per output byte in order": "let \\(pairs, \\[\\]\\) = text\\.as_bytes\\(\\)\\.as_chunks::<2>\\(\\) else \\{ return None \\};\\s*if pairs\\.len\\(\\) != N \\{\\s*return None;\\s*\\}\\s*let mut out = \\[0u8; N\\];\\s*for \\(byte, \\[hi, lo\\]\\) in out\\.iter_mut\\(\\)\\.zip\\(pairs\\) \\{\\s*\\*byte = crate::observe_step::hex_byte\\(\\*hi, \\*lo\\)\\?;\\s*\\}\\s*Some\\(out\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/observe/src/recording.rs"],
       "require": {
         "only the installed sequence value is returned and contention retries from the observed value": "fn next_id\\(&self\\) -> u64 \\{\\s*let mut previous = self\\.sequence\\.load\\(Ordering::Relaxed\\);\\s*loop \\{\\s*let next = crate::observe_step::next_nonzero_sequence\\(previous\\);\\s*match self\\.sequence\\.compare_exchange_weak\\(previous, next, Ordering::Relaxed, Ordering::Relaxed\\) \\{\\s*Ok\\(_\\) => return next,\\s*Err\\(current\\) => previous = current,\\s*\\}\\s*\\}\\s*\\}",

@@ -21501,7 +21501,7 @@ rust/crates/observe/src/observer.rs	record_query_warning	shell	thin telemetry/tr
 rust/crates/observe/src/observer.rs	record_staged_commit_lag	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/observer.rs	start_timer	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/ports.rs	add	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
-rust/crates/observe/src/ports.rs	decode_hex	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	decode_hex	shell	span-recording checks one complete pair per byte and passes each pair to hex_byte in order
 rust/crates/observe/src/ports.rs	deregister	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/ports.rs	drop	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/ports.rs	format_traceparent	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
@@ -21509,7 +21509,7 @@ rust/crates/observe/src/ports.rs	increment	shell	thin telemetry/trace shell dele
 rust/crates/observe/src/ports.rs	new	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/ports.rs	noop	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/ports.rs	parse	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
-rust/crates/observe/src/ports.rs	parse_traceparent	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	parse_traceparent	shell	span-recording binds both decoded bytes and both exact identifiers to the framing and nonzero checks
 rust/crates/observe/src/ports.rs	query_enabled	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/ports.rs	record	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/ports.rs	register	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step

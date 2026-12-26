@@ -4,6 +4,24 @@ from shell_tests.base import ShellCase
 
 
 class ObservationShellTests(ShellCase):
+    def test_traceparent_decodes_each_complete_field(self):
+        for law, original, mutant in (
+            ("the parser decodes both header bytes and refuses any extra field",
+             "traceparent_header_valid(version, flags, parts.next().is_some())",
+             "traceparent_header_valid(version, Some(1), parts.next().is_some())"),
+            ("the parser decodes both header bytes and refuses any extra field",
+             "let version = decode_hex::<1>(parts.next()?).map(|[byte]| byte);",
+             "let version = parts.next().map(|_| 0);"),
+            ("the context retains both nonzero identifiers at their exact widths",
+             "trace_id != [0; 16], span_id != [0; 8]", "trace_id != [0; 16], true"),
+            ("the decoder requires exactly one complete pair per output byte in order",
+             "let (pairs, []) = text.as_bytes().as_chunks::<2>() else { return None };",
+             "let (pairs, _) = text.as_bytes().as_chunks::<2>();"),
+            ("the decoder requires exactly one complete pair per output byte in order",
+             "hex_byte(*hi, *lo)?", "hex_byte(*lo, *hi)?"),
+        ):
+            self.check_rejected_replacements("span-recording", law, original, (mutant,))
+
     def test_span_recording_installs_nonzero_ids_and_drains_only_admitted_spans(self):
         for law, original, mutant in (
             ("only the installed sequence value is returned and contention retries from the observed value",

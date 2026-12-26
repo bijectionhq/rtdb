@@ -208,16 +208,11 @@ pub fn format_traceparent(context: SpanContext) -> String {
 /// Parses a W3C `traceparent` header (`<version>-<32-hex>-<16-hex>-<2-hex>`).
 pub fn parse_traceparent(header: &str) -> Option<SpanContext> {
     let mut parts = header.trim().split('-');
-    let version = parts.next()?;
+    let version = decode_hex::<1>(parts.next()?).map(|[byte]| byte);
     let trace_hex = parts.next()?;
     let span_hex = parts.next()?;
-    let flags = parts.next()?;
-    if !crate::observe_step::traceparent_header_valid(
-        version.len(),
-        version == "ff",
-        flags.len(),
-        parts.next().is_some(),
-    ) {
+    let flags = decode_hex::<1>(parts.next()?).map(|[byte]| byte);
+    if !crate::observe_step::traceparent_header_valid(version, flags, parts.next().is_some()) {
         return None;
     }
     let trace_id = decode_hex::<16>(trace_hex)?;
@@ -235,7 +230,7 @@ fn decode_hex<const N: usize>(text: &str) -> Option<[u8; N]> {
     }
     let mut out = [0u8; N];
     for (byte, [hi, lo]) in out.iter_mut().zip(pairs) {
-        *byte = (crate::observe_step::hex_nibble(*hi)? << 4) | crate::observe_step::hex_nibble(*lo)?;
+        *byte = crate::observe_step::hex_byte(*hi, *lo)?;
     }
     Some(out)
 }
@@ -422,6 +417,17 @@ mod tests {
         };
         let encoded = format_traceparent(ctx);
         assert_eq!(parse_traceparent(&encoded), Some(ctx));
+        let fields = |version: &str, flags: &str| {
+            parse_traceparent(&format!("{version}-0102030405060708090a0b0c0d0e0f10-0102030405060708-{flags}"))
+        };
+        assert_eq!(fields("fe", "ff"), Some(ctx));
+        for malformed in ["", "0", "000", "zz", "0g", "é"] {
+            assert!(fields(malformed, "01").is_none());
+            assert!(fields("00", malformed).is_none());
+        }
+        assert!(fields("Ff", "01").is_none());
+        assert!(fields("00", "01-extra").is_none());
+        assert!(parse_traceparent("00-0102030405060708090a0b0c0d0e0f10-0000000000000000-01").is_none());
         assert!(parse_traceparent("00-00000000000000000000000000000000-0102030405060708-01").is_none());
         assert!(parse_traceparent("ff-0102030405060708090a0b0c0d0e0f10-0102030405060708-01").is_none());
     }

@@ -88,6 +88,7 @@
     "proof::observe_step::metric_segment_byte_valid": "rust/crates/observe/src/observe_step.rs",
     "proof::observe_step::metric_name_parts_valid": "rust/crates/observe/src/observe_step.rs",
     "proof::observe_step::hex_nibble": "rust/crates/observe/src/observe_step.rs",
+    "proof::observe_step::hex_byte": "rust/crates/observe/src/observe_step.rs",
     "proof::observe_step::traceparent_header_valid": "rust/crates/observe/src/observe_step.rs",
     "proof::observe_step::traceparent_ids_nonzero": "rust/crates/observe/src/observe_step.rs",
     "proof::observe_step::trace_capacity_valid": "rust/crates/observe/src/observe_step.rs",
@@ -995,6 +996,19 @@
         }
       ]
     },
+    "observe_hex_pair_reversed": {
+      "defect": "The low digit contributes the high four bits.",
+      "mutate": [{
+        "file": "rust/crates/observe/src/observe_step.rs",
+        "find": "Some(high * 16 + low)",
+        "replace": "Some(low * 16 + high)"
+      }],
+      "expect": [{
+        "file": "rust/crates/observe/src/observe_step.rs",
+        "function": "hex_byte",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "observe_hex_nibble_wrong_upper_offset": {
       "defect": "Uppercase hex nibble offset is off by one.",
       "mutate": [
@@ -1017,8 +1031,8 @@
       "mutate": [
         {
           "file": "rust/crates/observe/src/observe_step.rs",
-          "find": "    !has_extra && version_len == 2 && !version_is_ff && flags_len == 2\n}",
-          "replace": "    !has_extra && version_len == 2 && flags_len == 2\n}"
+          "find": "Some(byte) => !has_extra && byte != 0xff && flags.is_some(),",
+          "replace": "Some(_) => !has_extra && flags.is_some(),"
         }
       ],
       "expect": [
@@ -1028,6 +1042,19 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "observe_traceparent_allows_invalid_flags": {
+      "defect": "The span is attached despite flags that failed hexadecimal decoding.",
+      "mutate": [{
+        "file": "rust/crates/observe/src/observe_step.rs",
+        "find": "Some(byte) => !has_extra && byte != 0xff && flags.is_some(),",
+        "replace": "Some(byte) => !has_extra && byte != 0xff,"
+      }],
+      "expect": [{
+        "file": "rust/crates/observe/src/observe_step.rs",
+        "function": "traceparent_header_valid",
+        "category": "postcondition not satisfied"
+      }]
     },
     "observe_traceparent_allows_zero_span_id": {
       "defect": "W3C traceparent accepts an all-zero span_id.",

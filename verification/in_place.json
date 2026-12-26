@@ -60442,6 +60442,7 @@
     "rust/crates/observe": {
       "required": {
         "rtdb_observe::observe_step::database_tag_valid": "rust/crates/observe/src/observe_step.rs",
+        "rtdb_observe::observe_step::hex_byte": "rust/crates/observe/src/observe_step.rs",
         "rtdb_observe::observe_step::hex_nibble": "rust/crates/observe/src/observe_step.rs",
         "rtdb_observe::observe_step::metric_name_parts_valid": "rust/crates/observe/src/observe_step.rs",
         "rtdb_observe::observe_step::metric_segment_byte_valid": "rust/crates/observe/src/observe_step.rs",
@@ -60460,6 +60461,12 @@
           "file": "rust/crates/observe/src/observe_step.rs",
           "find": "    present && non_empty\n}",
           "replace": "    present\n}"
+        },
+        "observe_hex_pair_reversed": {
+          "function": "rtdb_observe::observe_step::hex_byte",
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "find": "Some(high * 16 + low)",
+          "replace": "Some(low * 16 + high)"
         },
         "observe_hex_nibble_wrong_upper_offset": {
           "function": "rtdb_observe::observe_step::hex_nibble",
@@ -60512,8 +60519,14 @@
         "observe_traceparent_allows_ff_version": {
           "function": "rtdb_observe::observe_step::traceparent_header_valid",
           "file": "rust/crates/observe/src/observe_step.rs",
-          "find": "    !has_extra && version_len == 2 && !version_is_ff && flags_len == 2\n}",
-          "replace": "    !has_extra && version_len == 2 && flags_len == 2\n}"
+          "find": "Some(byte) => !has_extra && byte != 0xff && flags.is_some(),",
+          "replace": "Some(_) => !has_extra && flags.is_some(),"
+        },
+        "observe_traceparent_allows_invalid_flags": {
+          "function": "rtdb_observe::observe_step::traceparent_header_valid",
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "find": "Some(byte) => !has_extra && byte != 0xff && flags.is_some(),",
+          "replace": "Some(byte) => !has_extra && byte != 0xff,"
         },
         "observe_traceparent_allows_zero_span_id": {
           "function": "rtdb_observe::observe_step::traceparent_ids_nonzero",
