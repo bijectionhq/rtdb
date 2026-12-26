@@ -89,4 +89,17 @@ fn a_restore_record_and_floor_keep_their_bounds(
     assert(floor >= restored && floor >= raised);
 }
 
+/// The public path excludes every maintenance class, even in a mixed submission.
+/// On the permit path neither substitution nor an epoch change is admissible.
+fn maintenance_requires_the_original_target_and_epoch(
+    sweep: bool, expiry: bool, reclaim: bool, seed: bool,
+    home: bool, original: bool, current: u64, issued: u64,
+) {
+    let public = writer_plan::public_submit_allowed(sweep, expiry, reclaim, seed);
+    let target = writer_plan::permit_target_matches(home, original);
+    let epoch = writer_plan::epoch_matches(current, issued);
+    assert((sweep || expiry || reclaim || seed) ==> !public);
+    assert((target && epoch) ==> (home && original && current == issued));
+}
+
 } // verus!
