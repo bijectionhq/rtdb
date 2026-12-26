@@ -8,6 +8,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::page_rules::leg_spelling": "rust/crates/format/src/batch/page_rules.rs",
+    "proof::page_rules::leg_name": "rust/crates/format/src/batch/page_rules.rs",
+    "proof::laws::written_field_reads_back": "verification/verus/event_page_rules/laws.rs",
     "proof::page_rules::the_forms": "rust/crates/format/src/batch/page_rules.rs",
     "proof::page_rules::has_put_leg": "rust/crates/format/src/batch/page_rules.rs",
     "proof::page_rules::may_keep_admission": "rust/crates/format/src/batch/page_rules.rs",
@@ -20,6 +23,16 @@
     "proof::page_rules::leg_kind": "rust/crates/format/src/batch/page_rules.rs"
   },
   "controls": {
+    "an_erase_is_spelled_as_a_delete": {
+      "defect": "The writer encodes an erase under the delete field name.",
+      "mutate": [{"file": "rust/crates/format/src/batch/page_rules.rs", "find": "Leg::Erase => \"erase\",", "replace": "Leg::Erase => \"delete\","}],
+      "expect": [{"file": "rust/crates/format/src/batch/page_rules.rs", "function": "leg_spelling", "category": "postcondition not satisfied"}]
+    },
+    "a_redaction_is_read_as_a_put": {
+      "defect": "A redacted field is decoded as a put.",
+      "mutate": [{"file": "rust/crates/format/src/batch/page_rules.rs", "find": "return LegName::Redacted;", "replace": "return LegName::Put;"}],
+      "expect": [{"file": "rust/crates/format/src/batch/page_rules.rs", "function": "leg_name", "category": "postcondition not satisfied"}]
+    },
     "a_union_without_its_start_is_taken": {
       "defect": "The second leg may have any tag.",
       "mutate": [

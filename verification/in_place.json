@@ -38818,6 +38818,8 @@
         "rtdb_format::batch::page_rules::has_put_leg": "rust/crates/format/src/batch/page_rules.rs",
         "rtdb_format::batch::page_rules::is_identified": "rust/crates/format/src/batch/page_rules.rs",
         "rtdb_format::batch::page_rules::leg_kind": "rust/crates/format/src/batch/page_rules.rs",
+        "rtdb_format::batch::page_rules::leg_name": "rust/crates/format/src/batch/page_rules.rs",
+        "rtdb_format::batch::page_rules::leg_spelling": "rust/crates/format/src/batch/page_rules.rs",
         "rtdb_format::batch::page_rules::may_keep_admission": "rust/crates/format/src/batch/page_rules.rs",
         "rtdb_format::batch::page_rules::may_name_units": "rust/crates/format/src/batch/page_rules.rs",
         "rtdb_format::batch::page_rules::may_stand": "rust/crates/format/src/batch/page_rules.rs",
@@ -40573,6 +40575,24 @@
           "file": "rust/crates/format/src/page_limit/footprint.rs",
           "find": "if start <= end { Some((start, end)) }",
           "replace": "if start < end { Some((start, end)) }"
+        },
+        "event_leg_name_alias": {
+          "function": "rtdb_format::batch::page_rules::leg_name",
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "if name == \"put\" {",
+          "replace": "if name == \"put\" || name == \"PUT\" {"
+        },
+        "event_leg_unknown_column": {
+          "function": "rtdb_format::batch::page_rules::leg_kind",
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "let Some(kind) = kind else { return LegKind::Other; };",
+          "replace": "let Some(kind) = kind else { return LegKind::Redacted; };"
+        },
+        "event_leg_wrong_spelling": {
+          "function": "rtdb_format::batch::page_rules::leg_spelling",
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "Leg::Put => \"put\",",
+          "replace": "Leg::Put => \"erase\","
         },
         "escape_quotes_itself": {
           "function": "rtdb_format::fsst::stream::read",

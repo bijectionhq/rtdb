@@ -1,7 +1,8 @@
 // What the reader of an event page relies on.
 
+use crate::column_type::ColumnKind;
 use crate::legs::{tag_of, Leg};
-use crate::page_rules::{first_behind, form, the_forms, LegKind};
+use crate::page_rules::{first_behind, form, leg_kind, leg_name, leg_spelling, the_forms, LegKind};
 use vstd::prelude::*;
 
 verus! {
@@ -13,6 +14,22 @@ pub open spec fn kind_of(leg: Leg) -> LegKind {
         Leg::Erase => LegKind::Erase,
         Leg::Put => LegKind::Put,
         Leg::Redacted => LegKind::Redacted,
+    }
+}
+
+/// M59: an operation with its canonical payload reads back at the tag of the same leg.
+fn written_field_reads_back(leg: Leg, put: bool, redacted: bool)
+    requires leg is Put ==> put, leg is Redacted ==> redacted,
+{
+    let name = leg_name(leg_spelling(leg));
+    let payload = match leg { Leg::Put => ColumnKind::Struct, _ => ColumnKind::Null };
+    let decoded = leg_kind(name, Some(payload));
+    assert(decoded == kind_of(leg));
+    let missing = leg_kind(name, None);
+    assert(missing is Other);
+    proof {
+        the_legs_have_the_tags_that_are_read(put, redacted, leg);
+        assert(tag_of(leg, put) matches Some(tag) && form(put, redacted)[tag as int] == (tag, decoded));
     }
 }
 

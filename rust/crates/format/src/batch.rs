@@ -1365,11 +1365,16 @@ pub fn append_event_positions(
 }
 
 fn operation_fields(put: Option<DataType>, redacted: bool) -> UnionFields {
-    let mut fields = vec![Field::new("delete", DataType::Null, true), Field::new("erase", DataType::Null, true)];
+    use page_rules::leg_spelling;
+
+    let mut fields = vec![
+        Field::new(leg_spelling(Leg::Delete), DataType::Null, true),
+        Field::new(leg_spelling(Leg::Erase), DataType::Null, true),
+    ];
     if let Some(put) = put {
-        fields.push(Field::new("put", put, false));
+        fields.push(Field::new(leg_spelling(Leg::Put), put, false));
     }
-    if redacted { fields.push(Field::new("redacted", DataType::Null, true)); }
+    if redacted { fields.push(Field::new(leg_spelling(Leg::Redacted), DataType::Null, true)); }
     UnionFields::from_fields(fields)
 }
 

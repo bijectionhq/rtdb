@@ -3136,7 +3136,7 @@ rust/crates/format/src/arrow_tail.rs	arrow_tail	verus	keep	r-w1-core	Arrow tail 
 rust/crates/format/src/basis.rs	w22_c03_steps	verus	keep	r-w1-core	W22-C03: Pure decisions for publication plans, staged pages, basis tokens, shard procedures, instant texts and parked rewinds. (w22_c03_steps)	inferred	active
 rust/crates/format/src/basis_step.rs	w22_c03_steps	verus	keep	r-w1-core	W22-C03: Pure decisions for publication plans, staged pages, basis tokens, shard procedures, instant texts and parked rewinds. (w22_c03_steps)	design	active
 rust/crates/format/src/batch.rs	event_page	verus	keep	r-w4-query	RTDB.Read.PageBytes EVENT-PAGE-1..3: the columns of a page name each row's operation, its own document and its position as they were written	inferred	active
-rust/crates/format/src/batch.rs	event_page_rules	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active
+rust/crates/format/src/batch.rs	event_page_rules	verus	keep	r-w1-core	Event operation names and payloads read back at their written tags, with shared evidence and optional-column rules	design	active
 rust/crates/format/src/batch.rs	format_col_engine_steps	verus	keep	r-w1-core	FORMAT-COL-ENGINE-STEPS-1..8: pure verified columnar batch, IPC read, metadata, and event batch decision steps (format_col_engine_steps)	inferred	active
 rust/crates/format/src/batch/batch_step.rs	format_col_engine_steps	verus	keep	r-w1-core	FORMAT-COL-ENGINE-STEPS-1..8: pure verified columnar batch, IPC read, metadata, and event batch decision steps (format_col_engine_steps)	design	active
 rust/crates/format/src/batch/cell_rules.rs	cell_rules	verus	keep	r-w1-core	the copy of a put column never hands on a union with hidden rows, and walks two cells that meet in one way (CELL-RULES-1, 2)	design	active
@@ -3148,10 +3148,10 @@ rust/crates/format/src/batch/damaged_cell.rs	damaged_cell	verus	keep	r-w4-query	
 rust/crates/format/src/batch/event_columns.rs	event_columns	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
 rust/crates/format/src/batch/event_columns.rs	projection_step	verus	keep	r-w1-core	a projection gives the columns that were asked for, in their order (PROJECTION-STEP-1 to 4)	design	active
 rust/crates/format/src/batch/layout.rs	event_columns	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
-rust/crates/format/src/batch/layout.rs	event_page_rules	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active
+rust/crates/format/src/batch/layout.rs	event_page_rules	verus	keep	r-w1-core	Event operation names and payloads read back at their written tags, with shared evidence and optional-column rules	design	active
 rust/crates/format/src/batch/legs.rs	event_page	verus	keep	r-w4-query	RTDB.Read.PageBytes EVENT-PAGE-1..3: the columns of a page name each row's operation, its own document and its position as they were written	design	active
-rust/crates/format/src/batch/legs.rs	event_page_rules	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active
-rust/crates/format/src/batch/page_rules.rs	event_page_rules	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active
+rust/crates/format/src/batch/legs.rs	event_page_rules	verus	keep	r-w1-core	Event operation names and payloads read back at their written tags, with shared evidence and optional-column rules	design	active
+rust/crates/format/src/batch/page_rules.rs	event_page_rules	verus	keep	r-w1-core	Event operation names and payloads read back at their written tags, with shared evidence and optional-column rules	design	active
 rust/crates/format/src/batch/selected.rs	cell_rules	verus	keep	r-w1-core	the copy of a put column never hands on a union with hidden rows, and walks two cells that meet in one way (CELL-RULES-1, 2)	design	active
 rust/crates/format/src/batch/selected.rs	value_columns	verus	keep	r-w4-query	RTDB.Read.ValueColumns VALUE-COLUMN-1..2: a row of a dense union reads its own cell, and a row of a run-end column the value of its own run	inferred	active
 rust/crates/format/src/batch/selected.rs	w18_c07_steps	verus	keep	r-w1-core	W18-C07: Pure decisions for structural epochs, regional replacements, scan filters, join windows, ended heads and gathered put columns. (w18_c07_steps)	inferred	active
@@ -13794,12 +13794,12 @@ verification/verus/event_page/laws.rs	-	verus	keep	r-w4-query	RTDB.Read.PageByte
 verification/verus/event_page/laws.rs	event_page	verus	keep	r-w4-query	RTDB.Read.PageBytes EVENT-PAGE-1..3: the columns of a page name each row's operation, its own document and its position as they were written	design	active
 verification/verus/event_page/proof.rs	-	verus	keep	r-w4-query	RTDB.Read.PageBytes EVENT-PAGE-1..3: the columns of a page name each row's operation, its own document and its position as they were written	design	active
 verification/verus/event_page/proof.rs	event_page	verus	keep	r-w4-query	RTDB.Read.PageBytes EVENT-PAGE-1..3: the columns of a page name each row's operation, its own document and its position as they were written	design	active
-verification/verus/event_page_rules/area.json	-	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active
-verification/verus/event_page_rules/area.json	event_page_rules	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active
-verification/verus/event_page_rules/laws.rs	-	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active
-verification/verus/event_page_rules/laws.rs	event_page_rules	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active
-verification/verus/event_page_rules/proof.rs	-	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active
-verification/verus/event_page_rules/proof.rs	event_page_rules	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active
+verification/verus/event_page_rules/area.json	-	verus	keep	r-w1-core	Event operation names and payloads read back at their written tags, with shared evidence and optional-column rules	design	active
+verification/verus/event_page_rules/area.json	event_page_rules	verus	keep	r-w1-core	Event operation names and payloads read back at their written tags, with shared evidence and optional-column rules	design	active
+verification/verus/event_page_rules/laws.rs	-	verus	keep	r-w1-core	Event operation names and payloads read back at their written tags, with shared evidence and optional-column rules	design	active
+verification/verus/event_page_rules/laws.rs	event_page_rules	verus	keep	r-w1-core	Event operation names and payloads read back at their written tags, with shared evidence and optional-column rules	design	active
+verification/verus/event_page_rules/proof.rs	-	verus	keep	r-w1-core	Event operation names and payloads read back at their written tags, with shared evidence and optional-column rules	design	active
+verification/verus/event_page_rules/proof.rs	event_page_rules	verus	keep	r-w1-core	Event operation names and payloads read back at their written tags, with shared evidence and optional-column rules	design	active
 verification/verus/event_time/area.json	-	verus	keep	r-w1-core	RTDB.Core.Span inter and RTDB.Core.Temporal project: the interval, the event position, the origin bytes, the log cutoff and the timestamp step that ship (event_time)	design	active
 verification/verus/event_time/area.json	event_time	verus	keep	r-w1-core	RTDB.Core.Span inter and RTDB.Core.Temporal project: the interval, the event position, the origin bytes, the log cutoff and the timestamp step that ship (event_time)	design	active
 verification/verus/event_time/laws.rs	-	verus	keep	r-w1-core	RTDB.Core.Span inter and RTDB.Core.Temporal project: the interval, the event position, the origin bytes, the log cutoff and the timestamp step that ship (event_time)	design	active

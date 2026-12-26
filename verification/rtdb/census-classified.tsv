@@ -14104,7 +14104,7 @@ rust/crates/format/src/batch.rs	measure_put_compaction_bytes	shell	batch_step de
 rust/crates/format/src/batch.rs	new	shell	batch_step decides
 rust/crates/format/src/batch.rs	op_leg	shell	batch_step decides
 rust/crates/format/src/batch.rs	operation	shell	batch_step decides
-rust/crates/format/src/batch.rs	operation_fields	shell	batch_step decides
+rust/crates/format/src/batch.rs	operation_fields	shell	builds the union in tag order from leg_spelling with null payloads and an optional put document
 rust/crates/format/src/batch.rs	operations	shell	batch_step decides
 rust/crates/format/src/batch.rs	optional_column_place	shell	batch_step decides
 rust/crates/format/src/batch.rs	origin	shell	batch_step decides
@@ -14171,6 +14171,7 @@ rust/crates/format/src/batch/columns.rs	schema_bound	shell	maps copy_schema_byte
 rust/crates/format/src/batch/layout.rs	has_put_leg	shell	Extracts Arrow union tags and leg kinds for page_rules::has_put_leg and reports the resulting fault.
 rust/crates/format/src/batch/layout.rs	of	shell	Collects field descriptors from Arrow and delegates placement and put-leg validation to places and has_put_leg.
 rust/crates/format/src/batch/layout.rs	refusal	shell	Renders the layout fault and its column as an event data anomaly.
+rust/crates/format/src/batch/page_rules.rs	leg_of	shell	forwards the Arrow field name and optional column kind to leg_name and leg_kind
 rust/crates/format/src/batch/selected.rs	as_it_lies	shell	reusable_packed_child decides over the one span
 rust/crates/format/src/batch/selected.rs	build_primitive	shell	copies each value in its order
 rust/crates/format/src/batch/selected.rs	compatible_kind	shell	cells_meet decides over the two kinds
@@ -14669,6 +14670,7 @@ rust/crates/format/src/ipc/canonical.rs	write_prepared	shell	thin canonical Arro
 rust/crates/format/src/ipc/canonical.rs	write_record_batch	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/format/src/ipc/canonical.rs	write_stream	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/format/src/ipc/canonical.rs	write_with_last_byte	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
+rust/crates/format/src/ipc/column_shape.rs	of	shell	maps the Arrow type through ColumnKind::of and of_kind or reports an unsupported column
 rust/crates/format/src/ipc/copy_input.rs	add	shell	Maps the checked allocation sum through the same COPY refusal.
 rust/crates/format/src/ipc/copy_input.rs	read_error	shell	Renders an I/O or metadata error in the COPY read variant.
 rust/crates/format/src/ipc/copy_input.rs	stream_decoder_bound	shell	Seeks to the start, forwards each header to the cache and passes each message charge and record flag to CopyCost until message_allocation signals completion.

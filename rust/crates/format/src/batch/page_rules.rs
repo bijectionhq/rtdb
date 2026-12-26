@@ -27,6 +27,7 @@ pub enum LegKind {
 
 /// The names of the legs of an operation union.
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum LegName {
     Delete,
     Erase,
@@ -35,18 +36,41 @@ pub enum LegName {
     Other,
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-impl LegName {
-    fn of(name: &str) -> Self {
-        match name {
-            "delete" => Self::Delete,
-            "erase" => Self::Erase,
-            "put" => Self::Put,
-            "redacted" => Self::Redacted,
-            _ => Self::Other,
-        }
+/// The field spelling stored by the event writer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    leg is Delete ==> out@ == "delete"@,
+    leg is Erase ==> out@ == "erase"@,
+    leg is Put ==> out@ == "put"@,
+    leg is Redacted ==> out@ == "redacted"@,
+))]
+pub(super) fn leg_spelling(leg: Leg) -> &'static str {
+    match leg {
+        Leg::Delete => "delete",
+        Leg::Erase => "erase",
+        Leg::Put => "put",
+        Leg::Redacted => "redacted",
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Delete <==> name@ == "delete"@,
+    out is Erase <==> name@ == "erase"@,
+    out is Put <==> name@ == "put"@,
+    out is Redacted <==> name@ == "redacted"@,
+))]
+pub(super) fn leg_name(name: &str) -> LegName {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal_strlit("delete");
+        reveal_strlit("erase");
+        reveal_strlit("put");
+        reveal_strlit("redacted");
+    }
+    if name == "delete" { return LegName::Delete; }
+    if name == "erase" { return LegName::Erase; }
+    if name == "put" { return LegName::Put; }
+    if name == "redacted" { return LegName::Redacted; }
+    LegName::Other
 }
 
 /// Why the legs of a union are not those of an event page.
@@ -106,13 +130,15 @@ pub open spec fn first_behind(behind: Seq<Option<usize>>, columns: int) -> int
 
 /// What a leg is, by its name and the type of its values. Only a put has values, and they are document structs.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Delete <==> name is Delete && kind is Null,
-    out is Erase <==> name is Erase && kind is Null,
-    out is Redacted <==> name is Redacted && kind is Null,
-    out is Put <==> name is Put && kind is Struct,
-    out is OtherPut <==> name is Put && !(kind is Struct),
+    out is Delete <==> name is Delete && kind == Some(ColumnKind::Null),
+    out is Erase <==> name is Erase && kind == Some(ColumnKind::Null),
+    out is Redacted <==> name is Redacted && kind == Some(ColumnKind::Null),
+    out is Put <==> name is Put && kind == Some(ColumnKind::Struct),
+    out is OtherPut <==> name is Put && kind is Some && kind != Some(ColumnKind::Struct),
+    kind is None ==> out is Other,
 ))]
-pub fn leg_kind(name: LegName, kind: ColumnKind) -> LegKind {
+pub fn leg_kind(name: LegName, kind: Option<ColumnKind>) -> LegKind {
+    let Some(kind) = kind else { return LegKind::Other; };
     match (name, kind) {
         (LegName::Delete, ColumnKind::Null) => LegKind::Delete,
         (LegName::Erase, ColumnKind::Null) => LegKind::Erase,
@@ -127,7 +153,7 @@ pub fn leg_kind(name: LegName, kind: ColumnKind) -> LegKind {
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 pub fn leg_of(field: &arrow_schema::Field) -> LegKind {
-    ColumnKind::of(field.data_type()).map_or(LegKind::Other, |kind| leg_kind(LegName::of(field.name()), kind))
+    leg_kind(leg_name(field.name()), ColumnKind::of(field.data_type()))
 }
 
 /// Whether the legs of a page's operation union have a put among them.
@@ -198,6 +224,25 @@ pub fn place_before(behind: &[Option<usize>], columns: usize) -> usize {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_written_names_with_their_own_payloads_are_legs() {
+        for (leg, kind, expected) in [
+            (Leg::Delete, ColumnKind::Null, LegKind::Delete),
+            (Leg::Erase, ColumnKind::Null, LegKind::Erase),
+            (Leg::Put, ColumnKind::Struct, LegKind::Put),
+            (Leg::Redacted, ColumnKind::Null, LegKind::Redacted),
+        ] {
+            let name = leg_name(leg_spelling(leg));
+            assert_eq!(leg_kind(name, Some(kind)), expected);
+            assert_eq!(leg_kind(name, None), LegKind::Other);
+        }
+        assert_eq!(leg_kind(leg_name("put"), Some(ColumnKind::Null)), LegKind::OtherPut);
+        for unknown in ["PUT", "put ", "redact", "delete\0", ""] {
+            assert_eq!(leg_kind(leg_name(unknown), Some(ColumnKind::Struct)), LegKind::Other);
+            assert_eq!(leg_kind(leg_name(unknown), Some(ColumnKind::Null)), LegKind::Other);
+        }
+    }
 
     #[test]
     fn only_the_four_forms_are_operation_unions() {
