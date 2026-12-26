@@ -228,6 +228,19 @@
         "rtdb_adapter_api::evidence::retired_wire_step::retained_bytes": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
         "rtdb_adapter_api::evidence::retired_wire_step::same_name": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
         "rtdb_adapter_api::evidence::retired_wire_step::unread_effect_unknown": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+        "rtdb_adapter_api::evidence::routes::step::claim_valid": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+        "rtdb_adapter_api::evidence::routes::step::continuation_moves": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+        "rtdb_adapter_api::evidence::routes::step::expiry_valid": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+        "rtdb_adapter_api::evidence::routes::step::journal_side": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+        "rtdb_adapter_api::evidence::routes::step::move_generation": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+        "rtdb_adapter_api::evidence::routes::step::movement_valid": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+        "rtdb_adapter_api::evidence::routes::step::pool_event": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+        "rtdb_adapter_api::evidence::routes::step::pool_mark": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+        "rtdb_adapter_api::evidence::routes::step::position_follows": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+        "rtdb_adapter_api::evidence::routes::step::receipt_valid": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+        "rtdb_adapter_api::evidence::routes::step::route_assigned": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+        "rtdb_adapter_api::evidence::routes::step::route_listed": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+        "rtdb_adapter_api::evidence::routes::step::snapshot_whole": "rust/crates/adapter-api/src/evidence/routes/step.rs",
         "rtdb_adapter_api::evidence::seal_step::finish_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
         "rtdb_adapter_api::evidence::seal_step::is_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
         "rtdb_adapter_api::evidence::seal_step::seal_items": "rust/crates/adapter-api/src/evidence/seal_step.rs",
@@ -4022,6 +4035,84 @@
           "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
           "find": "    true\n",
           "replace": "    false\n"
+        },
+        "routes_claim_valid": {
+          "function": "rtdb_adapter_api::evidence::routes::step::claim_valid",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn claim_valid(generation: u64, same_pool: bool) -> bool {\n    generation == 1 && same_pool\n}",
+          "replace": "pub(super) fn claim_valid(generation: u64, same_pool: bool) -> bool {\n    generation >= 1 && same_pool\n}"
+        },
+        "routes_continuation_moves": {
+          "function": "rtdb_adapter_api::evidence::routes::step::continuation_moves",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn continuation_moves(empty: bool, repeated: bool) -> bool {\n    !empty && !repeated\n}",
+          "replace": "pub(super) fn continuation_moves(empty: bool, repeated: bool) -> bool {\n    !empty\n}"
+        },
+        "routes_expiry_valid": {
+          "function": "rtdb_adapter_api::evidence::routes::step::expiry_valid",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn expiry_valid(same_pool: bool, after: u64, floor: u64) -> bool {\n    same_pool && after < u64::MAX && after + 1 < floor\n}",
+          "replace": "pub(super) fn expiry_valid(same_pool: bool, after: u64, floor: u64) -> bool {\n    same_pool && after < u64::MAX && after + 1 <= floor\n}"
+        },
+        "routes_journal_side": {
+          "function": "rtdb_adapter_api::evidence::routes::step::journal_side",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn journal_side(destination: bool, to_here: bool, from_here: bool) -> bool {\n    if destination { to_here } else { from_here }\n}",
+          "replace": "pub(super) fn journal_side(destination: bool, to_here: bool, from_here: bool) -> bool {\n    if destination { from_here } else { to_here }\n}"
+        },
+        "routes_move_generation": {
+          "function": "rtdb_adapter_api::evidence::routes::step::move_generation",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn move_generation(generation: u64) -> bool {\n    generation > 1\n}",
+          "replace": "pub(super) fn move_generation(generation: u64) -> bool {\n    generation >= 1\n}"
+        },
+        "routes_movement_valid": {
+          "function": "rtdb_adapter_api::evidence::routes::step::movement_valid",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn movement_valid(distinct: bool, from_pool: bool, to_pool: bool, own_side: bool) -> bool {\n    distinct && from_pool && to_pool && own_side\n}",
+          "replace": "pub(super) fn movement_valid(distinct: bool, from_pool: bool, to_pool: bool, own_side: bool) -> bool {\n    from_pool && to_pool && own_side\n}"
+        },
+        "routes_pool_event": {
+          "function": "rtdb_adapter_api::evidence::routes::step::pool_event",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn pool_event(unnamed: bool, generation: u64, same_pool: bool) -> bool {\n    unnamed && generation == 0 && same_pool\n}",
+          "replace": "pub(super) fn pool_event(unnamed: bool, generation: u64, same_pool: bool) -> bool {\n    unnamed && same_pool\n}"
+        },
+        "routes_pool_mark": {
+          "function": "rtdb_adapter_api::evidence::routes::step::pool_mark",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn pool_mark(same_pool: bool, position: u64, covered: u64) -> bool {\n    same_pool && position > 0 && position <= covered\n}",
+          "replace": "pub(super) fn pool_mark(same_pool: bool, position: u64, covered: u64) -> bool {\n    same_pool && position > 0 && position >= covered\n}"
+        },
+        "routes_position_follows": {
+          "function": "rtdb_adapter_api::evidence::routes::step::position_follows",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn position_follows(position: u64, entry: u64) -> bool {\n    position < u64::MAX && position + 1 == entry\n}",
+          "replace": "pub(super) fn position_follows(position: u64, entry: u64) -> bool {\n    position < u64::MAX && position < entry\n}"
+        },
+        "routes_receipt_valid": {
+          "function": "rtdb_adapter_api::evidence::routes::step::receipt_valid",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn receipt_valid(same_pool: bool, position: u64) -> bool {\n    same_pool && position > 0\n}",
+          "replace": "pub(super) fn receipt_valid(same_pool: bool, position: u64) -> bool {\n    same_pool\n}"
+        },
+        "routes_route_assigned": {
+          "function": "rtdb_adapter_api::evidence::routes::step::route_assigned",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn route_assigned(generation: u64) -> bool {\n    generation > 0\n}",
+          "replace": "pub(super) fn route_assigned(generation: u64) -> bool {\n    generation > 1\n}"
+        },
+        "routes_route_listed": {
+          "function": "rtdb_adapter_api::evidence::routes::step::route_listed",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn route_listed(same_pool: bool, position: u64, generation: u64) -> bool {\n    same_pool && position > 0 && generation > 0\n}",
+          "replace": "pub(super) fn route_listed(same_pool: bool, position: u64, generation: u64) -> bool {\n    same_pool && position > 0\n}"
+        },
+        "routes_snapshot_whole": {
+          "function": "rtdb_adapter_api::evidence::routes::step::snapshot_whole",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn snapshot_whole(unread: usize) -> bool {\n    unread == 0\n}",
+          "replace": "pub(super) fn snapshot_whole(unread: usize) -> bool {\n    unread <= 1\n}"
         },
         "w25_c16_pool_relay_unique": {
           "function": "rtdb_adapter_api::pool_relay::pool_relay_step::unique",
@@ -30894,6 +30985,7 @@
         "rtdb_domain::names::CellName::as_str": "rust/crates/domain/src/names.rs",
         "rtdb_domain::names::DomainName::admitted": "rust/crates/domain/src/names.rs",
         "rtdb_domain::names::DomainName::as_str": "rust/crates/domain/src/names.rs",
+        "rtdb_domain::names::PoolName::accepts": "rust/crates/domain/src/names.rs",
         "rtdb_domain::names::PoolName::admitted": "rust/crates/domain/src/names.rs",
         "rtdb_domain::names::PoolName::as_str": "rust/crates/domain/src/names.rs",
         "rtdb_domain::names::RootId::admitted": "rust/crates/domain/src/names.rs",
@@ -31077,6 +31169,12 @@
           "file": "rust/crates/domain/src/principal_revocation.rs",
           "find": "return Err(unavailable(\"Conflicting identities for a terminal revocation\"));",
           "replace": "return Ok(new_rows);"
+        },
+        "a_borrowed_pool_takes_a_reserved_name": {
+          "function": "rtdb_domain::names::PoolName::accepts",
+          "file": "rust/crates/domain/src/names.rs",
+          "find": "valid_data_pool(name)",
+          "replace": "valid_segment(name)"
         },
         "a_data_pool_takes_a_reserved_name": {
           "function": "rtdb_domain::names::PoolName::admitted",

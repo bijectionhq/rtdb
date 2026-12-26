@@ -39,6 +39,7 @@ pub mod member_read;
 
 pub mod edep;
 
+pub mod routes;
 pub mod retired_wire;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retired_wire_step;

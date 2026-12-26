@@ -123,6 +123,12 @@ pub struct PoolName(String);
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PoolName {
+    /// Borrowed admission for a data pool, excluding the reserved service names.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <==> (segment(encode_utf8(name@)) && !reserved_pool(name@)),
+    ))]
+    pub fn accepts(name: &str) -> bool { valid_data_pool(name) }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Ok <==> (segment(encode_utf8(name@)) && !reserved_pool(name@)),
         out matches Ok(named) ==> named.text() == name@,

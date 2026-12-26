@@ -1,0 +1,201 @@
+//! Admission for one pool's route feed. Positions are local to the reporting
+//! pool. A snapshot can include routes written after its resume position.
+//! A consumer replacing its hints must keep the previous view on any error.
+
+use rtdb_domain::names::PoolName;
+use rtdb_history::certificate::Invalid;
+use rtdb_value::error::Result;
+
+use crate::{cell::v1 as wire, operator::v1 as operator};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod step;
+
+#[derive(Debug)]
+pub struct Route {
+    pub database: [u8; 16],
+    pub generation: u64,
+    pub position: u64,
+}
+
+/// A page suitable for replacing a pool's table once all pages have arrived.
+#[derive(Debug)]
+pub struct Snapshot {
+    pub position: u64,
+    pub routes: Vec<Route>,
+    pub closed: Vec<u64>,
+    pub draining: Vec<u64>,
+    pub next: Option<bytes::Bytes>,
+}
+
+fn identity(raw: &[u8]) -> Result<[u8; 16]> {
+    let database = <[u8; 16]>::try_from(raw).map_err(|_| Invalid::Identity.anomaly())?;
+    if database == [0; 16] { return Err(Invalid::Identity.anomaly()); }
+    Ok(database)
+}
+
+impl wire::RouteSnapshotPage {
+    /// Require every entry readable. A partial-list consumer must instead
+    /// retain unknown entries and cannot use this replacement operation.
+    pub fn replacement(self, pool: &str, cursor: Option<(u64, &[u8])>) -> Result<Snapshot> {
+        use wire::route_snapshot_page::Remainder;
+        self.whole().map_err(|_| Invalid::Malformed.anomaly())?;
+        if !PoolName::accepts(pool) || self.pool != pool || !step::snapshot_whole(self.unread.len())
+            || cursor.is_some_and(|(start, token)| start != self.position || token.is_empty())
+        {
+            return Err(Invalid::ScanWindow.anomaly());
+        }
+        let next = match self.remainder.ok_or_else(|| Invalid::Malformed.anomaly())? {
+            Remainder::Complete(_) => None,
+            Remainder::Continuation(next) => {
+                let repeated = cursor.is_some_and(|(_, token)| token == next.as_ref());
+                if !step::continuation_moves(next.is_empty(), repeated) {
+                    return Err(Invalid::ScanWindow.anomaly());
+                }
+                Some(next)
+            }
+        };
+        let mark = |mark: wire::ClosedRoutePool| {
+            if !step::pool_mark(mark.pool == pool, mark.position, self.position) {
+                return Err(Invalid::ScanWindow.anomaly());
+            }
+            Ok(mark.position)
+        };
+        let routes = self.routes.into_iter().map(|route| {
+            if !step::route_listed(route.pool == pool, route.position, route.route_generation) {
+                return Err(Invalid::Identity.anomaly());
+            }
+            Ok(Route {
+                database: identity(&route.database_id)?, generation: route.route_generation, position: route.position,
+            })
+        }).collect::<Result<_>>()?;
+        Ok(Snapshot {
+            position: self.position, routes, next,
+            closed: self.closed_pools.into_iter().map(mark).collect::<Result<_>>()?,
+            draining: self.draining_pools.into_iter().map(mark).collect::<Result<_>>()?,
+        })
+    }
+}
+
+/// Each variant fixes which side of a movement may report it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Event {
+    Closed,
+    Draining,
+    BirthReserved,
+    Claimed { database: [u8; 16] },
+    Gone { database: [u8; 16], generation: u64, from: String },
+    Moved(Move),
+    Reserved(Move),
+    Admitted(Move),
+    Cancelled(Move),
+    Aborted(Move),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Move {
+    pub database: [u8; 16],
+    pub generation: u64,
+    pub from: String,
+    pub to: String,
+}
+
+enum Side { Source, Destination }
+
+fn movement(database: [u8; 16], generation: u64, from: String, to: String, pool: &str, side: Side) -> Result<Move> {
+    let here = step::journal_side(matches!(side, Side::Destination), to == pool, from == pool);
+    if !step::movement_valid(from != to, PoolName::accepts(&from), PoolName::accepts(&to), here) {
+        return Err(Invalid::Identity.anomaly());
+    }
+    Ok(Move { database, generation, from, to })
+}
+
+impl wire::RouteChange {
+    fn event(self, pool: &str) -> Result<Event> {
+        use wire::route_change::Change;
+        let generation = self.route_generation;
+        let database = || {
+            if !step::route_assigned(generation) { return Err(Invalid::Malformed.anomaly()); }
+            identity(&self.database_id)
+        };
+        let pool_event = |named: String, event| {
+            if !step::pool_event(self.database_id.is_empty(), generation, named == pool) {
+                return Err(Invalid::Identity.anomaly());
+            }
+            Ok(event)
+        };
+        match self.change.ok_or_else(|| Invalid::Malformed.anomaly())? {
+            Change::PoolClosed(m) => pool_event(m.pool, Event::Closed),
+            Change::PoolDraining(m) => pool_event(m.pool, Event::Draining),
+            Change::BirthReserved(m) => pool_event(m.pool, Event::BirthReserved),
+            Change::Claimed(m) => {
+                if !step::claim_valid(generation, m.to_pool == pool) { return Err(Invalid::Identity.anomaly()); }
+                Ok(Event::Claimed { database: database()? })
+            }
+            Change::Gone(m) => {
+                // A replacement may announce the old route in the admitting pool.
+                if !PoolName::accepts(&m.from_pool) { return Err(Invalid::Identity.anomaly()); }
+                Ok(Event::Gone { database: database()?, generation, from: m.from_pool })
+            }
+            Change::Moved(m) => {
+                if !step::move_generation(generation) { return Err(Invalid::Malformed.anomaly()); }
+                movement(database()?, generation, m.from_pool, m.to_pool, pool, Side::Destination).map(Event::Moved)
+            }
+            Change::MoveReserved(m) => movement(database()?, generation, m.from_pool, m.to_pool, pool, Side::Source).map(Event::Reserved),
+            Change::MoveAdmitted(m) => movement(database()?, generation, m.from_pool, m.to_pool, pool, Side::Destination).map(Event::Admitted),
+            Change::MoveCancelled(m) => movement(database()?, generation, m.from_pool, m.to_pool, pool, Side::Source).map(Event::Cancelled),
+            Change::MoveAborted(m) => movement(database()?, generation, m.from_pool, m.to_pool, pool, Side::Destination).map(Event::Aborted),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Journal {
+    pub events: Vec<(u64, Event)>,
+    pub position: u64,
+}
+
+impl wire::RouteChangesPage {
+    /// Admit the entire page before exposing any event or advancing the cursor.
+    pub fn following(self, pool: &str, after: u64) -> Result<Journal> {
+        if !PoolName::accepts(pool) || self.pool != pool { return Err(Invalid::Identity.anomaly()); }
+        let mut position = after;
+        let mut events = Vec::with_capacity(self.changes.len());
+        for entry in self.changes {
+            if !step::position_follows(position, entry.position) { return Err(Invalid::Feed.anomaly()); }
+            position = entry.position;
+            events.push((position, entry.event(pool)?));
+        }
+        Ok(Journal { events, position })
+    }
+}
+
+impl wire::RouteCursorExpired {
+    pub fn below_retention(self, pool: &str, after: u64) -> Result<()> {
+        if !PoolName::accepts(pool) || !step::expiry_valid(self.pool == pool, after, self.floor) {
+            return Err(Invalid::Feed.anomaly());
+        }
+        Ok(())
+    }
+}
+
+impl operator::RetirePoolReply {
+    /// BeginDrain can discover a permanent closure. Draining alone never proves retirement.
+    pub fn receipt(self, pool: &str, mode: operator::PoolRetirementMode) -> Result<operator::retire_pool_reply::Outcome> {
+        use operator::{PoolRetirementMode, retire_pool_reply::Outcome};
+        if !PoolName::accepts(pool) || mode == PoolRetirementMode::Unspecified {
+            return Err(Invalid::Identity.anomaly());
+        }
+        let outcome = self.outcome.ok_or_else(|| Invalid::Malformed.anomaly())?;
+        let valid = match &outcome {
+            Outcome::Refusal(_) => true,
+            Outcome::Retired(m) => step::receipt_valid(m.pool == pool, m.position),
+            Outcome::Draining(m) => mode == PoolRetirementMode::BeginDrain && step::receipt_valid(m.pool == pool, m.position),
+        };
+        if !valid { return Err(Invalid::Identity.anomaly()); }
+        Ok(outcome)
+    }
+}
+
+#[cfg(test)]
+mod tests;

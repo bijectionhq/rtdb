@@ -2668,6 +2668,10 @@ rule RouteChangeSettles {
 rule RouteFeedResumesWithoutGapOrRepeat {
     -- RouteChanges decodes its pool, cursor, page bound and wait before the route journal reads them.
     -- `Cell.RouteChanges(pool, after, limit)` answers the selected pool's entries at after + 1, after + 2, ... in order; empty at the tip.
+    -- A follower admits a whole page before advancing, requiring consecutive positions in the asked journal.
+    -- Claims have generation one and completed moves a later generation.
+    -- The source reports reservation and cancellation, the destination admission, abort and completion.
+    -- Pool events name only their journal and carry no database or generation.
     -- A cursor below the floor (after + 1 < floor) answers RouteCursorExpired{floor}: the reader re-lists with `Cell.RouteSnapshot`; a cursor past the tip is InvalidRequest.
     -- A cursor can resume at any entry inside a page.
     -- An archived page is deleted only when its last entry is below the committed floor.
@@ -2696,6 +2700,9 @@ rule RouteSnapshotThenFeedEqualsTheRegister {
     -- R83: the decode bound includes the full register key, repeated cell and pool, and position encoding.
     -- `Cell.RouteSnapshot` reports a settled position P for a selected pool, and binds every continuation to that pool and P.
     -- Routes and permanent pool closures carry their own pool-local positions.
+    -- A replacement reader requires the stated count, no unread routes, a fresh continuation or completion, and the same P throughout.
+    -- Closure and drain marks must be covered by P, while routes can advance after the first page.
+    -- A drain receipt proves no permanent retirement, which requires a closure in the requested pool at a positive position.
     -- A committed page is readable from the bounds even if control stopped before settling its projections.
     -- The snapshot can report that page's last position only once the archive exists.
     -- Taking the per-pool snapshots and following each feed from its own P reconstructs the cell register by merging database identity, route generation, and positions within each pool.
