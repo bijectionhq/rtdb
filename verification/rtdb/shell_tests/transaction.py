@@ -4817,6 +4817,20 @@ class TransactionShellTests(ShellCase):
         self.check_rejected_replacements(shell, law, " || !row.units.iter().all(|unit| key(unit))", ("",))
         self.check_rejected_replacements(shell, law, " || held_image(&row) != image", ("",))
 
+    def test_held_puts_take_the_accounted_places_and_check_the_entire_destination_set(self):
+        self.check_rejected_replacements(
+            "held-copy-subject-erase", "a standing unit missing from all versions has a place in the refusal",
+            "pub const MAX_UNFOUND: usize = 256;", ("pub const MAX_UNFOUND: usize = 0;",))
+        law = "the judge takes each owed copy once by its accounted place and checks every destination before emitting the puts"
+        for original, mutants in (
+            ("account.puts.iter().map(|at|", ("account.puts.iter().skip(1).map(|at|",)),
+            ("found.get_mut(*at).and_then(Option::take)", ("found.get_mut(0).and_then(Option::take)", "found.get(*at).cloned().flatten()")),
+            ("view.require_hold_destinations(copies.iter().map(Row::key).collect())?;",
+             ("", "view.require_hold_destinations(copies.iter().take(1).map(Row::key).collect())?;")),
+            ("emitted.extend(copies.into_iter().map(|row|", ("emitted.extend(copies.into_iter().skip(1).map(|row|",)),
+        ):
+            self.check_rejected_replacements("held-copy-subject-erase", law, original, mutants)
+
     def test_an_erase_that_named_a_held_unit_leaves_no_copy_whichever_comes_first(self):
         shell = "held-copy-subject-erase"
         law = "no copy is made of a version whose held unit an erase named, in its own batch or before it, and the erase goes on"
