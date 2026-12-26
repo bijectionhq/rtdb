@@ -117,6 +117,9 @@ mod event_order;
 #[path = "../../../rust/crates/format/src/event/operation.rs"]
 mod event;
 
+#[path = "../../../rust/crates/session/src/visibility/image_step.rs"]
+mod image_step;
+
 #[path = "../../../rust/crates/fold-persisted/src/persisted/visible/receipt.rs"]
 mod receipt;
 

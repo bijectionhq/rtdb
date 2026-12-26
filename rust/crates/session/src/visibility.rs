@@ -1,3 +1,5 @@
+mod image_step;
+use image_step::Image;
 mod page_step;
 
 use rtdb_database::retained_batches::{AppliedBatch, FeedHistory};
@@ -136,11 +138,14 @@ impl ServingScope {
                 }
                 let mut written = write.event.clone();
                 project_event_at_cut(head, &write.table, batch.cut.basis, &mut written, &scope);
-                if !visible(&written) && !is_erasure(&written) {
-                    written.operation = StoredOperation::DELETE;
-                    written.admission = None;
+                match image_step::image(&written.operation, visible(&written), has_readable_predecessor) {
+                    Image::Omit => continue,
+                    Image::Mask => {
+                        written.operation = StoredOperation::DELETE;
+                        written.admission = None;
+                    }
+                    Image::Keep => {}
                 }
-                if !matches!(written.operation, StoredOperation::Put(_)) && !has_readable_predecessor { continue; }
                 append_change_rows(&mut rows, &write.table, &write.id, &written, order.after(write), &visible_before, request.images)?;
             }
             if rows.is_empty() { continue; }
@@ -205,9 +210,4 @@ impl ServingScope {
         }
         Ok(None)
     }
-}
-
-/// A version is visible iff its table declares a label column and the label is in the read scope.
-fn is_erasure(event: &StoredEvent) -> bool {
-    matches!(event.operation, StoredOperation::Erase | StoredOperation::Redacted)
 }
