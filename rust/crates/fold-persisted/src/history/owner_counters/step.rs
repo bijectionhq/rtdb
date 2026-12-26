@@ -3,9 +3,10 @@
 
 #![allow(unexpected_cfgs)]
 
+use std::cmp::Ordering;
 use rtdb_value::signed_bytes;
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{prelude::*, utf8::encode_utf8};
 
 pub(super) enum Edit<A, R, S> {
     Add(A, Vec<R>),
@@ -88,6 +89,108 @@ pub(super) fn read_total(data: &[u8]) -> Option<u128> {
         if data@ == signed_bytes::bytes(0i128) { signed_bytes::one_number(word, 0i128); }
     }
     if total == 0 { None } else { Some(total) }
+}
+
+/// The immutable value held at one revision of a counter.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Image {
+    Pending { amount: u128, due_micros: i64, attempt: u32 },
+    Parked { amount: u128, cause: String },
+    Retired,
+}
+
+/// The snapshot stores the total separately from the state.
+pub(super) enum Stored {
+    Pending(i64, u32),
+    Parked(String),
+    Retired(bool),
+}
+
+pub(super) enum ImageFault {
+    State,
+    Total,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn image_fields(image: Image) -> (Seq<u8>, Stored) {
+        match image {
+            Image::Pending { amount, due_micros, attempt } =>
+                (signed_bytes::bytes(amount as i128), Stored::Pending(due_micros, attempt)),
+            Image::Parked { amount, cause } => (signed_bytes::bytes(amount as i128), Stored::Parked(cause)),
+            Image::Retired => (Seq::empty(), Stored::Retired(true)),
+        }
+    }
+
+    pub(super) open spec fn valid_state(state: Option<Stored>, close_at: i64, limit: usize, bytes: Seq<u8>) -> bool {
+        match state {
+            Some(Stored::Pending(due, attempt)) => due > 0 && (attempt == 0 ==> due == close_at),
+            Some(Stored::Parked(cause)) => 0 < encode_utf8(cause@).len() <= limit,
+            Some(Stored::Retired(mark)) => mark && bytes.len() == 0,
+            None => false,
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out.0@, out.1) == image_fields(*image),
+))]
+pub(super) fn write_image(image: &Image) -> (Vec<u8>, Stored) {
+    match image {
+        Image::Pending { amount, due_micros, attempt } => (write_total(*amount), Stored::Pending(*due_micros, *attempt)),
+        Image::Parked { amount, cause } => (write_total(*amount), Stored::Parked(cause.clone())),
+        Image::Retired => (Vec::new(), Stored::Retired(true)),
+    }
+}
+
+/// A malformed state takes precedence over a malformed amount, even when both are wrong.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Err(ImageFault::State) <==> !valid_state(state, close_at, limit, bytes@),
+    out == Err(ImageFault::Total) <==> valid_state(state, close_at, limit, bytes@)
+        && state != Some(Stored::Retired(true)) && (bytes@.len() != 16 || bytes@ == signed_bytes::bytes(0i128)),
+    out matches Ok(image) ==> Some(image_fields(image).1) == state && image_fields(image).0 == bytes@,
+))]
+pub(super) fn read_image(
+    bytes: &[u8], state: Option<Stored>, close_at: i64, limit: usize,
+) -> Result<Image, ImageFault> {
+    match state {
+        Some(Stored::Pending(due_micros, attempt)) => {
+            if !pending_time(due_micros, attempt, close_at) { return Err(ImageFault::State); }
+            let Some(amount) = read_total(bytes) else { return Err(ImageFault::Total) };
+            Ok(Image::Pending { amount, due_micros, attempt })
+        }
+        Some(Stored::Parked(cause)) => {
+            let length = cause.as_str().as_bytes().len();
+            if length == 0 || length > limit { return Err(ImageFault::State); }
+            let Some(amount) = read_total(bytes) else { return Err(ImageFault::Total) };
+            Ok(Image::Parked { amount, cause })
+        }
+        Some(Stored::Retired(mark)) => {
+            if !mark || !bytes.is_empty() { return Err(ImageFault::State); }
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(bytes@ =~= Seq::<u8>::empty()); }
+            Ok(Image::Retired)
+        }
+        None => Err(ImageFault::State),
+    }
+}
+
+pub(super) enum HistoryFault {
+    Address,
+    Empty,
+}
+
+/// Every address occurs once in ascending order, closes after its window and has a history.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Err(HistoryFault::Address) <==> (previous is Some && previous != Some(Ordering::Less)) || end >= close,
+    out == Err(HistoryFault::Empty) <==> (previous is None || previous == Some(Ordering::Less)) && end < close && images == 0,
+    out == Ok(()) <==> (previous is None || previous == Some(Ordering::Less)) && end < close && images > 0,
+))]
+pub(super) fn snapshot_address(previous: Option<Ordering>, end: i64, close: i64, images: usize) -> Result<(), HistoryFault> {
+    if close <= end || !matches!(previous, None | Some(Ordering::Less)) { return Err(HistoryFault::Address); }
+    if images == 0 { return Err(HistoryFault::Empty); }
+    Ok(())
 }
 
 /// Snapshot histories start at a positive revision and never resume after retirement or parking.
@@ -349,6 +452,37 @@ pub(super) fn has_room(held: u64, opened: u64, most: u64) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn addresses_increase_and_close_after_the_window() {
+        assert!(snapshot_address(None, 1, 2, 1).is_ok());
+        assert!(snapshot_address(Some(Ordering::Less), 1, 2, 1).is_ok());
+        assert!(matches!(snapshot_address(Some(Ordering::Equal), 1, 2, 1), Err(HistoryFault::Address)));
+        assert!(matches!(snapshot_address(Some(Ordering::Greater), 1, 2, 1), Err(HistoryFault::Address)));
+        assert!(matches!(snapshot_address(None, 1, 1, 0), Err(HistoryFault::Address)));
+        assert!(matches!(snapshot_address(None, 1, 2, 0), Err(HistoryFault::Empty)));
+    }
+
+    #[test]
+    fn state_and_total_must_describe_the_same_image() {
+        let amount = u128::MAX;
+        for image in [
+            Image::Pending { amount, due_micros: 10, attempt: 0 },
+            Image::Pending { amount, due_micros: 15, attempt: 1 },
+            Image::Parked { amount, cause: "é".into() },
+            Image::Retired,
+        ] {
+            let (bytes, state) = write_image(&image);
+            assert_eq!(read_image(&bytes, Some(state), 10, 2).ok(), Some(image));
+        }
+        let bytes = write_total(amount);
+        assert!(matches!(read_image(&bytes, Some(Stored::Retired(true)), 10, 2), Err(ImageFault::State)));
+        assert!(matches!(read_image(&[], Some(Stored::Retired(false)), 10, 2), Err(ImageFault::State)));
+        assert!(matches!(read_image(&bytes, Some(Stored::Parked("é".into())), 10, 1), Err(ImageFault::State)));
+        assert!(matches!(read_image(&[], Some(Stored::Parked(String::new())), 10, 2), Err(ImageFault::State)));
+        assert!(matches!(read_image(&[], Some(Stored::Pending(10, 0)), 10, 2), Err(ImageFault::Total)));
+        assert!(matches!(read_image(&bytes, None, 10, 2), Err(ImageFault::State)));
+    }
 
     #[test]
     fn snapshot_totals_preserve_the_high_bit_and_require_a_positive_full_word() {

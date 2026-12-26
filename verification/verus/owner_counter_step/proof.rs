@@ -10,7 +10,8 @@ pub mod signed_bytes;
 #[path = "../../../rust/crates/fold-persisted/src/history/owner_counters/step.rs"]
 mod step;
 
-use vstd::prelude::*;
+use step::{Image, ImageFault, Stored, image_fields};
+use vstd::{prelude::*, utf8::encode_utf8};
 
 verus! {
 
@@ -32,6 +33,65 @@ fn edit_canonical<A, R, S>(actor: Option<A>, rows: Vec<R>, settlement: Option<S>
         let written = step::write_edit(decision);
         assert(written.1@ =~= original.1);
         assert((written.0, written.1@, written.2, written.3) == original);
+    }
+}
+
+proof fn same_total(a: u128, b: u128)
+    requires signed_bytes::bytes(a as i128) == signed_bytes::bytes(b as i128),
+    ensures a == b,
+{
+    signed_bytes::one_number(a as i128, b as i128);
+    assert((a as i128) as u128 == a) by (bit_vector);
+    assert((b as i128) as u128 == b) by (bit_vector);
+}
+
+proof fn same_image(a: Image, b: Image)
+    requires image_fields(a) == image_fields(b),
+    ensures a == b,
+{
+    match (a, b) {
+        (Image::Pending { amount: x, .. }, Image::Pending { amount: y, .. }) => same_total(x, y),
+        (Image::Parked { amount: x, .. }, Image::Parked { amount: y, .. }) => same_total(x, y),
+        _ => {},
+    }
+}
+
+proof fn positive_bytes(amount: u128)
+    requires amount > 0,
+    ensures signed_bytes::bytes(amount as i128).len() == 16,
+        signed_bytes::bytes(amount as i128) != signed_bytes::bytes(0i128),
+{
+    signed_bytes::sixteen_bytes(amount as i128);
+    if signed_bytes::bytes(amount as i128) == signed_bytes::bytes(0i128) { same_total(amount, 0); }
+}
+
+/// M59 covers the state and amount together, including the absence of an amount after retirement.
+fn image_round_trip(image: &Image, close_at: i64, limit: usize) -> (out: Result<Image, ImageFault>)
+    requires match *image {
+        Image::Pending { amount, due_micros, attempt } =>
+            amount > 0 && due_micros > 0 && (attempt == 0 ==> due_micros == close_at),
+        Image::Parked { amount, cause } => amount > 0 && 0 < encode_utf8(cause@).len() <= limit,
+        Image::Retired => true,
+    },
+    ensures out == Ok(*image),
+{
+    let (bytes, state) = step::write_image(image);
+    let read = step::read_image(&bytes, Some(state), close_at, limit);
+    proof {
+        match *image {
+            Image::Pending { amount, .. } => positive_bytes(amount),
+            Image::Parked { amount, .. } => positive_bytes(amount),
+            Image::Retired => {},
+        }
+        if let Ok(found) = read { same_image(*image, found); }
+    }
+    read
+}
+
+fn image_canonical(bytes: &[u8], state: Option<Stored>, close_at: i64, limit: usize) {
+    if let Ok(image) = step::read_image(bytes, state, close_at, limit) {
+        let (amount, stored) = step::write_image(&image);
+        assert(amount@ == bytes@ && Some(stored) == state);
     }
 }
 

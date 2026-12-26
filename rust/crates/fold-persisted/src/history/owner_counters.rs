@@ -23,6 +23,7 @@ use rtdb_value::{
 use super::{DbHead, snapshots::invalid, value_line::ValueLine};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
+use step::Image;
 mod wire;
 pub use wire::{
     decode_owner_counter_add, decode_owner_counter_settlement, encode_owner_counter_add,
@@ -59,20 +60,6 @@ impl OwnerCounterEdit {
             (crate::sections::TxBatch::NAME, crate::sections::TxBatch::ID),
         ], inventory)
     }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-enum Image {
-    Pending {
-        amount: u128,
-        due_micros: i64,
-        attempt: u32,
-    },
-    Parked {
-        amount: u128,
-        cause: String,
-    },
-    Retired,
 }
 
 impl Image {

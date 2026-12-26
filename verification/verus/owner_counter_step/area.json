@@ -1,5 +1,5 @@
 {
-  "summary": "When an owner counter is due and what a decision may do with it. A counter that a page gives as closed is one that a settlement at the same floor accepts, for both take its due time from one function. A settlement that ends a counter of another tenure waits for no retry. The page names the earliest time at which another one closes. A retry is the next attempt at a time that fits. An actor opens no counter above its quota, and an add to one that stands is never refused for it. A snapshot preserves all 128 bits of a positive total and accepts only its canonical bytes. The four fields of an edit round-trip every nonempty add batch and every settlement and admit no alternate envelope. Only pending images can have successors, at strictly increasing revisions, and the first attempt is due at the closing time.",
+  "summary": "When an owner counter is due and what a decision may do with it. A counter that a page gives as closed is one that a settlement at the same floor accepts, for both take its due time from one function. A settlement that ends a counter of another tenure waits for no retry. The page names the earliest time at which another one closes. A retry is the next attempt at a time that fits. An actor opens no counter above its quota, and an add to one that stands is never refused for it. A snapshot preserves all 128 bits of a positive total and accepts only its canonical bytes. The four fields of an edit round-trip every nonempty add batch and every settlement and admit no alternate envelope. The state and amount round-trip together, including retirement with no total. Each snapshot address follows its predecessor and closes after its window. Only pending images can have successors, at strictly increasing revisions, and the first attempt is due at the closing time.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/owner_counters.rs",
     "rust/crates/fold-persisted/src/history/owner_counters/wire.rs"
@@ -8,6 +8,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::step::read_image": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+    "proof::step::write_image": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+    "proof::step::snapshot_address": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+    "proof::image_round_trip": "verification/verus/owner_counter_step/proof.rs",
+    "proof::image_canonical": "verification/verus/owner_counter_step/proof.rs",
     "proof::edit_round_trip": "verification/verus/owner_counter_step/proof.rs",
     "proof::edit_canonical": "verification/verus/owner_counter_step/proof.rs",
     "proof::step::write_edit": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
@@ -29,6 +34,57 @@
     "proof::total_canonical": "verification/verus/owner_counter_step/proof.rs"
   },
   "controls": {
+    "false_retirement": {
+      "defect": "A false retirement marker discards an outstanding counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if !mark || !bytes.is_empty()",
+          "replace": "if !bytes.is_empty()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "read_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_snapshot_resets_the_attempt": {
+      "defect": "Writing a snapshot reopens a retry as a first attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "Stored::Pending(*due_micros, *attempt)",
+          "replace": "Stored::Pending(*due_micros, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "write_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "duplicate_snapshot_address": {
+      "defect": "An address may occur twice and the second history replaces the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "matches!(previous, None | Some(Ordering::Less))",
+          "replace": "matches!(previous, None | Some(Ordering::Less) | Some(Ordering::Equal))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "snapshot_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "settlement_loses_witness": {
       "defect": "A settlement loses its witnessed lower bound during publication.",
       "mutate": [

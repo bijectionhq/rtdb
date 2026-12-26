@@ -22623,13 +22623,16 @@
         "rtdb_fold_persisted::history::owner_counters::step::has_room": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::next_image": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::pending_time": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+        "rtdb_fold_persisted::history::owner_counters::step::read_image": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::read_total": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::retried": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::settled": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::settles_from": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+        "rtdb_fold_persisted::history::owner_counters::step::snapshot_address": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::stand": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::visit_pending": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::write_edit": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+        "rtdb_fold_persisted::history::owner_counters::step::write_image": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::write_total": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::pins::placing::fenced_until": "rust/crates/fold-persisted/src/history/pins/placing.rs",
         "rtdb_fold_persisted::history::pins::placing::judge": "rust/crates/fold-persisted/src/history/pins/placing.rs",
@@ -23553,6 +23556,12 @@
           "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
           "find": "Edit::Add(actor, adds) => (Some(actor), adds, None, None)",
           "replace": "Edit::Add(actor, _) => (Some(actor), Vec::new(), None, None)"
+        },
+        "a_counter_rejects_an_exact_limit_cause": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::read_image",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if length == 0 || length > limit",
+          "replace": "if length == 0 || length >= limit"
         },
         "a_counter_settles_while_it_is_open": {
           "function": "rtdb_fold_persisted::history::owner_counters::step::settled",
