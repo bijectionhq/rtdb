@@ -213,6 +213,20 @@ fn witness_and_shape_checks_precede_exposing_the_rows_payload() {
 }
 
 #[test]
+fn an_ordinary_resume_cannot_hide_a_ranked_cursor_or_an_unwitnessed_footprint() {
+    let next = TypedKeyset { values: vec![TypedValue::Binary(vec![1])] };
+    let mut ranked = page(NoneThrough(9));
+    rows(&mut ranked).resume = Some((&next).into());
+    rows(&mut ranked).ranked_resume = Some(Default::default());
+    assert_eq!(admit(ranked.clone()), Err(ReadError::Protocol("invalid PrimaryRows answer")));
+    rows(&mut ranked).footprint.as_mut().unwrap().dependency =
+        Some(wire::read_footprint::Dependency::Unwitnessed(wire::Empty {}));
+    assert_eq!(admit(ranked.clone()), Err(ReadError::Protocol("PrimaryRows returned an unwitnessed footprint")));
+    rows(&mut ranked).ranked_resume = None;
+    assert_eq!(admit(ranked), Err(ReadError::Protocol("PrimaryRows returned an unwitnessed footprint")));
+}
+
+#[test]
 fn another_cut_unread_fields_and_incomplete_or_ranked_answers_are_refused() {
     for database_id in [vec![7; 15], vec![7; 17], vec![8; 16]] {
         let reply = wire::ReadReply { database_id: database_id.into(), outcome: None };

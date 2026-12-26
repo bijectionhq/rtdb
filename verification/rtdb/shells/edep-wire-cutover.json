@@ -109,6 +109,17 @@
     },
     {
       "paths": [
+        "rust/crates/analytical-client/src/admission.rs"
+      ],
+      "require": {
+        "PrimaryRows checks the page observation at its selected cut before every footprint": "(?s)if !reply_step::one_page\\(page\\.complete, page\\.speculative\\.is_some\\(\\), page\\.audit\\.is_some\\(\\), page\\.answers\\.len\\(\\)\\) \\{\\s*return Err\\(Protocol\\(\"[^\"]+\"\\)\\);\\s*\\}.*?let position = match reply_step::select_cut\\(&cut\\.database, &self\\.database_id, cut\\.position, self\\.at, cut\\.time_micros\\.is_some\\(\\)\\).*?Selection::Exact\\(position\\) => position,.*?let edep_evidence = match reply_step::page_evidence\\(opening, position, sent\\(page\\.edep_evidence\\.as_ref\\(\\)\\)\\).*?Evidence::Observed\\(version\\) => version,\\s*\\};\\s*check_footprints\\(&page\\)\\.map_err\\(Protocol\\)\\?;",
+        "PrimaryRows checks the exact IPC payload and both ranking fields with the witness mode": "(?s)let answer = page\\.answers\\.into_iter\\(\\)\\.next\\(\\)\\.ok_or\\(Protocol\\(\"[^\"]+\"\\)\\)\\?;\\s*let witnessed = answer\\.agrees_on_witness\\(false\\);\\s*let rows = match answer\\.answer \\{\\s*Some\\(wire::answer::Answer::Rows\\(rows\\)\\) => Some\\(reply_step::Rows \\{\\s*bytes: rows\\.arrow_ipc\\.len\\(\\),\\s*ranked_resume: rows\\.ranked_resume\\.is_some\\(\\),\\s*ranked_meta: rows\\.ranked_meta\\.is_some\\(\\),\\s*payload: \\(rows\\.arrow_ipc, rows\\.resume\\),\\s*\\}\\),\\s*_ => None,\\s*\\};\\s*let \\(arrow_ipc, cursor\\) = match reply_step::answer\\(witnessed, rows\\)",
+        "PrimaryRows projects the full cursor arity and preserves an invalid predecessor": "reply_step::cursor_position\\(\\s*cursor\\.values\\.len\\(\\),\\s*cursor\\.values\\.first\\(\\)\\.map\\(TypedValue::scalar\\),\\s*cursor\\.values\\.get\\(1\\)\\.map\\(TypedValue::scalar\\),\\s*\\)\\s*\\}\\s*match reply_step::progress\\(previous\\.map\\(position\\), position\\(next\\)\\) \\{\\s*Progress::Malformed => Err\\(Protocol\\(\"[^\"]+\"\\)\\),\\s*Progress::Stalled => Err\\(Protocol\\(\"[^\"]+\"\\)\\),\\s*Progress::Forward => Ok\\(\\(\\)\\),",
+        "PrimaryRows returns only the admitted payload after checking the actual predecessor": "Answer::Usable\\(payload\\) => payload,\\s*\\};\\s*let resume = cursor\\.map\\(resume\\)\\.transpose\\(\\)\\?;\\s*if let Some\\(next\\) = &resume \\{\\s*primary_keyset_strictly_advances\\(self\\.primary_rows\\.after\\.as_ref\\(\\), next\\)\\?;\\s*\\}\\s*Ok\\(TypedReadPage \\{\\s*cut, edep_evidence, complete: page\\.complete,\\s*answer: TypedRowsAnswer \\{ arrow_ipc, resume \\},\\s*\\}\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/analytical-client/src/refusal.rs"
       ],
       "require": {

@@ -120,6 +120,32 @@ fn selected_observation(
     }
 }
 
+/// Every stated footprint must open the same version or absence as the single committed page.
+fn one_witnessed_page<T>(
+    complete: bool, speculative: bool, audit: bool, count: usize,
+    opening: Option<bool>, position: u64, sent: Sent, footprint: Option<Sent>,
+    witnessed: bool, rows: Option<crate::reply_step::Rows<T>>,
+) {
+    let single = crate::reply_step::one_page(complete, speculative, audit, count);
+    let evidence = page_evidence(opening, position, sent);
+    let agrees = match footprint {
+        None => true,
+        Some(stated) => crate::custody_observation::agrees(sent, stated),
+    };
+    let result = crate::reply_step::answer(witnessed, rows);
+    if single && agrees {
+        if let (Evidence::Observed(version), crate::reply_step::Answer::Usable(payload)) = (evidence, result) {
+            assert(complete && !speculative && !audit && count == 1 && witnessed);
+            assert(rows matches Some(r) && r.payload == payload && r.bytes > 0 && !r.ranked_resume && !r.ranked_meta);
+            assert(footprint is None || footprint == Some(sent));
+            match version {
+                Some(v) => assert(sent == Sent::Version(v)),
+                None => assert(sent matches Sent::NoneThrough(looked) && position <= looked),
+            }
+        }
+    }
+}
+
 /// M59. Reopening the exact request fields preserves every key byte and the optional signed time.
 fn resume_round_trip(key: &[u8], start: Option<i64>) {
     let first = write_term(CursorTerm::Key(key));

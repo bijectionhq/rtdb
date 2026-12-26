@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_complete_page_disables_witness_checks",
+    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "find": "witnessed && (match bytes {",
+    "replace": "true && (match bytes {",
+    "theorem": "link_answer_spec"
+  },
+  {
+    "name": "ranked_metadata_on_an_ordinary_page",
+    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "find": "Some(n) => n > 0 && !ranked_resume && !ranked_meta,",
+    "replace": "Some(n) => n > 0 && !ranked_resume,",
+    "theorem": "link_answer_spec"
+  },
+  {
     "name": "any_busy_name_means_erasure",
     "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
     "find": "code == Some(erased)",

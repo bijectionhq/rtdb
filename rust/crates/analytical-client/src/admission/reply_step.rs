@@ -178,9 +178,26 @@ pub(super) enum Answer<T> {
     Usable(T),
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.witnessedPayload
+pub(super) open spec fn answer_spec(
+    witnessed: bool, bytes: Option<usize>, ranked_resume: bool, ranked_meta: bool,
+) -> bool {
+    witnessed && (match bytes {
+        Some(n) => n > 0 && !ranked_resume && !ranked_meta,
+        None => false,
+    })
+}
+}
+
 /// Witness agreement precedes shape checks. Only the original Arrow bytes and resume can pass.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        (out is Usable) == answer_spec(witnessed,
+            match rows { Some(r) => Some(r.bytes), None => None },
+            (rows matches Some(r) && r.ranked_resume),
+            (rows matches Some(r) && r.ranked_meta)),
         out is Unwitnessed <==> !witnessed,
         out is WrongShape <==> witnessed && rows is None,
         out is Invalid <==> witnessed && (rows matches Some(r) && (r.bytes == 0 || r.ranked_resume || r.ranked_meta)),

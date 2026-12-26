@@ -102,6 +102,26 @@ theorem link_primary_rows (bytes : Nat) (resume metadata : Bool) :
     primary_rows bytes resume metadata ↔ primaryPayload bytes resume metadata := by
   cases resume <;> cases metadata <;> simp [primary_rows, primaryPayload]
 
+theorem link_answer_spec (witnessed : Bool) (bytes : Option Nat) (resume metadata : Bool) :
+    answer_spec witnessed bytes resume metadata ↔ witnessedPayload witnessed bytes resume metadata := by
+  cases witnessed <;> cases bytes <;> cases resume <;> cases metadata <;>
+    simp [answer_spec, witnessedPayload, primaryPayload]
+
+theorem admitted_primary_footprint {complete speculative audit witnessed resume metadata : Bool}
+    {answers : Nat} {bytes : Option Nat} (dependency : Option FootprintEvidence)
+    (page : one_page complete speculative audit answers)
+    (rows : answer_spec witnessed bytes resume metadata)
+    (checked : witnessed = true → permits_footprint false dependency) :
+    answers = 1 ∧ (∃ n, bytes = some n ∧ 0 < n) ∧
+      (speculative || audit || resume || metadata) = false ∧ dependency ≠ some .Unwitnessed := by
+  obtain ⟨count, payload, flags, noMarker⟩ := usable_primary (dependency.map dependencyOf)
+    ((link_one_page _ _ _ _).mp page) ((link_answer_spec _ _ _ _).mp rows)
+    (fun agreed => (link_permits_footprint false dependency).mp (checked agreed))
+  exact ⟨count, payload, flags, fun marked => noMarker (by simp [marked, dependencyOf])⟩
+
+#print axioms link_answer_spec
+#print axioms admitted_primary_footprint
+
 theorem link_known_opening (certificate : Option Bool) :
     known_opening certificate ↔ knownOpening certificate := by
   cases certificate with

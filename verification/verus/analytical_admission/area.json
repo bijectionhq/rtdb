@@ -47,6 +47,7 @@
     "proof::reply_step::same_database": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::reply_step::known_opening": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::reply_step::page_evidence": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "proof::laws::one_witnessed_page": "verification/verus/analytical_admission/laws.rs",
     "proof::laws::selected_observation": "verification/verus/analytical_admission/laws.rs",
     "proof::refusal_step::erased_since_basis": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
     "proof::reply_step::after_key": "rust/crates/analytical-client/src/admission/reply_step.rs",
@@ -279,6 +280,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "footprint_compares_page_with_itself": {
+      "defect": "A different observation on the returned rows is hidden by the page observation.",
+      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"Some(stated) => crate::custody_observation::agrees(sent, stated),","replace":"Some(_) => crate::custody_observation::agrees(sent, sent),"}],
+      "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"one_witnessed_page","category":"assertion failed"}]
+    },
+    "page_omits_witness_check": {
+      "defect": "A committed page with a covering observation can still have an unwitnessed footprint.",
+      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"let result = crate::reply_step::answer(witnessed, rows);","replace":"let result = crate::reply_step::answer(true, rows);"}],
+      "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"one_witnessed_page","category":"assertion failed"}]
     },
     "unwitnessed_rows_escape": {
       "defect": "A Rows payload bypasses the witness agreement required of every answer.",

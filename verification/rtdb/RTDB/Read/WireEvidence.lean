@@ -243,6 +243,27 @@ theorem one_primary_answer {complete speculative audit rankedResume rankedMeta :
   obtain ⟨positive, hr, hm⟩ := rows
   exact ⟨count, positive, by simp [hs, ha, hr, hm]⟩
 
+/-- The Rows arm must be present. Its IPC bytes and its evidence mode are independent checks. -/
+def witnessedPayload (witnessed : Bool) (bytes : Option Nat) (rankedResume rankedMeta : Bool) : Prop :=
+  witnessed = true ∧ ∃ n, bytes = some n ∧ primaryPayload n rankedResume rankedMeta
+
+/-- Apply the footprint check to any stated dependency, including the summary. -/
+theorem usable_primary {complete speculative audit witnessed rankedResume rankedMeta : Bool}
+    {answers : Nat} {bytes : Option Nat} (dependency : Option Dependency)
+    (page : committedPage complete speculative audit answers)
+    (rows : witnessedPayload witnessed bytes rankedResume rankedMeta)
+    (checked : witnessed = true → footprintPermitted false dependency) :
+    answers = 1 ∧ (∃ n, bytes = some n ∧ 0 < n) ∧
+      (speculative || audit || rankedResume || rankedMeta) = false ∧ dependency ≠ some .unwitnessed := by
+  obtain ⟨agreement, n, stated, payload⟩ := rows
+  obtain ⟨count, positive, flags⟩ := one_primary_answer page payload
+  refine ⟨count, ⟨n, stated, positive⟩, flags, ?_⟩
+  intro marked
+  have allowed := checked agreement
+  simp [marked, footprintPermitted] at allowed
+
+#print axioms usable_primary
+
 theorem framed_child_budget {left right : Bool} {frame memory width remaining childMemory : Nat}
     (whole : decoderBudget (left || right) frame memory)
     (tail : remaining ≤ frame) (fits : frameFits width remaining)
