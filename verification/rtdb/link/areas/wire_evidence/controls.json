@@ -1,0 +1,16 @@
+[
+  {
+    "name": "ignores_recipe_only",
+    "file": "rust/crates/wire/src/admission_rule.rs",
+    "find": "ensures out == (0 < answer || 0 < recipe || contributors),",
+    "replace": "ensures out == (0 < answer || contributors),",
+    "theorem": "link_has_record"
+  },
+  {
+    "name": "permits_reusable_unwitnessed_answer",
+    "file": "rust/crates/wire/src/admission_rule.rs",
+    "find": "ensures out == (!unwitnessed || !recorded),",
+    "replace": "ensures out == (!unwitnessed || recorded),",
+    "theorem": "link_permits_record"
+  }
+]

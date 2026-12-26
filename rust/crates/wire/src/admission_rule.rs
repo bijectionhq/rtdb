@@ -173,15 +173,17 @@ pub fn delivery_limit<T>(class: LimitClass, item: Option<T>, limit: Option<u64>)
 
 /// A recipe and a contributor page are evidence even without recorded answer bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> answer == 0 && recipe == 0 && !contributors,
+    ensures out == (0 < answer || 0 < recipe || contributors),
 ))]
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.reusable
 pub fn has_record(answer: usize, recipe: usize, contributors: bool) -> bool {
     answer != 0 || recipe != 0 || contributors
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !unwitnessed || !recorded,
+    ensures out == (!unwitnessed || !recorded),
 ))]
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.permitted
 pub fn permits_record(unwitnessed: bool, recorded: bool) -> bool {
     !(unwitnessed && recorded)
 }

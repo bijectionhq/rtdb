@@ -113,6 +113,7 @@ import RTDB.Read.CatalogHistory
 import RTDB.Repr.CowSplit
 import RTDB.Repr.CowBalanced
 import RTDB.Read.Answer
+import RTDB.Read.WireEvidence
 import RTDB.Read.WitnessCustody
 import RTDB.Read.FrozenReceipt
 import RTDB.Read.FrozenHistory
