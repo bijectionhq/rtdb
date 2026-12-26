@@ -13049,7 +13049,6 @@ rust/crates/geometry/src/lib.rs	component_count	shell	counts top-level component
 rust/crates/geometry/src/lib.rs	contents_key	shell	maps `Kind` to its GeoJSON contents member key
 rust/crates/geometry/src/lib.rs	decimal_digits	shell	counts base-10 digits of a `u64`
 rust/crates/geometry/src/lib.rs	default	shell	constructs default `Work` meter from standard limits
-rust/crates/geometry/src/lib.rs	depth	shell	thin wrapper delegating to verified `admission_step::kind_depth`
 rust/crates/geometry/src/lib.rs	detail	shell	formats refusal detail message for a limit breach
 rust/crates/geometry/src/lib.rs	expected_coord_error	shell	formats coordinate expectation refusal for a `Kind`
 rust/crates/geometry/src/lib.rs	for_each	shell	iterates components of a geometry via `for_each_with`
@@ -13057,7 +13056,6 @@ rust/crates/geometry/src/lib.rs	for_each_with	shell	visits each component geomet
 rust/crates/geometry/src/lib.rs	format_fixed	shell	writes decimal significand in fixed notation
 rust/crates/geometry/src/lib.rs	format_scientific	shell	writes decimal significand in scientific notation
 rust/crates/geometry/src/lib.rs	from	shell	converts `serde_json::Value` or geometry into `Gv`/`GeoJSON` boundary representation
-rust/crates/geometry/src/lib.rs	from_wkb_code	shell	maps ISO WKB integer code back to `Kind`
 rust/crates/geometry/src/lib.rs	geojson	shell	serializes `Geometry` to `serde_json::Value` via `map_value`
 rust/crates/geometry/src/lib.rs	get	shell	reads an object member by key on `Gv`
 rust/crates/geometry/src/lib.rs	ground_line	shell	projects one line to 2D checking collapse via verified `admission_step::ground_line_collapses`
@@ -13088,7 +13086,6 @@ rust/crates/geometry/src/lib.rs	map_lines_coords	shell	maps line slice to GeoJSO
 rust/crates/geometry/src/lib.rs	map_multipoint_coords	shell	maps point slice to GeoJSON coordinate arrays
 rust/crates/geometry/src/lib.rs	map_value	shell	renders `Geometry` to `Gv` via `map_value_with`
 rust/crates/geometry/src/lib.rs	map_value_with	shell	builds GeoJSON `Gv` object for a `Geometry` variant
-rust/crates/geometry/src/lib.rs	member	shell	thin wrapper delegating member classification to verified `admission_step::kind_member_code`
 rust/crates/geometry/src/lib.rs	name	shell	maps tier/refusal/size/kind enum variant to its static canonical name
 rust/crates/geometry/src/lib.rs	named_json_escape	shell	maps JSON special character to its two-byte escape sequence
 rust/crates/geometry/src/lib.rs	normalize_zero	shell	canonicalizes `-0.0` to `+0.0`
@@ -13121,7 +13118,6 @@ rust/crates/geometry/src/lib.rs	unsupported_space	shell	constructs an `Unsupport
 rust/crates/geometry/src/lib.rs	view	shell	projects `Gv` onto `AdmissionView` without allocation
 rust/crates/geometry/src/lib.rs	with_limits	shell	constructs `Work` meter initialized from `Limits`
 rust/crates/geometry/src/lib.rs	within	shell	thin wrapper delegating declaration comparison to verified `admission_step::declaration_within`
-rust/crates/geometry/src/lib.rs	wkb_code	shell	maps `Kind` to its ISO WKB integer code
 rust/crates/geometry/src/lib.rs	write	shell	entry wrapper forwarding to `write_value`
 rust/crates/geometry/src/lib.rs	write_array	shell	writes a JSON array via `write_value`
 rust/crates/geometry/src/lib.rs	write_number	shell	writes a JSON number token
