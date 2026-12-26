@@ -14,7 +14,7 @@ use super::{Role, WriterCore, expiry::CLOCK_RETRY};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod walk_step;
-pub(super) use walk_step::{Walked, reads_on, walked};
+pub(super) use walk_step::{Walked, may_walk, reads_on, resume, walked};
 
 /// Where the writer's walk over the ended generations stands. It is not durable: an opened writer walks from the start.
 #[derive(Default)]
@@ -70,7 +70,7 @@ pub(super) fn after(key: &[u8]) -> Vec<u8> { [key, &[0]].concat() }
 
 impl WriterCore {
     pub(in crate::pipeline) fn bound_reclaim_delay(&self) -> Option<Duration> {
-        if !self.bound_reclaim.armed || !matches!(self.role(), Role::Writer(_)) || self.require_admitted(RequestKind::Write).is_err() {
+        if !may_walk(self.bound_reclaim.armed, matches!(self.role(), Role::Writer(_))) || self.require_admitted(RequestKind::Write).is_err() {
             return None;
         }
         Some(self.bound_reclaim.retry_at.map_or(Duration::ZERO, |at| at.saturating_duration_since(self.options.monotonic.now())))
@@ -94,19 +94,17 @@ impl WriterCore {
         let mut rows = Vec::new();
         let mut read = 0;
         let ledgers = ledgers();
-        // The end row takes the last place of the page.
-        while let Some((table, place)) = ledgers.get(walk.table) && read < SWEEP_PAGE_SIZE - 1 {
+        while let Some((table, place)) = ledgers.get(walk.table) && let Some(wanted) = walk_step::page_room(read, SWEEP_PAGE_SIZE) {
             let (lo, hi) = bound::generation_range(place, &walk.generation);
-            let wanted = SWEEP_PAGE_SIZE - 1 - read;
             let keys = self.ledger_keys(table, if walk.from.is_empty() { &lo } else { &walk.from }, &hi, wanted).await?;
             read += keys.len();
-            match keys.last() {
-                Some((last, _)) if keys.len() == wanted => walk.from = after(last),
-                _ => { walk.table += 1; walk.from.clear(); }
+            match resume(keys.last(), keys.len(), wanted) {
+                Some((last, _)) => walk.from = after(last),
+                None => { walk.table += 1; walk.from.clear(); }
             }
             rows.extend(keys.into_iter().filter(|(_, live)| *live).map(|(key, _)| LedgerRow { table: table.clone(), key }));
         }
-        let complete = walk.table == ledgers.len();
+        let complete = walk_step::remove_end(walk.table, ledgers.len());
         if complete { rows.push(LedgerRow { table: bound::bound_ends_table().table, key: walk.end.clone() }); }
         let appended = if rows.is_empty() { false } else {
             let basis = self.applied_head()?.cut().basis.position();
@@ -132,7 +130,7 @@ impl WriterCore {
             self.bound_reclaim.walk = Some(Walk { end: end.clone(), generation, table: 0, from: Vec::new() });
             return Ok(());
         }
-        let last = keys.last().filter(|_| keys.len() == SWEEP_PAGE_SIZE);
+        let last = resume(keys.last(), keys.len(), SWEEP_PAGE_SIZE);
         let first = reads_on(from.is_empty(), self.bound_reclaim.clean);
         self.bound_reclaim.clean = first;
         match walked(last.is_some(), first) {

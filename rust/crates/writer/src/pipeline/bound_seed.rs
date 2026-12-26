@@ -14,7 +14,7 @@ use rtdb_format::event::StoredEvent;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TypedRange}};
 
 use super::{
-    Role, WriterCore, bound_reclaim::{Walked, after, reads_on, walked}, expiry::{CLOCK_RETRY, STUCK_RETRY, never_fits},
+    Role, WriterCore, bound_reclaim::{Walked, after, may_walk, reads_on, resume, walked}, expiry::{CLOCK_RETRY, STUCK_RETRY, never_fits},
     writer::fewer_rows,
 };
 
@@ -62,7 +62,7 @@ impl BoundSeeding {
 
 impl WriterCore {
     pub(in crate::pipeline) fn bound_seed_delay(&self) -> Option<Duration> {
-        if !self.bound_seed.armed || !matches!(self.role(), Role::Writer(_)) || self.require_admitted(RequestKind::Write).is_err() {
+        if !may_walk(self.bound_seed.armed, matches!(self.role(), Role::Writer(_))) || self.require_admitted(RequestKind::Write).is_err() {
             return None;
         }
         Some(self.bound_seed.retry_at.map_or(Duration::ZERO, |at| at.saturating_duration_since(self.options.monotonic.now())))
@@ -143,7 +143,7 @@ impl WriterCore {
             self.bound_seed.stuck.retain(|_, again| now < *again);
         }
         let rows = self.seed_rows(&from).await?;
-        let last = rows.last().filter(|_| rows.len() == SWEEP_PAGE_SIZE).map(|(key, _)| key.clone());
+        let last = resume(rows.last(), rows.len(), SWEEP_PAGE_SIZE).map(|(key, _)| key.clone());
         for (key, seed) in rows {
             let Some(seed) = seed.filter(|seed| !seed.whole && !self.bound_seed.stuck.contains_key(&key)) else { continue };
             // A withdrawn stage ended its generation. Reclamation deletes the seed row.

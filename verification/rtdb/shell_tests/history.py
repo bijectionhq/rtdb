@@ -1251,6 +1251,8 @@ class HistoryShellTests(ShellCase):
             ("the reclamation of a bound waits after a failure by the monotonic clock", "self.bound_reclaim.retry_at = Some(self.options."),
         ):
             self.check_rejected_replacements("automatic-expiry", law, pause + "monotonic.now()", (pause + "wall.now()",))
+            self.check_rejected_replacements("automatic-expiry", law, "matches!(self.role(), Role::Writer(_))", ("true",))
+            self.check_rejected_replacements("automatic-expiry", law, "self.require_admitted(RequestKind::Write).is_err()", ("false",))
         self.check_rejected_replacements(
             "automatic-expiry", "a seed that never fits is passed, and the walk stays armed for it",
             "self.bound_seed.armed = self.bound_seed.retry_at.is_some();", ("self.bound_seed.armed = false;",),

@@ -3055,3 +3055,8 @@ No writer changes an anchor and no head holds one. `effect_of` in `rtdb-tx` refu
 `frame-commitment` binds the sealer's coordinates to `marker_fits` and the read of a released record to each variant of `Evidence`.
 The contracts of `marker_fits` and `may_puncture` in `w21_c01_steps` now decide placement and key release.
 The shell still requires the actual key operation to follow a positive verdict and every unresolved error to propagate.
+
+## Bound maintenance timers
+
+`automatic-expiry` now requires both bound walks to consult `may_walk` with their own armed state and current writer role, then check write admission before reading the retry clock.
+The `bound_walk` contract excludes a follower and a disarmed walk.

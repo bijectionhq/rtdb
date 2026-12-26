@@ -5,6 +5,34 @@ use vstd::prelude::*;
 
 verus! {
 
+/// No full page exhausts the last ledger, and its remaining slot is unavailable to another ledger.
+fn a_full_page_preserves_the_generation(read: usize, limit: usize, ledger: usize, ledgers: usize, last: u64)
+    requires ledger < ledgers,
+{
+    if let Some(wanted) = page_room(read, limit) {
+        let next = resume(Some(last), wanted, wanted);
+        assert(next == Some(last));
+        let more = page_room(read + wanted, limit);
+        assert(more is None);
+        let remove = remove_end(ledger, ledgers);
+        assert(!remove);
+    }
+}
+
+/// A short page of the last ledger has room for the end row, even when every key was live.
+fn a_short_final_page_has_room(read: usize, limit: usize, rows: usize, ledger: usize, ledgers: usize, last: Option<u64>)
+    requires ledger + 1 == ledgers,
+{
+    if let Some(wanted) = page_room(read, limit) {
+        if rows < wanted {
+            let next = resume(last, rows, wanted);
+            assert(next is None);
+            let remove = remove_end(ledger + 1, ledgers);
+            assert(remove && read + rows + 1 <= limit);
+        }
+    }
+}
+
 /// The keys that a page read: from `from` up to `through`, and up to the last key of the table if it was not full.
 pub open spec fn read(key: int, from: int, through: int, full: bool) -> bool { from <= key && (!full || key <= through) }
 

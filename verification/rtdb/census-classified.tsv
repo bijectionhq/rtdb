@@ -34179,9 +34179,14 @@ rust/crates/writer/src/pipeline/backup.rs	held_cut	shell	reads the time of the r
 rust/crates/writer/src/pipeline/backup.rs	pin_time	shell	refreshes the writer and hands a durable pin to pin_from; open callees: pin_from (writer/src/pipeline/backup.rs)
 rust/crates/writer/src/pipeline/backup.rs	refuse_pin_request	shell	logs the refusal of a request that armed pins, and backup_step::is_definite judges the answer
 rust/crates/writer/src/pipeline/backup.rs	release_pin	shell	logs the release unless a tombstone stands, then tries once to advance the floor
+rust/crates/writer/src/pipeline/bound_reclaim.rs	bound_reclaim_delay	shell	may_walk and require_admitted gate the monotonic retry delay, bound by automatic-expiry
+rust/crates/writer/src/pipeline/bound_reclaim.rs	defer_bound_reclaim	shell	stores the retry instant on the monotonic clock under automatic-expiry
 rust/crates/writer/src/pipeline/bound_seed.rs	arm	shell	installs the armed walk and clears the retry clock
 rust/crates/writer/src/pipeline/bound_seed.rs	begins_seed	shell	reads each effect and asks writes_seed whether to arm the walk
+rust/crates/writer/src/pipeline/bound_seed.rs	bound_seed_delay	shell	may_walk and require_admitted gate the monotonic retry delay, bound by automatic-expiry
+rust/crates/writer/src/pipeline/bound_seed.rs	defer_bound_seed	shell	stores the retry instant on the monotonic clock under automatic-expiry
 rust/crates/writer/src/pipeline/bound_seed.rs	ended	shell	loads the end key and folds its visibility with generation_ended
+rust/crates/writer/src/pipeline/bound_seed.rs	pass_stuck_seed	shell	reports the failure selected by never_fits and records the passed key and its retry instant under automatic-expiry
 rust/crates/writer/src/pipeline/bound_seed.rs	restart	shell	resets the cursor and retry map before arming
 rust/crates/writer/src/pipeline/cut_evidence.rs	adapter_acknowledged_cut_evidence	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
 rust/crates/writer/src/pipeline/cut_evidence.rs	adapter_cut_evidence	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step

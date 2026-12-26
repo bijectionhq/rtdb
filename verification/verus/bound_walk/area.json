@@ -8,6 +8,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::walk_step::may_walk": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+    "proof::walk_step::page_room": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+    "proof::walk_step::remove_end": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+    "proof::walk_step::resume": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+    "proof::laws::a_full_page_preserves_the_generation": "verification/verus/bound_walk/laws.rs",
+    "proof::laws::a_short_final_page_has_room": "verification/verus/bound_walk/laws.rs",
     "proof::walk_step::walked": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
     "proof::walk_step::reads_on": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
     "proof::laws::a_walk_that_is_over_read_every_key": "verification/verus/bound_walk/laws.rs",
@@ -15,6 +21,74 @@
     "proof::laws::a_walk_of_several_pages_ends": "verification/verus/bound_walk/laws.rs"
   },
   "controls": {
+    "bound_walk_follower": {
+      "defect": "A follower can start an armed walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "    armed && writer\n",
+          "replace": "    armed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "function": "may_walk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bound_walk_spends_end_slot": {
+      "defect": "The last key uses the place reserved for the end of the generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "Some(limit - read - 1)",
+          "replace": "Some(limit - read)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "function": "page_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bound_walk_forgets_last_key": {
+      "defect": "A full ledger page skips to the next table and loses the remaining rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "    if rows == requested { last } else { None }",
+          "replace": "    if rows < requested { last } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "function": "resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bound_walk_removes_end_early": {
+      "defect": "The generation marker is removed with a ledger still unread.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "    visited == ledgers\n",
+          "replace": "    visited <= ledgers\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "function": "remove_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_full_page_ends_the_walk": {
       "defect": "A walk is over behind a full page, and the keys after it are never read.",
       "mutate": [

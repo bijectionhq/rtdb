@@ -21,6 +21,33 @@ pub(crate) enum Walked {
     Over,
 }
 
+/// Only an armed walk on a writer asks for admission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (armed && writer)))]
+pub(crate) fn may_walk(armed: bool, writer: bool) -> bool {
+    armed && writer
+}
+
+/// A sweep reserves one row for the generation end, including when a page spans several ledgers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> read + 1 < limit,
+    out matches Some(wanted) ==> wanted > 0 && read + wanted + 1 == limit,
+))]
+pub(crate) fn page_room(read: usize, limit: usize) -> Option<usize> {
+    if read < limit && limit - read > 1 { Some(limit - read - 1) } else { None }
+}
+
+/// A full page must be resumed after its last key, even if every row on the page was deleted.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if rows == requested { last } else { None }))]
+pub(crate) fn resume<K>(last: Option<K>, rows: usize, requested: usize) -> Option<K> {
+    if rows == requested { last } else { None }
+}
+
+/// A sweep may remove the end row only together with the last rows of the last ledger.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (visited == ledgers)))]
+pub(crate) fn remove_end(visited: usize, ledgers: usize) -> bool {
+    visited == ledgers
+}
+
 /// Whether the walk, with the page it reads now, has read every key from the first one without work. `start` says that the page
 /// begins at the first key, `clean` that the walk had so before the page and that no commit has made work since.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> start || clean))]
@@ -42,6 +69,26 @@ pub(crate) fn walked(full: bool, first: bool) -> Walked {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_sweep_keeps_one_slot_and_resumes_even_at_the_last_ledger() {
+        assert_eq!(page_room(0, 0), None);
+        assert_eq!(page_room(usize::MAX, usize::MAX), None);
+        assert_eq!(page_room(2, 4), Some(1));
+        assert_eq!(page_room(3, 4), None);
+        assert_eq!(resume(Some(7), 1, 1), Some(7));
+        assert_eq!(resume(Some(7), 1, 2), None);
+        assert_eq!(resume::<u8>(None, 0, 1), None);
+        assert!(!remove_end(3, 4));
+        assert!(remove_end(4, 4));
+    }
+
+    #[test]
+    fn a_follower_never_asks_to_walk() {
+        assert!(!may_walk(true, false));
+        assert!(!may_walk(false, true));
+        assert!(may_walk(true, true));
+    }
 
     #[test]
     fn a_walk_of_several_pages_without_work_is_over() {

@@ -26,7 +26,7 @@
         "rust/crates/writer/src/pipeline/bound_seed.rs"
       ],
       "require": {
-        "the seeding of a bound waits after a failure by the monotonic clock": "self\\.bound_seed\\.retry_at\\.map_or\\(Duration::ZERO, \\|at\\| at\\.saturating_duration_since\\(self\\.options\\.monotonic\\.now\\(\\)\\)\\)[\\s\\S]*?self\\.bound_seed\\.retry_at = Some\\(self\\.options\\.monotonic\\.now\\(\\)\\.saturating_add\\(CLOCK_RETRY\\)\\)",
+        "the seeding of a bound waits after a failure by the monotonic clock": "if !may_walk\\(self\\.bound_seed\\.armed, matches!\\(self\\.role\\(\\), Role::Writer\\(_\\)\\)\\) \\|\\| self\\.require_admitted\\(RequestKind::Write\\)\\.is_err\\(\\) \\{\\s+return None;\\s+\\}\\s+Some\\(self\\.bound_seed\\.retry_at\\.map_or\\(Duration::ZERO, \\|at\\| at\\.saturating_duration_since\\(self\\.options\\.monotonic\\.now\\(\\)\\)\\)[\\s\\S]*?self\\.bound_seed\\.retry_at = Some\\(self\\.options\\.monotonic\\.now\\(\\)\\.saturating_add\\(CLOCK_RETRY\\)\\)",
         "a seed that never fits is passed, and the walk stays armed for it": "self\\.bound_seed\\.from = after\\(&key\\);\\s*self\\.bound_seed\\.stuck\\.insert\\(key, [\\s\\S]*?self\\.bound_seed\\.retry_at = self\\.bound_seed\\.stuck\\.values\\(\\)\\.min\\(\\)\\.copied\\(\\);\\s*self\\.bound_seed\\.armed = self\\.bound_seed\\.retry_at\\.is_some\\(\\);"
       }
     },
@@ -35,7 +35,7 @@
         "rust/crates/writer/src/pipeline/bound_reclaim.rs"
       ],
       "require": {
-        "the reclamation of a bound waits after a failure by the monotonic clock": "self\\.bound_reclaim\\.retry_at\\.map_or\\(Duration::ZERO, \\|at\\| at\\.saturating_duration_since\\(self\\.options\\.monotonic\\.now\\(\\)\\)\\)[\\s\\S]*?self\\.bound_reclaim\\.retry_at = Some\\(self\\.options\\.monotonic\\.now\\(\\)\\.saturating_add\\(CLOCK_RETRY\\)\\)"
+        "the reclamation of a bound waits after a failure by the monotonic clock": "if !may_walk\\(self\\.bound_reclaim\\.armed, matches!\\(self\\.role\\(\\), Role::Writer\\(_\\)\\)\\) \\|\\| self\\.require_admitted\\(RequestKind::Write\\)\\.is_err\\(\\) \\{\\s+return None;\\s+\\}\\s+Some\\(self\\.bound_reclaim\\.retry_at\\.map_or\\(Duration::ZERO, \\|at\\| at\\.saturating_duration_since\\(self\\.options\\.monotonic\\.now\\(\\)\\)\\)[\\s\\S]*?self\\.bound_reclaim\\.retry_at = Some\\(self\\.options\\.monotonic\\.now\\(\\)\\.saturating_add\\(CLOCK_RETRY\\)\\)"
       }
     },
     {
