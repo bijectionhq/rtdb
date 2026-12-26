@@ -1219,16 +1219,9 @@ impl SegmentLog {
         let seat = self.seated_on().map_err(segment_log_error)?;
         let stand = seat.stand();
         let segment = &stand.segment;
-        let timer = logkeeper_contract::effects::RoundTimer::start(seat.log.monotonic.as_ref()).map_err(crate::time::unwitnessed)?;
-        let stamps = seat.log.fresh_stamps(segment).await?;
-        let round_time = timer.elapsed_us().map_err(crate::time::unwitnessed)?;
-        let nonce = stamps.nonce.as_ref()
-            .ok_or_else(|| crate::time::unwitnessed("an idle stamp round has no challenge"))?;
-        let verified = stamps.verify_online_round(
-            &segment.genesis.header(), nonce, seat.log.verifier.now(), round_time, seat.log.policy_floor(),
-        );
+        let crate::time::FreshStamps { stamps, round } = seat.log.fresh_stamps(segment).await?;
         Self::verify_idle_stamp_chains(seat, segment, &stamps).await?;
-        let round = seat.log.take_round(verified)?.strengthen_policy(seat.log.policy_floor()).map_err(crate::time::unwitnessed)?;
+        let round = seat.log.take_round(round)?.strengthen_policy(seat.log.policy_floor()).map_err(crate::time::unwitnessed)?;
         seat.require_current().map_err(segment_log_error)?;
         if !seat.stand().same_opening(&stand) { return Err(crate::no_writer()); }
         Ok(IdleTimeSample { opening: stand.opening(), database: self.database, stamps, round, min_strict_floor: None })
@@ -4680,10 +4673,17 @@ mod tests {
         unsigned.stamps.stamps[1].chain = [5; 32];
         // Each round is on one history, and the two name one position.
         let across = round(Lsn(5), None, votes(Lsn(8), [[6; 32]; 2], [0; 32]));
+        let mut minority = across.clone();
+        minority.stamps.stamps.truncate(1);
+        let mut repeated = minority.clone();
+        repeated.stamps.stamps.push(minority.stamps.stamps[0].clone());
         let in_one = [split.stamps.stamps[0].clone(), split.stamps.stamps[1].clone()];
         let in_two = [across.stamps.stamps[0].clone(), fresh.stamps.stamps[0].clone()];
 
-        for (append, expected) in [(whole, Ok(())), (split, Err(Some(in_one))), (unsigned, Err(None)), (across, Err(Some(in_two)))] {
+        for (append, expected) in [
+            (whole, Ok(())), (split, Err(Some(in_one))), (unsigned, Err(None)), (minority, Err(None)),
+            (repeated, Err(None)), (across, Err(Some(in_two))),
+        ] {
             let (opening, record, batch) = opened(append);
             let frame = commitment::StoredFrame { opening, ciphertext: b"sealed" };
             let answer = log.open_verified(

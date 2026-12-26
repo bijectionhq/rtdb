@@ -298,15 +298,17 @@ entity KeeperRelease {
     -- The segment key is then destroyed in both regions, by a node of any pool of the domain.
     -- Only a node of the segment's own pool then sends the drop, and only to members that still owe, for a database that has moved to another pool too.
     -- A keeper frees the segment only after it reads both key tombstones itself. Until then it refuses, and it is asked again.
-    -- A keeper signs its answer for its own store, and only once none of that store's files holds a record of the segment. Until its next checkpoint it answers that it is still erasing, and it is asked again.
+    -- A keeper signs its answer for its own store, and only once none of that store's files holds a record of the segment. While a checkpoint covering the drop is pending, the keeper can still report erasing.
     -- A store that never held the segment counts only once no genesis of it can still arrive, so the row holds a time by which the genesis was issued.
     -- A genesis member settles only on that signed answer of the exact store its genesis named, or on an operator's permanent record that this exact store is destroyed.
     -- The admitted release supplies the evidence for every member in this pass.
     -- A reply from the original store or a reply of uncertain origin at any step blocks settlement by destruction record for the whole attempt.
     -- A final signed release from that store still settles the debt.
     -- A settled member never owes again, and the row goes only when the key is tombstoned in both regions and no member owes (RTDB reclaim_kernel::release).
-    -- Every node of the pool asks again every KEEPER_RELEASE_RETRY.
-    -- physical_destruction_bound states by when the bytes of a backlog are gone, counted from the tombstones, while every member answers and a node of the pool runs.
+    -- RTDB owns retries from this durable row. Each pool node waits KEEPER_RELEASE_RETRY before a pass.
+    -- Logkeeper runs one attempt per requested member, including any fence and second drop required in that attempt.
+    -- keeper_release_passes counts visits to a fixed backlog at full pass capacity.
+    -- Neither a visit nor elapsed time establishes physical destruction. There is no deadline for a covering checkpoint.
     -- A database's disposal does not end while a row of it remains or a segment key of it is unsettled (release::drops_complete). Its root objects do not wait for the keepers.
     -- The hold on the pool a database left ends only when no segment of that pool has a live key and no row names the pool.
     -- A declared loss takes that hold before its End, and for a lost log the search for live keys starts at the lost segment.

@@ -18,7 +18,7 @@ use rtdb_effects::Effects;
 use rtdb_log::PoolLog;
 use rtdb_reclaim_ledger::collection::{
     CollectionRecords,
-    keeper_release::{KEEPER_RELEASE_RETRY, KEEPER_RELEASES_AT_ONCE, KEEPER_RELEASES_PER_PASS},
+    keeper_release::{KEEPER_RELEASE_RETRY, KEEPER_RELEASES_AT_ONCE, KEEPER_RELEASES_PER_PASS, keeper_release_passes},
 };
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_unit_store::unit_store::UnitStore;
@@ -72,7 +72,7 @@ impl Job for ReleaseRounds<'_> {
             Ok(pass) => {
                 self.start = pass.next;
                 if let Some(owed) = step::outstanding(pass.owed, pass.settled) {
-                    tracing::info!(pool = %releases.pool, owed, "Keepers still store dropped segments");
+                    tracing::info!(pool = %releases.pool, owed, passes_to_visit = keeper_release_passes(owed), "Keeper releases remain outstanding");
                 }
             }
             Err(error) => tracing::warn!(pool = %releases.pool, code = %error.code, "Could not release dropped segments"),
@@ -86,7 +86,7 @@ impl KeeperReleases {
         Self { cell, pool, log, store, records }
     }
 
-    /// Runs a pass every [`KEEPER_RELEASE_RETRY`] until `cancellation`.
+    /// Waits [`KEEPER_RELEASE_RETRY`] before each pass until `cancellation`.
     pub async fn run(self, effects: Effects, cancellation: CancellationToken) {
         let rounds = ReleaseRounds { releases: &self, effects: &effects, start: 0 };
         run_job(rounds, cancellation.cancelled()).await;

@@ -167,6 +167,10 @@ Root collection grants keys through the ranking of the [root retention model](..
   The Lean model keeps the per-member trim step, so it allows more runs than production has, and the trim results below are results about that model.
   A drop from another pool deletes only the segment key; the keepers release the bytes only to the segment's own pool, whose nodes repeat the drop from the durable keeper-release row (`cell/src/keeper_releases.rs`).
   A keeper releases them only after it reads in both key buckets that the segment's key is retired.
+  Logkeeper can try once during the drop and runs one exchange per member when RTDB requests release.
+  RTDB alone schedules subsequent attempts from outstanding rows, including after process restart or cancellation.
+  The worker reports how many full-capacity passes would visit the remaining rows once.
+  Even an answering keeper can still have a checkpoint in flight, so the count gives no deadline for physical deletion.
   Logkeeper reports whether that store signed a final release, answered without settling, or stayed silent throughout the attempt.
   RTDB accepts an operator's destruction record only for that exact store and only in the silent case.
   An ended database leaves the same rows and is not forgotten before they are gone.

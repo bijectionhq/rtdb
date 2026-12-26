@@ -33,6 +33,12 @@ Its first cut supplies both packet settlement and the returned end.
 Only publication transfers those edges to the stand tail and clears the pending path.
 This custody lasts for the seat lifetime and cannot replace a missing head or authenticate a skipped edge.
 
+Logkeeper checks the header, signatures, distinct membership and quorum for each segment clock round.
+A live call measures the request and hands the reply to `Stamps::verify_stamp_reply`.
+RTDB checks the positions against its committed chain before an idle Beacon can advance the shared clock.
+Replay uses Logkeeper's retained trust and offline bounds.
+To report conflicting histories, RTDB can ask `Stamps::verify_round_members_kept` to authenticate positions even if the clocks disagree.
+
 A seated log can prepare a verified interval without advancing the shared keeper clock.
 Each stand owns a witness monitor that runs on the callers’ tasks.
 An idle caller takes the round mutex immediately and challenges for itself.
@@ -775,10 +781,11 @@ The pool feed and recovery use this same decision. RTDB compares the independent
 The issuance time comes from Logkeeper's genesis or the exact predecessor header retained by its successor.
 A refusal or unverified reply, including a malformed response, counts as an answer and leaves the duty open.
 An authenticated replacement can identify its own store only.
-RTDB supplies the deadline and decides whether an operator's destruction record covers an original store that did not answer.
+RTDB supplies the read-only absence probe deadline and decides whether an operator's destruction record covers an original store that did not answer.
 Logkeeper distinguishes silence from a reply that began before the deadline and stalled.
 Both the hot fence and the last predecessor probe count that incomplete reply as an answer.
 For post-erasure release, Logkeeper reports each member's outcome over the drop, any required fence and the retried drop.
+Logkeeper times the calls in this exchange and leaves further attempts to [RTDB's durable release ledger](reclamation.md).
 A final signed release clears the debt.
 Otherwise, an answer anywhere in that exchange blocks an operator override unless Logkeeper can attribute every reply to a replacement store.
 RTDB uses the exchange itself, so a second probe cannot overwrite an answer with silence.

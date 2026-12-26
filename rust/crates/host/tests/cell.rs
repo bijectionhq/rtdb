@@ -26,7 +26,7 @@ use rtdb_log::lost_end::LostEnd;
 use rtdb_fold_persisted::durable_roots::{ColdRoot, ForkCut, ForkRoot};
 use rtdb_erasure::{Collector, LossReleaseRefusal};
 use rtdb_reclaim::AwaitReason;
-use rtdb_reclaim_ledger::collection::{CollectionKey, CollectionRecords, keeper_release::KEEPER_CHECKPOINT_INTERVAL};
+use rtdb_reclaim_ledger::collection::{CollectionKey, CollectionRecords};
 use rtdb_cell::decide::LossEvidence;
 use rtdb_cell::lifecycle::acts::PreparedFork;
 use rtdb_cell::lifecycle::desk::{
@@ -1568,7 +1568,7 @@ async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
 /// Asks the keepers until one row settles. A keeper that dropped the segment signs it only after its next checkpoint, when
 /// none of its files holds the records.
 async fn settle_one(releases: &rtdb_cell::keeper_releases::KeeperReleases) {
-    let patience = tokio::time::Instant::now() + KEEPER_CHECKPOINT_INTERVAL * 2;
+    let patience = tokio::time::Instant::now() + Duration::from_secs(60);
     while releases.pass(0).await.unwrap().settled == 0 {
         assert!(tokio::time::Instant::now() < patience, "the keepers never signed the drop");
         tokio::time::sleep(Duration::from_millis(250)).await;
@@ -4030,7 +4030,7 @@ async fn wait_for_storage_disposal(cell: &Cell, node: &Node, databases: &[Db]) {
     let objects = cell.objects();
     let disposal = CollectionRecords::new(&objects);
     let mut pending = databases.to_vec();
-    // A keeper signs a drop only after its next checkpoint (`KEEPER_CHECKPOINT_INTERVAL`).
+    // Poll for evidence. The test timeout says nothing about when a checkpoint completes.
     for _ in 0..700 {
         node.dispose_due().await.unwrap();
         let mut still_pending = Vec::new();

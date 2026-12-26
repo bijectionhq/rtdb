@@ -16,7 +16,7 @@ use logkeeper_contract::{
 };
 use rtdb_blob::{CreateOutcome, DeleteOutcome, ReplaceOutcome, Tag, key::ObjectKey};
 use rtdb_effects::plan::drive;
-use rtdb_log::{DatabaseLog, database_scope::{EndedLog, MemberReleased, RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER, SegmentKeepers}};
+use rtdb_log::{DatabaseLog, database_scope::{EndedLog, MemberReleased, SegmentKeepers}};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::collection_kind::CollectionKind;
 use rtdb_value::error::{Anomaly, Result};
@@ -41,23 +41,10 @@ pub const KEEPER_RELEASES_PER_PASS: usize = 256;
 /// Rows one pass asks for at the same time.
 pub const KEEPER_RELEASES_AT_ONCE: usize = 16;
 
-/// How long a keeper that dropped a segment may still have its records in a file: until its next checkpoint, which
-/// Logkeeper takes this often.
-pub const KEEPER_CHECKPOINT_INTERVAL: Duration = Duration::from_secs(30);
-
-/// By when the bytes of every one of `owed` segments of a pool are gone from its keepers' disks. The row settles one pass
-/// later, when the keeper is asked again and signs it. It runs from the moment
-/// their keys are tombstoned in both regions, every genesis member answers and a node of the segments' own pool runs. A
-/// database that moved leaves its earlier segments to its former pool, so that pool needs a running node too, and it
-/// cannot retire before then. No bound holds for a member that never answers: the row then stays until an operator
-/// records that the member's store is destroyed. The bytes are unreadable from the key's deletion on, whatever this says.
-pub const fn physical_destruction_bound(owed: usize) -> Duration {
-    if owed == 0 {
-        return Duration::ZERO;
-    }
-    let calls = owed_step::calls_of(RELEASE_CALLS_PER_MEMBER, owed_step::rounds_of(KEEPER_RELEASES_PER_PASS, KEEPER_RELEASES_AT_ONCE));
-    let pass = KEEPER_RELEASE_RETRY.saturating_add(RELEASE_CALL_TIMEOUT.saturating_mul(calls));
-    pass.saturating_mul(owed_step::passes_for(owed, KEEPER_RELEASES_PER_PASS)).saturating_add(KEEPER_CHECKPOINT_INTERVAL)
+/// Passes to visit a fixed backlog once at full capacity. A visit can leave every duty open.
+/// Only evidence for each store can settle a row. Checkpoint completion has no time bound here.
+pub const fn keeper_release_passes(owed: usize) -> usize {
+    owed_step::passes_for(owed, KEEPER_RELEASES_PER_PASS)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -435,10 +422,12 @@ mod tests {
     }
 
     #[test]
-    fn the_destruction_bound_grows_with_the_backlog() {
-        assert_eq!(physical_destruction_bound(0), Duration::ZERO);
-        assert_eq!(physical_destruction_bound(1), physical_destruction_bound(KEEPER_RELEASES_PER_PASS));
-        let pass = physical_destruction_bound(1) - KEEPER_CHECKPOINT_INTERVAL;
-        assert_eq!(physical_destruction_bound(KEEPER_RELEASES_PER_PASS + 1), physical_destruction_bound(1) + pass);
+    fn passes_count_visits_including_the_last_partial_page() {
+        let capacity = KEEPER_RELEASES_PER_PASS;
+        assert_eq!(keeper_release_passes(0), 0);
+        assert_eq!(keeper_release_passes(1), 1);
+        assert_eq!(keeper_release_passes(capacity), 1);
+        assert_eq!(keeper_release_passes(capacity + 1), 2);
+        assert_eq!(keeper_release_passes(usize::MAX), usize::MAX.div_ceil(capacity));
     }
 }

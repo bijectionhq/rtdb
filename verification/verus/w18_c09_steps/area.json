@@ -35,9 +35,6 @@
     "proof::slots_step::passes_turn": "rust/crates/cell/src/agent/admission/slots_step.rs",
     "proof::slots_step::part_used": "rust/crates/cell/src/agent/admission/slots_step.rs",
     "proof::slots_step::memory_left": "rust/crates/cell/src/agent/admission/slots_step.rs",
-    "proof::owed_step::factor": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-    "proof::owed_step::rounds_of": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-    "proof::owed_step::calls_of": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
     "proof::owed_step::passes_for": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
     "proof::owed_step::row_stands": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
     "proof::owed_step::held_of": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
@@ -388,64 +385,13 @@
         }
       ]
     },
-    "w18_c09_owed_factor": {
-      "defect": "Counts nothing where the count has no room.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "find": "{ u32::MAX } else { count as u32 }",
-          "replace": "{ 0 } else { count as u32 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "function": "factor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_owed_rounds_of": {
-      "defect": "Asks for one row at a time.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "find": "    factor(rows / at_once)\n",
-          "replace": "    factor(rows)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "function": "rounds_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_owed_calls_of": {
-      "defect": "Counts no call where the product has no room.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "find": "        None => u32::MAX,",
-          "replace": "        None => 0,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "function": "calls_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w18_c09_owed_passes_for": {
       "defect": "Leaves the last short pass out.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "find": "        whole as u32 + 1\n",
-          "replace": "        whole as u32\n"
+          "find": "        whole + 1\n",
+          "replace": "        whole\n"
         }
       ],
       "expect": [

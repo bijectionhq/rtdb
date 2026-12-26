@@ -173,14 +173,6 @@ pub(super) fn strictly_ascending_segment(previous: Option<u128>, next: u128, own
     }
 }
 
-/// Whether a round's quorum membership satisfies well-formedness, quorum size, and distinct-keeper count.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (well_formed && keepers >= quorum && keepers == stamps),
-))]
-pub(super) fn quorum_members_valid(well_formed: bool, keepers: usize, quorum: usize, stamps: usize) -> bool {
-    well_formed && keepers >= quorum && keepers == stamps
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == unasked(*nonce)))]
 fn is_unasked(nonce: &Option<[u8; 32]>) -> bool {
     match nonce {

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::{
     ClockBounds, EvidenceVerifier, IdentitySignature, IdentityVerifier, KeeperId, Lsn, MEMBERS, PositionState, ReadResult,
-    Replication, SafeLowerBound, SegmentHeader, SegmentId, SignedPosition, Stamps, StoreIncarnation, ZERO_NONCE,
+    SafeLowerBound, SegmentHeader, SegmentId, SignedPosition, Stamps, StoreIncarnation, ZERO_NONCE,
 };
 use rtdb_value::{budget::ByteBudget, codec};
 use sha2::{Digest, Sha256};
@@ -29,18 +29,11 @@ pub enum RoundJudge<'a> {
 }
 
 impl RoundJudge<'_> {
-    fn replication(self) -> Replication {
+    /// A signed conflict can survive even if the clocks cannot establish a time.
+    pub(super) fn admits(self, stamps: &Stamps, segment: &SegmentHeader) -> bool {
         match self {
-            Self::Fresh(verifier) => verifier.replication(),
-            Self::Kept(verifier) => verifier.now().replication(),
-        }
-    }
-
-    fn admits(self, stamps: &Stamps, segment: &SegmentHeader) -> bool {
-        let nonce = stamps.nonce.as_ref();
-        match self {
-            Self::Fresh(verifier) => stamps.check(segment, nonce, verifier),
-            Self::Kept(verifier) => stamps.check_kept(segment, nonce, verifier),
+            Self::Fresh(verifier) => stamps.verify_round_members(segment, None, verifier).is_ok(),
+            Self::Kept(verifier) => stamps.verify_round_members_kept(segment, None, verifier).is_ok(),
         }
     }
 
@@ -69,19 +62,6 @@ impl RoundJudge<'_> {
 pub struct IdleRound {
     pub through: Lsn,
     pub stamps: Stamps,
-}
-
-impl IdleRound {
-    /// Whether a quorum of the segment's members signed this round, each once.
-    pub(super) fn check_members(&self, segment: &SegmentHeader, judge: RoundJudge<'_>) -> bool {
-        let replication = judge.replication();
-        super::idle_bound::quorum_members_valid(
-            segment.well_formed_with_replication(replication),
-            self.stamps.keepers(),
-            replication.quorum(),
-            self.stamps.stamps.len(),
-        ) && judge.admits(&self.stamps, segment)
-    }
 }
 
 type Tail = BTreeMap<SegmentId, SegmentHeader>;

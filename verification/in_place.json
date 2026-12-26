@@ -56833,7 +56833,6 @@
         "rtdb_history::frame_header::idle_bound::is_whole": "rust/crates/history/src/frame_header/idle_bound.rs",
         "rtdb_history::frame_header::idle_bound::joined_both_ways": "rust/crates/history/src/frame_header/idle_bound.rs",
         "rtdb_history::frame_header::idle_bound::lower_bound": "rust/crates/history/src/frame_header/idle_bound.rs",
-        "rtdb_history::frame_header::idle_bound::quorum_members_valid": "rust/crates/history/src/frame_header/idle_bound.rs",
         "rtdb_history::frame_header::idle_bound::same": "rust/crates/history/src/frame_header/idle_bound.rs",
         "rtdb_history::frame_header::idle_bound::signed_bounds": "rust/crates/history/src/frame_header/idle_bound.rs",
         "rtdb_history::frame_header::idle_bound::strictly_ascending_segment": "rust/crates/history/src/frame_header/idle_bound.rs",
@@ -71651,14 +71650,10 @@
         "rtdb_log::time::deadline::WitnessedDeadline::at": "rust/crates/log/src/time/deadline.rs",
         "rtdb_log::time::deadline::WitnessedDeadline::from_micros": "rust/crates/log/src/time/deadline.rs",
         "rtdb_log::time::deadline::WitnessedDeadline::judge_interval": "rust/crates/log/src/time/deadline.rs",
-        "rtdb_log::time::time_step::all_distinct": "rust/crates/log/src/time/time_step.rs",
-        "rtdb_log::time::time_step::has_challenge": "rust/crates/log/src/time/time_step.rs",
         "rtdb_log::time::time_step::interval_ordered": "rust/crates/log/src/time/time_step.rs",
         "rtdb_log::time::time_step::pacing_millis": "rust/crates/log/src/time/time_step.rs",
         "rtdb_log::time::time_step::past_limit": "rust/crates/log/src/time/time_step.rs",
         "rtdb_log::time::time_step::policy_admitted": "rust/crates/log/src/time/time_step.rs",
-        "rtdb_log::time::time_step::quorum_met": "rust/crates/log/src/time/time_step.rs",
-        "rtdb_log::time::time_step::same_segment": "rust/crates/log/src/time/time_step.rs",
         "rtdb_log::time::time_step::vouched_wall": "rust/crates/log/src/time/time_step.rs",
         "rtdb_log::time::time_step::wall_in_reach": "rust/crates/log/src/time/time_step.rs",
         "rtdb_log::trim_basis::trim_basis_step::earlier": "rust/crates/log/src/trim_basis_step.rs",
@@ -72592,18 +72587,6 @@
           "find": "        Some(hi) => Some((lower, hi)),",
           "replace": "        Some(hi) => Some((hi, lower)),"
         },
-        "w13_c02_time_step_all_distinct": {
-          "function": "rtdb_log::time::time_step::all_distinct",
-          "file": "rust/crates/log/src/time/time_step.rs",
-          "find": "    distinct == answers",
-          "replace": "    distinct <= answers"
-        },
-        "w13_c02_time_step_has_challenge": {
-          "function": "rtdb_log::time::time_step::has_challenge",
-          "file": "rust/crates/log/src/time/time_step.rs",
-          "find": "        if bytes[i] != 0 { return true; }",
-          "replace": "        if bytes[i] != 0 { return false; }"
-        },
         "w13_c02_time_step_interval_ordered": {
           "function": "rtdb_log::time::time_step::interval_ordered",
           "file": "rust/crates/log/src/time/time_step.rs",
@@ -72627,18 +72610,6 @@
           "file": "rust/crates/log/src/time/time_step.rs",
           "find": "    valid && covered",
           "replace": "    valid || covered"
-        },
-        "w13_c02_time_step_quorum_met": {
-          "function": "rtdb_log::time::time_step::quorum_met",
-          "file": "rust/crates/log/src/time/time_step.rs",
-          "find": "    distinct >= quorum",
-          "replace": "    distinct > quorum"
-        },
-        "w13_c02_time_step_same_segment": {
-          "function": "rtdb_log::time::time_step::same_segment",
-          "file": "rust/crates/log/src/time/time_step.rs",
-          "find": "    signed == requested",
-          "replace": "    signed != requested"
         },
         "w13_c02_time_step_vouched_wall": {
           "function": "rtdb_log::time::time_step::vouched_wall",
@@ -89819,13 +89790,10 @@
         "rtdb_reclaim_ledger::collection::frontier::successor_index": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
         "rtdb_reclaim_ledger::collection::frontier::terminal": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
         "rtdb_reclaim_ledger::collection::frontier::tiled_deadline": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
-        "rtdb_reclaim_ledger::collection::keeper_release::owed_step::calls_of": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-        "rtdb_reclaim_ledger::collection::keeper_release::owed_step::factor": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
         "rtdb_reclaim_ledger::collection::keeper_release::owed_step::heard_of": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
         "rtdb_reclaim_ledger::collection::keeper_release::owed_step::held_of": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
         "rtdb_reclaim_ledger::collection::keeper_release::owed_step::is_outside": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
         "rtdb_reclaim_ledger::collection::keeper_release::owed_step::passes_for": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-        "rtdb_reclaim_ledger::collection::keeper_release::owed_step::rounds_of": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
         "rtdb_reclaim_ledger::collection::keeper_release::owed_step::row_stands": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
         "rtdb_reclaim_ledger::collection::key_leases::LeaseScope::covering": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
         "rtdb_reclaim_ledger::collection::key_leases::LeaseScope::holds_erase": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
@@ -90610,18 +90578,6 @@
           "find": "    canonical && first > 0 && first <= last",
           "replace": "    canonical && first <= last"
         },
-        "w18_c09_owed_calls_of": {
-          "function": "rtdb_reclaim_ledger::collection::keeper_release::owed_step::calls_of",
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "find": "        None => u32::MAX,",
-          "replace": "        None => 0,"
-        },
-        "w18_c09_owed_factor": {
-          "function": "rtdb_reclaim_ledger::collection::keeper_release::owed_step::factor",
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "find": "{ u32::MAX } else { count as u32 }",
-          "replace": "{ 0 } else { count as u32 }"
-        },
         "w18_c09_owed_heard_of": {
           "function": "rtdb_reclaim_ledger::collection::keeper_release::owed_step::heard_of",
           "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
@@ -90643,14 +90599,8 @@
         "w18_c09_owed_passes_for": {
           "function": "rtdb_reclaim_ledger::collection::keeper_release::owed_step::passes_for",
           "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "find": "        whole as u32 + 1\n",
-          "replace": "        whole as u32\n"
-        },
-        "w18_c09_owed_rounds_of": {
-          "function": "rtdb_reclaim_ledger::collection::keeper_release::owed_step::rounds_of",
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "find": "    factor(rows / at_once)\n",
-          "replace": "    factor(rows)\n"
+          "find": "        whole + 1\n",
+          "replace": "        whole\n"
         },
         "w18_c09_owed_row_stands": {
           "function": "rtdb_reclaim_ledger::collection::keeper_release::owed_step::row_stands",

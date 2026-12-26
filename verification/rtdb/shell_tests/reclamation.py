@@ -455,12 +455,12 @@ class ReclamationShellTests(ShellCase):
             shell, law, "pub(super) struct OwnKeepers(KeeperInspection);",
             ("pub(super) struct OwnKeepers(pub(super) KeeperInspection);", "pub(super) struct OwnKeepers(Arc<dyn KeeperPort>);"),
         )
-        question = "self.0.absence(member, segment, issued_by_ms, verifier.now(), monotonic.sleep(RELEASE_CALL_TIMEOUT)).await"
+        question = "self.0.absence(member, segment, issued_by_ms, verifier.now(), monotonic.sleep(ABSENCE_PROBE_TIMEOUT)).await"
         self.check_rejected_replacements(
             shell, law, question,
             ("self.0.call_member(member, SegRequest::Fence { segment }, progress).await",
              question.replace("issued_by_ms", "0"),
-             question.replace("monotonic.sleep(RELEASE_CALL_TIMEOUT)", "std::future::pending()"),
+             question.replace("monotonic.sleep(ABSENCE_PROBE_TIMEOUT)", "std::future::pending()"),
              "MemberAbsence::Silent", "MemberAbsence::Answered"),
         )
         self.check_forbidden_replacements(

@@ -20,10 +20,6 @@
     "proof::time_step::policy_admitted": "rust/crates/log/src/time/time_step.rs",
     "proof::time_step::past_limit": "rust/crates/log/src/time/time_step.rs",
     "proof::time_step::pacing_millis": "rust/crates/log/src/time/time_step.rs",
-    "proof::time_step::same_segment": "rust/crates/log/src/time/time_step.rs",
-    "proof::time_step::has_challenge": "rust/crates/log/src/time/time_step.rs",
-    "proof::time_step::quorum_met": "rust/crates/log/src/time/time_step.rs",
-    "proof::time_step::all_distinct": "rust/crates/log/src/time/time_step.rs",
     "proof::time_step::wall_in_reach": "rust/crates/log/src/time/time_step.rs",
     "proof::time_step::vouched_wall": "rust/crates/log/src/time/time_step.rs",
     "proof::sealed_frame_step::wire_depth": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
@@ -149,74 +145,6 @@
         {
           "file": "rust/crates/log/src/time/time_step.rs",
           "function": "pacing_millis",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c02_time_step_same_segment": {
-      "defect": "Accepts a different settlement segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/time/time_step.rs",
-          "find": "    signed == requested",
-          "replace": "    signed != requested"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/time/time_step.rs",
-          "function": "same_segment",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c02_time_step_has_challenge": {
-      "defect": "Discards every nonzero nonce.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/time/time_step.rs",
-          "find": "        if bytes[i] != 0 { return true; }",
-          "replace": "        if bytes[i] != 0 { return false; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/time/time_step.rs",
-          "function": "has_challenge",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c02_time_step_quorum_met": {
-      "defect": "Requires an extra keeper.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/time/time_step.rs",
-          "find": "    distinct >= quorum",
-          "replace": "    distinct > quorum"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/time/time_step.rs",
-          "function": "quorum_met",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c02_time_step_all_distinct": {
-      "defect": "Counts duplicate answers as distinct.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/time/time_step.rs",
-          "find": "    distinct == answers",
-          "replace": "    distinct <= answers"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/time/time_step.rs",
-          "function": "all_distinct",
           "category": "postcondition not satisfied"
         }
       ]

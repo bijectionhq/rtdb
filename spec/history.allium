@@ -298,6 +298,8 @@
 
 -- A log opening binds the segment identifier as part of the signed frame header.
 -- A single-log owner page that presents an idle Beacon as its time evidence verifies the signed keeper positions against their segment headers and the trusted cell identities.
+-- Logkeeper verifies each round under fresh trust before sealing and retained trust on replay, including the header shape, store identities and distinct quorum.
+-- RTDB determines the Beacon order and compares histories only across rounds authenticated by Logkeeper, even when their clocks disagree.
 -- The Beacon time is the maximum of the minimum keeper times of its signed rounds.
 -- Imports neither log nor storage; restorable_floor and head enter selection as parameters.
 -- The history kernel supplies fork selection, feed pin policy and physical erasure time bounds to both the durable fold and the portable typed engine.

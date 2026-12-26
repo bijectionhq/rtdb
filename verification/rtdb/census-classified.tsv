@@ -17866,18 +17866,16 @@ rust/crates/history/src/frame_header.rs	verifies_digest	shell	SHA-256 domain has
 rust/crates/history/src/frame_header.rs	verify_record_opening	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
 rust/crates/history/src/frame_header/control.rs	mark_fold_digest	shell	SHA-256 domain-separated control commitment hashing over canonical big-endian fields
 rust/crates/history/src/frame_header/control.rs	xact_control_digest	shell	SHA-256 domain-separated control commitment hashing over canonical big-endian fields
-rust/crates/history/src/frame_header/idle.rs	admits	shell	RoundJudge verifier dispatch, SHA-256 cert digest, and vote/round mapping delegating bounds to idle_bound and idle::stored
-rust/crates/history/src/frame_header/idle.rs	append_bound	shell	RoundJudge verifier dispatch, SHA-256 cert digest, and vote/round mapping delegating bounds to idle_bound and idle::stored
-rust/crates/history/src/frame_header/idle.rs	asked_bound	shell	RoundJudge verifier dispatch, SHA-256 cert digest, and vote/round mapping delegating bounds to idle_bound and idle::stored
+rust/crates/history/src/frame_header/idle.rs	admits	shell	selects fresh or retained trust for Logkeeper to verify the round
+rust/crates/history/src/frame_header/idle.rs	append_bound	shell	selects fresh or retained trust for Logkeeper to verify the round
+rust/crates/history/src/frame_header/idle.rs	asked_bound	shell	selects fresh or retained trust for Logkeeper to verify the round
 rust/crates/history/src/frame_header/idle.rs	cert_digest	shell	RoundJudge verifier dispatch, SHA-256 cert digest, and vote/round mapping delegating bounds to idle_bound and idle::stored
-rust/crates/history/src/frame_header/idle.rs	check_members	shell	RoundJudge verifier dispatch, SHA-256 cert digest, and vote/round mapping delegating bounds to idle_bound and idle::stored
 rust/crates/history/src/frame_header/idle.rs	check_memberships	shell	collects the older segments; rounds_step::memberships_named judges them
 rust/crates/history/src/frame_header/idle.rs	decode	shell	reads the image and puts its parts together; rounds_step::asked_stands and is_whole judge them
 rust/crates/history/src/frame_header/idle.rs	encode	shell	gathers the parts of a stored opening and writes their image
 rust/crates/history/src/frame_header/idle.rs	read_append	shell	restores one append with its votes
 rust/crates/history/src/frame_header/idle.rs	read_certificates	shell	hashes each certificate; rounds_step::digest_follows judges their order
 rust/crates/history/src/frame_header/idle.rs	read_tail	shell	decodes each header; idle_bound::strictly_ascending_segment judges their order
-rust/crates/history/src/frame_header/idle.rs	replication	shell	RoundJudge verifier dispatch, SHA-256 cert digest, and vote/round mapping delegating bounds to idle_bound and idle::stored
 rust/crates/history/src/frame_header/idle.rs	signed	shell	RoundJudge verifier dispatch, SHA-256 cert digest, and vote/round mapping delegating bounds to idle_bound and idle::stored
 rust/crates/history/src/frame_header/idle.rs	stored_append	shell	copies one append; rounds_step::is_append judges its nonce
 rust/crates/history/src/frame_header/idle.rs	stored_asked	shell	copies the asked round; rounds_step::is_asked judges its nonce
@@ -22409,7 +22407,7 @@ rust/crates/log/src/time.rs	after_segment_key	shell	uses the key lease deadline
 rust/crates/log/src/time.rs	clone	shell	starts independent witness locks
 rust/crates/log/src/time.rs	default	shell	initializes the two witness locks
 rust/crates/log/src/time.rs	enter	shell	joins a waiting room or acquires its flight guard
-rust/crates/log/src/time.rs	fresh_stamps	shell	fetches and authenticates stamps after the challenge and quorum checks
+rust/crates/log/src/time.rs	fresh_stamps	shell	measures one SegmentReads::stamp call and asks Logkeeper to verify its reply
 rust/crates/log/src/time.rs	from_verified_with_policy_and_origin	shell	packages bounds accepted by interval_ordered and policy_admitted
 rust/crates/log/src/time.rs	is_online	shell	projects the online variant of the origin
 rust/crates/log/src/time.rs	key_lease_wait	shell	delegates the watch margin to rate_inflated
@@ -26932,7 +26930,7 @@ rust/crates/reclaim-ledger/src/collection/keeper_release.rs	owed	shell	a segment
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	owes_keeper_releases	shell	asks whether the listing of the database has a row
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	owes_outside_journal	shell	is_outside of the verified owed_step decides for each row
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	owing	shell	picks the members whose state is Owed
-rust/crates/reclaim-ledger/src/collection/keeper_release.rs	physical_destruction_bound	shell	passes_for and calls_of of the verified owed_step count; multiplies durations
+rust/crates/reclaim-ledger/src/collection/keeper_release.rs	keeper_release_passes	shell	Delegates the backlog count to owed_step::passes_for with the pass capacity.
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	pool	shell	gives the name of the pool
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	pool_owes_keeper_releases	shell	compares the pool that each key names
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	read_release_row	shell	the verified settle_row decides over the row that was read

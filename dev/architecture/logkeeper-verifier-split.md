@@ -26,7 +26,7 @@ It does not find the first: the full verifier with a `_kept` form also compiles 
 **So the table below is the guard.** The functions behind it say "Fresh evidence" or "Kept evidence" in their comments.
 The shell rule `kept-evidence` lists the functions that may call a form of kept evidence, and refuses every other call. It covers:
 
-- the names that end in `_kept`: `offline_bounds_kept`, `append_lower_bound_kept`, `check_kept`, `verifies_kept`, `verify_kept`, `admits_kept`;
+- the names that end in `_kept`: `offline_bounds_kept`, `append_lower_bound_kept`, `verify_round_members_kept`, `check_kept`, `verifies_kept`, `verify_kept`, `admits_kept`;
 - the kept forms without that ending: `Checkpoint::verify_evidence`, `request`, `verify` and `boundary`, `TenureEvidence::verify`, `FenceCertificate::check_for` and `admits_for`;
 - our own `kept_fenced_end`, `kept_end`, `checked_idle_witness` and `RoundJudge::Kept`.
 
@@ -39,10 +39,10 @@ Paths are below `rust/crates`.
 
 | File | What is judged | Kind |
 |---|---|---|
-| `log/src/time.rs` (`fresh_stamps`, `witness_settle_round`) | A stamp round with our nonce | FRESH |
+| `log/src/time.rs` (`fresh_stamps`, `witness_settle_round`) | A measured reply to Logkeeper’s challenge (`Stamps::verify_stamp_reply`) | FRESH |
 | `log/src/segment_log.rs` (`sample_idle_time`, `project_idle_beacon`, `frame_idle_beacon`, `seal_plain`) | The rounds of an idle beacon that is being sealed | FRESH |
 | `log/src/segment_log.rs` (`open_verified`) | The same rounds in a frame that is read back | KEPT. **Look** 1 |
-| `history/src/frame_header.rs`, `frame_header/idle.rs` (`derive_idle_witness`) | One function for the two rows above | both. **Look** 1 |
+| `history/src/frame_header.rs`, `frame_header/idle.rs` (`derive_idle_witness`) | Logkeeper verifies quorum and membership for both bounds and split-history evidence | both. **Look** 1 |
 | `history/src/certificate.rs` (`judge`, `verify_single_log_owner_cut`), `writer/src/pipeline/cut_evidence/home_archive.rs` | The idle rounds of a stored frame | KEPT. **Look** 1 |
 | `log/src/seat.rs` (`send_on`), `writer/src/pipeline/restore.rs` (`land`) | `Appended::verify` and `resolve_verified`: the binding of the standing segment, and the votes of this reply | both, and Logkeeper separates them: pass the full verifier |
 | `log/src/seat.rs` (`install_settled`, `settlement_agrees`) | Installed cuts and the settlement of an append | KEPT |

@@ -22,12 +22,8 @@ use logkeeper_contract::{
 
 use super::{DatabaseLog, PoolLog, RegionalSegmentDrop, keeper_release_step as step, release_step};
 
-/// How long one request to one keeper may take in a release pass. A release appends nothing, so Logkeeper's bound on
-/// `LogConfig::call_timeout` does not limit it.
-pub const RELEASE_CALL_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// At most one drop, a fence if the member needs it, and a final drop.
-pub const RELEASE_CALLS_PER_MEMBER: u32 = 3;
+/// RTDB's deadline for a read-only absence probe. Logkeeper times each drop and fence itself.
+const ABSENCE_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// A segment and the keepers that its genesis chose, which is all that asking them to drop it takes. A checked successor
 /// names both, so a segment whose genesis no keeper describes any more can still be asked for.
@@ -110,7 +106,7 @@ impl OwnKeepers {
         &self, monotonic: &dyn Monotonic, member: &Member, segment: SegmentId,
         issued_by_ms: u64, verifier: &dyn EvidenceVerifier,
     ) -> MemberAbsence {
-        self.0.absence(member, segment, issued_by_ms, verifier.now(), monotonic.sleep(RELEASE_CALL_TIMEOUT)).await
+        self.0.absence(member, segment, issued_by_ms, verifier.now(), monotonic.sleep(ABSENCE_PROBE_TIMEOUT)).await
     }
 }
 

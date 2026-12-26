@@ -29,10 +29,6 @@ pub(super) enum Held {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn within_u32(count: int) -> int {
-    if count > u32::MAX { u32::MAX as int } else { count }
-}
-
 /// How many passes of `each` rows take `rows` rows, the last of which may be short.
 pub(super) open spec fn passes(rows: int, each: int) -> int {
     if rows % each == 0 { rows / each } else { rows / each + 1 }
@@ -45,47 +41,17 @@ pub(super) open spec fn absent(journal: Seq<u128>, segment: u128, through: int) 
 
 }
 
-/// A count as the factor of a duration, which has 32 bits.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == within_u32(count as int),
-))]
-pub(super) const fn factor(count: usize) -> u32 {
-    if count > u32::MAX as usize { u32::MAX } else { count as u32 }
-}
-
-/// How many times one pass of `rows` rows asks, where it asks for `at_once` of them together.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires at_once > 0,
-    ensures out == within_u32(rows as int / at_once as int),
-))]
-pub(super) const fn rounds_of(rows: usize, at_once: usize) -> u32 {
-    factor(rows / at_once)
-}
-
-/// How many calls to one member stand one behind another in a pass.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == within_u32(each * rounds),
-))]
-pub(super) const fn calls_of(each: u32, rounds: u32) -> u32 {
-    match each.checked_mul(rounds) {
-        Some(calls) => calls,
-        None => u32::MAX,
-    }
-}
-
-/// How many passes of `each` rows take the rows of `owed` segments.
+/// A full pass visits `each` rows. Count any remainder as one more pass.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires each > 0,
-    ensures out == within_u32(passes(owed as int, each as int)),
+    ensures out == passes(owed as int, each as int),
 ))]
-pub(super) const fn passes_for(owed: usize, each: usize) -> u32 {
+pub(super) const fn passes_for(owed: usize, each: usize) -> usize {
     let whole = owed / each;
-    if whole >= u32::MAX as usize {
-        u32::MAX
-    } else if owed % each == 0 {
-        whole as u32
+    if owed % each == 0 {
+        whole
     } else {
-        whole as u32 + 1
+        whole + 1
     }
 }
 

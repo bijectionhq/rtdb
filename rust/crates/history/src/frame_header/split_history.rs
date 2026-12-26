@@ -44,7 +44,7 @@ pub fn split_history(
     let signed: Vec<IdleRound> = rounds.iter().filter(|round| {
         let segment = round.stamps.segment;
         let header = if segment == genesis.id() { Some(genesis) } else { tail.and_then(|tail| tail.get(&segment)) };
-        header.is_some_and(|header| header.db.same_database(&genesis.db) && round.check_members(header, judge))
+        header.is_some_and(|header| header.db.same_database(&genesis.db) && judge.admits(&round.stamps, header))
     }).cloned().collect();
     let (one, other) = idle_bound::two_histories(&signed)?;
     let vote = |place: idle_bound::Place| signed.get(place.round)?.stamps.stamps.get(place.vote).cloned();

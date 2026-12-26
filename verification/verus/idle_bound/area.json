@@ -40,8 +40,7 @@
     "proof::idle_bound::crossing": "rust/crates/history/src/frame_header/idle_bound.rs",
     "proof::idle_bound::is_whole": "rust/crates/history/src/frame_header/idle_bound.rs",
     "proof::idle_bound::vote_count_valid": "rust/crates/history/src/frame_header/idle_bound.rs",
-    "proof::idle_bound::strictly_ascending_segment": "rust/crates/history/src/frame_header/idle_bound.rs",
-    "proof::idle_bound::quorum_members_valid": "rust/crates/history/src/frame_header/idle_bound.rs"
+    "proof::idle_bound::strictly_ascending_segment": "rust/crates/history/src/frame_header/idle_bound.rs"
   },
   "controls": {
     "a_widened_bound_lies_at_zero": {
@@ -499,23 +498,6 @@
         {
           "file": "rust/crates/history/src/frame_header/idle_bound.rs",
           "function": "strictly_ascending_segment",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "quorum_members_valid_allows_duplicate_keepers": {
-      "defect": "`quorum_members_valid` ignores duplicate keeper signatures in a round.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
-          "find": "    well_formed && keepers >= quorum && keepers == stamps",
-          "replace": "    well_formed && keepers >= quorum"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
-          "function": "quorum_members_valid",
           "category": "postcondition not satisfied"
         }
       ]

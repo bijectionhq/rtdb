@@ -229,6 +229,7 @@
 -- KeeperTime meets the verified directional end floor with the policy-covered retained floor before raising the start ceiling to that maximum if necessary.
 -- A wide quorum can cross these directions without contradiction.
 -- Missing or invalid rounds supply no new answer.
+-- Logkeeper authenticates the segment, challenge and distinct member quorum before RTDB consumes a measured stamp reply.
 -- Scope, stamp, idle and live-settlement rounds bracket the call on one node-supplied suspend-counting timeline.
 -- Missing endpoints, regression or overflow of the outward-rounded microsecond interval yield no online evidence.
 -- Recovery backoff waits on the node scheduler and never establishes that a witnessed deadline passed.

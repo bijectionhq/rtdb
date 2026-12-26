@@ -1,7 +1,6 @@
 //! Keeper-witnessed decision time (`Witnessed`), persisted deadlines (`WitnessedDeadline`, `Due`; verdicts are Logkeeper's `DeadlineVerdict`),
 //! and the sole producer (`KeeperTime`), built infallibly from a [`DatabaseLog`].
 
-#[allow(clippy::indexing_slicing, reason = "The challenge scan proves its index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod time_step;
 
@@ -336,18 +335,8 @@ impl crate::segment_log::SeatedLog {
             return Err(unwitnessed("the stamp segment belongs to another database"));
         }
         let wall = self.log.wall_gap.as_deref().map(|gap| (gap, gap.begin()));
-        let timer = RoundTimer::start(self.log.monotonic.as_ref()).map_err(unwitnessed)?;
         let stamps = self.log.fresh_stamps(&stand.segment).await?;
-        let round_time = timer.elapsed_us().map_err(unwitnessed)?;
-        let nonce = stamps.nonce.as_ref()
-            .ok_or_else(|| unwitnessed("a fresh stamp round has no challenge"))?;
-        let round = self.log.take_round(stamps.verify_online_round(
-            &stand.segment.genesis.header(),
-            nonce,
-            self.log.verifier.now(),
-            round_time,
-            self.log.policy_floor(),
-        ))?;
+        let round = self.log.take_round(stamps.round)?;
         if let Some((gap, begun)) = wall { gap.end(begun, round.online_bounds()); }
         Ok(Arc::new(Stamp {
             opening: stand.opening(),
@@ -491,7 +480,7 @@ impl KeeperTime {
             self.log.verifier.now(),
             round_time,
             requested_floor,
-        ))?;
+        ).map_err(unwitnessed)?)?;
         if let Some((gap, begun)) = wall { gap.end(begun, round.online_bounds()); }
         let final_floor = self.log.policy_floor().join(requested_floor);
         let round = round.strengthen_policy(final_floor).map_err(unwitnessed)?;
@@ -542,20 +531,22 @@ pub(crate) fn unwitnessed(error: impl std::fmt::Debug) -> Anomaly {
     Anomaly::from_code(crate::errors::UNWITNESSED, format!("The keepers' time witness does not check ({error:?})"))
 }
 
+/// The measured reply and the signed positions retained for an idle Beacon.
+pub(crate) struct FreshStamps {
+    pub(crate) stamps: Stamps,
+    pub(crate) round: VerifiedClockRound,
+}
+
 impl crate::DatabaseLog {
     /// The one way from a verified round, of a segment or of the cell, to a time that this process uses. Logkeeper refused it
     /// if the keepers' signed bounds do not meet: the time is unknown, and the caller asks again. A round that tells a time
     /// beyond reach is an incident ([`crate::errors::BEYOND_REACH`]).
-    pub(crate) fn take_round(
-        &self, round: logkeeper_contract::ReadResult<logkeeper_contract::VerifiedClockRound>,
-    ) -> Result<logkeeper_contract::VerifiedClockRound> {
+    pub(crate) fn take_round(&self, round: VerifiedClockRound) -> Result<VerifiedClockRound> {
         if let Some(gap) = self.wall_gap.as_deref() {
             let now = self.monotonic.through_suspend().ok_or_else(|| unwitnessed("the clock that counts a suspend is gone"))?;
-            let told = round.as_ref().ok().map(|round| round.online_bounds());
-            gap.take(told, now, self.clock_bounds().max_rate_ppm)
+            gap.take(Some(round.online_bounds()), now, self.clock_bounds().max_rate_ppm)
                 .map_err(|beyond| Anomaly::from_code(crate::errors::BEYOND_REACH, beyond.told()))?;
         }
-        let round = round.map_err(unwitnessed)?;
         self.observe_clock_bounds(round.signed_bounds());
         Ok(round)
     }
@@ -580,35 +571,17 @@ impl crate::DatabaseLog {
     /// round only widens the interval. The round's nonce was drawn for it, so it is online evidence like a stamp round's.
     pub(crate) fn witness_settle_round(&self, segment: &SegmentRef, round: &Stamps, timer: RoundTimer<'_>) -> Result<Witnessed> {
         let round_time = timer.elapsed_us().map_err(unwitnessed)?;
-        if !time_step::same_segment(round.segment.0, segment.id.0) {
-            return Err(unwitnessed("the settlement round names another segment"));
-        }
-        let nonce = round.nonce.as_ref().filter(|nonce| time_step::has_challenge(*nonce))
-            .ok_or_else(|| unwitnessed("a settlement round has no challenge"))?;
-        let verified = self.take_round(round.verify_online_round(
-            &segment.genesis.header(),
-            nonce,
-            self.verifier.now(),
-            round_time,
-            self.policy_floor(),
-        ))?;
-        let verified = verified.strengthen_policy(self.policy_floor()).map_err(unwitnessed)?;
+        let verified = round.verify_stamp_reply(segment, self.verifier.now(), round_time, self.policy_floor()).map_err(unwitnessed)?;
+        let verified = self.take_round(verified)?.strengthen_policy(self.policy_floor()).map_err(unwitnessed)?;
         KeeperTime::new(self).advance_online(verified.online_bounds())
     }
 
-    /// A nonce-bound round of this segment's members, verified by the shared client and at the log boundary.
-    pub(crate) async fn fresh_stamps(&self, segment: &SegmentRef) -> Result<Stamps> {
-        let stamps = self.segments.stamp(segment).await.map_err(unwitnessed)?;
-        let distinct = stamps.keepers();
-        let nonce = stamps.nonce.as_ref().filter(|nonce| time_step::has_challenge(*nonce))
-            .ok_or_else(|| unwitnessed("a fresh stamp round has no challenge"))?;
-        if !time_step::quorum_met(distinct, self.verifier.now().replication().quorum())
-            || !time_step::all_distinct(distinct, stamps.stamps.len())
-            || !stamps.check(&segment.genesis.header(), Some(nonce), self.verifier.now())
-        {
-            return Err(unwitnessed("the stamp round does not name a quorum of this segment"));
-        }
-        Ok(stamps)
+    /// The clock brackets exactly one request. Logkeeper verifies the challenge, quorum and signed readings.
+    /// The idle caller must also compare the positions with its committed chain before `take_round`.
+    pub(crate) async fn fresh_stamps(&self, segment: &SegmentRef) -> Result<FreshStamps> {
+        let (stamps, elapsed) = RoundTimer::around(self.monotonic.as_ref(), |_| self.segments.stamp(segment)).await.map_err(unwitnessed)?;
+        let round = stamps.verify_stamp_reply(segment, self.verifier.now(), elapsed, self.policy_floor()).map_err(unwitnessed)?;
+        Ok(FreshStamps { stamps, round })
     }
 }
 
@@ -943,7 +916,7 @@ mod tests {
         };
 
         let segment = seat.segment();
-        let stamps = log.fresh_stamps(&segment).await.unwrap();
+        let stamps = log.fresh_stamps(&segment).await.unwrap().stamps;
         let mut wrong = stamps.nonce.unwrap();
         wrong[0] ^= 1;
         assert!(stamps.verify_online_round(
