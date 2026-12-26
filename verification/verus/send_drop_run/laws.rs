@@ -1,9 +1,23 @@
 //! Orders of events in which the drop of a live segment is sent, refused or taken back.
 
-use crate::{contract::{Law, Next}, send_drop_run::*};
+use crate::{contract::{Law, Next}, retirement::SegmentRetirementState, send_drop_run::*};
 use vstd::prelude::*;
 
 verus! {
+
+/// The live gate checks the lease only for an authorized sender and carries its exact withdrawal right.
+fn journal_authority_controls_the_opening<D, G, F>(state: Option<SegmentRetirementState<D>>) -> (out: Turn<G, F>)
+    ensures match state {
+        Some(SegmentRetirementState::First(generation)) =>
+            out == asked::<G, F>(Act::Open, Stage::Opening(Some(generation))),
+        Some(SegmentRetirementState::Shared) => out == asked::<G, F>(Act::Open, Stage::Opening(None)),
+        Some(SegmentRetirementState::Settled(_)) => out == ended::<G, F>(Sent::Dropped),
+        _ => out == ended::<G, F>(Sent::StillNeeded),
+    },
+{
+    let run = SendDropRun { stage: Stage::Admitting };
+    run.on(admission(state))
+}
 
 /// **A segment that a new owner of its records needs stays**, once the database sends no more drops.
 fn a_barred_database_drops_no_key<G, F>(only: Option<u128>) -> (out: Turn<G, F>)

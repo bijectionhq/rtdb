@@ -7,6 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
+use super::retirement::{SegmentExtent, SegmentRetirementState, SegmentRetirementState::*};
 #[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
@@ -91,6 +92,30 @@ pub struct SendDropRun<F> {
 
 pub type End<F> = Result<Sent, Unfinished<F>>;
 pub type Turn<G, F> = Next<Act<G>, SendDropRun<F>, End<F>>;
+
+/// Only a first sender can withdraw, and only its own generation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match state {
+        Some(SegmentRetirementState::First(generation)) => out == Told::Admitted { only: Some(generation) },
+        Some(SegmentRetirementState::Shared) => out == Told::Admitted { only: None },
+        Some(SegmentRetirementState::Settled(_)) => out == Told::Settled,
+        _ => out == Told::Barred,
+    },
+))]
+pub fn admission<D, G, F>(state: Option<SegmentRetirementState<D>>) -> Told<G, F> {
+    match state {
+        Some(First(generation)) => Told::Admitted { only: Some(generation) },
+        Some(Shared) => Told::Admitted { only: None },
+        Some(Settled(_)) => Told::Settled,
+        None | Some(Pending) | Some(Withdrawn(_)) | Some(Terminal) => Told::Barred,
+    }
+}
+
+/// Keep an empty genesis available until the key is reconciled.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (extent.end < extent.base)))]
+pub fn keep_genesis(extent: SegmentExtent) -> bool {
+    extent.base > extent.end
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {

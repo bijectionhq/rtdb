@@ -11,6 +11,9 @@
     "rust/crates/reclaim-ledger/src/collection.rs"
   ],
   "required_functions": {
+    "proof::send_drop_run::admission": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+    "proof::send_drop_run::keep_genesis": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+    "proof::laws::journal_authority_controls_the_opening": "verification/verus/send_drop_run/laws.rs",
     "proof::send_drop_run::begin": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
     "proof::send_drop_run::SendDropRun::on": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
     "proof::send_drop_run::SendDropRun::step": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
@@ -20,6 +23,32 @@
     "proof::laws::a_key_goes_after_the_debt_is_stored": "verification/verus/send_drop_run/laws.rs"
   },
   "controls": {
+    "a_competing_sender_can_withdraw_generation_zero": {
+      "defect": "A shared sender is given exclusive withdrawal authority.",
+      "mutate": [{
+        "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+        "find": "Some(Shared) => Told::Admitted { only: None },",
+        "replace": "Some(Shared) => Told::Admitted { only: Some(0) },"
+      }],
+      "expect": [{
+        "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+        "function": "admission",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_nonempty_extent_skips_takeover": {
+      "defect": "The last record in a single-record extent loses keeper takeover.",
+      "mutate": [{
+        "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+        "find": "extent.base > extent.end",
+        "replace": "extent.base >= extent.end"
+      }],
+      "expect": [{
+        "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+        "function": "keep_genesis",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "plan_confirms_unsettled_drop": {
       "defect": "The plan confirms a key drop before its settlement.",
       "mutate": [

@@ -80421,7 +80421,9 @@
         "rtdb_reclaim_ledger::collection::retirement::well_formed": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
         "rtdb_reclaim_ledger::collection::send_drop_run::SendDropRun::on": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
         "rtdb_reclaim_ledger::collection::send_drop_run::SendDropRun::step": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+        "rtdb_reclaim_ledger::collection::send_drop_run::admission": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
         "rtdb_reclaim_ledger::collection::send_drop_run::begin": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+        "rtdb_reclaim_ledger::collection::send_drop_run::keep_genesis": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
         "rtdb_reclaim_ledger::collection::staged_payload::unit_order::canonical": "rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs",
         "rtdb_reclaim_ledger::collection::validation::before": "rust/crates/reclaim-ledger/src/collection/validation.rs",
         "rtdb_reclaim_ledger::collection::validation::words": "rust/crates/reclaim-ledger/src/collection/validation.rs",
@@ -80507,6 +80509,18 @@
           "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
           "find": "{ trim_cut::held(self.checkpoint, opened) }",
           "replace": "{ let _ = (self, opened); None }"
+        },
+        "a_competing_drop_can_withdraw": {
+          "function": "rtdb_reclaim_ledger::collection::send_drop_run::admission",
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "find": "Some(Shared) => Told::Admitted { only: None },",
+          "replace": "Some(Shared) => Told::Admitted { only: Some(0) },"
+        },
+        "a_one_record_segment_skips_takeover": {
+          "function": "rtdb_reclaim_ledger::collection::send_drop_run::keep_genesis",
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "find": "extent.base > extent.end",
+          "replace": "extent.base >= extent.end"
         },
         "a_competing_registration_loses_its_hint": {
           "function": "rtdb_reclaim_ledger::collection::demand_run::fence_result",

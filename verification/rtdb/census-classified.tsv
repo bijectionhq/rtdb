@@ -25795,6 +25795,8 @@ rust/crates/reclaim-ledger/src/collection.rs	disposal_completed	shell	thin async
 rust/crates/reclaim-ledger/src/collection.rs	disposal_kind	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	disposal_settled	shell	one read of the completion; open callees: read_disposal_completion (this file)
 rust/crates/reclaim-ledger/src/collection.rs	drop_below_lost_candidate	shell	thin collection shell; drop_step::below_lost_step decides
+rust/crates/reclaim-ledger/src/collection.rs	drop_journalled_segment	shell	Routes the persisted phase through opening and gate, supplies the observed predecessor and trim coverage, and checks preparation against KeptRecords::covers before a fresh send. The shard-disposal shell pins that ordering.
+rust/crates/reclaim-ledger/src/collection.rs	edit_segment_drop	shell	Decodes the tagged row, applies retirement::decide on every attempt and retries the read after a lost conditional write. The restorable-floor shell binds the tag and encoded row to that same attempt.
 rust/crates/reclaim-ledger/src/collection.rs	encode	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	ended_log_deadline	shell	thin collection shell; frontier::terminal decides
 rust/crates/reclaim-ledger/src/collection.rs	fence_purge	shell	change_witness_fence decides; open callees: change_witness_fence (unit-store/src/ephemeral.rs)
@@ -25903,6 +25905,7 @@ rust/crates/reclaim-ledger/src/collection.rs	segment_rows	shell	thin async I/O s
 rust/crates/reclaim-ledger/src/collection.rs	segment_sends_open	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	segments_owed_a_drop	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	send	shell	thin collection shell; key_step::classify_root_send decides
+rust/crates/reclaim-ledger/src/collection.rs	send_drop_act	shell	Projects the installed journal state through admission and the extent through keep_genesis, delivers the requested I/O and distinguishes definite refusals from failed writes for send_drop_run.
 rust/crates/reclaim-ledger/src/collection.rs	send_raw	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	send_segment_drop	shell	thin collection shell; send_drop_run::begin decides
 rust/crates/reclaim-ledger/src/collection.rs	settle_observed_tombstone	shell	thin collection shell; drop_step::needs_tombstone_acknowledgement decides

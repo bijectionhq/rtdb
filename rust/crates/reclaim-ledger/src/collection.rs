@@ -1684,21 +1684,16 @@ impl<'a> CollectionRecords<'a> {
         use send_drop_run::{Act, Refused, Told};
         let id = Uuid::from_u128(segment.id.0);
         Ok(match act {
-            Act::Admit => match self.edit_segment_drop(log.database(), id, DropEdit::Send(extent, request))
-                .await.map_err(DropCoveredError::Evidence)? {
-                None => Told::Barred,
-                Some(row) if row.state.deadline().is_some() => Told::Settled,
-                Some(row) if !row.state.prepared() => Told::Barred,
-                Some(row) => Told::Admitted {
-                    only: if let SegmentRetirementState::First(generation) = row.state { Some(generation) } else { None },
-                },
-            },
+            Act::Admit => {
+                let row = self.edit_segment_drop(log.database(), id, DropEdit::Send(extent, request))
+                    .await.map_err(DropCoveredError::Evidence)?;
+                send_drop_run::admission(row.map(|row| row.state))
+            }
             Act::Open => Told::Open(self.segment_sends_open(log.database()).await.map_err(DropCoveredError::Evidence)?),
             // A key that is gone says nothing of the keepers: one that missed the drop, or every keeper when the segment
             // belongs to another pool, still stores the bytes.
             Act::Owe => {
-                // Keep an empty genesis through readmission, lost replies and reconciliation.
-                if extent.base > extent.end {
+                if send_drop_run::keep_genesis(extent) {
                     self.owe_keeper_release(segment.into()).await.map_err(DropCoveredError::Evidence)?;
                 } else {
                     self.take_over_segment(log, segment.into()).await.map_err(DropCoveredError::Evidence)?;
@@ -3525,6 +3520,7 @@ mod tests {
     fn a_delayed_refusal_never_withdraws_a_readmitted_or_shared_drop() {
         use rtdb_log::WitnessedDeadline;
         use SegmentRetirementState::{First, Settled, Shared, Terminal, Withdrawn};
+        use send_drop_run::{Told, admission, keep_genesis};
 
         let span = SegmentExtent { base: 7, end: 15, begins_log: true, predecessor: None };
         let apply = |row: Option<SegmentRetirement>, edit| match retirement::decide(row, edit) {
@@ -3538,6 +3534,15 @@ mod tests {
         let prepared = DropEdit::Send(span, LiveDrop::Prepared);
         let retry = DropEdit::Send(span, LiveDrop::Retry);
         let deadline = WitnessedDeadline::from_micros(20);
+
+        let admit = |edits: &[DropEdit<WitnessedDeadline>]| admission::<_, (), ()>(run(edits));
+        assert!(matches!(admit(&[retry]), Told::Barred));
+        assert!(matches!(admit(&[prepared, retry]), Told::Admitted { only: None }));
+        assert!(matches!(admit(&[prepared, DropEdit::Withdraw(0), prepared]), Told::Admitted { only: Some(1) }));
+        assert!(matches!(admit(&[DropEdit::End(span), retry]), Told::Barred));
+        assert!(matches!(admit(&[prepared, DropEdit::Settle(span, deadline), retry]), Told::Settled));
+        assert!(keep_genesis(SegmentExtent { end: 6, ..span }));
+        assert!(!keep_genesis(SegmentExtent { end: 7, ..span }));
 
         assert_eq!(run(&[retry]), None);
         assert_eq!(run(&[prepared, DropEdit::Withdraw(0), retry]), Some(Withdrawn(0)));

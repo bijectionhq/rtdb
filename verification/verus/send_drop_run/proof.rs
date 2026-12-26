@@ -9,6 +9,8 @@ pub mod plan {
     pub use crate::contract::{Next, Plan};
 }
 
+#[path = "../../../rust/crates/reclaim-ledger/src/collection/retirement.rs"]
+mod retirement;
 #[path = "../../../rust/crates/reclaim-ledger/src/collection/send_drop_run.rs"]
 mod send_drop_run;
 
