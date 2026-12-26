@@ -28639,8 +28639,11 @@
         "rtdb_format::timeseries::row_masks::folded": "rust/crates/format/src/timeseries/row_masks.rs",
         "rtdb_format::timeseries::row_masks::gathered": "rust/crates/format/src/timeseries/row_masks.rs",
         "rtdb_format::timeseries::row_masks::gone_is_hidden": "rust/crates/format/src/timeseries/row_masks.rs",
+        "rtdb_format::timeseries::row_masks::joined_rows": "rust/crates/format/src/timeseries/row_masks.rs",
         "rtdb_format::timeseries::row_masks::one_more_among": "rust/crates/format/src/timeseries/row_masks.rs",
+        "rtdb_format::timeseries::row_masks::one_more_step": "rust/crates/format/src/timeseries/row_masks.rs",
         "rtdb_format::timeseries::row_masks::record": "rust/crates/format/src/timeseries/row_masks.rs",
+        "rtdb_format::timeseries::row_masks::remaining_rows": "rust/crates/format/src/timeseries/row_masks.rs",
         "rtdb_format::timeseries::row_masks::still_seen": "rust/crates/format/src/timeseries/row_masks.rs",
         "rtdb_format::timeseries::row_masks::the_seen_hide": "rust/crates/format/src/timeseries/row_masks.rs",
         "rtdb_format::timeseries::row_masks::what_is_gone_stays_gone": "rust/crates/format/src/timeseries/row_masks.rs",
@@ -29002,6 +29005,12 @@
           "file": "rust/crates/format/src/timeseries/row_masks.rs",
           "find": "            return Err(Beyond::Delta);",
           "replace": "            return Ok(());"
+        },
+        "a_delta_precedes_the_held_mask_on_merge": {
+          "function": "rtdb_format::timeseries::retraction_cut::Deltas::record",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "let joined = join(held, delta);",
+          "replace": "let joined = join(delta, held);"
         },
         "a_file_range_leaves_out_its_last_rows": {
           "function": "rtdb_format::page_ids::within_both",
