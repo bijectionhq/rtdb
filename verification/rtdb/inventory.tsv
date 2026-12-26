@@ -10398,6 +10398,7 @@ verification/rtdb/RTDB/Query/SharedPlans.lean	-	lean	keep	r-w4-query	RTDB.Query.
 verification/rtdb/RTDB/Query/Splits.lean	-	lean	keep	r-w4-query	RTDB.Query.Splits (join_divides, counted_divides, distinct_divides, intersect_divides, except_divides, intersectAll_divides, exceptAll_divides, groups_divide, divides_again, a_split_group_is_two_groups) [spec/sql.allium]	design	active
 verification/rtdb/RTDB/Query/StagedAdmission.lean	-	lean	keep	r-w4-query	RTDB.Query.StagedAdmission editBudget, mayFollow, storage and lifetime [spec/read.allium]	design	active
 verification/rtdb/RTDB/Query/TableSlugs.lean	-	lean	keep	r-w4-query	RTDB.Query.TableSlugs (escaped_names_can_share_a_slug, a_selected_slug_is_unclaimed) [spec/read.allium; rtdb-query]	design	active
+verification/rtdb/RTDB/Query/TextScoring.lean	-	lean	keep	r-w4-query	RTDB.Query.TextScoring (first_occurrence, published_weight, selected_term) [spec/search.allium]	design	active
 verification/rtdb/RTDB/Query/TypeJoin.lean	-	lean	keep	r-w4-query	RTDB.Query.TypeJoin (scalar_join_preserves_membership, scalar_join_assoc) [spec/read.allium; rtdb-query]	design	active
 verification/rtdb/RTDB/Query/TypedRange.lean	-	lean	keep	r-w4-query	RTDB.Query.TypedRange (integer_payload_order, valid_extension_protects_capture, touches_iff_signed, indexed_path_iff, indexed_guard_iff, empty_thresholds_diverge, short_page_dependencies, lookahead_is_part_of_the_guard) [spec/read.allium; rtdb-query, rtdb-typed, rtdb-typed-memory, rtdb-tx]	design	active
 verification/rtdb/RTDB/Query/Windows.lean	-	lean	keep	r-w4-query	RTDB.Query.Windows (row_number_in_place, lead_in_place, lag_in_place, a_row_selection_renumbers, window_rows, window_same, window_where) [spec/sql.allium; rtdb-query-operators window, window_target]	design	active
@@ -11494,6 +11495,7 @@ verification/rtdb/shells/one-placer.json	-	shell	keep	r-shard-xact	a typed row's
 verification/rtdb/shells/one-refusal.json	-	shell	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
 verification/rtdb/shells/operator-authority.json	-	shell	keep	eg-w8-access	Operator administration requires a live operator of the exact cell [rtdb-cell]	design	active
 verification/rtdb/shells/operator-names.json	-	shell	keep	r-w1-core	Operator name conversions preserve admission and display the stored identity [rtdb-domain]	design	active
+verification/rtdb/shells/ordered-number.json	-	shell	keep	r-w1-core	Physical and standalone key readers retain exact hexadecimal components and only resolve producer names in the default space [rtdb-value]	design	active
 verification/rtdb/shells/ordered-packs.json	-	shell	keep	r-w2-fold	tree verifies page length and digest before decoding [rtdb-fold-persisted, rtdb-format, rtdb-unit-store, rtdb-index]	design	active
 verification/rtdb/shells/ordered-principal-revocations.json	-	shell	keep	eg-w8-access	Ready revocations fence later writer decisions [rtdb-writer]	design	active
 verification/rtdb/shells/ordered-stage-time.json	-	shell	keep	r-w5-compaction	Stage work and section requests use the same timed projection admission [rtdb-maintenance]	design	active
@@ -11763,6 +11765,7 @@ verification/rtdb/shells/terminal-successor.json	-	shell	keep	eg-multi-route	a h
 verification/rtdb/shells/terraform-outputs.json	-	shell	keep	r-w0-infra	Terraform output boundaries match their consumers [RTDB Terraform modules]	design	active
 verification/rtdb/shells/text-labels.json	-	shell	keep	r-shard-xact	a text contribution is counted under the label its own source version's stored cells carry (SHARD-v2 R57 §3.1) [rtdb-tx]	design	active
 verification/rtdb/shells/text-partials.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/text-scoring.json	-	shell	keep	r-w4-query	Scoring uses each term's selected weight and frequency in the supplied corpus [rtdb-text]	design	active
 verification/rtdb/shells/text-statistics-epoch.json	-	shell	keep	r-shard-xact	a routed share stages correction authoring at its own predecessor [rtdb-tx, rtdb-index, rtdb-fold-persisted, rtdb-typed, rtdb-text, rtdb-query, rtdb-writer]	design	active
 verification/rtdb/shells/threshold-root.json	-	shell	keep	r-w11-adapter	a threshold root needs k distinct signers [rtdb-adapter-server, rtdb-trust, rtdb-grpc]	design	active
 verification/rtdb/shells/ticket-lapse.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
