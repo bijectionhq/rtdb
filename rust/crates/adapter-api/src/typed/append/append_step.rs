@@ -52,7 +52,7 @@ pub(super) fn charge_row(
 
 /// A first leased part reserves a replacement digest with its protobuf tag and length.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out as int == charged(encoded as int + (if leased && !replaces { 34 } else { 0 })),
+    ensures out as int == charged(encoded as int + (if leased && !replaces { 34int } else { 0int })),
 ))]
 pub(super) fn stage_bytes(encoded: usize, leased: bool, replaces: bool) -> usize {
     if leased && !replaces { encoded.saturating_add(34) } else { encoded }

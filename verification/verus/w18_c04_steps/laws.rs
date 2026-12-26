@@ -9,6 +9,13 @@ verus! {
 /// A conflict never gets a receipt and remains a conflict on retry.
 fn repeating_a_revocation_cannot_add_a_second_receipt(known: Option<bool>) {
     let first = news(known);
+    proof {
+        match known {
+            None => {}
+            Some(true) => {}
+            Some(false) => {}
+        }
+    }
     assert(first is New <==> known is None);
     assert(first is Known <==> known == Some(true));
     assert(first is Conflicting <==> known == Some(false));

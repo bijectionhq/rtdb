@@ -337,6 +337,12 @@ pub(crate) fn manifest_selected(selected: Option<&[u8; 32]>, candidate: &[u8; 32
     while i < 32 {
         if held[i] != candidate[i] {
             #[cfg(verus_keep_ghost)]
+            proof! {
+                if let Some(h) = selected {
+                    assert(h@[i as int] != candidate@[i as int]);
+                }
+            }
+            #[cfg(verus_keep_ghost)]
             proof! { assert(held@[i as int] != candidate@[i as int]); }
             return false;
         }
