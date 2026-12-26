@@ -1199,9 +1199,9 @@ rust/crates/database/src/feeds/row_change.rs	rust/crates/database	kernel+test	15
 rust/crates/database/src/feeds/row_commit.rs	rust/crates/database	kernel	3	0	3	0	0	0	0	0	0	0	3	0	-
 rust/crates/database/src/feeds/window_events.rs	rust/crates/database	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	window_events
 rust/crates/database/src/handle_step.rs	rust/crates/database	kernel	9	6	2	0	0	0	0	0	0	1	8	0	w14_c02_steps
-rust/crates/database/src/head_choice.rs	rust/crates/database	kernel+test	9	3	0	0	0	0	0	0	4	2	3	0	head_choice
+rust/crates/database/src/head_choice.rs	rust/crates/database	kernel+test	11	2	2	0	0	0	0	0	5	2	4	0	head_choice
 rust/crates/database/src/head_source.rs	rust/crates/database	kernel	4	3	0	0	0	0	0	0	0	1	3	0	read_selection
-rust/crates/database/src/held_read.rs	rust/crates/database	kernel	14	0	0	4	0	2	0	8	0	0	0	0	-
+rust/crates/database/src/held_read.rs	rust/crates/database	kernel	14	0	0	4	0	0	0	10	0	0	0	0	-
 rust/crates/database/src/history.rs	rust/crates/database	kernel+test	3	0	0	0	0	1	0	0	1	1	0	0	-
 rust/crates/database/src/lib.rs	rust/crates/database	kernel	45	0	0	9	0	0	1	34	0	1	0	0	-
 rust/crates/database/src/local_cut_step.rs	rust/crates/database	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w22_c08_steps

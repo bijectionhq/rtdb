@@ -20,12 +20,37 @@ pub open spec fn nothing_to_come(last: Option<i64>, asked: i64) -> bool {
     forall|next: i64| #[trigger] rtdb_tx::system_time::after(last, next) ==> asked < next
 }
 
+// lean-link: replica_publication
+pub(crate) open spec fn applied_settles(last: Option<i64>, asked: i64) -> bool {
+    match last { Some(time) => asked <= time, None => false }
+}
+
+// lean-link: replica_publication = RTDB.Read.ReadNode.headAtTime
+pub(crate) open spec fn instant_head_spec(last: Option<i64>, asked: i64, seat: bool, now: i64) -> InstantHead {
+    if applied_settles(last, asked) { InstantHead::Applied }
+    else if seat && asked <= now { InstantHead::Confirmed }
+    else { InstantHead::Ahead }
+}
+
+}
+
+/// A continuation's offset is valid only under the masks of its first page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (current@ == sealed@)))]
+// lean-link: replica_publication = RTDB.Read.ReadNode.sameMasks
+pub(crate) fn same_masks(current: &[u8; 32], sealed: &[u8; 32]) -> bool {
+    let equal = *current == *sealed;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if equal { assert(current@ =~= sealed@); }
+    }
+    equal
 }
 
 /// The head of a statement as of a time.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: replica_publication
 pub(crate) enum InstantHead {
     /// The applied head already holds every commit up to the time.
     Applied,
@@ -39,6 +64,7 @@ pub(crate) enum InstantHead {
 /// clock reads `now`. Such a statement promises every commit up to its time. A node that is not the seat (`seat`) can
 /// confirm nothing, and a time that the clock has not reached is settled by no confirmation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == instant_head_spec(last, asked, seat, now),
     out is Applied ==> nothing_to_come(last, asked),
     out is Confirmed ==> seat && asked <= now,
     out is Ahead ==> !seat || now < asked,
@@ -107,11 +133,25 @@ mod tests {
 
     #[test]
     fn a_time_is_answered_only_by_a_head_that_nothing_can_follow_at_it() {
+        assert_eq!(instant_head(None, 12, true, 12), InstantHead::Confirmed);
+        assert_eq!(instant_head(None, 12, false, 12), InstantHead::Ahead);
+        assert_eq!(instant_head(Some(20), 19, true, 18), InstantHead::Applied);
         assert_eq!(instant_head(Some(20), 20, false, 0), InstantHead::Applied);
         assert_eq!(instant_head(Some(20), 21, true, 21), InstantHead::Confirmed);
         assert_eq!(instant_head(Some(20), 22, true, 21), InstantHead::Ahead);
         assert_eq!(instant_head(Some(20), 21, false, 30), InstantHead::Ahead);
         assert_eq!(instant_head(None, i64::MIN, false, 30), InstantHead::Ahead);
+    }
+
+    #[test]
+    fn a_continuation_checks_every_byte_of_its_erasure_fingerprint() {
+        let sealed = [7; 32];
+        assert!(same_masks(&sealed, &sealed));
+        for at in 0..sealed.len() {
+            let mut changed = sealed;
+            changed[at] ^= 1;
+            assert!(!same_masks(&changed, &sealed));
+        }
     }
 
     #[test]

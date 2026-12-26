@@ -413,6 +413,8 @@ class HistoryShellTests(ShellCase):
 
     def test_no_row_is_answered_without_a_reading_of_the_erase_ledgers(self):
         for law, original, mutant in (
+            ("a held read refuses a continuation sealed under another erasure fingerprint",
+             "if !same_masks(&self.erasure_fingerprint(), &sealed)", "if !same_masks(&sealed, &sealed)"),
             ("a reader that read no ledger refuses instead of answering that nothing is erased",
              "self.reading().ok_or_else(|| Anomaly::from_code(\n            crate::errors::ERASES_UNREAD,",
              "self.reading().or(Some(Reading { erasures: LineageErasures::none(), mark: LedgerMark::empty() })).ok_or_else(|| Anomaly::from_code(\n            crate::errors::ERASES_UNREAD,"),

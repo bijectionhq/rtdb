@@ -25389,6 +25389,7 @@
     },
     "rust/crates/database": {
       "required": {
+        "rtdb_database::head_choice::same_masks": "rust/crates/database/src/head_choice.rs",
         "rtdb_database::adapter::adapter_step::answers_ordinal": "rust/crates/database/src/adapter/adapter_step.rs",
         "rtdb_database::adapter::adapter_step::is_recorded": "rust/crates/database/src/adapter/adapter_step.rs",
         "rtdb_database::adapter::adapter_step::teller": "rust/crates/database/src/adapter/adapter_step.rs",
@@ -25717,6 +25718,24 @@
         "rtdb_database::visibility::visibility_step::undone_floor": "rust/crates/database/src/visibility/visibility_step.rs"
       },
       "controls": {
+        "a_follower_confirms_an_instant": {
+          "function": "rtdb_database::head_choice::instant_head",
+          "file": "rust/crates/database/src/head_choice.rs",
+          "find": "    } else if seat && asked <= now {",
+          "replace": "    } else if asked <= now {"
+        },
+        "applied_head_answers_past_its_last_instant": {
+          "function": "rtdb_database::head_choice::instant_head",
+          "file": "rust/crates/database/src/head_choice.rs",
+          "find": "if rtdb_tx::system_time::settled(last, asked) {",
+          "replace": "if last.is_some() || rtdb_tx::system_time::settled(last, asked) {"
+        },
+        "continuation_reverses_mask_admission": {
+          "function": "rtdb_database::head_choice::same_masks",
+          "file": "rust/crates/database/src/head_choice.rs",
+          "find": "    equal\n}",
+          "replace": "    !equal\n}"
+        },
         "sweep_foreign_owner": {
           "function": "rtdb_database::serving::cut_step::counter_owner",
           "file": "rust/crates/database/src/serving/cut_step.rs",

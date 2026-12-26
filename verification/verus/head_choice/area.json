@@ -12,6 +12,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::head_choice::same_masks": "rust/crates/database/src/head_choice.rs",
     "proof::head_choice::instant_head": "rust/crates/database/src/head_choice.rs",
     "proof::head_choice::retained_cut": "rust/crates/database/src/head_choice.rs",
     "proof::head_choice::health": "rust/crates/database/src/head_choice.rs",
@@ -20,6 +21,23 @@
     "proof::laws::a_stopped_writer_does_not_say_that_it_writes": "verification/verus/head_choice/laws.rs"
   },
   "controls": {
+    "continuation_reverses_mask_admission": {
+      "defect": "The read accepts a changed fingerprint and refuses an unchanged one.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/head_choice.rs",
+          "find": "    equal\n}",
+          "replace": "    !equal\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/head_choice.rs",
+          "function": "same_masks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_time_past_the_last_commit_passes_for_settled": {
       "defect": "A statement as of a time later than the last applied commit is answered at once, so a commit that takes this time next is missing.",
       "mutate": [

@@ -1,5 +1,26 @@
 [
   {
+    "name": "the_last_applied_instant_is_still_unsettled",
+    "file": "rust/crates/database/src/head_choice.rs",
+    "find": "Some(time) => asked <= time, None => false",
+    "replace": "Some(time) => asked < time, None => false",
+    "theorem": "link_instant_head_spec"
+  },
+  {
+    "name": "an_unsettled_follower_confirms_the_instant",
+    "file": "rust/crates/database/src/head_choice.rs",
+    "find": "else if seat && asked <= now { InstantHead::Confirmed }",
+    "replace": "else if asked <= now { InstantHead::Confirmed }",
+    "theorem": "link_instant_head_spec"
+  },
+  {
+    "name": "a_changed_mask_keeps_the_offset",
+    "file": "rust/crates/database/src/head_choice.rs",
+    "find": "out == (current@ == sealed@)",
+    "replace": "out == (current@ != sealed@)",
+    "theorem": "link_same_masks"
+  },
+  {
     "name": "ended_shows_what_it_folded",
     "file": "rust/crates/database/src/replica/publication.rs",
     "find": "    folded == claimed && (stands || !follows)\n}",

@@ -14,7 +14,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 
 use super::{
     DatabaseHandle,
-    head_choice::{InstantHead, instant_head},
+    head_choice::{InstantHead, instant_head, same_masks},
     read_capture::{self, UnopenedHead},
     read_files::DatabaseFiles,
     read_selector::{ReadPoint, ReadSelector},
@@ -43,7 +43,7 @@ impl HeldRead {
     /// earlier page of the same continuation was read: a page re-executed under another mask would shift the rows its
     /// offset skips, so it never answers. Checked before any row of the continuation is read.
     pub fn require_erasure(&self, sealed: [u8; 32]) -> Result<()> {
-        if self.erasure_fingerprint() != sealed {
+        if !same_masks(&self.erasure_fingerprint(), &sealed) {
             return Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
                 "An erasure committed since this continuation's first page; re-open the query"));
         }

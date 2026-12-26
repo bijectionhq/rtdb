@@ -1808,9 +1808,9 @@ rust/crates/database/src/feeds/row_commit.rs	feed_delivery	verus	keep	r-w11-adap
 rust/crates/database/src/feeds/row_commit.rs	row_change	verus	keep	r-w1-core	What a feed page tells of one version of a row and of its erases (row_change)	design	active
 rust/crates/database/src/feeds/window_events.rs	window_events	verus	keep	r-w11-adapter	the events of a row that a feed page delivers, each once and the oldest first [spec/read.allium]	design	active
 rust/crates/database/src/handle_step.rs	w14_c02_steps	verus	keep	r-w1-core	W14-C02: database reads and handles, erase audit, SQL section, lifecycle desk and restore record decisions (w14_c02_steps)	design	active
-rust/crates/database/src/head_choice.rs	head_choice	verus	keep	r-w1-core	Only a head that the writer confirmed answers for the present [rtdb-database]	design	active
+rust/crates/database/src/head_choice.rs	head_choice	verus	keep	r-w1-core	RTDB.Read.ReadNode.headAtTime binds the applied, confirmed and ahead answers to the last commit and seat clock. sameMasks compares the entire continuation fingerprint. (head_choice)	design	active
 rust/crates/database/src/head_source.rs	read_selection	verus	keep	r-w1-core	The basis that a statement requires of its head, where a handle takes its head from, and how many databases open at once.	design	active
-rust/crates/database/src/held_read.rs	head_choice	verus	keep	r-w1-core	Only a head that the writer confirmed answers for the present [rtdb-database]	design	active
+rust/crates/database/src/held_read.rs	head_choice	verus	keep	r-w1-core	RTDB.Read.ReadNode.headAtTime binds the applied, confirmed and ahead answers to the last commit and seat clock. sameMasks compares the entire continuation fingerprint. (head_choice)	design	active
 rust/crates/database/src/held_read.rs	w22_c08_steps	verus	keep	r-w1-core	W22-C08: Pure decisions for step meters, local write cuts, restore openings, bound ledgers, reaction observations and geodesic encounters. (w22_c08_steps)	inferred	active
 rust/crates/database/src/lib.rs	head_choice	verus	keep	r-w1-core	Only a head that the writer confirmed answers for the present [rtdb-database]	design	active
 rust/crates/database/src/lib.rs	read_selection	verus	keep	r-w1-core	The basis that a statement requires of its head, where a handle takes its head from, and how many databases open at once.	inferred	active

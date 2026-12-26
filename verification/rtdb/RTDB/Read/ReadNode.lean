@@ -36,6 +36,38 @@ namespace RTDB.Read.ReadNode
 open RTDB.Read
 open RTDB.Cell.Membership (Presence Outcome Cas Readback renew classify casApplies)
 
+inductive TimeSource where
+  | applied
+  | confirmed
+  | ahead
+
+def headAtTime (last : Option Int) (asked : Int) (seat : Bool) (now : Int) : TimeSource :=
+  let unsettled := if seat = true ∧ asked ≤ now then TimeSource.confirmed else TimeSource.ahead
+  match last with
+  | none => unsettled
+  | some time => if asked ≤ time then .applied else unsettled
+
+theorem an_applied_head_settles_the_requested_time (last : Option Int) (asked : Int) (seat : Bool) (now : Int) :
+    headAtTime last asked seat now = .applied ↔ ∃ time, last = some time ∧ asked ≤ time := by
+  cases last with
+  | none => by_cases timely : asked ≤ now <;> cases seat <;> simp [headAtTime, timely]
+  | some time =>
+    by_cases settled : asked ≤ time <;> by_cases timely : asked ≤ now <;> cases seat <;>
+      simp [headAtTime, settled, timely]
+
+theorem a_follower_never_confirms_an_instant (last : Option Int) (asked now : Int) :
+    headAtTime last asked false now ≠ .confirmed := by
+  cases last with
+  | none => simp [headAtTime]
+  | some time => by_cases settled : asked ≤ time <;> simp [headAtTime, settled]
+
+def sameMasks (current sealed : List UInt8) : Prop := current = sealed
+
+theorem a_changed_mask_refuses_the_offset (current sealed : List UInt8) (atByte : Nat)
+    (changed : current[atByte]? ≠ sealed[atByte]?) : ¬ sameMasks current sealed := by
+  intro same
+  exact changed (congrArg (fun bytes : List UInt8 => bytes[atByte]?) same)
+
 /-- The published head may answer a read that must see `required`. -/
 def answers (loaded faulted lapsed : Bool) (applied required : Nat) : Bool :=
   loaded && !faulted && !lapsed && decide (required ≤ applied)

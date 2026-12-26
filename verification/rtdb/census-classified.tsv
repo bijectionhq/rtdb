@@ -8652,6 +8652,8 @@ rust/crates/database/src/feeds/feed.rs	of	shell	groups events by table and IID a
 rust/crates/database/src/feeds/feed.rs	require_limit	shell	Translates the admits_groups verdict to CHANGE_LIMIT.
 rust/crates/database/src/feeds/feed.rs	table_dropped	shell	Formats the fixed cursor expiry anomaly using the version and optional table name already supplied by the caller.
 rust/crates/database/src/feeds/feed.rs	table_images	shell	projects the prefix of newest-first history accepted by of_generation at the cut
+rust/crates/database/src/held_read.rs	require_erasure	shell	Passes the admitted and sealed fingerprints to same_masks and maps a mismatch to ERASED_SINCE_BASIS.
+rust/crates/database/src/held_read.rs	statement_head	shell	Dispatches the linearizable selector first, reads the applied predecessor for AsOf and executes instant_head with the live seat and clock under view-cache.
 rust/crates/database/src/held_read.rs	admit_local_write_cut	shell	opens the head that local_head admits; read_capture admits the cut
 rust/crates/database/src/held_read.rs	admit_read	shell	orders head, admission and cut, held by the shell law view-cache; read_capture admits
 rust/crates/database/src/held_read.rs	catalog_capture	shell	passes the call to unloaded

@@ -10,6 +10,28 @@ namespace RTDB.Link.replica_publication
 
 open RTDB.Read
 
+def sourceOf : ReadNode.TimeSource → InstantHead
+  | .applied => .Applied
+  | .confirmed => .Confirmed
+  | .ahead => .Ahead
+
+theorem link_instant_head_spec (last : Option Int) (asked : Int) (seat : Bool) (now : Int) :
+    instant_head_spec last asked seat now = sourceOf (ReadNode.headAtTime last asked seat now) := by
+  cases last with
+  | none =>
+    by_cases timely : asked ≤ now <;> cases seat <;>
+      simp [instant_head_spec, applied_settles, ReadNode.headAtTime, sourceOf, timely]
+  | some time =>
+    by_cases settled : asked ≤ time <;> by_cases timely : asked ≤ now <;> cases seat <;>
+      simp [instant_head_spec, applied_settles, ReadNode.headAtTime, sourceOf, settled, timely]
+
+theorem link_same_masks (current sealed : Vector UInt8 32) :
+    same_masks current sealed ↔ ReadNode.sameMasks current.toList sealed.toList := by
+  simp [same_masks, ReadNode.sameMasks]
+
+#print axioms link_instant_head_spec
+#print axioms link_same_masks
+
 theorem link_shows (folded claimed : Nat) (stands follows : Bool) :
     shows folded claimed stands follows ↔ ReplicaPublication.shows folded claimed stands follows = true := by
   cases stands <;> cases follows <;> simp [shows, ReplicaPublication.shows]
