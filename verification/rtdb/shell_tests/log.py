@@ -1877,8 +1877,13 @@ class LogShellTests(ShellCase):
 
     def test_a_call_takes_only_a_checkpoint_that_was_made(self):
         shell = "checkpoint-made"
+        law = "a wake stores the root of its head again unless a whole copy of it is stored"
         self.check_rejected_replacements(
-            shell, "a wake stores the root of its head again unless a whole copy of it is stored",
+            shell, law, "parked_checkpoint(direct, matches!(image.decode()?, ColdRoot::Root(_)))",
+            ("parked_checkpoint(image.basis.checkpoint(), true)", "direct"),
+        )
+        self.check_rejected_replacements(
+            shell, law,
             "Some(RootNamed::Checkpoint(&checkpoint.reference())), None).await?.or_older().0 {",
             ("None, None).await?.or_older().0 {",),
         )

@@ -25,7 +25,8 @@ use logkeeper_contract::RootBasis;
 use rtdb_catalog::publish::RootPublish;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkedObject, RegisteredRoot, StagedRoot};
 use rtdb_reclaim_ledger::errors::ROOT_RELEASED;
-use super::root_evidence::can_put;
+use super::root_evidence::{can_put, same_root};
+use super::root_identity::parked_checkpoint;
 use super::{ColdImage, ColdRoot, RootNamed, malformed};
 #[cfg(any(test, feature = "test-support"))]
 use super::RootRef;
@@ -45,7 +46,7 @@ use uuid::Uuid;
 pub async fn put_root(
     store: &UnitStore, staged: &StagedRoot, certified: &CertifiedRoot, expires: u64,
 ) -> Result<Stored<RootPublish>> {
-    if staged.root() != certified.identity() {
+    if !same_root(staged.root(), certified.identity()) {
         return Err(malformed("the register staged another root than the one to put"));
     }
     let db = Uuid::from_u128(staged.database());
@@ -70,7 +71,11 @@ pub async fn put_unstaged_root(
 /// again when it is missing, so a crash between the two leaves nothing a
 /// failover walks to without its object.
 pub async fn put_cold(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<ParkedObject> {
-    let (RootBasis::Checkpoint(checkpoint), ColdRoot::Root(_)) = (&image.basis, image.decode()?) else {
+    let direct = match &image.basis {
+        RootBasis::Checkpoint(checkpoint) => Some(checkpoint.as_ref()),
+        RootBasis::Empty | RootBasis::Fork { .. } | RootBasis::Lost { .. } => None,
+    };
+    let Some(checkpoint) = parked_checkpoint(direct, matches!(image.decode()?, ColdRoot::Root(_))) else {
         return Err(malformed("a parked root object requires a Checkpoint basis"));
     };
     image.require_owner(db)?;

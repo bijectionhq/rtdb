@@ -1,5 +1,5 @@
 {
-  "summary": "Whether an image is the root that a name, a register or a checkpoint means. The database, the position and the catalog are compared before an image is taken (owned_by, ends_at, stands_as, is_parent_root, an_image_is_one_root, a_retained_image_is_its_own), and an object lies under its own name (misfiled, an_own_root_needs_its_checkpoint). A root goes under a checkpoint of exactly its bytes (uncertified), an imported root starts at its certified cut (Import::is_at_its_cut), and a capped fork states the recorded time (reads_as_of, genesis_cap).",
+  "summary": "Whether an image is the root that a name, a register or a checkpoint means. The database, the position and the catalog are compared before an image is taken (owned_by, ends_at, stands_as, is_parent_root, an_image_is_one_root, a_retained_image_is_its_own), and an object lies under its own name (misfiled, an_own_root_needs_its_checkpoint). A seal preserves the publication check (publication_checks, all_and_only_requested_names), a park needs a direct checkpoint and Home root (parked_checkpoint), a registered put binds the certified image to its staged name under the epoch fence (uncertified, a_registered_put_matches_its_certificate), an imported root starts at its certified cut (Import::is_at_its_cut), and a capped fork states the recorded time (reads_as_of, genesis_cap).",
   "flags": [
     "--edition",
     "2024",
@@ -10,11 +10,14 @@
   "caller_sources": [
     "rust/crates/fold-persisted/src/durable_roots.rs",
     "rust/crates/fold-persisted/src/durable_roots/retained.rs",
+    "rust/crates/fold-persisted/src/durable_roots/publication.rs",
     "rust/crates/fold-persisted/src/durable_roots/publication/certified.rs",
     "rust/crates/fold-persisted/src/durable_roots/publication/published.rs"
   ],
   "required_functions": {
     "proof::root_identity::owned_by": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+    "proof::root_identity::publication_checks": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+    "proof::root_identity::parked_checkpoint": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::ends_at": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::stands_as": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::is_parent_root": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
@@ -24,6 +27,8 @@
     "proof::root_identity::reads_as_of": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::genesis_cap": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::window_admitted": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+    "proof::laws::all_and_only_requested_names": "verification/verus/root_identity/laws.rs",
+    "proof::laws::a_registered_put_matches_its_certificate": "verification/verus/root_identity/laws.rs",
     "proof::laws::an_image_is_one_root": "verification/verus/root_identity/laws.rs",
     "proof::laws::a_retained_image_is_its_own": "verification/verus/root_identity/laws.rs",
     "proof::laws::an_own_root_needs_its_checkpoint": "verification/verus/root_identity/laws.rs",
@@ -31,6 +36,40 @@
     "proof::root_identity::pins": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs"
   },
   "controls": {
+    "a_seal_displaces_the_publication": {
+      "defect": "The exact sealed object is selected without checking that it matches the publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "Some(exact) => (exact, Some(published)),",
+          "replace": "Some(exact) => (exact, None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "publication_checks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_non_root_can_be_parked": {
+      "defect": "A direct checkpoint suffices even when its bytes do not decode as a Home root.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "-> Option<C> {\n    if home_root { direct } else { None }",
+          "replace": "-> Option<C> {\n    let _ = home_root; direct"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "parked_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_root_without_a_checkpoint_is_owned": {
       "defect": "An image on no checkpoint counts as the database's own.",
       "mutate": [

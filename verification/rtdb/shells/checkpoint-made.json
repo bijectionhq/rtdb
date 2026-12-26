@@ -126,7 +126,7 @@
         "rust/crates/fold-persisted/src/durable_roots/publication.rs"
       ],
       "require": {
-        "a wake stores the root of its head again unless a whole copy of it is stored": "pub async fn put_cold_if_missing\\([\\s\\S]*?let keys = super::object_keys_at\\(store, db, image\\.through\\)\\.await\\?;\\s+match super::select_listed\\(store, db, keys, Some\\(RootNamed::Checkpoint\\(&checkpoint\\.reference\\(\\)\\)\\), None\\)\\.await\\?\\.or_older\\(\\)\\.0 \\{\\s+Some\\(_\\) => Ok\\(\\(\\)\\),\\s+None => put_cold\\(store, db, epoch, image\\)\\.await\\.map\\(drop\\),\\s+\\}"
+        "a wake stores the root of its head again unless a whole copy of it is stored": "pub async fn put_cold\\([^{}]*\\{\\s+let direct = match &image\\.basis \\{\\s+RootBasis::Checkpoint\\(checkpoint\\) => Some\\(checkpoint\\.as_ref\\(\\)\\),\\s+RootBasis::Empty \\| RootBasis::Fork \\{ \\.\\. \\} \\| RootBasis::Lost \\{ \\.\\. \\} => None,\\s+\\};\\s+let Some\\(checkpoint\\) = parked_checkpoint\\(direct, matches!\\(image\\.decode\\(\\)\\?, ColdRoot::Root\\(_\\)\\)\\) else \\{\\s+return Err\\(malformed\\([^;]+;\\s+\\};\\s+image\\.require_owner\\(db\\)\\?;\\s+let \\(object, bytes\\) = image\\.named_object\\(db, Some\\(epoch\\)\\)\\?;\\s+CollectionRecords::new\\(store\\)\\.store_parked\\(db, epoch, checkpoint, &object, bytes\\)\\.await\\s+\\}[\\s\\S]*?pub async fn put_cold_if_missing\\([\\s\\S]*?let keys = super::object_keys_at\\(store, db, image\\.through\\)\\.await\\?;\\s+match super::select_listed\\(store, db, keys, Some\\(RootNamed::Checkpoint\\(&checkpoint\\.reference\\(\\)\\)\\), None\\)\\.await\\?\\.or_older\\(\\)\\.0 \\{\\s+Some\\(_\\) => Ok\\(\\(\\)\\),\\s+None => put_cold\\(store, db, epoch, image\\)\\.await\\.map\\(drop\\),\\s+\\}"
       }
     },
     {

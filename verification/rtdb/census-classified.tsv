@@ -11656,12 +11656,21 @@ rust/crates/fold-persisted/src/durable_roots/fetch.rs	remember	shell	inserts a v
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	remember_object	shell	inserts a validated checkpoint image if present
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	remembered	shell	reads the cached root under the cache mutex
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	stored	shell	selects a matching stored image and decodes its checkpoint
+rust/crates/fold-persisted/src/durable_roots/publication.rs	put_cold	shell	projects only the direct checkpoint for parked_checkpoint and stores the owned image under that checkpoint
+rust/crates/fold-persisted/src/durable_roots/publication.rs	put_cold_if_missing	shell	lists whole objects for the exact checkpoint reference and invokes put_cold on a miss
+rust/crates/fold-persisted/src/durable_roots/publication.rs	put_object	shell	claims the object, reads the register for can_put and issues the write only on admission
+rust/crates/fold-persisted/src/durable_roots/publication.rs	put_root	shell	uses same_root for staged and certified identities and packages the claim after put_object returns
+rust/crates/fold-persisted/src/durable_roots/publication.rs	put_unstaged_root	shell	passes the opened fixture through CertifiedRoot::of and put_root
+rust/crates/fold-persisted/src/durable_roots/publication/certified.rs	of	shell	checks consumed.admits and passes digest, masking positions and image readback to uncertified
 rust/crates/fold-persisted/src/durable_roots/publication/files.rs	are	shell	compares the projected names with the stored evidence through names_agree
 rust/crates/fold-persisted/src/durable_roots/publication/files.rs	find	shell	joins bounded object lookups before reading the installed manifest
 rust/crates/fold-persisted/src/durable_roots/publication/files.rs	find_one	shell	checks provider presence for the published key before projecting its name
 rust/crates/fold-persisted/src/durable_roots/publication/files.rs	of	shell	encodes entries after all_stored checks the record against its upload evidence
 rust/crates/fold-persisted/src/durable_roots/publication/files.rs	put	shell	uploads a scratch or fixed file and projects the confirmed seal into its descriptor
 rust/crates/fold-persisted/src/durable_roots/publication/files.rs	put_unit_set	shell	records only the name confirmed by the unit set upload
+rust/crates/fold-persisted/src/durable_roots/publication/published.rs	carried	shell	applies publication_checks to the listed object, then carried_checkpoint and owned_by before returning it
+rust/crates/fold-persisted/src/durable_roots/publication/published.rs	of	shell	reads the register and passes its publication and requested name to carried
+rust/crates/fold-persisted/src/durable_roots/publication/published.rs	published_reference	shell	rechecks the catalog and image digest via published_image before projecting the reference
 rust/crates/fold-persisted/src/durable_roots/retained.rs	at_checkpoint	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/fold-persisted/src/durable_roots/retained.rs	bind	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/fold-persisted/src/durable_roots/retained.rs	check_fork_floor	shell	refuses the cut that `floor_above` names a floor for; both functions of the name

@@ -16,6 +16,24 @@ pub(super) fn owned_by(db: u128, checkpoint_of: Option<u128>) -> bool {
     match checkpoint_of { Some(owner) => owner == db, None => false }
 }
 
+/// A seal names exact bytes for the lookup.
+/// Keep the publication predicate for a second check whenever the seal displaced it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match seal { Some(object) => (object, Some(published)), None => (published, None) },
+))]
+pub(super) fn publication_checks<N>(published: N, seal: Option<N>) -> (N, Option<N>) {
+    match seal {
+        Some(exact) => (exact, Some(published)),
+        None => (published, None),
+    }
+}
+
+/// A parked image must decode as a Home root on a direct checkpoint basis.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if home_root { direct } else { None }))]
+pub(super) fn parked_checkpoint<C>(direct: Option<C>, home_root: bool) -> Option<C> {
+    if home_root { direct } else { None }
+}
+
 /// Whether a checkpoint ends the root of `db` at `at`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (checkpoint_of == db && through == at)))]
 pub(super) fn ends_at(db: u128, at: u64, checkpoint_of: u128, through: u64) -> bool { checkpoint_of == db && through == at }
@@ -209,6 +227,15 @@ pub(super) fn window_admitted(window: u128, most: u128) -> bool { 0 < window && 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_seal_keeps_the_publication_check_and_a_park_needs_both_inputs() {
+        assert_eq!(publication_checks(7, None), (7, None));
+        assert_eq!(publication_checks(7, Some(11)), (11, Some(7)));
+        assert_eq!(parked_checkpoint(Some(7), true), Some(7));
+        assert_eq!(parked_checkpoint(Some(7), false), None);
+        assert_eq!(parked_checkpoint(None::<u64>, true), None);
+    }
 
     #[test]
     fn a_root_of_another_position_or_catalog_is_another_root() {
