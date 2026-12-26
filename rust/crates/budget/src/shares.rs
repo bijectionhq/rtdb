@@ -2,8 +2,8 @@
 
 use std::{collections::BTreeMap, sync::{Arc, Mutex, MutexGuard, PoisonError}};
 
-/// The places each holder has in use: one holder has at most three quarters of them, so its load leaves some for every
-/// other, unless no other can exist. The limit itself is kept by its owner, such as a semaphore.
+/// The places each holder has in use: one holder leaves a quarter of them, rounded down, for all
+/// others, unless no other can exist. The limit itself is kept by its owner, such as a semaphore.
 pub struct Shares<K: Ord> {
     used: Mutex<BTreeMap<K, usize>>,
     each: usize,
@@ -11,7 +11,7 @@ pub struct Shares<K: Ord> {
 
 impl<K: Ord + Clone> Shares<K> {
     pub fn of(total: usize) -> Arc<Self> {
-        Arc::new(Self { used: Mutex::default(), each: total - total / 4 })
+        Arc::new(Self { used: Mutex::default(), each: crate::fair_share::holder_limit(total) })
     }
 
     /// The shares where only one holder can exist: it has every place, as a share protects nobody.
@@ -23,8 +23,8 @@ impl<K: Ord + Clone> Shares<K> {
     pub fn take(self: &Arc<Self>, holder: K) -> Option<Share<K>> {
         let mut used = self.used();
         let held = used.get(&holder).copied().unwrap_or(0);
-        if held >= self.each { return None; }
-        used.insert(holder.clone(), held + 1);
+        let next = crate::fair_share::take_place(held, self.each)?;
+        used.insert(holder.clone(), next);
         Some(Share { shares: Arc::clone(self), holder })
     }
 }

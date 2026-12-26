@@ -391,6 +391,7 @@ rust/crates/budget/src/paid.rs	w17_c10_steps	verus	keep	r-w1-core	W17-C10: Pure 
 rust/crates/budget/src/paid/paid_step.rs	w17_c10_steps	verus	keep	r-w1-core	W17-C10: Pure decisions for paid containers, Arrow message buffers, change interests, typed pages, geometry spaces and key births. (w17_c10_steps)	design	active
 rust/crates/budget/src/qos.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	inferred	active
 rust/crates/budget/src/qos/slots.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/budget/src/shares.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	inferred	active
 rust/crates/budget/src/traffic_lane.rs	traffic_lanes	verus	keep	r-w1-core	The places of a gate by traffic lane (traffic_lanes)	inferred	active
 rust/crates/budget/src/traffic_lane/lanes.rs	traffic_lanes	verus	keep	r-w1-core	The places of a gate by traffic lane (traffic_lanes)	design	active
 rust/crates/catalog/src/account.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Account (nothing_lost, a_lost_row_is_seen, an_unexplained_row_is_seen): a rewrite publishes only when each row it read is in its outputs or left out for a reason its job was granted (link compaction_step) [spec/compaction.allium]	design	active

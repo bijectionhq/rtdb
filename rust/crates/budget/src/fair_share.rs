@@ -49,6 +49,25 @@ pub proof fn databases_are_keys()
 
 }
 
+/// A shared pool sets aside one complete place for every four.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out + total / 4 == total, out <= total, total >= 4 ==> out < total,
+))]
+pub(crate) fn holder_limit(total: usize) -> usize {
+    total - total / 4
+}
+
+/// The holder's count after taking a place, or no grant at the limit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Some(next) => next == held + 1 && next <= limit,
+        None => held >= limit,
+    },
+))]
+pub(crate) fn take_place(held: usize, limit: usize) -> Option<usize> {
+    if held >= limit { None } else { Some(held + 1) }
+}
+
 /// Each holder's equal part of `all`, and at least one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == share_of(all as int, holders as int), out > 0))]
 pub(crate) fn share(all: u64, holders: u64) -> u64 {

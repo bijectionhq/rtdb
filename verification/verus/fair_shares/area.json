@@ -1,6 +1,7 @@
 {
   "summary": "What a database gets of a node that others use too. A request slot goes to a database below its share while one is free, and the last one goes to nobody else (FAIR-SHARES-1). Memory above a share is given only while every other open database could still have its whole share (FAIR-SHARES-3). What is given back leaves everyone with what they had (FAIR-SHARES-2, FAIR-SHARES-4), and what is out is the sum of what the databases hold.",
   "caller_sources": [
+    "rust/crates/budget/src/shares.rs",
     "rust/crates/budget/src/qos.rs",
     "rust/crates/budget/src/fair.rs"
   ],
@@ -9,6 +10,8 @@
   ],
   "required_functions": {
     "proof::fair_share::databases_are_keys": "rust/crates/budget/src/fair_share.rs",
+    "proof::fair_share::holder_limit": "rust/crates/budget/src/fair_share.rs",
+    "proof::fair_share::take_place": "rust/crates/budget/src/fair_share.rs",
     "proof::fair_share::share": "rust/crates/budget/src/fair_share.rs",
     "proof::fair_share::owed": "rust/crates/budget/src/fair_share.rs",
     "proof::slots::slots_for": "rust/crates/budget/src/qos/slots.rs",
@@ -43,6 +46,40 @@
     "proof::laws::memory_comes_back": "verification/verus/fair_shares/laws.rs"
   },
   "controls": {
+    "a_holder_leaves_no_reserve": {
+      "defect": "One holder may take the whole pool even when it has four or more places.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair_share.rs",
+          "find": "    total - total / 4\n",
+          "replace": "    total\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair_share.rs",
+          "function": "holder_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_is_not_counted": {
+      "defect": "A successful grant leaves the holder's count unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair_share.rs",
+          "find": "if held >= limit { None } else { Some(held + 1) }",
+          "replace": "if held >= limit { None } else { Some(held) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair_share.rs",
+          "function": "take_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "small_nodes_get_a_second_block": {
       "defect": "A node below the first memory threshold gets twice the minimum slot count.",
       "mutate": [
