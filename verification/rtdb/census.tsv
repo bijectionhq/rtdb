@@ -3555,7 +3555,7 @@ rust/crates/sql/src/plan_ids.rs	rust/crates/sql	kernel	9	0	0	2	0	0	0	7	0	0	0	0	-
 rust/crates/sql/src/planning_diagnostic.rs	rust/crates/sql	kernel	14	0	0	3	0	0	0	11	0	0	0	0	-
 rust/crates/sql/src/query_bind_step.rs	rust/crates/sql	kernel	19	18	0	0	0	0	0	0	0	1	18	0	w10_plsx_steps
 rust/crates/sql/src/scoping.rs	rust/crates/sql	kernel	3	0	1	0	0	0	0	0	0	2	1	0	-
-rust/crates/sql/src/sql_step.rs	rust/crates/sql	kernel+test	30	23	0	0	0	0	0	0	1	6	23	0	protocol_parser_steps
+rust/crates/sql/src/sql_step.rs	rust/crates/sql	kernel+test	31	23	0	0	0	0	0	0	1	7	23	0	protocol_parser_steps
 rust/crates/sql/src/subquery.rs	rust/crates/sql	kernel	44	0	0	1	0	0	0	39	0	4	0	0	-
 rust/crates/sql/src/subquery/subquery_step.rs	rust/crates/sql	kernel	13	10	0	0	0	0	0	0	0	3	10	0	w17_c06_steps
 rust/crates/sql/src/syntax_walk.rs	rust/crates/sql	kernel	15	0	0	0	0	10	0	5	0	0	0	0	-

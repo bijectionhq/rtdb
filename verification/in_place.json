@@ -47024,7 +47024,7 @@
         "rtdb_sql::sql_step::regexp_replace_arg_kind": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::report_bypassed": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::single_prepared_statement_ok": "rust/crates/sql/src/sql_step.rs",
-        "rtdb_sql::sql_step::sql_cast_decimal_valid": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::decimal_cast": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::infix_step::operator": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::infix_step::JsonAccess::takes_path": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::infix_step::JsonAccess::returns_text": "rust/crates/sql/src/infix_step.rs",
@@ -47118,10 +47118,10 @@
           "replace": "    left_real && right_int\n}"
         },
         "sql_cast_decimal_ignores_precision": {
-          "function": "rtdb_sql::sql_step::sql_cast_decimal_valid",
+          "function": "rtdb_sql::sql_step::decimal_cast",
           "file": "rust/crates/sql/src/sql_step.rs",
-          "find": "    p_ok && s_ok\n}",
-          "replace": "    s_ok\n}"
+          "find": "Some(p) if p > MAX_SQL_DECIMAL_PRECISION => DecimalCast::UnsupportedPrecision(p),",
+          "replace": "Some(p) if p > MAX_SQL_DECIMAL_PRECISION => DecimalCast::Accepted(Some(0)),"
         },
         "sql_cast_precision_unit_wrong_cutoff": {
           "function": "rtdb_sql::sql_step::cast_precision_unit",

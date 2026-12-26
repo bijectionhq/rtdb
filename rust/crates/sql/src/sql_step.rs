@@ -109,7 +109,7 @@ pub(crate) fn temporal_call_precision_ok(current_timestamp: bool, first_unsigned
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
-fn scalar_grammar_checks_both_ends_and_missing_precision() {
+fn scalar_grammar_checks_arity_and_precision_boundaries() {
     use ScalarArity::*;
     for count in 0..=7 {
         assert_eq!(accepts_arity(Unary, count), count == 1);
@@ -118,6 +118,10 @@ fn scalar_grammar_checks_both_ends_and_missing_precision() {
         assert_eq!(accepts_arity(RegexpReplace, count), (3..=6).contains(&count));
         assert_eq!(accepts_arity(Nonempty, count), count > 0);
     }
+    assert_eq!(decimal_cast(Some(u64::MAX), Some(-1)), DecimalCast::NegativeScale);
+    assert_eq!(decimal_cast(Some(u64::MAX), None), DecimalCast::UnsupportedPrecision(u64::MAX));
+    assert_eq!(decimal_cast(Some(64), Some(0)), DecimalCast::Accepted(Some(64)));
+    assert_eq!(decimal_cast(None, None), DecimalCast::Accepted(None));
     assert!(temporal_call_precision_ok(true, None));
     assert!(!temporal_call_precision_ok(false, None));
     assert!(!temporal_call_precision_ok(true, Some(false)));
@@ -164,21 +168,35 @@ pub(crate) fn sql_decimal_spec(
     Some((p as i32, s as i32, bit_width))
 }
 
-/// Whether optional SQL `CAST(... AS DECIMAL(p, s))` parameters satisfy `p <= 64` and `s >= 0`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum DecimalCast {
+    NegativeScale,
+    UnsupportedPrecision(u64),
+    Accepted(Option<i64>),
+}
+
+/// A negative scale takes precedence even if the precision would overflow the signed cast.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (match precision { Some(p) => p <= MAX_SQL_DECIMAL_PRECISION, None => true }
+    out is NegativeScale <==> (scale matches Some(s) && s < 0),
+    out is UnsupportedPrecision <==> (!(scale matches Some(s) && s < 0)
+        && (precision matches Some(p) && p > MAX_SQL_DECIMAL_PRECISION)),
+    out matches DecimalCast::UnsupportedPrecision(p) ==> precision == Some(p),
+    out is Accepted <==> (match precision { Some(p) => p <= MAX_SQL_DECIMAL_PRECISION, None => true }
         && match scale { Some(s) => s >= 0, None => true }),
+    out matches DecimalCast::Accepted(None) ==> precision is None,
+    out matches DecimalCast::Accepted(Some(n)) ==> (precision matches Some(p) && n as int == p as int),
 ))]
-pub(crate) fn sql_cast_decimal_valid(precision: Option<u64>, scale: Option<i64>) -> bool {
-    let p_ok = match precision {
-        Some(p) => p <= MAX_SQL_DECIMAL_PRECISION,
-        None => true,
-    };
-    let s_ok = match scale {
-        Some(s) => s >= 0,
-        None => true,
-    };
-    p_ok && s_ok
+pub(crate) fn decimal_cast(precision: Option<u64>, scale: Option<i64>) -> DecimalCast {
+    if let Some(s) = scale {
+        if s < 0 { return DecimalCast::NegativeScale; }
+    }
+    match precision {
+        Some(p) if p > MAX_SQL_DECIMAL_PRECISION => DecimalCast::UnsupportedPrecision(p),
+        Some(p) => DecimalCast::Accepted(Some(p as i64)),
+        None => DecimalCast::Accepted(None),
+    }
 }
 
 /// Resolves a SQL temporal type's fractional precision into its Arrow time unit, rejecting `> 9`.

@@ -115,7 +115,7 @@
     "proof::sql_step::accepts_arity": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::temporal_call_precision_ok": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::sql_decimal_spec": "rust/crates/sql/src/sql_step.rs",
-    "proof::sql_step::sql_cast_decimal_valid": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::decimal_cast": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::temporal_precision_unit": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::cast_precision_unit": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::interval_precision_allowed": "rust/crates/sql/src/sql_step.rs",
@@ -1557,14 +1557,14 @@
       "mutate": [
         {
           "file": "rust/crates/sql/src/sql_step.rs",
-          "find": "    p_ok && s_ok\n}",
-          "replace": "    s_ok\n}"
+          "find": "Some(p) if p > MAX_SQL_DECIMAL_PRECISION => DecimalCast::UnsupportedPrecision(p),",
+          "replace": "Some(p) if p > MAX_SQL_DECIMAL_PRECISION => DecimalCast::Accepted(Some(0)),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/sql/src/sql_step.rs",
-          "function": "sql_cast_decimal_valid",
+          "function": "decimal_cast",
           "category": "postcondition not satisfied"
         }
       ]
