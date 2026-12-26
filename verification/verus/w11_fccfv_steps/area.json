@@ -6,6 +6,7 @@
     "rust/crates/fold-persisted/src/history/text_epochs.rs",
     "rust/crates/fold-persisted/src/live/state/index.rs",
     "rust/crates/fold-persisted/src/catalog/pages/root.rs",
+    "rust/crates/fold-persisted/src/catalog/pages/codec.rs",
     "rust/crates/fold-persisted/src/catalog/pages.rs",
     "rust/crates/value/src/ordered.rs",
     "rust/crates/format/src/ipc/canonical.rs"

@@ -9201,7 +9201,6 @@ rust/crates/fold-persisted/src/catalog/pages/root.rs	with_head_image_with	shell	
 rust/crates/fold-persisted/src/catalog/pages/root.rs	with_published	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
 rust/crates/fold-persisted/src/catalog/pages/root.rs	with_shifted_fresh_pages	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
 rust/crates/fold-persisted/src/catalog/pages/root.rs	write_delta	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs	name	shell	formats each section as its fixed metric label
 rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	adopted	shell	takes_page and differs of sketch_images_step.rs decide; reads the page and replaces the entry
 rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	adopts	shell	awaits_root of sketch_images_step.rs decides for each entry
 rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	adopts_sketches	shell	gives back what `adopts` answers for its own arguments and fields
@@ -11916,7 +11915,6 @@ rust/crates/format/src/hll.rs	invalid	shell	words a refusal
 rust/crates/format/src/hll.rs	new	shell	sketch_length decides which sizes there are; reserves nothing for a fold that begins
 rust/crates/format/src/hll.rs	put_leg	shell	finds the leg by its name
 rust/crates/format/src/float_xor.rs	decode	shell	converts read_values output to IEEE floats using from_bits and maps errors
-rust/crates/format/src/float_xor.rs	encode	shell	passes IEEE patterns from to_bits to write_values
 rust/crates/format/src/ipc/admission.rs	add_block	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/format/src/ipc/admission.rs	addressable	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/format/src/ipc/admission.rs	allocation_add	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
