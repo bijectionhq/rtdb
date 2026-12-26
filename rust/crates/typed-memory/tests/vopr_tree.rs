@@ -2245,8 +2245,14 @@ impl Universe {
             .db
             .reclaim(Version(requested))
             .expect("reclaim <= head must succeed");
+        use rtdb_history::history_pin::{FloorClamp, FloorHolder};
+        let expected = (expected_floor < requested).then(|| FloorClamp {
+            at: expected_floor,
+            holder: if min_pin == Some(expected_floor) { FloorHolder::Hold } else { FloorHolder::ForkBirth },
+        });
+        assert_eq!(returned.clamp, expected);
         assert_eq!(
-            returned.basis.position(),
+            returned.floor.basis.position(),
             expected_floor,
             "reclaim floor mismatch on branch {} (requested={requested}, old={old_floor}, min_pin={min_pin:?})",
             slot.oracle.tag

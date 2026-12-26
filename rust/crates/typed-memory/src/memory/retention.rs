@@ -3,7 +3,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, Weak}};
 
 use rtdb_history::history_pin::{
-    CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, HistoryPinState, PinAccount, PinAccountAsked, PinClass,
+    CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, FloorClamp, FloorHolder, HistoryPinState, RaisedFloor, PinAccount, PinAccountAsked, PinClass,
     PinRegister, PinSettling, PinTerms, SettlesOn, check_arm, check_window, ClosedPins,
     closed_refusal, feed_pin_name, feed_renewal, fold_pin, past_fence, refused_request_refusal,
     settle_pin, settling_key,
@@ -231,7 +231,7 @@ impl Retention {
         tells_no_more(floor, &self.holds, &self.done, reaction)
     }
 
-    fn collection_floor(&mut self, requested: u64, reaction: Option<Version>) -> u64 {
+    fn collection_floor(&mut self, requested: u64, reaction: Option<Version>) -> RaisedFloor<u64> {
         let forks = self.forks.get_mut().expect("memory fork pins");
         forks.retain(|(_, child)| child.strong_count() > 0);
         retained_floor(self.floor, requested, self.holds.values().filter_map(|pin| pin.after),
@@ -258,9 +258,18 @@ fn tells_no_more(
 fn retained_floor(
     old: u64, requested: u64, holds: impl Iterator<Item = u64>, forks: impl Iterator<Item = u64>,
     reaction: Option<Version>,
-) -> u64 {
-    let min_blocker = holds.chain(forks).fold(u64::MAX, u64::min);
-    retention_step::retained_floor_step(old, requested, min_blocker, reaction.map(|after| after.0))
+) -> RaisedFloor<u64> {
+    let hold = holds.min().unwrap_or(u64::MAX);
+    let fork = forks.min().unwrap_or(u64::MAX);
+    let lane = reaction.map(|after| after.0);
+    let floor = retention_step::retained_floor_step(old, requested, hold.min(fork), lane);
+    // As in the writer, a lane or pin wins a tie with a fork. Both facts
+    // come from the same observation, even if the child is dropped now.
+    let clamp = (floor < requested).then(|| FloorClamp {
+        at: floor,
+        holder: if fork < hold.min(lane.unwrap_or(u64::MAX)) { FloorHolder::ForkBirth } else { FloorHolder::Hold },
+    });
+    RaisedFloor { floor, clamp }
 }
 
 impl MemoryDatabase {
@@ -665,7 +674,7 @@ impl MemoryDatabase {
     /// cursor has expired, and the keys of the rows go with them. A cursor pin or a reaction lane that stands inside the
     /// commit keeps them until it moves on or ends. So after an erase the caller needs no further commit, only this call and the
     /// checkpoint that [`Self::erase_status`] asks for.
-    pub fn reclaim(&mut self, requested: Version) -> Result<TimedCut> {
+    pub fn reclaim(&mut self, requested: Version) -> Result<RaisedFloor<TimedCut>> {
         self.require_live()?;
         if rtdb_effects::buggify!("typed_memory.retention.eager_receipt_reclaim", 150_000) {
             let _ = self.reclaim_expired_receipts();
@@ -676,11 +685,11 @@ impl MemoryDatabase {
         }
         let family = Arc::clone(&self.erasures);
         let mut family = family.lock().expect("memory erase ledger");
-        let next_floor = self.retention.collection_floor(requested.0, self.state.reaction_history_after());
+        let RaisedFloor { floor: next_floor, clamp } = self.retention.collection_floor(requested.0, self.state.reaction_history_after());
         let mut ended = EndedRows::default();
         if next_floor != self.retention.floor { self.raise_floor(next_floor, &mut ended); }
         self.drop_erased_keys(&mut family, ended);
-        Ok(self.timed_cut(next_floor, &self.history[&next_floor].state))
+        Ok(RaisedFloor { floor: self.timed_cut(next_floor, &self.history[&next_floor].state), clamp })
     }
 
     /// Discards the cuts below `next_floor` and notes in `ended` the rows that they erased or deleted.
@@ -749,7 +758,7 @@ impl Retention {
 impl FrozenPins {
     pub(super) fn floor(&self, head: u64, state: &super::State) -> u64 {
         retained_floor(self.floor, head, self.holds.values().filter_map(|pin| pin.after),
-            std::iter::empty(), state.reaction_history_after())
+            std::iter::empty(), state.reaction_history_after()).floor
     }
 
     pub(super) fn tells_no_more(&self, floor: u64, state: &super::State) -> bool {
@@ -767,18 +776,21 @@ impl FrozenPins {
 
 #[cfg(test)]
 mod retention_tests {
-    use super::{Version, retained_floor};
+    use super::{FloorClamp, FloorHolder, RaisedFloor, Version, retained_floor};
 
     #[test]
-    fn collection_uses_the_earliest_blocker_without_reopening_retired_cuts() {
+    fn collection_reports_the_earliest_blocker_without_reopening_retired_cuts() {
         let collect = |requested, child: Option<u64>| {
             retained_floor(40, requested, [46, 47].into_iter(), child.into_iter(), Some(Version(45)))
         };
-        assert_eq!(collect(47, Some(43)), 43);
-        assert_eq!(collect(47, None), 45);
-        assert_eq!(collect(42, None), 42);
-        assert_eq!(collect(39, None), 40);
-        assert_eq!(retained_floor(40, 47, [42].into_iter(), std::iter::empty(), None), 42);
-        assert_eq!(retained_floor(40, 47, std::iter::empty(), std::iter::empty(), None), 47);
+        let held = |at, holder| RaisedFloor { floor: at, clamp: Some(FloorClamp { at, holder }) };
+        assert_eq!(collect(47, Some(43)), held(43, FloorHolder::ForkBirth));
+        assert_eq!(collect(47, None), held(45, FloorHolder::Hold));
+        assert_eq!(collect(47, Some(45)), held(45, FloorHolder::Hold));
+        assert_eq!(collect(42, Some(42)), RaisedFloor { floor: 42, clamp: None });
+        assert_eq!(collect(39, None), RaisedFloor { floor: 40, clamp: None });
+        assert_eq!(retained_floor(40, 47, [42].into_iter(), [42].into_iter(), None), held(42, FloorHolder::Hold));
+        assert_eq!(retained_floor(40, 47, std::iter::empty(), std::iter::empty(), None),
+            RaisedFloor { floor: 47, clamp: None });
     }
 }

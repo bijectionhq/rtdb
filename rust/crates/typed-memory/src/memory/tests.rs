@@ -727,9 +727,9 @@ fn a_restore_ends_each_pin_above_its_cap_and_keeps_the_others() {
     let mut again = enroll(&mut db, 2, 2, 9);
     assert!(again.enrollment().0 > marker, "the name is free for a new enrollment below the old cursor");
     db.advance_cursor_pin(&mut again, ChangeCursor::Commit(Version(marker)), Timestamp(10)).unwrap();
-    assert_eq!(db.reclaim(Version(db.head)).unwrap().basis.version(), Version(2), "a pin at the cap still holds it");
+    assert_eq!(db.reclaim(Version(db.head)).unwrap().floor.basis.version(), Version(2), "a pin at the cap still holds it");
     db.release_cursor_pin(kept, Timestamp(11)).unwrap();
-    assert_eq!(db.reclaim(Version(db.head)).unwrap().basis.version(), Version(marker), "no undone pin holds the floor");
+    assert_eq!(db.reclaim(Version(db.head)).unwrap().floor.basis.version(), Version(marker), "no undone pin holds the floor");
 }
 
 #[test]
@@ -1923,7 +1923,7 @@ fn held_census_reports_transient_places_at_fresh_cuts_and_guards_only_the_passed
     let Next::HeldRange { continuation: Some(cursor), witness: prefix } = first.next else { panic!("expected a continuation") };
     apply(&mut db, 4, vec![census_put(b"b", 3, b"unit/extra"), census_put(b"c", 1, b"transient")]);
     apply(&mut db, 5, vec![Mutation::Delete { table: table(), place: b"c".to_vec(), id: vec![1], units: Default::default() }]);
-    assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().basis.version(), after);
+    assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().floor.basis.version(), after);
     assert!(matches!(census_guard(&mut db, 6, prefix.clone()), Ok(Evidence::Validated { .. })));
 
     let last = page(&db, Start::Resume(cursor.clone()), 2).unwrap();
@@ -7674,7 +7674,7 @@ impl TwoValues {
     /// Raises the floor to the head, past the frontier of both lanes.
     fn forget_history(&mut self) {
         let head = Version(self.db.head);
-        assert_eq!(self.db.reclaim(head).unwrap().basis.version(), head, "a lane without a wake holds nothing");
+        assert_eq!(self.db.reclaim(head).unwrap().floor.basis.version(), head, "a lane without a wake holds nothing");
     }
 
     fn wake_lower(&mut self) -> u64 {
@@ -8778,7 +8778,7 @@ fn a_keyed_wake_holds_reclaim_until_advance_or_withdrawal() {
     apply(&mut db, 2, vec![
         put(1, "same", b"fixture/a"), Mutation::Reaction(ReactionMutation::Enroll(enrollment)),
     ]);
-    assert_eq!(db.reclaim(Version(2)).unwrap().basis.version(), Version(1));
+    assert_eq!(db.reclaim(Version(2)).unwrap().floor.basis.version(), Version(1));
 
     db.fire_due_deadlines(Timestamp(2)).unwrap();
     let due = db.fired_deadlines(RowRange { table: None, start: &[], end: None }, None, 1).unwrap();
@@ -8791,14 +8791,14 @@ fn a_keyed_wake_holds_reclaim_until_advance_or_withdrawal() {
     assert!(matches!(apply(&mut db, 3, vec![Mutation::Reaction(ReactionMutation::Lane(ReactionLaneMutation {
         reaction, place, commit: advance,
     }))]), Evidence::Applied { .. }));
-    assert_eq!(db.reclaim(Version(3)).unwrap().basis.version(), Version(3), "a lane that is owed nothing holds nothing");
+    assert_eq!(db.reclaim(Version(3)).unwrap().floor.basis.version(), Version(3), "a lane that is owed nothing holds nothing");
     assert_eq!(db.restore(2, Timestamp(4)).unwrap_err().kind, Kind::NotFound(NotFoundKind::CutRetired));
     assert_eq!(db.cut().basis.version(), Version(3));
 
     apply(&mut db, 4, vec![put(1, "again", b"fixture/a")]);
-    assert_eq!(db.reclaim(Version(4)).unwrap().basis.version(), Version(3));
+    assert_eq!(db.reclaim(Version(4)).unwrap().floor.basis.version(), Version(3));
     apply(&mut db, 5, vec![Mutation::Reaction(ReactionMutation::Withdraw { id: reaction, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp })]);
-    assert_eq!(db.reclaim(Version(5)).unwrap().basis.version(), Version(5));
+    assert_eq!(db.reclaim(Version(5)).unwrap().floor.basis.version(), Version(5));
 }
 
 #[test]
@@ -9135,11 +9135,11 @@ fn unchanged_reclaim_returns_the_exact_floor_without_copying_retained_roots() {
     let answers = db.answers.lock().unwrap().clone();
     assert!(!answers.is_empty());
     for (requested, expected) in [(Version(0), birth), (head.basis.version(), pinned)] {
-        assert_eq!(db.reclaim(requested).unwrap(), expected);
+        assert_eq!(db.reclaim(requested).unwrap().floor, expected);
         let globals = db.named_global_history.clone();
         let history = db.history.clone();
         for request in [requested, Version(0), requested] {
-            assert_eq!(db.reclaim(request).unwrap(), expected);
+            assert_eq!(db.reclaim(request).unwrap().floor, expected);
             assert_eq!(db.cut(), head);
             assert!(Arc::ptr_eq(&globals.0, &db.named_global_history.0));
             assert!(Arc::ptr_eq(&answers.0, &db.answers.lock().unwrap().0));
@@ -9200,14 +9200,14 @@ fn memory_reclaim_stops_at_live_hold_until_release() {
 
     apply(&mut db, 20, vec![put(2, "third fox", b"unit/two")]);
     db.witness_time(Timestamp(14));
-    assert_eq!(db.reclaim(Version(db.cut().basis.position())).unwrap(), held);
+    assert_eq!(db.reclaim(Version(db.cut().basis.position())).unwrap().floor, held);
     assert_eq!(hits(&db, Some(held.basis.position())).len(), 1);
     db.release_feed_pin(7, b"another reader", Timestamp(21)).unwrap();
-    assert_eq!(db.reclaim(Version(db.cut().basis.position())).unwrap(), held);
+    assert_eq!(db.reclaim(Version(db.cut().basis.position())).unwrap().floor, held);
 
     db.release_feed_pin(7, b"reader", Timestamp(22)).unwrap();
     let latest = db.cut();
-    assert_eq!(db.reclaim(Version(latest.basis.position())).unwrap(), latest);
+    assert_eq!(db.reclaim(Version(latest.basis.position())).unwrap().floor, latest);
     let retired = complete(db.read(&[text()], Some(held.basis.position()), &ReaderScope::Unrestricted, 1 << 20, Timestamp(22), None)).err().unwrap();
     assert_eq!(retired.reason.kind, Kind::NotFound(NotFoundKind::CutRetired));
 }
@@ -9274,10 +9274,10 @@ fn memory_cursor_pin_warns_while_retained_and_advances_only_on_acknowledgement()
     let page = read(db.changes_held(&pin, after, Some(2), limits, &selection, &scope));
     assert_eq!(page.pin_lapsing, None);
     let Changes::Page { cursor, .. } = page.changes else { panic!("first event page") };
-    assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().basis.version(), Version(1));
+    assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().floor.basis.version(), Version(1));
 
     db.advance_cursor_pin(&mut pin, cursor, Timestamp(4)).unwrap();
-    assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().basis.version(), Version(2));
+    assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().floor.basis.version(), Version(2));
     assert!(db.advance_cursor_pin(&mut pin, after, Timestamp(5)).is_err());
     db.witness_time(pin.warning_at());
     let page = read(db.changes_held(&pin, cursor, Some(2), limits, &selection, &scope));
@@ -9301,7 +9301,7 @@ fn memory_cursor_pin_warns_while_retained_and_advances_only_on_acknowledgement()
     read(db.changes_held(&again, acknowledged, None, limits, &selection, &scope));
     db.release_cursor_pin(again, Timestamp(warning.expires.0 + 1)).unwrap();
     let head = db.cut().basis.version();
-    assert_eq!(db.reclaim(head).unwrap().basis.version(), head);
+    assert_eq!(db.reclaim(head).unwrap().floor.basis.version(), head);
     assert_eq!(db.changes_held(&pin, cursor, None, limits, &selection, &scope).unwrap(), HeldFeed::Before { floor: head });
 }
 
@@ -9324,7 +9324,7 @@ fn a_merged_lane_pin_covers_its_oldest_constituent_frontier() {
     let selection = KeyedSelection::row_id(table(), b"one".to_vec(), full, false).unwrap();
     let pin = db.enroll_cursor(lane.retained_after(), 1, b"reader", Timestamp(3), None).unwrap();
     let ahead_pin = db.enroll_cursor(later, 2, b"reader", Timestamp(4), None).unwrap();
-    assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().basis.version(), Version(1));
+    assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().floor.basis.version(), Version(1));
     let read = |db: &MemoryDatabase, pin| db.keyed_lane_changes_held(
         pin, &lane, Some(2), ChangeLimits::default(), &selection, &ReaderScope::Unrestricted,
     );
@@ -9406,12 +9406,12 @@ fn memory_reclaim_honors_witnessed_expiry_and_linked_fork_birth() {
         b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(3)).unwrap();
     let head = db.cut();
 
-    assert_eq!(db.reclaim(Version(head.basis.position())).unwrap(), after);
+    assert_eq!(db.reclaim(Version(head.basis.position())).unwrap().floor, after);
     db.witness_time(Timestamp(4));
     db.witness_time(Timestamp(3));
-    assert_eq!(db.reclaim(Version(head.basis.position())).unwrap(), birth);
+    assert_eq!(db.reclaim(Version(head.basis.position())).unwrap().floor, birth);
     drop(child);
-    assert_eq!(db.reclaim(Version(head.basis.position())).unwrap(), head);
+    assert_eq!(db.reclaim(Version(head.basis.position())).unwrap().floor, head);
 }
 
 #[test]
@@ -14597,7 +14597,7 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
     assert_eq!(hits(&restored, None), hits(&forked, None));
 
     // Reclaim honors the preserved feed pin at cut 4 on both restored and forked.
-    assert_eq!(restored.reclaim(Version(restored.head)).unwrap(), forked.reclaim(Version(forked.head)).unwrap());
+    assert_eq!(restored.reclaim(Version(restored.head)).unwrap().floor, forked.reclaim(Version(forked.head)).unwrap().floor);
     assert_eq!(restored.retention.floor, 4);
     assert_eq!(restored.retention.floor, forked.retention.floor);
 }

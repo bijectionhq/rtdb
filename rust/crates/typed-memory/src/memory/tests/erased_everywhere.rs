@@ -145,7 +145,7 @@ fn the_key_of_an_erased_row_goes_as_the_floor_reaches_the_erase_and_no_further_c
     assert!(matches!(read(&db, ChangeCursor::Commit(Version(3))), Changes::Page { .. }));
 
     db.witness_time(Timestamp(9));
-    assert_eq!(db.reclaim(Version(4)).unwrap().basis.version(), Version(4));
+    assert_eq!(db.reclaim(Version(4)).unwrap().floor.basis.version(), Version(4));
     assert!(!names_the_row(&db));
     let state = db.erase_status(&id).unwrap();
     let ErasureState::Purged { observed, .. } = &state else { panic!("no key is left") };
@@ -189,12 +189,12 @@ fn an_older_checkpoint_brings_the_key_and_the_pending_erase_back_until_its_own_r
 fn a_pin_inside_the_erase_keeps_the_key_and_a_pin_after_it_does_not() {
     let (mut db, id) = named_and_erased();
     let mut pin = db.enroll_cursor(inside(4), 7, b"reader", Timestamp(5), None).unwrap();
-    assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().basis.version(), Version(4));
+    assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().floor.basis.version(), Version(4));
     assert!(names_the_row(&db) && !purged(&db, &id));
     assert!(matches!(read(&db, inside(4)), Changes::Page { .. }));
 
     db.advance_cursor_pin(&mut pin, ChangeCursor::Commit(Version(4)), Timestamp(6)).unwrap();
-    assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().basis.version(), Version(4));
+    assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().floor.basis.version(), Version(4));
     assert!(!names_the_row(&db) && purged(&db, &id));
     assert!(db.enroll_cursor(inside(4), 8, b"reader", Timestamp(7), None).is_err());
 }
@@ -203,7 +203,7 @@ fn a_pin_inside_the_erase_keeps_the_key_and_a_pin_after_it_does_not() {
 fn a_pin_before_the_erase_keeps_it_pending_until_its_release() {
     let (mut db, id) = named_and_erased();
     let pin = db.enroll_cursor(ChangeCursor::Commit(Version(3)), 7, b"reader", Timestamp(5), None).unwrap();
-    assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().basis.version(), Version(3));
+    assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().floor.basis.version(), Version(3));
     assert!(names_the_row(&db) && !purged(&db, &id));
     db.release_cursor_pin(pin, Timestamp(6)).unwrap();
     db.reclaim(db.cut().basis.version()).unwrap();
@@ -235,12 +235,12 @@ fn a_reaction_lane_keeps_the_key_until_it_has_read_the_erase() {
     };
     advance(&mut db, 3, Version(2), WriterChangeCursor::commit(Version(2)));
     let id = erase(&mut db, 4);
-    assert_eq!(db.reclaim(Version(4)).unwrap().basis.version(), Version(3), "the erase woke the lane, which has not read it");
+    assert_eq!(db.reclaim(Version(4)).unwrap().floor.basis.version(), Version(3), "the erase woke the lane, which has not read it");
     assert!(!purged(&db, &id));
 
     let through = db.writer_change_cursor(inside(4)).unwrap();
     advance(&mut db, 5, Version(3), through);
-    assert_eq!(db.reclaim(Version(4)).unwrap().basis.version(), Version(4));
+    assert_eq!(db.reclaim(Version(4)).unwrap().floor.basis.version(), Version(4));
     assert!(purged(&db, &id), "the lane has read the erase and is owed nothing");
 
     apply(&mut db, 6, vec![named(KEPT, b"unit/kept")]);
@@ -293,7 +293,7 @@ fn an_open_fork_keeps_the_key_in_its_parent_and_loses_its_own() {
     fork.purge(Timestamp(5)).unwrap();
     fork.reclaim(Version(fork.head)).unwrap();
     assert!(!names_the_row(&fork));
-    assert_eq!(db.reclaim(Version(db.head)).unwrap().basis.version(), Version(2));
+    assert_eq!(db.reclaim(Version(db.head)).unwrap().floor.basis.version(), Version(2));
     assert!(names_the_row(&db) && !purged(&db, &id));
 
     drop(fork);

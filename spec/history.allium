@@ -684,7 +684,8 @@ entity RaisedFloor {
     -- A raise that a pin clamps names the pin that keeps the oldest history, its time and expiry, and how many pins hold below the requested cut, to a caller who may read the whole database. Any other caller learns only that a pin holds.
     -- A disposed, unlinked child holds nothing.
     -- No ordered raise passes the fence of a standing suspension. The writer refuses every raise while the database is suspended, so the caller resumes it first.
-    -- The answer names the holder that clamped it.
+    -- The answer names the holder that clamped it from the very observation that chose the floor, including in memory.
+    -- A feed pin or durable reaction lane wins an equal-position tie with a fork, and a request that does not exceed the floor has no clamp.
     -- A pending fork's pin records a physical root identity, and its authenticated logical frontier clamps the raise.
     -- A raise to or below the floor in force changes nothing and logs nothing.
     -- A repeat or the successor writer's takeover flush finishes a recorded raise whose annex or published root is still below the raised floor.
