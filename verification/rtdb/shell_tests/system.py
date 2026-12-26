@@ -9,6 +9,26 @@ from shell_tests.base import ShellCase
 
 
 class SystemShellTests(ShellCase):
+    def test_budget_counter_forwarding(self):
+        for law, original, mutant in (
+            ("raise propagates a failed exchange before updating the peak",
+             "compare_exchange_weak(from, to, Ordering::AcqRel, Ordering::Relaxed)?;",
+             "compare_exchange_weak(from, from, Ordering::AcqRel, Ordering::Relaxed)?;"),
+            ("lower returns the count before subtracting the requested bytes",
+             "used_bytes.fetch_sub(bytes, Ordering::AcqRel)", "used_bytes.fetch_sub(0, Ordering::AcqRel)"),
+            ("share admission and release forward the same quantity", "share.admit(bytes)", "share.admit(0)"),
+            ("share admission and release forward the same quantity", "share.release(bytes)", "share.release(0)"),
+            ("overdraft waits for a turn before charging the locked excess", "if beyond.turn.is_none() { return false; }", ""),
+            ("repayment takes only the excess and checks the turn on the remaining balance",
+             "beyond.bytes -= repaid;", "beyond.bytes -= bytes;"),
+            ("lease inspection returns the open guard and updates use that guard", "opened.inspect(settle)", "opened.inspect(false)"),
+            ("lease inspection returns the open guard and updates use that guard", "lease.set(bytes)", "lease.set(0)"),
+            ("admission passes the database and root counts under the pool lock",
+             "self.database, bytes, root.limit_bytes()", "self.database, 0, root.limit_bytes()"),
+            ("availability reads both root counts under the same pool lock", "root.used_bytes() as u64", "0"),
+        ):
+            self.check_rejected_replacements("budget-counters", law, original, (mutant,))
+
     def test_host_effects_forwarding(self):
         for law, original, mutant in (
             ("the &C meter forwards exactly one thread reading",

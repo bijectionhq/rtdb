@@ -1,0 +1,22 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/budget/src/memory.rs"],
+      "require": {
+        "raise propagates a failed exchange before updating the peak": "fn raise\\(&mut self, level: &MemoryBudget, from: usize, to: usize\\) -> std::result::Result<\\(\\), usize> \\{\\s*let counts = &level\\.state;\\s*counts\\.used_bytes\\.compare_exchange_weak\\(from, to, Ordering::AcqRel, Ordering::Relaxed\\)\\?;\\s*if memory_step::peak_should_update\\(to, counts\\.peak_bytes\\.load\\(Ordering::Relaxed\\)\\) \\{\\s*counts\\.peak_bytes\\.fetch_max\\(to, Ordering::Relaxed\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}",
+        "lower returns the count before subtracting the requested bytes": "fn lower\\([^{}]+\\{ level\\.state\\.used_bytes\\.fetch_sub\\(bytes, Ordering::AcqRel\\) \\}",
+        "share admission and release forward the same quantity": "fn grant\\([^{}]+\\{ share\\.admit\\(bytes\\) \\}\\s*fn give_share\\([^{}]+\\{ share\\.release\\(bytes\\); \\}",
+        "overdraft waits for a turn before charging the locked excess": "fn hold\\([^{}]+\\{\\s*let mut beyond = excess\\.lock\\(\\)\\.unwrap_or_else\\(\\|poisoned\\| poisoned\\.into_inner\\(\\)\\);\\s*if beyond\\.turn\\.is_none\\(\\) \\{ beyond\\.turn = beyond\\.lent\\.upgrade\\(\\)\\.or_else\\(\\|\\| level\\.reserve_turn\\(\\)\\); \\}\\s*if beyond\\.turn\\.is_none\\(\\) \\{ return false; \\}\\s*beyond\\.bytes \\+= bytes;\\s*true\\s*\\}",
+        "repayment takes only the excess and checks the turn on the remaining balance": "fn repay\\([^{}]+\\{\\s*let mut beyond = excess\\.lock\\(\\)\\.unwrap_or_else\\(\\|poisoned\\| poisoned\\.into_inner\\(\\)\\);\\s*let repaid = overdraft::repaid\\(beyond\\.bytes, bytes\\);\\s*beyond\\.bytes -= repaid;\\s*if !overdraft::keeps_turn\\(beyond\\.bytes, beyond\\.keeps_turn\\) \\{ beyond\\.turn = None; \\}\\s*repaid\\s*\\}",
+        "lease inspection returns the open guard and updates use that guard": "fn lease_of\\([^{}]+\\{\\s*let mut opened = lease\\.open\\(\\);\\s*let \\(settled, bytes\\) = opened\\.inspect\\(settle\\);\\s*\\(opened, settled, bytes\\)\\s*\\}\\s*fn set_lease\\([^{}]+\\{ lease\\.set\\(bytes\\); \\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/budget/src/fair/tenant.rs"],
+      "require": {
+        "admission passes the database and root counts under the pool lock": "fn admit\\(&self, bytes: usize\\) -> bool \\{\\s*let root = &self\\.pool\\.root;\\s*let mut shares = self\\.pool\\.shares\\(\\);\\s*share_step::grant\\(&mut shares, self\\.database, bytes, root\\.limit_bytes\\(\\), root\\.used_bytes\\(\\)\\)\\s*\\}",
+        "availability reads both root counts under the same pool lock": "fn available_bytes\\(&self\\) -> usize \\{\\s*let root = &self\\.pool\\.root;\\s*let shares = self\\.pool\\.shares\\(\\);\\s*shares\\.available\\(self\\.database, root\\.limit_bytes\\(\\) as u64, root\\.used_bytes\\(\\) as u64\\) as usize\\s*\\}"
+      }
+    }
+  ]
+}

@@ -2298,6 +2298,8 @@ rust/crates/budget/src/credit.rs	try_reserve	shell	passes the call to the vector
 rust/crates/budget/src/credit.rs	try_reserve_exact	shell	passes the call to the vector and words its failure
 rust/crates/budget/src/credit.rs	try_resize	shell	reserves by credit_step::resize_room, then resizes
 rust/crates/budget/src/credit.rs	with_chunk	shell	builds an empty credit
+rust/crates/budget/src/fair/tenant.rs	admit	shell	lock the pool and forward the database, request and root readings to share_step::grant
+rust/crates/budget/src/fair/tenant.rs	available_bytes	shell	lock the pool and pass the database and root readings to MemoryShares::available
 rust/crates/budget/src/memory.rs	absorb	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 4 <= 8)
 rust/crates/budget/src/memory.rs	available_bytes	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 5 <= 8)
 rust/crates/budget/src/memory.rs	cause	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 3 <= 8)
