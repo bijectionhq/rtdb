@@ -63,6 +63,10 @@
     "proof::predicates_step::draws_area": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::append_step::permit_digest": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::stage_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::append_step::charge_row": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::append_step::submission_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::laws::repeated_row_charge": "verification/verus/w14_c04_steps/laws.rs",
+    "proof::laws::recipes_leave_all_framing": "verification/verus/w14_c04_steps/laws.rs",
     "proof::append_step::lease_fits": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::publication_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::inline_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
@@ -89,6 +93,71 @@
     "proof::generator_step::right_side": "rust/crates/geometry/src/generator/generator_step.rs"
   },
   "controls": {
+    "w14_c04_append_charge_row": {
+      "defect": "Forgets the frame and earlier rows on each put.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "let total = prior.saturating_add(row);",
+          "replace": "let total = row;"
+        }
+      ],
+      "expect": [
+        {"file": "rust/crates/adapter-api/src/typed/append/append_step.rs", "function": "charge_row", "category": "postcondition not satisfied"}
+      ]
+    },
+    "w14_c04_append_submission_bytes": {
+      "defect": "A shorter re-encoding loses the wire framing charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "    total.saturating_sub(recipes)\n",
+          "replace": "    encoded.saturating_sub(recipes)\n"
+        }
+      ],
+      "expect": [
+        {"file": "rust/crates/adapter-api/src/typed/append/append_step.rs", "function": "submission_bytes", "category": "postcondition not satisfied"}
+      ]
+    },
+    "w14_c04_append_per_operation": {
+      "defect": "Checks the encoded operation alone without the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "operation_fits(operation.saturating_add(row), operation_limit as usize)",
+          "replace": "operation_fits(operation, operation_limit as usize)"
+        }
+      ],
+      "expect": [
+        {"file": "rust/crates/adapter-api/src/typed/append/append_step.rs", "function": "charge_row", "category": "postcondition not satisfied"}
+      ]
+    },
+    "w14_c04_append_shared_row": {
+      "defect": "A reference from the alternative arm reuses the primary arm's charge.",
+      "mutate": [
+        {
+          "file": "verification/verus/w14_c04_steps/laws.rs",
+          "find": "charge_row(next, alternative, row, per_op, limit)",
+          "replace": "charge_row(next, alternative, 0, per_op, limit)"
+        }
+      ],
+      "expect": [
+        {"file": "verification/verus/w14_c04_steps/laws.rs", "function": "repeated_row_charge", "category": "postcondition not satisfied"}
+      ]
+    },
+    "w14_c04_append_recipe_partition": {
+      "defect": "The charged frame includes the separately funded recipes a second time.",
+      "mutate": [
+        {
+          "file": "verification/verus/w14_c04_steps/laws.rs",
+          "find": "submission_bytes(wire, encoded, recipes)",
+          "replace": "submission_bytes(wire, encoded, 0)"
+        }
+      ],
+      "expect": [
+        {"file": "verification/verus/w14_c04_steps/laws.rs", "function": "recipes_leave_all_framing", "category": "postcondition not satisfied"}
+      ]
+    },
     "w14_c04_append_stage_bytes": {
       "defect": "A replacement reserves the digest twice.",
       "mutate": [

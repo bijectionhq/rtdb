@@ -2106,8 +2106,11 @@ class ProtocolsShellTests(ShellCase):
              "const MAX_BYTES: usize = READ_ENVELOPE_BYTES - TOKEN_OVERHEAD;",
              ("const MAX_BYTES: usize = 8 * 1024 * 1024;", "const MAX_BYTES: usize = READ_ENVELOPE_BYTES;")),
             ("Submit admits total answer recipes from both guard arms under the read envelope and charges the rest to append",
-             "if recipe_bytes > READ_ENVELOPE_BYTES {",
-             ("if recipe_bytes > SUBMIT_ENVELOPE.max_bytes_per_operation as usize {", "if false {")),
+             "if !append_step::operation_fits(recipe_bytes, READ_ENVELOPE_BYTES) {",
+             ("if !append_step::operation_fits(recipe_bytes, SUBMIT_ENVELOPE.max_bytes_per_operation as usize) {", "if false {")),
+            ("Submit admits total answer recipes from both guard arms under the read envelope and charges the rest to append",
+             "append_step::submission_bytes(wire_bytes, request.encoded_len(), recipe_bytes)",
+             ("append_step::submission_bytes(0, request.encoded_len(), recipe_bytes)", "wire_bytes")),
             ("Submit admits total answer recipes from both guard arms under the read envelope and charges the rest to append",
              "        .chain(condition_guards)\n        .chain(arm_observations(request))",
              ("        .chain(arm_observations(request))", "        .chain(condition_guards)")),
@@ -2125,6 +2128,11 @@ class ProtocolsShellTests(ShellCase):
              ".flat_map(|alternative| alternative.on_false.iter()),", (".flat_map(|_| std::iter::empty()),",)),
             ("the shared row decoder charges each put in both arms against the admitted append and operation caps",
              "Some(Op::PutBound(bound)) => bound.carrier.as_ref(),", ("Some(Op::PutBound(_)) => None,",)),
+            ("the shared row decoder charges each put in both arms against the admitted append and operation caps",
+             "charged, mutation.encoded_len(), row_bytes, envelope.max_bytes_per_operation, envelope.max_bytes,",
+             ("charged, 0, row_bytes, envelope.max_bytes_per_operation, envelope.max_bytes,",
+              "charged, mutation.encoded_len(), row_bytes, envelope.max_bytes, envelope.max_bytes,",
+              "append_bytes, mutation.encoded_len(), row_bytes, envelope.max_bytes_per_operation, envelope.max_bytes,")),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 

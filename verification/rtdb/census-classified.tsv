@@ -470,6 +470,7 @@ rust/crates/adapter-api/src/typed/append.rs	binding_refs	shell	refuses by name w
 rust/crates/adapter-api/src/typed/append.rs	bounded_add	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	charge_named_rows	shell	charges each mutation or guard under the append budget
 rust/crates/adapter-api/src/typed/append.rs	charge_named_rows_columnar	shell	charges each mutation or guard under the append budget
+rust/crates/adapter-api/src/typed/append.rs	charge_named_rows_with	shell	projects both arms and looks up each put's row for charge_row, leaving missing references to transaction lowering
 rust/crates/adapter-api/src/typed/append.rs	decode_rows	shell	decodes the rows and charges them
 rust/crates/adapter-api/src/typed/append.rs	decode_rows_columnar	shell	decodes the rows and charges them
 rust/crates/adapter-api/src/typed/append.rs	guard	shell	charges each mutation or guard under the append budget
@@ -488,7 +489,7 @@ rust/crates/adapter-api/src/typed/append.rs	require	shell	refuses by name what a
 rust/crates/adapter-api/src/typed/append.rs	row_deadline	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	stage	shell	reads required protobuf fields with present and told and passes the stage_bytes reservation to part
 rust/crates/adapter-api/src/typed/append.rs	submission	shell	forwards the encoded length and shared meter to measure in submission mode
-rust/crates/adapter-api/src/typed/append.rs	submit_append_bytes	shell	charges each mutation or guard under the append budget
+rust/crates/adapter-api/src/typed/append.rs	submit_append_bytes	shell	sums answer recipe lengths across the guard group and both arms for operation_fits and submission_bytes
 rust/crates/adapter-api/src/typed/append.rs	table	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	unique	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	valid_edit	shell	refuses by name what append_step does not admit

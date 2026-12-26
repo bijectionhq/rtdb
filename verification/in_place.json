@@ -208,6 +208,7 @@
         "rtdb_adapter_api::typed::answer::answer_step::terms_fit": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::unwitnessed": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::append::append_step::both": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+        "rtdb_adapter_api::typed::append::append_step::charge_row": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::counted_within": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::deadline_address": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::event_named": "rust/crates/adapter-api/src/typed/append/append_step.rs",
@@ -219,6 +220,7 @@
         "rtdb_adapter_api::typed::append::append_step::permit_digest": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::publication_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::stage_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+        "rtdb_adapter_api::typed::append::append_step::submission_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::units_fit": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::address_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::columns_complete": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
@@ -1194,6 +1196,12 @@
           "find": "    left && right",
           "replace": "    left"
         },
+        "w14_c04_append_charge_row": {
+          "function": "rtdb_adapter_api::typed::append::append_step::charge_row",
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "let total = prior.saturating_add(row);",
+          "replace": "let total = row;"
+        },
         "w14_c04_append_counted_within": {
           "function": "rtdb_adapter_api::typed::append::append_step::counted_within",
           "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
@@ -1259,6 +1267,12 @@
           "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
           "find": "if leased && !replaces { encoded.saturating_add(34) }",
           "replace": "if leased { encoded.saturating_add(34) }"
+        },
+        "w14_c04_append_submission_bytes": {
+          "function": "rtdb_adapter_api::typed::append::append_step::submission_bytes",
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "    total.saturating_sub(recipes)\n",
+          "replace": "    encoded.saturating_sub(recipes)\n"
         },
         "w14_c04_append_units_fit": {
           "function": "rtdb_adapter_api::typed::append::append_step::units_fit",

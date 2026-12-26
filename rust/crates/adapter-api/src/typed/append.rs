@@ -325,12 +325,10 @@ fn submit_append_bytes(
         .fold(0usize, |bytes, guard| {
             bytes.saturating_add(answer_recipe_bytes(guard))
         });
-    if recipe_bytes > READ_ENVELOPE_BYTES {
+    if !append_step::operation_fits(recipe_bytes, READ_ENVELOPE_BYTES) {
         return Err(AppendEnvelopeError::EnvelopeExceeded);
     }
-    Ok(wire_bytes
-        .max(request.encoded_len())
-        .saturating_sub(recipe_bytes))
+    Ok(append_step::submission_bytes(wire_bytes, request.encoded_len(), recipe_bytes))
 }
 
 /// Admit the wire framing and operation count before decoding Arrow IPC rows.
@@ -656,15 +654,9 @@ fn charge_named_rows_with(
         let Some(row_bytes) = row_bytes_for(&table, row as usize) else {
             continue;
         };
-        if prost::Message::encoded_len(mutation).saturating_add(row_bytes)
-            > envelope.max_bytes_per_operation as usize
-        {
-            return Err(AppendEnvelopeError::EnvelopeExceeded);
-        }
-        charged = charged.saturating_add(row_bytes);
-        if charged > envelope.max_bytes as usize {
-            return Err(AppendEnvelopeError::EnvelopeExceeded);
-        }
+        charged = append_step::charge_row(
+            charged, mutation.encoded_len(), row_bytes, envelope.max_bytes_per_operation, envelope.max_bytes,
+        ).ok_or(AppendEnvelopeError::EnvelopeExceeded)?;
     }
     Ok(charged)
 }
@@ -708,6 +700,48 @@ pub fn binding_refs(bindings: &[proto::UnitBindingRef]) -> Result<Vec<BindingRef
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_arms_pay_for_the_same_row_against_both_caps() {
+        use proto::mutation::Op;
+        let put = proto::Put {
+            table: Some(proto::Table { schema: "app".into(), name: "items".into() }),
+            row: Some(0),
+            ..Default::default()
+        };
+        let bound = proto::Mutation {
+            op: Some(Op::PutBound(proto::PutBound { carrier: Some(put.clone()), bindings: vec![] })),
+            ..Default::default()
+        };
+        let row = SUBMIT_ENVELOPE.max_bytes_per_operation as usize - bound.encoded_len();
+        let request = proto::SubmitRequest {
+            mutations: vec![proto::Mutation { op: Some(Op::Put(put)), ..Default::default() }],
+            alternative: Some(proto::Alternative { on_false: vec![bound], ..Default::default() }),
+            ..Default::default()
+        };
+        let limit = SUBMIT_ENVELOPE.max_bytes as usize;
+        let framing = limit - row * 2;
+        let total = |base, bytes| charge_named_rows_with(&request, base, |_, ordinal| (ordinal == 0).then_some(bytes));
+        assert_eq!(total(framing, row).unwrap(), limit);
+        assert!(matches!(total(framing + 1, row), Err(AppendEnvelopeError::EnvelopeExceeded)));
+        assert!(matches!(total(0, row + 1), Err(AppendEnvelopeError::EnvelopeExceeded)));
+        assert!(matches!(total(0, usize::MAX), Err(AppendEnvelopeError::EnvelopeExceeded)));
+    }
+
+    #[test]
+    fn a_submit_recipe_leaves_its_framing_on_the_larger_envelope() {
+        let request = proto::SubmitRequest {
+            guards: vec![proto::Guard {
+                guard: Some(proto::guard::Guard::Answer(Bytes::from_static(&[1]))),
+                answer_recipe: Bytes::from_static(&[2; 7]),
+            }],
+            ..Default::default()
+        };
+        let encoded = request.encoded_len();
+        assert_eq!(submit_append_bytes(&request, 0).unwrap(), encoded - 7);
+        assert_eq!(submit_append_bytes(&request, encoded + 5).unwrap(), encoded - 2);
+        assert_eq!(append_step::submission_bytes(30, 25, 35), 0);
+    }
 
     #[test]
     fn publication_reserves_the_lease_once_including_at_the_append_limit() {

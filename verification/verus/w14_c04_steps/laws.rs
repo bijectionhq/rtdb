@@ -5,6 +5,35 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Two puts of a shared row cost two copies on top of the original frame.
+fn repeated_row_charge(
+    prior: usize, primary: usize, alternative: usize, row: usize, per_op: u32, limit: u32,
+) -> (out: Option<usize>)
+    requires per_op < usize::MAX, limit < usize::MAX,
+    ensures
+        out is Some <==> (
+            primary as int + row <= per_op && alternative as int + row <= per_op
+            && prior as int + row + row <= limit
+        ),
+        out matches Some(total) ==> total as int == prior as int + row + row,
+{
+    match append_step::charge_row(prior, primary, row, per_op, limit) {
+        None => None,
+        Some(next) => append_step::charge_row(next, alternative, row, per_op, limit),
+    }
+}
+
+/// On a formed request, separately funded recipe contents and append bytes partition the larger frame.
+fn recipes_leave_all_framing(wire: usize, encoded: usize, recipes: usize, limit: usize) -> (out: Option<usize>)
+    requires recipes <= encoded,
+    ensures
+        out is Some <==> recipes <= limit,
+        out matches Some(bytes) ==> bytes as int + recipes == (if wire > encoded { wire } else { encoded }),
+{
+    if !append_step::operation_fits(recipes, limit) { return None; }
+    Some(append_step::submission_bytes(wire, encoded, recipes))
+}
+
 /// Reserving space for the first renewal costs exactly as much as carrying its digest.
 fn leased_stage_is_stable(encoded: usize) -> (out: usize)
     ensures out as int == append_step::charged(encoded as int + 34),

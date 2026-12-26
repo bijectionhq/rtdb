@@ -18,6 +18,36 @@ pub(crate) open spec fn compatible(must_exist: bool, descendant: bool, attach_on
 pub(crate) open spec fn charged(bytes: int) -> int {
     if bytes > usize::MAX { usize::MAX as int } else { bytes }
 }
+pub(crate) open spec fn framing(wire: int, encoded: int, recipes: int) -> int {
+    let total = if wire > encoded { wire } else { encoded };
+    if recipes > total { 0 } else { total - recipes }
+}
+}
+
+/// Only recipe contents can be funded separately from the larger of the received and re-encoded frames.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out as int == framing(wire as int, encoded as int, recipes as int),
+))]
+pub(super) fn submission_bytes(wire: usize, encoded: usize, recipes: usize) -> usize {
+    let total = if wire > encoded { wire } else { encoded };
+    total.saturating_sub(recipes)
+}
+
+/// Each occurrence must fit its own operation as well as the cumulative append.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (
+            charged(operation as int + row as int) <= operation_limit
+            && charged(prior as int + row as int) <= append_limit
+        ),
+        out matches Some(total) ==> total as int == charged(prior as int + row as int),
+))]
+pub(super) fn charge_row(
+    prior: usize, operation: usize, row: usize, operation_limit: u32, append_limit: u32,
+) -> Option<usize> {
+    if !operation_fits(operation.saturating_add(row), operation_limit as usize) { return None; }
+    let total = prior.saturating_add(row);
+    if total <= append_limit as usize { Some(total) } else { None }
 }
 
 /// A first leased part reserves a replacement digest with its protobuf tag and length.
