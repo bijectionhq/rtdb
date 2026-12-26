@@ -39,6 +39,24 @@ theorem link_lies_before (own : Option Nat) (ownTime : Int) (cut : Option Nat) (
     lies_before own ownTime cut cutTime ↔ FeedCopy.liesBefore own ownTime cut cutTime = true := by
   cases own <;> cases cut <;> simp [lies_before, FeedCopy.liesBefore]
 
+/-- The two tests in LinePoint.in_window choose a single ordering for both endpoints. -/
+theorem link_retained_interval (own : Option Nat) (time : Int) (lo hi : Nat) (start stop : Int) :
+    (¬ lies_through own time (some lo) start ∧ lies_through own time (some hi) stop) ↔
+      match own with
+      | some pos => lo < pos ∧ pos ≤ hi
+      | none => start < time ∧ time ≤ stop := by
+  cases own <;> simp [link_lies_through, FeedCopy.liesThrough]
+
+/-- Splitting a retained scan at a shared endpoint never delivers the same event twice. -/
+theorem link_adjacent_scans_disjoint (own : Option Nat) (time : Int) (lo mid hi : Nat)
+    (start boundary stop : Int)
+    (left : ¬ lies_through own time (some lo) start ∧ lies_through own time (some mid) boundary) :
+    ¬ (¬ lies_through own time (some mid) boundary ∧ lies_through own time (some hi) stop) := by
+  intro right
+  exact right.1 left.2
+
+#print axioms link_retained_interval
+#print axioms link_adjacent_scans_disjoint
 #print axioms link_deleted
 #print axioms link_erased
 #print axioms link_end_told
