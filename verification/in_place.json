@@ -75598,6 +75598,7 @@
         "rtdb_query_operators::window::window_step::storage_with_next": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::target_rows": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::text_cell": "rust/crates/query-operators/src/window/window_step.rs",
+        "rtdb_query_operators::window_target::compare_candidate": "rust/crates/query-operators/src/window_target.rs",
         "rtdb_query_operators::window_target::lag": "rust/crates/query-operators/src/window_target.rs",
         "rtdb_query_operators::window_target::lag_run_start": "rust/crates/query-operators/src/window_target.rs",
         "rtdb_query_operators::window_target::lead": "rust/crates/query-operators/src/window_target.rs",
@@ -79510,6 +79511,12 @@
           "file": "rust/crates/query-operators/src/window/top_k_step.rs",
           "find": "Err((false, error)) => Err(error),",
           "replace": "Err((false, _)) => Ok(None),"
+        },
+        "window_inverts_arrival": {
+          "function": "rtdb_query_operators::window_target::compare_candidate",
+          "file": "rust/crates/query-operators/src/window_target.rs",
+          "find": "else if candidate < cutoff { Order::Less }",
+          "replace": "else if candidate > cutoff { Order::Less }"
         },
         "window_replaces_on_tie": {
           "function": "rtdb_query_operators::window_target::takes_candidate",

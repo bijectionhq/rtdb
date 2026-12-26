@@ -1,5 +1,5 @@
 {
-  "summary": "Which row LEAD and LAG read: the row offset places after (LEAD) or before (LAG) the current one, NULL when it lies outside the partition (lead and lag against the specs lead_reads and lag_reads, linked to Lean Aggregates.leadReads/lagReads; lead_run_end and lag_run_start decide a whole run of rows by the same specs, so window.rs shifted_runs splits spans by the per-row decision). lead_refuses decides the refusal of a LEAD target past the signed 64-bit range (lead_refused, Lean Aggregates.leadRefused), and run_span decides a run of rows of one partition at its ends (run_reads, Lean Aggregates.runReads), answering the consecutive targets that window.rs shifted_span reads as one slice.",
+  "summary": "Which row LEAD and LAG read: the row offset places after (LEAD) or before (LAG) the current one, NULL when it lies outside the partition (lead and lag against the specs lead_reads and lag_reads, linked to Lean Aggregates.leadReads/lagReads; lead_run_end and lag_run_start decide a whole run of rows by the same specs, so window.rs shifted_runs splits spans by the per-row decision). lead_refuses decides the refusal of a LEAD target past the signed 64-bit range (lead_refused, Lean Aggregates.leadRefused), and run_span decides a run of rows of one partition at its ends (run_reads, Lean Aggregates.runReads), answering the consecutive targets that window.rs shifted_span reads as one slice. Partitioned Top-K orders equal keys by original input position before deciding replacement.",
   "caller_sources": [
     "rust/crates/query-operators/src/window.rs",
     "rust/crates/query-operators/src/window/top_k.rs"
@@ -15,11 +15,17 @@
     "proof::production::lead_run_end": "rust/crates/query-operators/src/window_target.rs",
     "proof::production::lag_run_start": "rust/crates/query-operators/src/window_target.rs",
     "proof::production::row_number": "rust/crates/query-operators/src/window_target.rs",
+    "proof::production::compare_candidate": "rust/crates/query-operators/src/window_target.rs",
     "proof::production::takes_candidate": "rust/crates/query-operators/src/window_target.rs",
     "proof::production::lead_refuses": "rust/crates/query-operators/src/window_target.rs",
     "proof::production::run_span": "rust/crates/query-operators/src/window_target.rs"
   },
   "controls": {
+    "window_inverts_arrival": {
+      "defect": "A later row beats an earlier row with equal numeric keys.",
+      "mutate": [{"file": "rust/crates/query-operators/src/window_target.rs", "find": "else if candidate < cutoff { Order::Less }", "replace": "else if candidate > cutoff { Order::Less }"}],
+      "expect": [{"file": "rust/crates/query-operators/src/window_target.rs", "function": "compare_candidate", "category": "postcondition not satisfied"}]
+    },
     "window_replaces_on_tie": {
       "defect": "Replace the worst row of a full partition with a later tie.",
       "mutate": [

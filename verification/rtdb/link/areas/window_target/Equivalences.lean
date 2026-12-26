@@ -54,10 +54,15 @@ theorem link_run_reads (lead : Bool) (lower upper start len offset : Nat) :
     RTDB.Query.Aggregates.lagReads RTDB.Query.Aggregates.leadRefused
   cases lead <;> simp <;> omega
 
+theorem link_stable_order (keys : Ordering) (candidate cutoff : Nat) :
+    stable_order keys candidate cutoff = RTDB.Query.PartitionedTopK.stableOrder keys candidate cutoff := by
+  cases keys <;> rfl
+
 theorem link_wins_slot (held limit : Nat) (better : Bool) :
     wins_slot held limit better ↔ RTDB.Query.PartitionedTopK.winsSlot held limit better := by
   cases better <;> simp [wins_slot, RTDB.Query.PartitionedTopK.winsSlot, and_assoc]
 
+#print axioms link_stable_order
 #print axioms link_wins_slot
 #print axioms link_offset_fits
 #print axioms link_lead_reads

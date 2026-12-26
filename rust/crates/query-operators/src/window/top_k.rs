@@ -197,7 +197,10 @@ impl TopKWindow {
         order: ([NumericKey; N], usize), batch: &Arc<ColumnBatch>, row: usize,
     ) -> Result<()> {
         let room = top_k_step::has_room(heap.len(), self.limit.count);
-        let better = !room && heap.peek().is_some_and(|worst| order < worst.order);
+        let better = !room && heap.peek().is_some_and(|worst| {
+            let keys = order.0.cmp(&worst.order.0);
+            window_target::compare_candidate(keys.into(), order.1, worst.order.1) == rtdb_value::truth::Order::Less
+        });
         if !window_target::takes_candidate(heap.len(), self.limit.count, better) {
             return Ok(());
         }
@@ -274,7 +277,10 @@ impl<const N: usize> PartialOrd for Candidate<N> {
 }
 
 impl<const N: usize> Ord for Candidate<N> {
-    fn cmp(&self, other: &Self) -> Ordering { self.order.cmp(&other.order) }
+    fn cmp(&self, other: &Self) -> Ordering {
+        let keys = self.order.0.cmp(&other.order.0);
+        window_target::compare_candidate(keys.into(), self.order.1, other.order.1).into()
+    }
 }
 
 #[async_trait]

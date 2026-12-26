@@ -24934,7 +24934,7 @@ rust/crates/query-operators/src/window/order.rs	arrow_layout	shell	Maps Arrow st
 rust/crates/query-operators/src/window/order.rs	from_plan	shell	Reserves the size decided by window_step::order_storage and keeps the planner keys with their reservation
 rust/crates/query-operators/src/window/top_k.rs	admit	shell	Covers the amount from top_k_step::inventory or reports its specific size or budget refusal.
 rust/crates/query-operators/src/window/top_k.rs	bind_numeric_batch	shell	Binds an Arrow reader with the given or inferred logical type
-rust/crates/query-operators/src/window/top_k.rs	cmp	shell	Delegates to the stored candidate order without comparing the batch payload
+rust/crates/query-operators/src/window/top_k.rs	cmp	shell	Passes numeric key order and both input positions to compare_candidate without reading the batch payload.
 rust/crates/query-operators/src/window/top_k.rs	encode_numeric_key	shell	Projects numeric keys through the representation check and window rank encoding
 rust/crates/query-operators/src/window/top_k.rs	eq	shell	Delegates to the stored candidate order without comparing the batch payload
 rust/crates/query-operators/src/window/top_k.rs	from_plan	shell	Copies the planned count and order only when window_step::admits_heap accepts the runtime bounds

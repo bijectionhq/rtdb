@@ -19,6 +19,8 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::truth::Order;
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -61,6 +63,17 @@ pub open spec fn run_reads(lead: bool, lower: u64, upper: u64, start: u64, len: 
         } else {
             lower + offset <= start
         })
+}
+
+/// Key comparisons already account for direction and null placement.
+/// The last comparison always uses ascending input position.
+// lean-link: window_target = RTDB.Query.PartitionedTopK.stableOrder
+pub open spec fn stable_order(keys: Order, candidate: nat, cutoff: nat) -> Order {
+    match keys {
+        Order::Less => Order::Less,
+        Order::Greater => Order::Greater,
+        Order::Equal => if candidate < cutoff { Order::Less } else if cutoff < candidate { Order::Greater } else { Order::Equal },
+    }
 }
 
 /// A partition with space takes every row. At capacity only a strict improvement replaces the worst.
@@ -107,6 +120,22 @@ pub fn lag(lower: u64, index: u64, offset: u64) -> Option<u64> {
 ))]
 pub fn row_number(lower: u64, index: u64) -> u64 {
     index - lower + 1
+}
+
+/// Both heap maintenance and the admission of a replacement use this order.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == stable_order(keys, candidate as nat, cutoff as nat),
+))]
+pub(crate) fn compare_candidate(keys: Order, candidate: usize, cutoff: usize) -> Order {
+    match keys {
+        Order::Equal => {
+            if candidate == cutoff { Order::Equal }
+            else if candidate < cutoff { Order::Less }
+            else { Order::Greater }
+        }
+        Order::Less | Order::Greater => keys,
+    }
 }
 
 /// The comparison includes arrival order, so a later tie cannot displace an earlier one.
@@ -238,6 +267,15 @@ mod tests {
         assert_eq!(row_number(4, 4), 1);
         assert_eq!(row_number(4, 9), 6);
         assert_eq!(row_number(0, 0), 1);
+    }
+
+    #[test]
+    fn only_a_key_tie_consults_the_global_arrival() {
+        assert_eq!(compare_candidate(Order::Less, usize::MAX, 0), Order::Less);
+        assert_eq!(compare_candidate(Order::Greater, 0, usize::MAX), Order::Greater);
+        assert_eq!(compare_candidate(Order::Equal, 8, 9), Order::Less);
+        assert_eq!(compare_candidate(Order::Equal, 9, 8), Order::Greater);
+        assert_eq!(compare_candidate(Order::Equal, 8, 8), Order::Equal);
     }
 
     #[test]

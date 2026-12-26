@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_later_tied_row_displaces_the_cutoff",
+    "file": "rust/crates/query-operators/src/window_target.rs",
+    "find": "Order::Equal => if candidate < cutoff { Order::Less }",
+    "replace": "Order::Equal => if candidate > cutoff { Order::Less }",
+    "theorem": "link_stable_order"
+  },
+  {
     "name": "a_full_partition_replaces_its_worst_on_a_tie",
     "file": "rust/crates/query-operators/src/window_target.rs",
     "find": "    held < limit || (held == limit && 0 < held && better)",

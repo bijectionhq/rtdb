@@ -3,6 +3,18 @@ import RTDB.Query.Semantics
 
 namespace RTDB.Query.PartitionedTopK
 
+/-- The order on the numeric keys includes direction and null placement.
+The original input position breaks any remaining tie. -/
+def stableOrder (keys : Ordering) (candidate cutoff : Nat) : Ordering :=
+  keys.then (Relational.byValue candidate cutoff)
+
+theorem tied_key_earlier_iff (candidate cutoff : Nat) :
+    stableOrder .eq candidate cutoff = .lt ↔ candidate < cutoff := by
+  change Relational.byValue candidate cutoff = .lt ↔ candidate < cutoff
+  by_cases earlier : candidate < cutoff
+  · simp [Relational.byValue, earlier]
+  · by_cases later : cutoff < candidate <;> simp [Relational.byValue, earlier, later]
+
 /-- In a full partition the comparison uses both the sort keys and the arrival position. -/
 def winsSlot (held limit : Nat) (better : Bool) : Prop :=
   held < limit ∨ (held = limit ∧ 0 < held ∧ better = true)
@@ -23,6 +35,16 @@ theorem slot_iff_one_based_rank (held limit ahead : Nat) (better : Bool)
 theorem a_later_tie_cannot_enter_a_full_partition (limit : Nat) :
     ¬ winsSlot limit limit false := by
   simp [winsSlot]
+
+theorem full_partition_tie_iff (limit candidate cutoff : Nat) (positive : 0 < limit) :
+    winsSlot limit limit (decide (stableOrder .eq candidate cutoff = .lt)) ↔ candidate < cutoff := by
+  simp [winsSlot, positive, tied_key_earlier_iff]
+
+theorem later_batch_tie_preserves_cutoff (limit seen row cutoff : Nat)
+    (positive : 0 < limit) (previous : cutoff < seen) :
+    ¬ winsSlot limit limit (decide (stableOrder .eq (seen + row) cutoff = .lt)) := by
+  rw [full_partition_tie_iff _ _ _ positive]
+  omega
 
 structure Row where
   partition : Nat
@@ -128,6 +150,9 @@ theorem tied_rows_remain_eligible :
 theorem an_offset_keeps_the_following_row :
     prunedPage [⟨0, 2, 0⟩, ⟨0, 1, 1⟩] 1 1 = [⟨0, 1, 1⟩] := by decide
 
+#print axioms tied_key_earlier_iff
+#print axioms full_partition_tie_iff
+#print axioms later_batch_tie_preserves_cutoff
 #print axioms slot_iff_one_based_rank
 #print axioms a_later_tie_cannot_enter_a_full_partition
 #print axioms prefix_row_survives_partition_pruning
