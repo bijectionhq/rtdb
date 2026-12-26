@@ -281,6 +281,19 @@ mod tests {
     }
 
     #[test]
+    fn second_frame_spends_only_the_remaining_bytes() {
+        let input = [7, 9, 11];
+        for split in 0..=input.len() {
+            let (left, tail) = fields_rule::nested_frame(&input, split as u64).unwrap();
+            let width = tail.len() as u64;
+            assert_eq!(fields_rule::nested_frame(tail, width + 1), Err(FrameFault::Truncated));
+            let (right, end) = fields_rule::nested_frame(tail, width).unwrap();
+            assert!(end.is_empty());
+            assert_eq!([left, right].concat(), input);
+        }
+    }
+
+    #[test]
     fn only_a_checking_walk_delivers_the_exact_child_to_its_rule() {
         let check: Admit<u8> = |bytes| if bytes == [0x08, 0x01] { Err(1) } else { Err(2) };
         let bytes = [0x08, 0x01, 0x10, 0x02];

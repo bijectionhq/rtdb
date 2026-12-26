@@ -56,6 +56,8 @@
     "proof::laws::proof_round_trip": "verification/verus/wire_rules/laws.rs",
     "proof::fields_rule::field_route": "rust/crates/wire/src/fields_rule.rs",
     "proof::laws::child_route_preserves_index": "verification/verus/wire_rules/laws.rs",
+    "proof::fields_rule::frame_fits": "rust/crates/wire/src/fields_rule.rs",
+    "proof::laws::two_frame_round_trip": "verification/verus/wire_rules/laws.rs",
     "proof::fields_rule::nested_frame": "rust/crates/wire/src/fields_rule.rs",
     "proof::fields_rule::admission_input": "rust/crates/wire/src/fields_rule.rs",
     "proof::laws::nested_frame_round_trip": "verification/verus/wire_rules/laws.rs",
@@ -599,13 +601,18 @@
       "mutate": [{"file":"rust/crates/wire/src/fields_rule.rs","find":"rule == Some(pair.0) && pair.1@ == bytes@","replace":"rule == Some(pair.0) && pair.1@.len() == bytes@.len()"}],
       "expect": [{"file":"verification/verus/wire_rules/laws.rs","function":"child_admission_round_trip","category":"assertion failed"}]
     },
+    "frame_prefix_excludes_equality": {
+      "defect": "A complete frame requires a following byte.",
+      "mutate": [{"file":"rust/crates/wire/src/fields_rule.rs","find":"    width <= available\n","replace":"    width < available\n"}],
+      "expect": [{"file":"rust/crates/wire/src/fields_rule.rs","function":"frame_fits","category":"postcondition not satisfied"}]
+    },
     "frame_rejects_last_child": {
       "defect": "An exact final frame is refused.",
       "mutate": [
         {
           "file": "rust/crates/wire/src/fields_rule.rs",
-          "find": "if width > input.len()",
-          "replace": "if width >= input.len()"
+          "find": "if !frame_fits(width, input.len())",
+          "replace": "if !frame_fits(width, input.len()) || width == input.len()"
         }
       ],
       "expect": [

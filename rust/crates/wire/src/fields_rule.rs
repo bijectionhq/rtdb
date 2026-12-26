@@ -246,6 +246,15 @@ pub enum FrameFault {
     Truncated,
 }
 
+/// The prefix may consume the last byte, including the empty final frame.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (width <= available),
+))]
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.frameFits
+fn frame_fits(width: usize, available: usize) -> bool {
+    width <= available
+}
+
 /// Check the full varint value before narrowing it to a slice index.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -260,7 +269,7 @@ pub fn nested_frame(input: &[u8], width: u64) -> Result<(&[u8], &[u8]), FrameFau
         return Err(FrameFault::TooLarge);
     }
     let width = width as usize;
-    if width > input.len() {
+    if !frame_fits(width, input.len()) {
         return Err(FrameFault::Truncated);
     }
     Ok(input.split_at(width))

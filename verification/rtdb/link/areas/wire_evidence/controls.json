@@ -1,5 +1,12 @@
 [
   {
+    "name": "empty_tail_excludes_exact_payload",
+    "file": "rust/crates/wire/src/fields_rule.rs",
+    "find": "ensures out == (width <= available),",
+    "replace": "ensures out == (width < available),",
+    "theorem": "link_frame_fits"
+  },
+  {
     "name": "a_small_frame_hides_decoded_growth",
     "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "find": "frame <= 67108864 && memory <= 134217728",

@@ -144,6 +144,24 @@ fn nested_frame_round_trip<const N: usize>(input: &[u8], width: u64) {
     }
 }
 
+/// M59 for two consecutive payloads after stripping their length prefixes.
+/// The second width is measured against the remainder, including at the empty boundary.
+fn two_frame_round_trip(input: &[u8], first: u64, second: u64) {
+    if let Ok((left, tail)) = nested_frame(input, first) {
+        assert(left@ + tail@ =~= input@);
+        match nested_frame(tail, second) {
+            Ok((right, rest)) => {
+                assert(right@ + rest@ =~= tail@);
+                assert(left@.len() == first && right@.len() == second);
+                assert(first as int + second + rest@.len() == input@.len());
+                assert(left@ + (right@ + rest@) == input@);
+                assert(rest@.len() == 0 <==> first as int + second == input@.len());
+            },
+            Err(_) => assert(first as int + second > input@.len()),
+        }
+    }
+}
+
 /// M59 at the length-delimited boundary. Reopen an encoded prefix with arbitrary following fields.
 /// The selected rule receives precisely the original child, including an empty one.
 fn child_admission_round_trip(input: &[u8], child: &[u8], following: &[u8], width: u64, rule: u32)

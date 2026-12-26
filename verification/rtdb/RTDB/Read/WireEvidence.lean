@@ -55,6 +55,15 @@ theorem unwitnessed_answer (parts : List Component) (recorded : Bool) (footprint
   | none => simp [footprintPermitted] at mark
   | some dep => cases dep <;> simp [footprintPermitted] at mark ⊢
 
+/-- At the slice boundary both the wire width and the remaining length are representable. -/
+def frameFits (width available : Nat) : Prop := width ≤ available
+
+theorem consecutive_frames (first second available : Nat) :
+    (frameFits first available ∧ frameFits second (available - first)) ↔
+      first + second ≤ available := by
+  unfold frameFits
+  omega
+
 /-- The descriptor walk bounds both the received bytes and the decoded allocation. -/
 def decoderBudget (tooMany : Bool) (frame memory : Nat) : Prop :=
   tooMany = false ∧ frame ≤ 67108864 ∧ memory ≤ 134217728
@@ -107,6 +116,14 @@ theorem one_primary_answer {complete speculative audit rankedResume rankedMeta :
   obtain ⟨positive, hr, hm⟩ := rows
   exact ⟨count, positive, by simp [hs, ha, hr, hm]⟩
 
+theorem framed_child_budget {left right : Bool} {frame memory width remaining childMemory : Nat}
+    (whole : decoderBudget (left || right) frame memory)
+    (tail : remaining ≤ frame) (fits : frameFits width remaining)
+    (allocation : childMemory ≤ memory) : decoderBudget right width childMemory :=
+  child_budget whole (Nat.le_trans fits tail) allocation
+
+#print axioms consecutive_frames
+#print axioms framed_child_budget
 #print axioms child_budget
 #print axioms one_primary_answer
 #print axioms continuation_shape

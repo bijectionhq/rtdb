@@ -5,6 +5,18 @@ namespace RTDB.Link.wire_evidence
 
 open RTDB.Read.WireEvidence
 
+theorem link_frame_fits (width available : Nat) :
+    frame_fits width available ↔ frameFits width available := by
+  simp [frame_fits, frameFits]
+
+theorem two_payloads (first second available : Nat) :
+    (frame_fits first available ∧ frame_fits second (available - first)) ↔
+      first + second ≤ available := by
+  simpa only [link_frame_fits] using consecutive_frames first second available
+
+#print axioms link_frame_fits
+#print axioms two_payloads
+
 theorem link_has_record (answer recipe : Nat) (contributors : Bool) :
     has_record answer recipe contributors ↔ reusable answer recipe contributors := by
   simp [has_record, reusable, or_assoc]

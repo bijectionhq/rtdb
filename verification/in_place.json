@@ -111882,6 +111882,7 @@
         "rtdb_wire::fields_rule::memory_of": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::merge_walks": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::admission_input": "rust/crates/wire/src/fields_rule.rs",
+        "rtdb_wire::fields_rule::frame_fits": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::nested_frame": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::pool_rule::check_sole_header": "rust/crates/wire/src/pool_rule.rs",
         "rtdb_wire::told::cut::named_form": "rust/crates/wire/src/told/cut.rs",
@@ -111907,6 +111908,12 @@
         "rtdb_wire::told::unit::unit_of": "rust/crates/wire/src/told/unit.rs"
       },
       "controls": {
+        "wire_prefix_excludes_exact_fit": {
+          "function": "rtdb_wire::fields_rule::frame_fits",
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "    width <= available\n",
+          "replace": "    width < available\n"
+        },
         "wire_child_sizing_calls_rule": {
           "function": "rtdb_wire::fields_rule::admission_input",
           "file": "rust/crates/wire/src/fields_rule.rs",
