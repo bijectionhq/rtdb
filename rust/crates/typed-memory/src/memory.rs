@@ -2052,7 +2052,7 @@ impl MemoryDatabase {
             FeedOpening::Live { .. } => self.require_ordinary_history()?,
             FeedOpening::Sealed(now) => {
                 self.require_live()?;
-                if !self.terminal().is_some_and(|seal| seal.admits(through.unwrap_or(self.head), now)) {
+                if !self.observe_terminal(now).is_some_and(|seal| seal.admits(through.unwrap_or(self.head))) {
                     return Err(Anomaly::gone("No retained terminal image"));
                 }
             }

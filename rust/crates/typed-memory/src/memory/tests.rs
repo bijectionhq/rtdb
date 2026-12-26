@@ -10530,9 +10530,6 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     families.seal_successor(&mut db, cut, child.id, hold).unwrap();
     assert!(db.witness_changes(&raw, &scope, Timestamp(10)).is_err());
     let selection = direct();
-    assert!(complete(db.sealed_indexed_changes(
-        2, None, ChangeLimits::default(), (7, &selection), &scope, 1 << 20, None, Timestamp(11),
-    )).is_err());
     let sealed = |after, digest| complete(db.sealed_indexed_changes(
         after, None, ChangeLimits::default(), (7, &selection), &scope, 1 << 20, digest, Timestamp(10),
     ));
@@ -10550,6 +10547,12 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     assert_eq!(through, db.cut());
     assert_eq!(registry_frontier.cut, through);
     assert_eq!(groups.len(), 1);
+    // Crossing the hold latches expiry even after a clock rollback.
+    for now in [Timestamp(11), Timestamp(10)] {
+        assert!(complete(db.sealed_indexed_changes(
+            2, None, ChangeLimits::default(), (7, &selection), &scope, 1 << 20, None, now,
+        )).is_err());
+    }
 }
 
 #[test]
