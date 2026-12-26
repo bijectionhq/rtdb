@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/typed/src/query.rs",
     "rust/crates/typed/src/query/aggregate.rs",
+    "rust/crates/typed/src/read/minimum.rs",
     "rust/crates/typed/src/maintained/relational.rs",
     "rust/crates/typed/src/query/tuple_expr.rs",
     "rust/crates/typed/src/query/window.rs",
@@ -17,9 +18,15 @@
     "--verify-module",
     "written_order",
     "--verify-module",
+    "contribution",
+    "--verify-module",
     "laws"
   ],
   "required_functions": {
+    "proof::contribution::visit": "rust/crates/typed/src/read/minimum/contribution.rs",
+    "proof::contribution::counted": "rust/crates/typed/src/read/minimum/contribution.rs",
+    "proof::contribution::measures": "rust/crates/typed/src/read/minimum/contribution.rs",
+    "proof::laws::only_a_live_tie_combines": "verification/verus/written_order/laws.rs",
     "proof::written_order::form": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
     "proof::written_order::compare_written": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
     "proof::written_order::takes_over": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
@@ -39,6 +46,33 @@
     "proof::laws::min_and_max_take_only_what_has_a_place": "verification/verus/written_order/laws.rs"
   },
   "controls": {
+    "a_tie_forgets_older_contributors": {
+      "defect": "A later range tied at the minimum drops the earlier ranges from its witness.",
+      "mutate": [{
+        "file": "rust/crates/typed/src/read/minimum/contribution.rs",
+        "find": "else { Visit::Count(Evidence::Combine) }",
+        "replace": "else { Visit::Count(Evidence::Replace) }"
+      }],
+      "expect": [{"file": "rust/crates/typed/src/read/minimum/contribution.rs", "function": "visit", "category": "postcondition not satisfied"}]
+    },
+    "a_dead_prefix_fixes_the_minimum": {
+      "defect": "The reader stops at a prefix with no live rows.",
+      "mutate": [{
+        "file": "rust/crates/typed/src/read/minimum/contribution.rs",
+        "find": "let update = if rows == 0 { None } else { Some(evidence) };",
+        "replace": "let update = Some(evidence);"
+      }],
+      "expect": [{"file": "rust/crates/typed/src/read/minimum/contribution.rs", "function": "counted", "category": "postcondition not satisfied"}]
+    },
+    "an_empty_minimum_has_no_measure": {
+      "defect": "An all-null group has no measure slot.",
+      "mutate": [{
+        "file": "rust/crates/typed/src/read/minimum/contribution.rs",
+        "find": "None => out.push(null),",
+        "replace": "None => (),"
+      }],
+      "expect": [{"file": "rust/crates/typed/src/read/minimum/contribution.rs", "function": "measures", "category": "postcondition not satisfied"}]
+    },
     "a_decimal_has_no_places": {
       "defect": "All decimals that tie are one form.",
       "mutate": [

@@ -4,6 +4,8 @@
 use std::cmp::Ordering;
 
 use crate::alike::{integers_are_decimals, number};
+use crate::contribution::{Evidence, Visit, counted, visit};
+use crate::truth::Order;
 use crate::decimal_order::ten_to;
 use crate::index_value::value_key;
 use crate::model::Value;
@@ -13,6 +15,22 @@ use crate::written_order::{form_of, in_order, is_ordered, is_written_before, ove
 use vstd::prelude::*;
 
 verus! {
+
+/// A visible tie is the sole reason to retain both sets of contributors.
+fn only_a_live_tie_combines(order: Option<Order>, null: bool, rows: i128) {
+    let step = visit(order, null);
+    if let Visit::Count(action) = step {
+        let decided = counted(rows, action);
+        assert(decided is None <==> (rows < 0 || rows > u64::MAX));
+        if let Some((count, update)) = decided {
+            assert(count == rows);
+            assert(update == Some(Evidence::Combine) <==> (!null && count > 0 && order == Some(Order::Equal)));
+            assert(update == Some(Evidence::Replace) <==> (!null && count > 0 && crate::extremum::replacement(order, true)));
+        }
+    } else {
+        assert(null || order == Some(Order::Greater));
+    }
+}
 
 // LAW: the order is mirrored, so a value ties with itself and one of two others comes first.
 pub proof fn the_written_order_is_mirrored(a: Value, b: Value)

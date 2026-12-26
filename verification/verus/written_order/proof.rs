@@ -72,6 +72,8 @@ pub mod value_laws;
 pub mod extremum;
 #[path = "../../../rust/crates/typed/src/query/tuple_expr/written_order.rs"]
 pub mod written_order;
+#[path = "../../../rust/crates/typed/src/read/minimum/contribution.rs"]
+mod contribution;
 
 mod laws;
 

@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_tie_is_never_counted",
+    "file": "rust/crates/typed/src/read/minimum/contribution.rs",
+    "find": "!null && order != Some(Order::Greater)",
+    "replace": "!null && order != Some(Order::Greater) && order != Some(Order::Equal)",
+    "theorem": "link_needs_count"
+  }
+]

@@ -383,6 +383,17 @@ theorem a_greater_value_changes_nothing (c v : α) (above : order v c = .gt) :
   unfold least
   rw [ite_eq_right (by rw [above]; decide)]
 
+/-- Read the signed count exactly when a non-null prefix can replace the minimum or add contributors to a tie. -/
+def needsCount (comparison : Option Ordering) (isNull : Bool) : Prop :=
+  isNull = false ∧ (replaces comparison true = true ∨ comparison = some .eq)
+
+theorem a_skipped_present_value_keeps_the_minimum (c v : α)
+    (skip : ¬ needsCount (some (order v c)) false) :
+    keep order true (some c) (some v) = some c ∧ order v c ≠ .eq := by
+  have above : order v c = .gt := by
+    cases h : order v c <;> simp [needsCount, replaces, h] at skip ⊢
+  exact ⟨a_greater_value_changes_nothing order c v above, by rw [above]; decide⟩
+
 /-! ## Repeated inputs -/
 
 theorem step_again (self : ∀ a, order a a = .eq) (minimum : Bool) (c : Option α) (v : α) :

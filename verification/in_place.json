@@ -77347,6 +77347,9 @@
         "rtdb_typed::read::held_windows::no_earlier": "rust/crates/typed/src/read/held_windows.rs",
         "rtdb_typed::read::held_windows::widened": "rust/crates/typed/src/read/held_windows.rs",
         "rtdb_typed::read::held_windows::windows_of": "rust/crates/typed/src/read/held_windows.rs",
+        "rtdb_typed::read::minimum::contribution::counted": "rust/crates/typed/src/read/minimum/contribution.rs",
+        "rtdb_typed::read::minimum::contribution::measures": "rust/crates/typed/src/read/minimum/contribution.rs",
+        "rtdb_typed::read::minimum::contribution::visit": "rust/crates/typed/src/read/minimum/contribution.rs",
         "rtdb_typed::read::page_bytes::AnswerCharge::fits": "rust/crates/typed/src/read/page_bytes.rs",
         "rtdb_typed::read::page_bytes::AnswerCharge::hold": "rust/crates/typed/src/read/page_bytes.rs",
         "rtdb_typed::read::page_bytes::AnswerCharge::limited": "rust/crates/typed/src/read/page_bytes.rs",
@@ -78521,6 +78524,24 @@
           "file": "rust/crates/typed/src/changes/replaced.rs",
           "find": "else if selected < held { Replaced::Unselected }",
           "replace": "else if selected < held { Replaced::Shown }"
+        },
+        "a_singleton_is_skipped_by_live_minimum": {
+          "function": "rtdb_typed::read::minimum::contribution::counted",
+          "file": "rust/crates/typed/src/read/minimum/contribution.rs",
+          "find": "let update = if rows == 0 { None } else { Some(evidence) };",
+          "replace": "let update = if rows <= 1 { None } else { Some(evidence) };"
+        },
+        "a_live_minimum_is_always_null": {
+          "function": "rtdb_typed::read::minimum::contribution::measures",
+          "file": "rust/crates/typed/src/read/minimum/contribution.rs",
+          "find": "Some(value) => out.push(value),",
+          "replace": "Some(_) => out.push(null),"
+        },
+        "a_null_ends_the_minimum_walk": {
+          "function": "rtdb_typed::read::minimum::contribution::visit",
+          "file": "rust/crates/typed/src/read/minimum/contribution.rs",
+          "find": "if null { return Visit::Skip; }",
+          "replace": "if null { return Visit::Stop; }"
         },
         "answer_charge_fits": {
           "function": "rtdb_typed::read::page_bytes::AnswerCharge::fits",

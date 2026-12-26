@@ -4557,7 +4557,8 @@ rust/crates/typed/src/read/first_rows.rs	rust/crates/typed	kernel+test	10	8	0	0	
 rust/crates/typed/src/read/held.rs	rust/crates/typed	kernel+test	20	0	0	2	0	0	0	8	10	0	0	0	-
 rust/crates/typed/src/read/held/held_step.rs	rust/crates/typed	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	w22_c02_steps
 rust/crates/typed/src/read/held_windows.rs	rust/crates/typed	kernel	6	5	0	0	0	0	0	0	0	1	5	0	held_windows
-rust/crates/typed/src/read/minimum.rs	rust/crates/typed	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
+rust/crates/typed/src/read/minimum.rs	rust/crates/typed	kernel	2	0	0	0	0	1	0	1	0	0	0	0	-
+rust/crates/typed/src/read/minimum/contribution.rs	rust/crates/typed	kernel+test	6	2	1	0	0	0	0	0	1	2	3	0	written_order
 rust/crates/typed/src/read/operator_cases.rs	rust/crates/typed	kernel	5	0	0	1	0	3	1	0	0	0	0	0	-
 rust/crates/typed/src/read/page_bytes.rs	rust/crates/typed	kernel+test	13	9	0	0	0	0	0	0	3	1	9	0	page_bytes
 rust/crates/typed/src/read/page_cuts.rs	rust/crates/typed	kernel+test	6	0	0	1	0	0	0	3	2	0	0	0	-
