@@ -32,7 +32,7 @@ impl MemoryDatabase {
     pub fn birth_position(&self) -> u64 { self.birth }
 
     pub(in crate::memory) fn inherited_through(&self, at: u64) -> Option<RestoreLink> {
-        self.restore_history().rev().find(|link| link.marker.0 <= at).or(self.inherited_restore)
+        self.restore_history().rev().find(|link| transition_step::marked_by(link.marker.0, at)).or(self.inherited_restore)
     }
 
     pub fn terminal_cut(&self) -> Option<TimedCut> {
@@ -60,7 +60,8 @@ impl MemoryDatabase {
     pub fn restore_target(&self, selected: FamilyCut) -> RestoreTarget {
         let cap = selected.position;
         let undone = self.undone_by(cap).is_some();
-        let same = self.history.get(&cap).is_some_and(|entry| entry.state.time == selected.time);
+        let stored = self.history.get(&cap).map(|entry| entry.state.time.map(|time| time.0));
+        let same = transition_step::same_reading(stored, selected.time.map(|time| time.0));
         family_step::restore_target(selected.database == self.id, cap, self.head, self.retention.floor, undone, same)
     }
 }

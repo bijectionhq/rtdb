@@ -72,6 +72,23 @@ def restoreTarget (own : Bool) (cap head floor : Nat) (undone sameTime : Bool) :
 def restoreMarker (cap head marker : Nat) : Prop :=
   cap < head ∧ head < 18446744073709551615 ∧ marker = head + 1
 
+def markedBy (marker cut : Nat) : Prop := marker ≤ cut
+
+def sameReading (stored : Option (Option Int)) (selected : Option Int) : Prop :=
+  stored = some selected
+
+theorem marker_enters_at_successor {cap head marker cut : Nat}
+    (step : restoreMarker cap head marker) : markedBy marker cut ↔ head < cut := by
+  unfold restoreMarker at step
+  unfold markedBy
+  omega
+
+theorem retained_reading_unique {stored : Option (Option Int)} {a b : Option Int}
+    (first : sameReading stored a) (second : sameReading stored b) :
+    stored ≠ none ∧ a = b := by
+  unfold sameReading at *
+  exact ⟨by simp [first], Option.some.inj (first.symm.trans second)⟩
+
 /-- The local marker denotes exactly the rooted restore of the hosted writer.
 The host may add a custody dependency without changing the rewind interval. -/
 theorem local_marker_is_ordered {own undone sameTime : Bool} {cap head floor marker : Nat}

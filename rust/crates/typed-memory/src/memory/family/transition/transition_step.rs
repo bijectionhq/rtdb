@@ -6,6 +6,23 @@ use rtdb_history::basis::RestoreLink;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (marker <= cut)))]
+// lean-link: restore_order = RTDB.System.OrderedRestore.markedBy
+pub(super) fn marked_by(marker: u64, cut: u64) -> bool {
+    marker <= cut
+}
+
+/// A retained entry without a time differs from an absent entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (stored == Some(selected))))]
+// lean-link: restore_order = RTDB.System.OrderedRestore.sameReading
+pub(super) fn same_reading(stored: Option<Option<i64>>, selected: Option<i64>) -> bool {
+    match (stored, selected) {
+        (Some(Some(found)), Some(at)) => found == at,
+        (Some(None), None) => true,
+        (None, _) | (Some(None), Some(_)) | (Some(Some(_)), None) => false,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (link.cap.0 < position < link.marker.0),
 ))]
@@ -101,6 +118,18 @@ pub(super) fn admits_child(reserved: bool, direct: bool, same_source: bool, same
 mod tests {
     use super::*;
     use rtdb_value::coord::Version;
+
+    #[test]
+    fn a_cut_includes_its_own_marker_and_needs_a_retained_reading() {
+        assert!(marked_by(u64::MAX, u64::MAX));
+        assert!(!marked_by(1, 0));
+        assert!(!same_reading(None, None));
+        assert!(same_reading(Some(None), None));
+        assert!(!same_reading(Some(None), Some(i64::MIN)));
+        assert!(!same_reading(Some(Some(i64::MIN)), None));
+        assert!(same_reading(Some(Some(i64::MAX)), Some(i64::MAX)));
+        assert!(!same_reading(Some(Some(2)), Some(1)));
+    }
 
     #[test]
     fn a_copy_of_the_current_head_uses_a_turn_without_issuing_a_marker() {

@@ -20604,7 +20604,12 @@ rust/crates/value/src/claim_step.rs	w24_c18_steps	verus	keep	r-w1-core	W24-C18: 
 rust/crates/typed-memory/src/memory/family/transaction.rs	w24_c05_steps	verus	keep	r-w1-core	W24-C05: Pure decisions for family transactions, idle-owner call faults, job admission and captured databases. (w24_c05_steps)	inferred	active
 rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs	w24_c05_steps	verus	keep	r-w1-core	W24-C05: Pure decisions for family transactions, idle-owner call faults, job admission and captured databases. (w24_c05_steps)	design	active
 rust/crates/typed-memory/src/memory/family/transition.rs	w24_c01_steps	verus	keep	r-w1-core	W24-C01: Pure decisions for peer frames, the route journal feed, OTLP metric publication and family turns. (w24_c01_steps)	inferred	active
-rust/crates/typed-memory/src/memory/family/turn_step.rs	w24_c01_steps	verus	keep	r-w1-core	W24-C01: Pure decisions for peer frames, the route journal feed, OTLP metric publication and family turns. (w24_c01_steps)	design	active
+rust/crates/history/src/basis/interval.rs	w24_c01_steps	verus	keep	r-w1-core	RestoreLink projects the open interval used by the family transition	design	active
+rust/crates/typed-memory/src/memory/family/transition/transition_step.rs	w24_c01_steps	verus	keep	r-w1-core	Restore markers and retained readings, head and ledger agreement, child identity and filter commitments	design	active
+rust/crates/typed-memory/src/memory/family_step.rs	w24_c01_steps	verus	keep	r-w1-core	Split child refusals preserve reservation, source and filter precedence	design	active
+rust/crates/value/src/coord/line.rs	w24_c01_steps	verus	keep	r-w1-core	Versions of the selected restore cap and marker	design	active
+rust/crates/value/src/timestamp.rs	w24_c01_steps	verus	keep	r-w1-core	Timestamp representation carried by a restore link	design	active
+rust/crates/typed-memory/src/memory/purge_step.rs	w24_c01_steps	verus	keep	r-w1-core	A sealed family member cannot close again while a lease survives	design	active
 rust/crates/typed-memory/src/memory/pending.rs	w24_c03_steps	verus	keep	r-w1-core	W24-C03: Pure decisions for pending deadline pages, read reservations, incarnation floors, leaving nodes, plan rewrites and Control registrations. (w24_c03_steps)	inferred	active
 rust/crates/typed-memory/src/memory/pending_step.rs	w24_c03_steps	verus	keep	r-w1-core	W24-C03: Pure decisions for pending deadline pages, read reservations, incarnation floors, leaving nodes, plan rewrites and Control registrations. (w24_c03_steps)	design	active
 rust/crates/typed/src/changes/transition.rs	w24_c19_steps	verus	keep	r-w1-core	W24-C19: Replay counters, resampling, retirement reachability, point transitions and ordered range scratch. (w24_c19_steps)	inferred	active

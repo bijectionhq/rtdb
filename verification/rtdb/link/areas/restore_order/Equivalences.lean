@@ -8,6 +8,15 @@ namespace RTDB.Link.restore_order
 
 open RTDB.System
 
+theorem link_marked_by (marker cut : Nat) :
+    marked_by marker cut ↔ OrderedRestore.markedBy marker cut := by rfl
+
+theorem link_same_reading (stored : Option (Option Int)) (selected : Option Int) :
+    same_reading stored selected ↔ OrderedRestore.sameReading stored selected := by rfl
+
+#print axioms link_marked_by
+#print axioms link_same_reading
+
 def orderOf : OrderedRestore.Order → RestoreOrder
   | .nothing => .Nothing
   | .stamp => .Stamp

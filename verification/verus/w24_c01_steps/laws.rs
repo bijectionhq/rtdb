@@ -1,5 +1,6 @@
 //! Composition laws for the decisions used by the four production callers.
 
+use crate::{feed_step, frame_step, otlp_step, purge_step, transition_step};
 use vstd::prelude::*;
 
 verus! {
@@ -41,8 +42,27 @@ proof fn a_batch_fails_no_more_than_it_sent(count: u64, rejected: u64)
 {
 }
 
+fn a_mark_stays_in_the_history(marker: u64, cut: u64, later: u64) {
+    let seen = transition_step::marked_by(marker, cut);
+    let kept = transition_step::marked_by(marker, later);
+    assert(seen && cut <= later ==> kept);
+}
 
+fn a_quiet_control_kept_its_database_and_head(same: bool, before: u64, after: u64) {
+    let turn = transition_step::after_control(same, before, after);
+    let head = transition_step::holds_head(Some(before), after);
+    assert((turn is Trim) == (same && head));
+}
 
+fn a_sealed_database_never_closes_again(leases: usize) {
+    let available = purge_step::member_is_open(true, leases);
+    assert(!available);
+}
+
+fn an_absent_reading_has_no_restore_target(selected: Option<i64>) {
+    let found = transition_step::same_reading(None, selected);
+    assert(!found);
+}
 
 /// A page that is archived below one tip stays archived when the journal goes on.
 proof fn an_archived_page_stays_archived(last: u64, tip: u64, later: u64)

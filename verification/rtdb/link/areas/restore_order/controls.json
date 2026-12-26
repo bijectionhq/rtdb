@@ -1,5 +1,19 @@
 [
   {
+    "name": "inherit_only_before_the_cut",
+    "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+    "find": "out == (marker <= cut)",
+    "replace": "out == (marker < cut)",
+    "theorem": "link_marked_by"
+  },
+  {
+    "name": "absent_history_is_untimed",
+    "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+    "find": "out == (stored == Some(selected))",
+    "replace": "out == (stored == None || stored == Some(selected))",
+    "theorem": "link_same_reading"
+  },
+  {
     "name": "a_split_can_name_one_child",
     "file": "rust/crates/typed-memory/src/memory/family_step.rs",
     "find": "(explicit_source || children >= 2)",
