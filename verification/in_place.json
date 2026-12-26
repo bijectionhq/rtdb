@@ -93355,6 +93355,7 @@
         "rtdb_typed::changes::delivery::within_limits": "rust/crates/typed/src/changes/delivery.rs",
         "rtdb_typed::changes::delivery::page_window": "rust/crates/typed/src/changes/delivery.rs",
         "rtdb_typed::changes::delivery::charge": "rust/crates/typed/src/changes/delivery.rs",
+        "rtdb_typed::changes::delivery::native_charge": "rust/crates/typed/src/changes/delivery.rs",
         "rtdb_typed::changes::delivery::examined": "rust/crates/typed/src/changes/delivery.rs",
         "rtdb_typed::changes::delivery::expired": "rust/crates/typed/src/changes/delivery.rs",
         "rtdb_typed::changes::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs",
@@ -95448,6 +95449,24 @@
           "file": "rust/crates/typed/src/changes/delivery.rs",
           "find": "enabled || !(after || through)",
           "replace": "enabled || !after"
+        },
+        "native_change_group_overflow": {
+          "function": "rtdb_typed::changes::delivery::native_charge",
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "if groups > cap || bytes > ceiling",
+          "replace": "if bytes > ceiling"
+        },
+        "feed_same_event_advances": {
+          "function": "rtdb_typed::changes::delivery::moves_on",
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "    through != after || (began_within && !same_event)\n",
+          "replace": "    through != after || began_within\n"
+        },
+        "feed_one_delivery_exceeds_the_count": {
+          "function": "rtdb_typed::changes::delivery::within_limits",
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "    deliveries <= most && (deliveries == 1 || bytes <= most_bytes)\n",
+          "replace": "    deliveries == 1 || (deliveries <= most && bytes <= most_bytes)\n"
         },
         "feed_charge_extra_fragment": {
           "function": "rtdb_typed::changes::delivery::charge",

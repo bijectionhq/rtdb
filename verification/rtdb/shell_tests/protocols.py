@@ -1885,9 +1885,11 @@ class ProtocolsShellTests(ShellCase):
         law = "the embedded feed bounds each event and resumes at its original ordinal"
         for original, replacement in (
             ("entry.feed.iter().enumerate().skip(skip)", "entry.feed.iter().skip(skip).enumerate()"),
-            ("event_count >= event_limit", "event_count > event_limit"),
-            ("bytes.saturating_add(charge) > byte_limit", "bytes > byte_limit"),
-            ("NonZeroU64::new(ordinal).expect(\"one-based event ordinal\")", "NonZeroU64::new(event_count as u64 + 1).unwrap()"),
+            ("NativeBudget::new(limits)", "NativeBudget::new(ChangeLimits::default())"),
+            ("!budget.reserve(groups.len() + usize::from(new_group), charge)", "!budget.reserve(groups.len(), charge)"),
+            ("!budget.reserve(groups.len() + usize::from(new_group), charge)", "!budget.reserve(groups.len() + usize::from(new_group), 0)"),
+            ("bytes.saturating_add(change_bytes(&held.change))", "bytes"),
+            ("NonZeroU64::new(ordinal).expect(\"one-based event ordinal\")", "NonZeroU64::MIN"),
             ("stored, scope, starts_empty) {\n                return ended();", "stored, scope, starts_empty) {\n                continue;"),
             ("self.expired_feed(cursor, scope, WhyEnded::Erased)", "self.expired_feed(cursor, scope, WhyEnded::Unread { readable: self.head })"),
         ):

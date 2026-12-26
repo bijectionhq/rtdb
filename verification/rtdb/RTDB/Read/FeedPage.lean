@@ -55,6 +55,29 @@ theorem charged_prefix {used limit next : Nat} {fragment accepted : Bool}
   cases fragment <;> cases accepted <;> by_cases room : used < limit <;>
     simp [charge, room] at step ⊢ <;> omega
 
+def nativeFits (used limit groups cap bytes ceiling : Nat) : Prop :=
+  used < limit ∧ groups ≤ cap ∧ bytes ≤ ceiling
+
+def wireFits (deliveries limit bytes ceiling : Nat) : Prop :=
+  deliveries ≤ limit ∧ (deliveries = 1 ∨ bytes ≤ ceiling)
+
+theorem native_reservation_funds_wire_count {used limit groups cap bytes ceiling : Nat}
+    (fits : nativeFits used limit groups cap bytes ceiling) :
+    charge used limit false true (used + 1) ∧ wireFits (used + 1) limit bytes ceiling := by
+  exact ⟨by simp [charge, fits.1], Nat.succ_le_of_lt fits.1, Or.inr fits.2.2⟩
+
+theorem oversized_wire_page_is_one_delivery {deliveries limit bytes ceiling : Nat}
+    (fits : wireFits deliveries limit bytes ceiling) (over : ceiling < bytes) :
+    deliveries = 1 :=
+  fits.2.resolve_right (Nat.not_le_of_lt over)
+
+def movesOn (after through : Nat) (inside same : Bool) : Prop :=
+  through ≠ after ∨ (inside = true ∧ same = false)
+
+theorem same_commit_progress (version : Nat) (inside same : Bool) :
+    movesOn version version inside same ↔ inside = true ∧ same = false := by
+  simp [movesOn]
+
 /-- A scan reads the version, before its receipt is known. -/
 def within (at_ after through : Nat) (resumes : Bool) : Prop :=
   (after < at_ ∨ (resumes = true ∧ at_ = after)) ∧ at_ ≤ through

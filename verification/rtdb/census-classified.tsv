@@ -31026,7 +31026,6 @@ rust/crates/typed-memory/src/memory.rs	born	shell	thin projection, arithmetic or
 rust/crates/typed-memory/src/memory.rs	cap	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	capture	shell	encodes the declared columns of each change; engine_step::taken_image decides for an erase
 rust/crates/typed-memory/src/memory.rs	carries_any	shell	thin projection, arithmetic or adapter shell within ceiling 8
-rust/crates/typed-memory/src/memory.rs	change_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	change_page	shell	passes the call to read_change_page; open callees: read_change_page (this file)
 rust/crates/typed-memory/src/memory.rs	changed_row	shell	picks the put row, or the newest readable one
 rust/crates/typed-memory/src/memory.rs	changes	shell	thin forwarding shell delegating to its underlying helper or verified rule
@@ -31969,6 +31968,7 @@ rust/crates/typed/src/changes/lanes.rs	validates_revisions	shell	thin reaction-l
 rust/crates/typed/src/changes/lanes.rs	version	shell	thin reaction-lanes shell delegating partition, frontier, prefix and member rules to lanes_step
 rust/crates/typed/src/changes/lanes.rs	whole	shell	thin reaction-lanes shell delegating partition, frontier, prefix and member rules to lanes_step
 rust/crates/typed/src/changes/lanes.rs	width	shell	thin reaction-lanes shell delegating partition, frontier, prefix and member rules to lanes_step
+rust/crates/typed/src/changes/page.rs	reserve	shell	passes the proposed totals and the effective limits to native_charge and commits both counters on success
 rust/crates/typed/src/changes/transition.rs	append_digest	shell	forwards one serializable value to the digest writer
 rust/crates/typed/src/changes/transition.rs	clear_image	shell	projects row metadata for changes_step::image_is_clear
 rust/crates/typed/src/changes/transition.rs	clear_point	shell	checks source metadata and borrows the projected images for point action admission

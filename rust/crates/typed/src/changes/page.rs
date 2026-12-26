@@ -130,9 +130,11 @@ impl NativeBudget {
     pub fn new(limits: ChangeLimits) -> Self { Self { limits, deliveries: 0, bytes: 0 } }
 
     pub fn reserve(&mut self, group_count: usize, bytes: usize) -> bool {
-        let Some(next) = delivery::charge(self.deliveries, self.limits.event_limit(), false) else { return false; };
         let used = self.bytes.saturating_add(bytes);
-        if used > self.limits.byte_limit() || group_count > group_limit(self.limits.groups) { return false; }
+        let Some(next) = delivery::native_charge(
+            self.deliveries, self.limits.event_limit(), group_count, group_limit(self.limits.groups),
+            used, self.limits.byte_limit(),
+        ) else { return false; };
         self.deliveries = next;
         self.bytes = used;
         true
@@ -219,8 +221,11 @@ mod tests {
         let limits = ChangeLimits { groups: 1, events: 1, bytes: bytes as u32 };
         let mut budget = NativeBudget::new(limits);
         assert!(!budget.reserve(1, bytes + 1));
+        assert!(!budget.reserve(2, bytes));
+        assert_eq!((budget.deliveries, budget.bytes), (0, 0));
         assert!(budget.reserve(1, bytes));
         assert!(!budget.reserve(1, 0));
+        assert_eq!((budget.deliveries, budget.bytes), (1, bytes));
         let check = |group, limits, complete| {
             let mark = RangeCompleteness { start: vec![], end: None, complete_through: Version(complete) };
             native(database, ChangeCursor::Commit(Version(8)), 9, limits, commit, receipt.cursor(), &[group], &[mark])

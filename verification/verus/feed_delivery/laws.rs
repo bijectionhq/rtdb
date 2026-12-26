@@ -18,6 +18,15 @@ use vstd::prelude::*;
 
 verus! {
 
+/// With the same measured size, a native reservation fits the reader's limits and spends one slot.
+fn funded_delivery_fits_both_counts(used: usize, limit: usize, groups: usize, cap: usize, bytes: usize, ceiling: usize) {
+    let reserved = crate::delivery::native_charge(used, limit, groups, cap, bytes, ceiling);
+    if let Some(next) = reserved {
+        let fits = crate::delivery::within_limits(next, limit, bytes, ceiling);
+        assert(fits && next == used + 1 && groups <= cap && bytes <= ceiling);
+    }
+}
+
 /// No previous database can own a routed receipt above a validated line's cut.
 /// A read may see such a receipt only below its placement and without local slots.
 fn beyond_the_cut_only_the_current_database_signs(

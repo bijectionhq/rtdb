@@ -53,6 +53,11 @@ pub open spec fn charged(used: usize, limit: usize, fragment: bool, accepted: bo
     }
 }
 
+// lean-link: feed_delivery = RTDB.Read.FeedPage.nativeFits
+pub open spec fn native_fits(used: usize, limit: usize, groups: usize, cap: usize, bytes: usize, ceiling: usize) -> bool {
+    used < limit && groups <= cap && bytes <= ceiling
+}
+
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == is_owed(at, after, past)))]
@@ -190,6 +195,16 @@ pub fn charge(used: usize, limit: usize, fragment: bool) -> Option<usize> {
     if fragment { Some(used) } else if used < limit { Some(used + 1) } else { None }
 }
 
+/// A producer funds a whole delivery only when its final group and byte totals also fit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> native_fits(used, limit, groups, cap, bytes, ceiling),
+    out matches Some(next) ==> next == used + 1 && next <= limit,
+))]
+pub(super) fn native_charge(used: usize, limit: usize, groups: usize, cap: usize, bytes: usize, ceiling: usize) -> Option<usize> {
+    if groups > cap || bytes > ceiling { return None; }
+    charge(used, limit, false)
+}
+
 /// Whether a commit of a page comes after the one before it, within the page, and shows something.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (advances(previous, at, through) && events > 0)))]
 pub fn group_advances(previous: Option<u64>, at: u64, through: u64, events: usize) -> bool {
@@ -229,6 +244,7 @@ pub fn may_name_events(enabled: bool, after: bool, through: bool) -> bool {
 
 /// Whether a page takes its reader on. One that ends at the position where it began does so only by an event within it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (through != after || (began_within && !same_event))))]
+// lean-link: feed_delivery = RTDB.Read.FeedPage.movesOn
 pub fn moves_on(after: u64, through: u64, began_within: bool, same_event: bool) -> bool {
     through != after || (began_within && !same_event)
 }
@@ -237,6 +253,7 @@ pub fn moves_on(after: u64, through: u64, began_within: bool, same_event: bool) 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (deliveries <= most && (deliveries == 1 || bytes <= most_bytes)),
 ))]
+// lean-link: feed_delivery = RTDB.Read.FeedPage.wireFits
 pub fn within_limits(deliveries: usize, most: usize, bytes: usize, most_bytes: usize) -> bool {
     deliveries <= most && (deliveries == 1 || bytes <= most_bytes)
 }

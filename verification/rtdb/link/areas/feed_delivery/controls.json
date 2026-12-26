@@ -1,5 +1,26 @@
 [
   {
+    "name": "native_charge_ignores_the_group_cap",
+    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "find": "used < limit && groups <= cap && bytes <= ceiling",
+    "replace": "used < limit && bytes <= ceiling",
+    "theorem": "link_native_fits"
+  },
+  {
+    "name": "two_oversized_deliveries_fit",
+    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "find": "out == (deliveries <= most && (deliveries == 1 || bytes <= most_bytes))",
+    "replace": "out == (deliveries <= most && (deliveries <= 2 || bytes <= most_bytes))",
+    "theorem": "link_within_limits"
+  },
+  {
+    "name": "an_unchanged_receipt_advances",
+    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "find": "out == (through != after || (began_within && !same_event))",
+    "replace": "out == (through != after || began_within)",
+    "theorem": "link_moves_on"
+  },
+  {
     "name": "a_scoped_page_repeats_the_projected_cursor",
     "file": "rust/crates/session/src/visibility/page_step.rs",
     "find": "floor < raw && after < projected && projected <= upper",

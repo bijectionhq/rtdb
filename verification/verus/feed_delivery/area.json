@@ -40,6 +40,8 @@
     "proof::delivery::within_limits": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::page_window": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::charge": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::native_charge": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::laws::funded_delivery_fits_both_counts": "verification/verus/feed_delivery/laws.rs",
     "proof::delivery::owed": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::within": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::expired": "rust/crates/typed/src/changes/delivery.rs",
@@ -148,6 +150,16 @@
     "proof::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs"
   },
   "controls": {
+    "native_charge_waives_the_first_byte_limit": {
+      "defect": "The producer grants an oversized first delivery against the native byte budget.",
+      "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "if groups > cap || bytes > ceiling", "replace": "if groups > cap || (used != 0 && bytes > ceiling)"}],
+      "expect": [{"file": "rust/crates/typed/src/changes/delivery.rs", "function": "native_charge", "category": "postcondition not satisfied"}]
+    },
+    "native_delivery_spends_no_slot": {
+      "defect": "The producer treats a fresh delivery as another fragment of the last one.",
+      "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "charge(used, limit, false)", "replace": "charge(used, limit, true)"}],
+      "expect": [{"file": "rust/crates/typed/src/changes/delivery.rs", "function": "native_charge", "category": "postcondition not satisfied"}]
+    },
     "w15_c08_fields_group_advances": {
       "defect": "Admits a commit past the end of its page.",
       "mutate": [
