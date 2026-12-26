@@ -41,6 +41,7 @@
     "proof::batches_step::top_k_retained_rows": "rust/crates/query-operators/src/sort/batches_step.rs",
     "proof::batches_step::top_k_heap_eligible": "rust/crates/query-operators/src/sort/batches_step.rs",
     "proof::batches_step::should_spill_block": "rust/crates/query-operators/src/sort/batches_step.rs",
+    "proof::batches_step::block_bound_source": "rust/crates/query-operators/src/sort/batches_step.rs",
     "proof::batches_step::should_prune_retained_block": "rust/crates/query-operators/src/sort/batches_step.rs",
     "proof::batches_step::semantic_page_row_count": "rust/crates/query-operators/src/sort/batches_step.rs",
     "proof::batches_step::should_spill_tail": "rust/crates/query-operators/src/sort/batches_step.rs",
@@ -546,13 +547,64 @@
         }
       ]
     },
+    "w11_batches_retention_never_prunes": {
+      "defect": "A finite doubled limit can keep an unbounded block.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "find": "    if doubled >= batch_rows {\n        Some(doubled)",
+          "replace": "    if doubled >= batch_rows {\n        Some(usize::MAX)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "function": "top_k_retained_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_batches_bound_ignores_spilled_prefix": {
+      "defect": "The current block claims the whole prefix after an earlier run spilled.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "find": "if spilled_runs == 0 && semantic_page_rows.is_none()",
+          "replace": "if semantic_page_rows.is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "function": "block_bound_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w11_batches_bound_ignores_semantic_pages": {
+      "defect": "A block reads a bound and can stop before it knows the semantic page length.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "find": "if spilled_runs == 0 && semantic_page_rows.is_none()",
+          "replace": "if spilled_runs == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "function": "block_bound_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w11_batches_prune_retained_ignores_consistent": {
       "defect": "Prunes block even when key types are inconsistent.",
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/sort/batches_step.rs",
-          "find": "    has_retained_rows && (has_remaining || block_len >= retained_rows) && consistent\n}",
-          "replace": "    has_retained_rows && (has_remaining || block_len >= retained_rows)\n}"
+          "find": "        Some(cap) => (has_remaining || block_len >= cap) && consistent,",
+          "replace": "        Some(cap) => has_remaining || block_len >= cap,"
         }
       ],
       "expect": [

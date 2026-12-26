@@ -56,6 +56,14 @@ fn batches_step_invariants_hold(offset: u64, batch_len: usize, row: usize, rows:
     let ordinary_heap = batches_step::top_k_heap_eligible(None, retained, true);
     let preserving = batches_step::top_k_heap_eligible(Some(rows), retained, true);
     assert(ordinary_heap && !preserving);
+    let threshold = batches_step::top_k_retained_rows(limit, usize::MAX, batch_len);
+    let source = batches_step::block_bound_source(row, 0usize, None, threshold, rows, limit);
+    let spilled = batches_step::block_bound_source(row, 1usize, None, threshold, rows, limit);
+    let preserved = batches_step::block_bound_source(row, 0usize, Some(0usize), threshold, rows, limit);
+    assert(source is Some <==> 0 < limit && limit <= rows);
+    assert(spilled is None && preserved is None);
+    let prune = batches_step::should_prune_retained_block(threshold, source.is_some(), rows, true);
+    assert(prune <==> source is Some);
     let no_spill_mem = batches_step::should_spill_block(true, true, 1000usize, 10usize, false, false, 1000usize, 10usize);
     let no_tail_mem = batches_step::should_spill_tail(true, true, 1000usize, 10usize);
     assert((no_top_k is None) && !no_heap && !no_spill_mem && !no_tail_mem);

@@ -231,21 +231,6 @@ impl BatchSort {
         Ok(())
     }
 
-    fn remaining_bound_for_block(
-        &self,
-        block: &Block,
-        runs: &Runs,
-        input: &dyn BatchCursor,
-        limit: usize,
-        retained_rows: Option<usize>,
-    ) -> Option<OrderBound> {
-        let ready = runs.files.is_empty()
-            && self.semantic_page_rows.is_none()
-            && retained_rows.is_some()
-            && block.positions.len() >= limit;
-        if ready { input.remaining() } else { None }
-    }
-
     fn maybe_order_retained(
         &self,
         block: &mut Block,
@@ -253,10 +238,8 @@ impl BatchSort {
         retained_rows: Option<usize>,
         key_types: &KeyTypes,
     ) -> Result<Option<MemoryRun>> {
-        let retain_cap = match retained_rows { Some(r) => r, None => 0 };
         if !batches_step::should_prune_retained_block(
-            retained_rows.is_some(),
-            retain_cap,
+            retained_rows,
             has_remaining,
             block.positions.len(),
             orders_consistently(&key_types.values),
@@ -403,7 +386,9 @@ impl BatchSort {
             TopKStep::Pass(batch) => batch,
         };
         self.append_sort_batch(batch, block, runs, retained_rows, key_types, semantic).await?;
-        let remaining = self.remaining_bound_for_block(block, runs, input, limit, retained_rows);
+        let remaining = batches_step::block_bound_source(
+            &*input, runs.files.len(), self.semantic_page_rows, retained_rows, block.positions.len(), limit,
+        ).and_then(|source| source.remaining());
         let candidates = self.maybe_order_retained(block, remaining.is_some(), retained_rows, key_types)?;
         Ok(BatchAdvance::Candidates(candidates, remaining))
     }
@@ -1523,6 +1508,25 @@ mod bound_tests {
     fn page(values: &[i64], memory: &Arc<MemoryBudget>) -> ColumnBatch {
         let rows: Vec<Vec<Value>> = values.iter().copied().map(|v| vec![Value::I64(v)]).collect();
         ColumnBatch::from_rows(&rows, memory).unwrap()
+    }
+
+    #[test]
+    fn a_retained_block_needs_its_threshold_or_a_bound_on_every_missing_row() {
+        use batches_step::{block_bound_source, should_prune_retained_block, top_k_retained_rows};
+        let retained = top_k_retained_rows(3, 100, 8);
+        assert_eq!(retained, Some(8));
+        assert_eq!(top_k_retained_rows(5, 100, 8), Some(10));
+        assert_eq!(top_k_retained_rows(usize::MAX, usize::MAX, 8), Some(usize::MAX));
+        assert_eq!(block_bound_source(7, 0, None, retained, 3, 3), Some(7));
+        assert_eq!(block_bound_source(7, 0, None, retained, 2, 3), None);
+        assert_eq!(block_bound_source(7, 1, None, retained, 3, 3), None);
+        assert_eq!(block_bound_source(7, 0, Some(0), retained, 3, 3), None);
+        assert_eq!(block_bound_source(7, 0, None, None, 3, 3), None);
+        assert!(!should_prune_retained_block(None, true, 8, true));
+        assert!(!should_prune_retained_block(retained, true, 8, false));
+        assert!(!should_prune_retained_block(retained, false, 7, true));
+        assert!(should_prune_retained_block(retained, false, 8, true));
+        assert!(should_prune_retained_block(retained, true, 3, true));
     }
 
     #[tokio::test]

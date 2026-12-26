@@ -44,6 +44,11 @@ pub struct SemanticSlice {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         (limit == 0 || limit > top_k_rows) ==> (out is None),
+        out matches Some(cap) ==> cap as int == (
+            if limit * 2 > usize::MAX { usize::MAX as int }
+            else if limit * 2 > batch_rows { limit * 2 }
+            else { batch_rows as int }
+        ),
         (limit != 0 && limit <= top_k_rows) ==> (
             out matches Some(r)
             && r >= batch_rows
@@ -110,19 +115,44 @@ pub(crate) fn should_spill_block(
             || ((!has_retained_rows || !consistent) && next_rows > block_rows))
 }
 
+/// A full retained prefix can consult the unread suffix only while this block holds every run.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if spilled_runs == 0 && semantic_page_rows is None && retained_rows is Some && block_len >= limit {
+        Some(input)
+    } else { None },
+))]
+pub(crate) fn block_bound_source<T>(
+    input: T,
+    spilled_runs: usize,
+    semantic_page_rows: Option<usize>,
+    retained_rows: Option<usize>,
+    block_len: usize,
+    limit: usize,
+) -> Option<T> {
+    if spilled_runs == 0 && semantic_page_rows.is_none() && retained_rows.is_some() && block_len >= limit {
+        Some(input)
+    } else {
+        None
+    }
+}
+
 /// Whether the accumulated block should be ordered and pruned to `limit` rows now.
 #[cfg_attr(verus_keep_ghost, verus_spec(prune =>
-    ensures
-        prune <==> (has_retained_rows && (has_remaining || block_len >= retained_rows) && consistent),
+    ensures prune == match retained_rows {
+        Some(cap) => consistent && (has_remaining || block_len >= cap),
+        None => false,
+    },
 ))]
 pub(crate) fn should_prune_retained_block(
-    has_retained_rows: bool,
-    retained_rows: usize,
+    retained_rows: Option<usize>,
     has_remaining: bool,
     block_len: usize,
     consistent: bool,
 ) -> bool {
-    has_retained_rows && (has_remaining || block_len >= retained_rows) && consistent
+    match retained_rows {
+        Some(cap) => (has_remaining || block_len >= cap) && consistent,
+        None => false,
+    }
 }
 
 /// Computes the preserved semantic page row count after scanning all input batches.

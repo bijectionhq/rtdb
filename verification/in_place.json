@@ -79297,6 +79297,7 @@
         "rtdb_query_operators::slot_table::vacant_cells": "rust/crates/query-operators/src/slot_table.rs",
         "rtdb_query_operators::slot_table::word_hash": "rust/crates/query-operators/src/slot_table.rs",
         "rtdb_query_operators::sort::batches_step::block_append_scratch_bytes": "rust/crates/query-operators/src/sort/batches_step.rs",
+        "rtdb_query_operators::sort::batches_step::block_bound_source": "rust/crates/query-operators/src/sort/batches_step.rs",
         "rtdb_query_operators::sort::batches_step::memory_run_next_count": "rust/crates/query-operators/src/sort/batches_step.rs",
         "rtdb_query_operators::sort::batches_step::merge_batch_size": "rust/crates/query-operators/src/sort/batches_step.rs",
         "rtdb_query_operators::sort::batches_step::merge_scratch_bytes": "rust/crates/query-operators/src/sort/batches_step.rs",
@@ -81156,11 +81157,29 @@
           "find": "    } else {\n        OffsetBatchStep::SliceFrom { start: offset as usize }\n    }",
           "replace": "    } else {\n        OffsetBatchStep::EmitAll\n    }"
         },
+        "w11_batches_retention_never_prunes": {
+          "function": "rtdb_query_operators::sort::batches_step::top_k_retained_rows",
+          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "find": "    if doubled >= batch_rows {\n        Some(doubled)",
+          "replace": "    if doubled >= batch_rows {\n        Some(usize::MAX)"
+        },
+        "w11_batches_bound_ignores_spilled_prefix": {
+          "function": "rtdb_query_operators::sort::batches_step::block_bound_source",
+          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "find": "if spilled_runs == 0 && semantic_page_rows.is_none()",
+          "replace": "if semantic_page_rows.is_none()"
+        },
+        "w11_batches_bound_ignores_semantic_pages": {
+          "function": "rtdb_query_operators::sort::batches_step::block_bound_source",
+          "file": "rust/crates/query-operators/src/sort/batches_step.rs",
+          "find": "if spilled_runs == 0 && semantic_page_rows.is_none()",
+          "replace": "if spilled_runs == 0"
+        },
         "w11_batches_prune_retained_ignores_consistent": {
           "function": "rtdb_query_operators::sort::batches_step::should_prune_retained_block",
           "file": "rust/crates/query-operators/src/sort/batches_step.rs",
-          "find": "    has_retained_rows && (has_remaining || block_len >= retained_rows) && consistent\n}",
-          "replace": "    has_retained_rows && (has_remaining || block_len >= retained_rows)\n}"
+          "find": "        Some(cap) => (has_remaining || block_len >= cap) && consistent,",
+          "replace": "        Some(cap) => has_remaining || block_len >= cap,"
         },
         "w11_batches_run_advance_skips_drained": {
           "function": "rtdb_query_operators::sort::batches_step::run_advance_next_row",
