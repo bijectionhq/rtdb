@@ -1,5 +1,19 @@
 [
   {
+    "name": "allows_reversed_wall_bracket",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "ensures out == (!(regressed || reversed || due)),",
+    "replace": "ensures out == (!(regressed || due)),",
+    "theorem": "link_tick_window"
+  },
+  {
+    "name": "allows_tick_at_deadline",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "ensures out == (!(regressed || reversed || due)),",
+    "replace": "ensures out == (!(regressed || reversed)),",
+    "theorem": "link_tick_window"
+  },
+  {
     "name": "tick_window_drops_boundary",
     "file": "rust/crates/net/src/net_step.rs",
     "find": "ensures out == (!(regressed || reversed || due)),",

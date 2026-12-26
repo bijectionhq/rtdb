@@ -18680,6 +18680,7 @@ rust/crates/net/src/lib.rs	require_member_address	shell	logkeeper_proto::member_
 rust/crates/net/src/lib.rs	require_member_family	shell	hands a socket address to require_member_address
 rust/crates/net/src/lib.rs	resolve	shell	hands the call on
 rust/crates/net/src/lib.rs	resolve_members	shell	resolves a name and asks require_member_family for each address
+rust/crates/net/src/lib.rs	sample_live	shell	brackets a wall read with monotonic samples and latches cancellation when tick_window or peer_window refuses
 rust/crates/net/src/lib.rs	valid_wall	shell	hands the sample to wall_usable
 rust/crates/net/src/listen.rs	accepted	shell	one atomic load
 rust/crates/net/src/listen.rs	alpn_mismatches	shell	one atomic load

@@ -32,6 +32,21 @@ theorem poll_precedes_end {elapsed lifetime reading time notAfter behind : Nat} 
   unfold Live
   omega
 
+/-- A poll accepted by both production gates keeps tick order, cannot cross the
+monotonic deadline and still leaves time after suspension and wall clock skew. -/
+theorem poll_has_time_at_every_clock
+    {previous first last deadline elapsed lifetime reading time notAfter behind : Nat}
+    {usable : Bool}
+    (skew : time ≤ reading + behind)
+    (ordered : tick_window (decide (first < previous)) (decide (last < first)) (decide (last ≥ deadline)))
+    (live : peer_window elapsed lifetime usable (Int.ofNat reading) (Int.ofNat (notAfter - behind))) :
+    previous ≤ first ∧ first ≤ last ∧ last < deadline ∧ elapsed < lifetime ∧ time < notAfter := by
+  rw [link_tick_window] at ordered
+  simp [orderedSample] at ordered
+  obtain ⟨remaining, unexpired⟩ := poll_precedes_end skew live
+  omega
+
+#print axioms poll_has_time_at_every_clock
 #print axioms link_can_bind
 #print axioms binding_is_final
 #print axioms link_tick_window
