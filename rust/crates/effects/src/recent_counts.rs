@@ -2,8 +2,9 @@
 
 use std::collections::BTreeMap;
 
-const SECONDS: u64 = 60;
-const KEYS: usize = 64;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod window;
+use window::{KEYS, SECONDS};
 
 #[derive(Debug)]
 pub struct RecentCounts<K> {
@@ -37,30 +38,28 @@ pub struct ObservedCounts<K> {
 impl<K: Ord + Copy> RecentCounts<K> {
     #[allow(clippy::indexing_slicing, reason = "A remainder is below `SECONDS`, the number of buckets.")]
     pub fn record(&mut self, second: u64, key: K, count: u64) {
-        let bucket = &mut self.buckets[(second % SECONDS) as usize];
+        let bucket = &mut self.buckets[window::slot(second)];
         if bucket.second != second {
             *bucket = Bucket { second, ..Bucket::default() };
         }
-        bucket.total = bucket.total.saturating_add(count);
-        if bucket.keys.len() == KEYS && !bucket.keys.contains_key(&key)
+        bucket.total = window::add(bucket.total, count);
+        if window::needs_victim(bucket.keys.len()) && !bucket.keys.contains_key(&key)
             && let Some((&lightest, _)) = bucket.keys.iter().min_by_key(|(_, count)| *count)
         {
             bucket.keys.remove(&lightest);
         }
         let entry = bucket.keys.entry(key).or_default();
-        *entry = entry.saturating_add(count);
+        *entry = window::add(*entry, count);
     }
 
     pub fn observe(&self, second: u64) -> ObservedCounts<K> {
         let mut total = 0u64;
         let mut keys = BTreeMap::<K, u64>::new();
-        for bucket in self.buckets.iter().filter(|bucket| {
-            bucket.second <= second && second - bucket.second < SECONDS
-        }) {
-            total = total.saturating_add(bucket.total);
+        for bucket in self.buckets.iter().filter(|bucket| window::live(bucket.second, second)) {
+            total = window::add(total, bucket.total);
             for (&key, &count) in &bucket.keys {
                 let entry = keys.entry(key).or_default();
-                *entry = entry.saturating_add(count);
+                *entry = window::add(*entry, count);
             }
         }
         let mut heaviest: Vec<_> = keys.into_iter().collect();
@@ -73,6 +72,32 @@ impl<K: Ord + Copy> RecentCounts<K> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reused_bucket_discards_its_old_keys_and_excludes_future_samples() {
+        let mut counts = RecentCounts::default();
+        counts.record(u64::MAX - 60, 1, 5);
+        counts.record(u64::MAX - 59, 2, 7);
+        assert_eq!(counts.observe(u64::MAX - 60).heaviest, [(1, 5)]);
+        assert_eq!(counts.observe(u64::MAX - 1).total, 12);
+        counts.record(u64::MAX, 3, 11);
+        let observed = counts.observe(u64::MAX);
+        assert_eq!(observed.total, 18);
+        assert_eq!(observed.heaviest, [(3, 11), (2, 7)]);
+    }
+
+    #[test]
+    fn a_hit_at_capacity_keeps_all_keys_and_saturates_across_seconds() {
+        let mut counts = RecentCounts::default();
+        for key in 0..KEYS { counts.record(0, key, 1); }
+        counts.record(0, 1, u64::MAX - 2);
+        counts.record(1, 1, 2);
+        let observed = counts.observe(1);
+        assert_eq!(observed.total, u64::MAX);
+        assert_eq!(observed.heaviest.len(), KEYS);
+        assert_eq!(observed.heaviest[0], (1, u64::MAX));
+        assert_eq!(observed.heaviest[1], (0, 1));
+    }
 
     #[test]
     fn counts_remain_exact_in_total_and_report_only_recent_heavy_keys() {

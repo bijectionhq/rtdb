@@ -16362,6 +16362,10 @@ verification/verus/receiver_clock/laws.rs	-	verus	move	r-w6-tenure	Timed Store c
 verification/verus/receiver_clock/laws.rs	receiver_clock	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
 verification/verus/receiver_clock/proof.rs	-	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
 verification/verus/receiver_clock/proof.rs	receiver_clock	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
+verification/verus/recent_counts/area.json	-	verus	keep	r-w1-core	Distinct live demand buckets, saturation and the key limit on rolling counts (recent_counts)	design	active
+verification/verus/recent_counts/area.json	recent_counts	verus	keep	r-w1-core	Distinct live demand buckets, saturation and the key limit on rolling counts (recent_counts)	design	active
+verification/verus/recent_counts/proof.rs	-	verus	keep	r-w1-core	Distinct live demand buckets, saturation and the key limit on rolling counts (recent_counts)	design	active
+verification/verus/recent_counts/proof.rs	recent_counts	verus	keep	r-w1-core	Distinct live demand buckets, saturation and the key limit on rolling counts (recent_counts)	design	active
 verification/verus/reclaim_kernel/area.json	-	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	design	active
 verification/verus/reclaim_kernel/area.json	reclaim_kernel	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	design	active
 verification/verus/reclaim_kernel/catalog_retention_laws.rs	-	verus	retire	r-w3-reclaim	block retention laws GC-1-GROUP and GC-2-LATEST lost with maintenance/src/retention.rs at 116a1d18f0; reachability collection has no block horizon	design	retired
@@ -19940,3 +19944,5 @@ verification/verus/zone_way_out/laws.rs	-	verus	keep	r-w4-query	ZONE-WAY-OUT	des
 verification/verus/zone_way_out/laws.rs	zone_way_out	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active
 verification/verus/zone_way_out/proof.rs	-	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active
 verification/verus/zone_way_out/proof.rs	zone_way_out	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active
+rust/crates/effects/src/recent_counts.rs	recent_counts	verus	keep	r-w1-core	Distinct live demand buckets, saturation and the key limit on rolling counts (recent_counts)	inferred	active
+rust/crates/effects/src/recent_counts/window.rs	recent_counts	verus	keep	r-w1-core	Distinct live demand buckets, saturation and the key limit on rolling counts (recent_counts)	design	active

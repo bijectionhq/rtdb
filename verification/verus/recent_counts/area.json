@@ -1,0 +1,35 @@
+{
+  "summary": "Distinct live demand buckets, saturation and the key limit on rolling counts.",
+  "caller_sources": ["rust/crates/effects/src/recent_counts.rs"],
+  "flags": ["--edition", "2024", "--no-external-by-default"],
+  "required_functions": {
+    "proof::window::slot": "rust/crates/effects/src/recent_counts/window.rs",
+    "proof::window::live": "rust/crates/effects/src/recent_counts/window.rs",
+    "proof::window::add": "rust/crates/effects/src/recent_counts/window.rs",
+    "proof::window::needs_victim": "rust/crates/effects/src/recent_counts/window.rs",
+    "proof::distinct_live_seconds_use_distinct_buckets": "verification/verus/recent_counts/proof.rs",
+    "proof::bucket_totals_can_be_folded_in_batches": "verification/verus/recent_counts/proof.rs"
+  },
+  "controls": {
+    "two_live_seconds_collide": {
+      "defect": "The last second in a window overwrites the first one.",
+      "mutate": [{"file":"rust/crates/effects/src/recent_counts/window.rs","find":"(second % SECONDS) as usize","replace":"(second % (SECONDS - 1)) as usize"}],
+      "expect": [{"file":"rust/crates/effects/src/recent_counts/window.rs","function":"slot","category":"postcondition not satisfied"}]
+    },
+    "a_minute_old_bucket_survives": {
+      "defect": "Observation includes a bucket that has completed a full turn.",
+      "mutate": [{"file":"rust/crates/effects/src/recent_counts/window.rs","find":"now - stamp < SECONDS","replace":"now - stamp <= SECONDS"}],
+      "expect": [{"file":"rust/crates/effects/src/recent_counts/window.rs","function":"live","category":"postcondition not satisfied"}]
+    },
+    "a_total_wraps": {
+      "defect": "A full demand counter drops back to zero.",
+      "mutate": [{"file":"rust/crates/effects/src/recent_counts/window.rs","find":"left.saturating_add(right)","replace":"left.wrapping_add(right)"}],
+      "expect": [{"file":"rust/crates/effects/src/recent_counts/window.rs","function":"add","category":"postcondition not satisfied"}]
+    },
+    "a_full_bucket_keeps_an_extra_key": {
+      "defect": "A missing key can take a sixty-fifth place.",
+      "mutate": [{"file":"rust/crates/effects/src/recent_counts/window.rs","find":"keys == KEYS","replace":"keys > KEYS"}],
+      "expect": [{"file":"rust/crates/effects/src/recent_counts/window.rs","function":"needs_victim","category":"postcondition not satisfied"}]
+    }
+  }
+}

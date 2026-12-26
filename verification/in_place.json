@@ -22816,9 +22816,37 @@
         "rtdb_effects::plaintext_hold::within_micros": "rust/crates/effects/src/plaintext_hold.rs",
         "rtdb_effects::plan::driver::drive": "rust/crates/effects/src/plan/driver.rs",
         "rtdb_effects::plan::lent::Lent::step": "rust/crates/effects/src/plan/lent.rs",
-        "rtdb_effects::plan::lent::lent": "rust/crates/effects/src/plan/lent.rs"
+        "rtdb_effects::plan::lent::lent": "rust/crates/effects/src/plan/lent.rs",
+        "rtdb_effects::recent_counts::window::add": "rust/crates/effects/src/recent_counts/window.rs",
+        "rtdb_effects::recent_counts::window::live": "rust/crates/effects/src/recent_counts/window.rs",
+        "rtdb_effects::recent_counts::window::needs_victim": "rust/crates/effects/src/recent_counts/window.rs",
+        "rtdb_effects::recent_counts::window::slot": "rust/crates/effects/src/recent_counts/window.rs"
       },
       "controls": {
+        "two_live_seconds_collide": {
+          "function": "rtdb_effects::recent_counts::window::slot",
+          "file": "rust/crates/effects/src/recent_counts/window.rs",
+          "find": "(second % SECONDS) as usize",
+          "replace": "(second % (SECONDS - 1)) as usize"
+        },
+        "a_minute_old_bucket_survives": {
+          "function": "rtdb_effects::recent_counts::window::live",
+          "file": "rust/crates/effects/src/recent_counts/window.rs",
+          "find": "now - stamp < SECONDS",
+          "replace": "now - stamp <= SECONDS"
+        },
+        "a_total_wraps": {
+          "function": "rtdb_effects::recent_counts::window::add",
+          "file": "rust/crates/effects/src/recent_counts/window.rs",
+          "find": "left.saturating_add(right)",
+          "replace": "left.wrapping_add(right)"
+        },
+        "a_full_bucket_keeps_an_extra_key": {
+          "function": "rtdb_effects::recent_counts::window::needs_victim",
+          "file": "rust/crates/effects/src/recent_counts/window.rs",
+          "find": "keys == KEYS",
+          "replace": "keys > KEYS"
+        },
         "the_hold_excludes_the_next_look": {
           "function": "rtdb_effects::plaintext_hold::owner_fits",
           "file": "rust/crates/effects/src/plaintext_hold.rs",
