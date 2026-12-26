@@ -29009,6 +29009,7 @@ rust/crates/wire/data.rs	check_footprints	shell	passes every stated footprint an
 rust/crates/wire/data.rs	fmt	shell	prints kind and versions without exposing a hold identifier
 rust/crates/wire/data.rs	sent	shell	projects the protobuf observation arms and missing fields into Sent
 rust/crates/wire/data.rs	told	shell	passes the three protobuf fields to told::cut::said
+rust/crates/wire/limit.rs	admitted_bound	shell	projects protobuf kinds and coordinates into delivery_limit, row_delivery, told and exact_bytes and translates refusals
 rust/crates/wire/message_sizes.rs	*	out-of-scope	build-script helper included only by wire/build.rs and adapter-api/build.rs; never compiled into any shipped library
 rust/crates/wire/src/admission.rs	decode_proved_actor	shell	decodes prost v1::Actor fields using admission_rule::exact_bytes and CellName::try_from
 rust/crates/wire/src/admission.rs	decode_write_admission	shell	decodes canonical prost v1::WriteAdmission bytes and calls open_admission_body

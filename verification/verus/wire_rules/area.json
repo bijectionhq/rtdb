@@ -577,6 +577,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "unspecified_bound": {
+      "defect": "An unspecified class passes as an ordinary bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "LimitClass::Unknown => return DeliveryLimit::UnknownClass,",
+          "replace": "LimitClass::Unknown => return DeliveryLimit::Ordinary,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "delivery_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unpositioned_bound": {
+      "defect": "An ordinary bound without a coordinate requires a byte ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "None => return DeliveryLimit::Ordinary,",
+          "replace": "None => return DeliveryLimit::MissingBytes,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "delivery_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -4700,10 +4700,10 @@ rust/crates/value/tests/uri.rs	rust/crates/value	test	10	0	0	0	0	0	0	0	10	0	0	0	
 rust/crates/wire/adapter_bindings.rs	rust/crates/wire	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
 rust/crates/wire/build.rs	rust/crates/wire	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/wire/data.rs	rust/crates/wire	kernel	7	0	0	0	0	3	0	4	0	0	0	0	-
-rust/crates/wire/limit.rs	rust/crates/wire	kernel+test	6	0	0	0	0	1	0	0	2	3	0	0	-
+rust/crates/wire/limit.rs	rust/crates/wire	kernel+test	6	0	0	0	0	0	0	1	2	3	0	0	-
 rust/crates/wire/message_sizes.rs	rust/crates/wire	kernel	3	0	0	0	0	0	0	0	3	0	0	0	-
 rust/crates/wire/src/admission.rs	rust/crates/wire	kernel+test	22	0	0	1	0	0	0	15	6	0	0	0	-
-rust/crates/wire/src/admission_rule.rs	rust/crates/wire	kernel	13	9	0	0	0	0	0	0	0	4	9	0	wire_rules
+rust/crates/wire/src/admission_rule.rs	rust/crates/wire	kernel	14	9	0	0	0	0	0	0	0	5	9	0	wire_rules
 rust/crates/wire/src/error_codec.rs	rust/crates/wire	kernel+test	32	0	0	0	0	0	0	12	20	0	0	0	-
 rust/crates/wire/src/error_codec/table.rs	rust/crates/wire	kernel	29	27	0	0	0	0	0	0	0	2	20	0	error_table
 rust/crates/wire/src/fields.rs	rust/crates/wire	kernel+test	17	0	0	0	0	1	0	13	2	1	0	0	-

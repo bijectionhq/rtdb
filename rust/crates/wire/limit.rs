@@ -1,5 +1,5 @@
 //! A delivery coordinate can only accompany a positive page byte ceiling.
-use rtdb_wire::admission_rule::{DeliveryLimit, RowDelivery, delivery_limit, exact_bytes, row_delivery};
+use rtdb_wire::admission_rule::{DeliveryLimit, LimitClass, RowDelivery, delivery_limit, exact_bytes, row_delivery};
 use crate::data::v1::refusal::{LimitExceeded, LimitKind, feed_item_position::Position};
 
 #[derive(Debug, PartialEq)]
@@ -28,12 +28,17 @@ pub enum Malformed {
 impl LimitExceeded {
     pub fn admitted_bound(&self) -> Result<Bound, Malformed> {
         let kind = LimitKind::try_from(self.kind).map_err(|_| Malformed::UnknownClass)?;
-        if kind == LimitKind::Unspecified { return Err(Malformed::UnknownClass); }
-        let Some(item) = &self.feed_item else { return Ok(Bound::Ordinary { kind, limit: self.limit }) };
-        let bytes = match delivery_limit(kind == LimitKind::PageBytes, self.limit) {
+        let class = match kind {
+            LimitKind::Unspecified => LimitClass::Unknown,
+            LimitKind::PageBytes => LimitClass::PageBytes,
+            _ => LimitClass::Other,
+        };
+        let (item, bytes) = match delivery_limit(class, self.feed_item.as_ref(), self.limit) {
+            DeliveryLimit::UnknownClass => return Err(Malformed::UnknownClass),
+            DeliveryLimit::Ordinary => return Ok(Bound::Ordinary { kind, limit: self.limit }),
             DeliveryLimit::NonPage => return Err(Malformed::NonPage),
             DeliveryLimit::MissingBytes => return Err(Malformed::MissingBytes),
-            DeliveryLimit::Bytes(bytes) => bytes,
+            DeliveryLimit::Bytes(item, bytes) => (item, bytes),
         };
         let item = match item.position.as_ref().ok_or(Malformed::MissingPosition)? {
             Position::Row(row) => {
@@ -89,6 +94,13 @@ mod tests {
             item: Delivery::Cell { database: [1; 16], head_version: 2, source_id: 3, source_sequence: 4 },
             bytes: 123,
         }));
+        reply.kind = LimitKind::Unspecified as i32;
+        assert_eq!(reply.admitted_bound(), Err(Malformed::UnknownClass));
+        reply.feed_item = None;
+        assert_eq!(reply.admitted_bound(), Err(Malformed::UnknownClass));
+        reply.kind = LimitKind::PageSize as i32;
+        reply.limit = Some(0);
+        assert_eq!(reply.admitted_bound(), Ok(Bound::Ordinary { kind: LimitKind::PageSize, limit: Some(0) }));
         reply.kind = 99999;
         assert_eq!(reply.admitted_bound(), Err(Malformed::UnknownClass));
     }

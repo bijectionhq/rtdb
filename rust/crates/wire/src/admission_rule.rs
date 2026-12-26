@@ -123,30 +123,51 @@ pub fn exact_bytes<const N: usize>(bytes: &[u8]) -> Option<[u8; N]> {
     Some(arr)
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum LimitClass {
+    Unknown,
+    PageBytes,
+    Other,
+}
+
 /// Only a positive page byte ceiling can explain why a feed item did not fit.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum DeliveryLimit {
+pub enum DeliveryLimit<T> {
+    UnknownClass,
+    Ordinary,
     NonPage,
     MissingBytes,
-    Bytes(u64),
+    Bytes(T, u64),
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is NonPage <==> !page,
-        out is MissingBytes <==> page && (limit is None || limit == Some(0u64)),
-        out is Bytes <==> page && limit is Some && limit != Some(0u64),
-        out matches DeliveryLimit::Bytes(n) ==> limit == Some(n) && n > 0,
+        out is UnknownClass <==> class is Unknown,
+        out is Ordinary <==> !(class is Unknown) && item is None,
+        out is NonPage <==> class is Other && item is Some,
+        out is MissingBytes <==> class is PageBytes && item is Some && (limit is None || limit == Some(0u64)),
+        out is Bytes <==> class is PageBytes && item is Some && limit is Some && limit != Some(0u64),
+        out matches DeliveryLimit::Bytes(value, n) ==> item == Some(value) && limit == Some(n) && n > 0,
 ))]
-pub fn delivery_limit(page: bool, limit: Option<u64>) -> DeliveryLimit {
+pub fn delivery_limit<T>(class: LimitClass, item: Option<T>, limit: Option<u64>) -> DeliveryLimit<T> {
+    let page = match class {
+        LimitClass::Unknown => return DeliveryLimit::UnknownClass,
+        LimitClass::PageBytes => true,
+        LimitClass::Other => false,
+    };
+    let value = match item {
+        None => return DeliveryLimit::Ordinary,
+        Some(value) => value,
+    };
     if !page {
         return DeliveryLimit::NonPage;
     }
     match limit {
         None | Some(0) => DeliveryLimit::MissingBytes,
-        Some(n) => DeliveryLimit::Bytes(n),
+        Some(n) => DeliveryLimit::Bytes(value, n),
     }
 }
 
