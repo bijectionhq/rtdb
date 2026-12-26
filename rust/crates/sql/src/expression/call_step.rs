@@ -1,6 +1,6 @@
 //! Scalar and aggregate identities chosen by SQL syntax and catalog resolution.
 
-use super::expression_step::{Visibility, name_allowed};
+use super::expression_step::{ArgumentUse, Visibility, name_allowed};
 use super::lowering_step::OrdinaryAggregate as Ordinary;
 use rtdb_lang::{Resolved, ScalarId as B, TableFnId};
 use rtdb_plan::{AggregateOp as Op, PercentileKind};
@@ -84,12 +84,37 @@ pub(crate) enum ScalarName {
     PgSleepFor,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ScalarInputs {
+    InvalidUnits,
+    InvalidStride,
+    Bind(ArgumentUse),
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum BindArgument { RegexpLiteral, TruncationField, Expression }
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
 pub(super) open spec fn uri_part(id: B) -> bool {
     id is UriScheme || id is UriUserInfo || id is UriHost || id is UriPort
         || id is UriPath || id is UriQuery || id is UriFragment
+}
+
+pub(super) open spec fn uses(id: Option<B>) -> ArgumentUse {
+    match id {
+        None => ArgumentUse::Scalar,
+        Some(b) => if b is ArrayLength || b is ArrayLower || b is ArrayUpper || b is Cardinality {
+            ArgumentUse::ArrayBounds
+        } else if b is Mod || b is ColDescription || b is PgIndexamHasProperty || b is Abs || b is Length
+            || b is CurrentSchemas || b is CurrentSetting || b is Greatest || b is Least || uri_part(b) {
+            ArgumentUse::NullOnly
+        } else if b is Coalesce { ArgumentUse::Coalesce }
+        else if b is Nullif { ArgumentUse::Nullif }
+        else if b is Format { ArgumentUse::Format }
+        else { ArgumentUse::Scalar },
+    }
 }
 
 pub(super) open spec fn visibility_of(id: B) -> Visibility {
@@ -139,6 +164,68 @@ pub(super) open spec fn from_catalog(answer: Option<Resolved>, quoted: bool, par
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == uri_part(id)))]
 pub(super) fn uri_component(id: B) -> bool {
     matches!(id, B::UriScheme | B::UriUserInfo | B::UriHost | B::UriPort | B::UriPath | B::UriQuery | B::UriFragment)
+}
+
+/// Check syntax before binding an argument that might attach an effect.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is InvalidUnits <==> (units && id != Some(B::Length)),
+    out is InvalidStride <==> (!units && !interval && (id == Some(B::DateBin) || id == Some(B::RangeBins))),
+    out matches ScalarInputs::Bind(usage) ==> usage == uses(id),
+))]
+pub(super) fn scalar_inputs(id: Option<B>, units: bool, interval: bool) -> ScalarInputs {
+    if units && !matches!(id, Some(B::Length)) { return ScalarInputs::InvalidUnits; }
+    if !interval && matches!(id, Some(B::DateBin | B::RangeBins)) { return ScalarInputs::InvalidStride; }
+    let usage = match id {
+        Some(B::ArrayLength | B::ArrayLower | B::ArrayUpper | B::Cardinality) => ArgumentUse::ArrayBounds,
+        Some(B::Mod | B::ColDescription | B::PgIndexamHasProperty | B::Abs | B::Length
+            | B::CurrentSchemas | B::CurrentSetting | B::Greatest | B::Least) => ArgumentUse::NullOnly,
+        Some(B::Coalesce) => ArgumentUse::Coalesce,
+        Some(B::Nullif) => ArgumentUse::Nullif,
+        Some(B::Format) => ArgumentUse::Format,
+        Some(b) => if uri_component(b) { ArgumentUse::NullOnly } else { ArgumentUse::Scalar },
+        None => ArgumentUse::Scalar,
+    };
+    ScalarInputs::Bind(usage)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is RegexpLiteral <==> (id == Some(B::RegexpReplace) && index > 0),
+    out is TruncationField <==> (id == Some(B::DateTrunc) && index == 0),
+))]
+pub(super) fn bind_argument(id: Option<B>, index: usize) -> BindArgument {
+    match id {
+        Some(B::RegexpReplace) if index > 0 => BindArgument::RegexpLiteral,
+        Some(B::DateTrunc) if index == 0 => BindArgument::TruncationField,
+        _ => BindArgument::Expression,
+    }
+}
+
+/// SQL trim defaults to the space character. The shared function would strip all whitespace.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (arity == 1 && (id == Some(B::Trim) || id == Some(B::Ltrim) || id == Some(B::Rtrim))),
+))]
+pub(super) fn default_space(id: Option<B>, arity: usize) -> bool {
+    arity == 1 && matches!(id, Some(B::Trim | B::Ltrim | B::Rtrim))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn scalar_inputs_distinguish_syntax_errors_effect_demand_and_literal_slots() {
+    use ScalarInputs::{Bind, InvalidStride, InvalidUnits};
+    assert!(matches!(scalar_inputs(Some(B::RangeBins), true, false), InvalidUnits));
+    assert!(matches!(scalar_inputs(Some(B::DateBin), false, false), InvalidStride));
+    assert!(matches!(scalar_inputs(Some(B::DateBin), false, true), Bind(ArgumentUse::Scalar)));
+    assert!(matches!(scalar_inputs(Some(B::Length), true, false), Bind(ArgumentUse::NullOnly)));
+    assert!(matches!(scalar_inputs(Some(B::UriPath), false, false), Bind(ArgumentUse::NullOnly)));
+    assert!(matches!(scalar_inputs(Some(B::Cardinality), false, false), Bind(ArgumentUse::ArrayBounds)));
+    assert!(matches!(scalar_inputs(None, false, false), Bind(ArgumentUse::Scalar)));
+    assert!(matches!(bind_argument(Some(B::RegexpReplace), 0), BindArgument::Expression));
+    assert!(matches!(bind_argument(Some(B::RegexpReplace), 1), BindArgument::RegexpLiteral));
+    assert!(matches!(bind_argument(Some(B::DateTrunc), 0), BindArgument::TruncationField));
+    assert!(matches!(bind_argument(Some(B::DateTrunc), 1), BindArgument::Expression));
+    assert!(default_space(Some(B::Ltrim), 1));
+    assert!(!default_space(Some(B::Trim), 2));
+    assert!(!default_space(Some(B::Length), 1));
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == visibility_of(id)))]

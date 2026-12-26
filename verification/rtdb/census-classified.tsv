@@ -28430,7 +28430,6 @@ rust/crates/sql/src/expression.rs	field_access	shell	thin SQL planner/AST shell 
 rust/crates/sql/src/expression.rs	fraction_candidate	shell	Projects the syntax of a sole percentile operand and its unary child for fraction_fits
 rust/crates/sql/src/expression.rs	has_no_offset	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	internal_field	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
-rust/crates/sql/src/expression.rs	is	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	mixes_byte_kinds	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	negated	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	new	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step

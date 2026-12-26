@@ -24,7 +24,7 @@ use crate::subquery::{ExpressionAttachment, ExpressionInput, ExpressionScope, Su
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod call_step;
 pub(crate) use call_step::{ScalarName, Series};
-use call_step::{niladic_function, period_predicate, sql_rule, uri_component};
+use call_step::{BindArgument, ScalarInputs, niladic_function, period_predicate, sql_rule};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod expression_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -33,7 +33,7 @@ mod lowering_step;
 mod sum_step;
 use lowering_step::{Fraction, FractionVerdict, Operand, OperandVerdict, OrdinaryAggregate};
 use expression_step::{
-    self as step, AggregateCall, AggregateForm, ArgumentUse, CatalogAnswer, CatalogName, EffectDemand,
+    self as step, AggregateCall, AggregateForm, CatalogAnswer, CatalogName, EffectDemand,
     Quantifier, SleepAnswer, SumInputs,
 };
 
@@ -536,45 +536,29 @@ impl ExpressionBinder<'_, '_> {
                 if step::is_modified(over.is_some(), filter.is_some(), !within_group.is_empty(), distinct.is_some(), !order_by.is_empty()) {
                     return Err(grammar_rejected("A scalar function modifier"));
                 }
-                let _ = null_treatment;
                 if units.is_none()
                     && let Some(constant) = catalog_constant(&identifiers(fn_name), Some(args))?
                 {
                     return Ok(constant);
                 }
                 let scalar = scalar_name(fn_name, args)?;
-                if units.is_some() && !scalar.is(B::Length) {
-                    return Err(grammar_rejected("USING CHARACTERS/OCTETS outside CHARACTER_LENGTH"));
-                }
-                if matches!(scalar.builtin(), Some(B::DateBin | B::RangeBins))
-                    && !matches!(
-                        args.first(),
-                        Some(ast::CallArg::Expr(ast::Expr { kind: ast::ExprKind::Literal(ast::Literal::Interval { .. }), .. }))
-                    )
-                {
-                    return Err(error("Temporal bin functions require an interval literal stride"));
-                }
-                let usage = match scalar.builtin() {
-                    Some(B::ArrayLength | B::ArrayLower | B::ArrayUpper | B::Cardinality) => ArgumentUse::ArrayBounds,
-                    Some(B::Mod | B::ColDescription | B::PgIndexamHasProperty | B::Abs | B::Length
-                        | B::CurrentSchemas | B::CurrentSetting | B::Greatest | B::Least) => ArgumentUse::NullOnly,
-                    Some(id) if uri_component(id) => ArgumentUse::NullOnly,
-                    Some(B::Coalesce) => ArgumentUse::Coalesce,
-                    Some(B::Nullif) => ArgumentUse::Nullif,
-                    Some(B::Format) => ArgumentUse::Format,
-                    _ => ArgumentUse::Scalar,
+                let interval = matches!(args.first(),
+                    Some(ast::CallArg::Expr(ast::Expr { kind: ast::ExprKind::Literal(ast::Literal::Interval { .. }), .. }))
+                );
+                let usage = match call_step::scalar_inputs(scalar.builtin(), units.is_some(), interval) {
+                    ScalarInputs::InvalidUnits => return Err(grammar_rejected("USING CHARACTERS/OCTETS outside CHARACTER_LENGTH")),
+                    ScalarInputs::InvalidStride => return Err(error("Temporal bin functions require an interval literal stride")),
+                    ScalarInputs::Bind(usage) => usage,
                 };
                 let mut can_reach = true;
                 let mut bound_args = args
                     .iter()
                     .enumerate()
                     .map(|(index, arg)| match arg {
-                        ast::CallArg::Expr(expr) => {
-                            if scalar.is(B::RegexpReplace) && index > 0 {
-                                regexp_replace_literal(expr, index, args.len())
-                            } else if scalar.is(B::DateTrunc) && index == 0 {
-                                Ok(Expr::Literal(Value::Utf8(trunc_field(expr)?)))
-                            } else {
+                        ast::CallArg::Expr(expr) => match call_step::bind_argument(scalar.builtin(), index) {
+                            BindArgument::RegexpLiteral => regexp_replace_literal(expr, index, args.len()),
+                            BindArgument::TruncationField => Ok(Expr::Literal(Value::Utf8(trunc_field(expr)?))),
+                            BindArgument::Expression => {
                                 let demand = step::argument_demand(demand, step::argument_rule(usage, index, can_reach));
                                 let value = self.expr_with_demand(expr, input, replacements, demand)?;
                                 let known_value = matches!(&value,
@@ -583,7 +567,7 @@ impl ExpressionBinder<'_, '_> {
                                 can_reach = step::argument_suffix(usage, can_reach, known_value);
                                 Ok(value)
                             }
-                        }
+                        },
                         ast::CallArg::Wildcard => Err(grammar_rejected("A named or wildcard scalar function argument")),
                     })
                     .collect::<Result<Vec<_>>>()?;
@@ -596,8 +580,7 @@ impl ExpressionBinder<'_, '_> {
                     }
                     None => scalar,
                 };
-                // Without characters SQL strips spaces, as `TRIM(text)` does, and the shared function all white space.
-                if let ScalarName::Builtin(B::Trim | B::Ltrim | B::Rtrim) = scalar && bound_args.len() == 1 {
+                if call_step::default_space(scalar.builtin(), bound_args.len()) {
                     bound_args.push(Expr::Literal(Value::Utf8(" ".into())));
                 }
                 match scalar {
@@ -1173,10 +1156,6 @@ impl ScalarName {
             Self::Builtin(id) => Some(*id),
             Self::Series(_) | Self::PgSleep | Self::PgSleepFor => None,
         }
-    }
-
-    pub(crate) fn is(&self, function: B) -> bool {
-        self.builtin() == Some(function)
     }
 
     pub(crate) fn spelling(&self) -> &'static str {

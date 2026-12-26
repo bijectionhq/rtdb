@@ -86310,6 +86310,9 @@
         "rtdb_sql::control::control_step::starts_transaction": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::value_admitted": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::zone_of": "rust/crates/sql/src/control_step.rs",
+        "rtdb_sql::expression::call_step::scalar_inputs": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::expression::call_step::bind_argument": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::expression::call_step::default_space": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::aggregate_operator": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::call_name": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::niladic_function": "rust/crates/sql/src/expression/call_step.rs",
@@ -87091,6 +87094,24 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "if aggregate { WindowModifiers::UnsupportedCall }",
           "replace": "if !aggregate { WindowModifiers::UnsupportedCall }"
+        },
+        "sql_allows_untyped_bins": {
+          "function": "rtdb_sql::expression::call_step::scalar_inputs",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "if !interval && matches!(id, Some(B::DateBin | B::RangeBins))",
+          "replace": "if !interval && matches!(id, Some(B::DateBin))"
+        },
+        "sql_regex_treats_source_as_literal": {
+          "function": "rtdb_sql::expression::call_step::bind_argument",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "Some(B::RegexpReplace) if index > 0 => BindArgument::RegexpLiteral",
+          "replace": "Some(B::RegexpReplace) => BindArgument::RegexpLiteral"
+        },
+        "sql_trim_overwrites_character": {
+          "function": "rtdb_sql::expression::call_step::default_space",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "arity == 1 && matches!(id, Some(B::Trim | B::Ltrim | B::Rtrim))",
+          "replace": "arity > 0 && matches!(id, Some(B::Trim | B::Ltrim | B::Rtrim))"
         },
         "sql_generic_sum": {
           "function": "rtdb_sql::expression::call_step::aggregate_operator",

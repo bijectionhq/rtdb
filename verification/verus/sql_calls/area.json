@@ -16,6 +16,9 @@
   ],
   "required_functions": {
     "proof::call_id::window_signatures": "rust/crates/lang/src/call_id.rs",
+    "proof::call_step::scalar_inputs": "rust/crates/sql/src/expression/call_step.rs",
+    "proof::call_step::bind_argument": "rust/crates/sql/src/expression/call_step.rs",
+    "proof::call_step::default_space": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::aggregate_operator": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::percentile_named": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::call_name": "rust/crates/sql/src/expression/call_step.rs",
@@ -31,6 +34,21 @@
     "proof::scalar_id::ScalarId::is_bitwise": "rust/crates/lang/src/scalar_id.rs"
   },
   "controls": {
+    "sql_allows_untyped_bins": {
+      "defect": "An invalid temporal stride reaches argument binding.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/call_step.rs","find":"if !interval && matches!(id, Some(B::DateBin | B::RangeBins))","replace":"if !interval && matches!(id, Some(B::DateBin))"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/call_step.rs","function":"scalar_inputs","category":"postcondition not satisfied"}]
+    },
+    "sql_regex_treats_source_as_literal": {
+      "defect": "A REGEXP_REPLACE source is incorrectly restricted to a literal.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/call_step.rs","find":"Some(B::RegexpReplace) if index > 0 => BindArgument::RegexpLiteral","replace":"Some(B::RegexpReplace) => BindArgument::RegexpLiteral"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/call_step.rs","function":"bind_argument","category":"postcondition not satisfied"}]
+    },
+    "sql_trim_overwrites_character": {
+      "defect": "An explicit trim character receives a second default argument.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/call_step.rs","find":"arity == 1 && matches!(id, Some(B::Trim | B::Ltrim | B::Rtrim))","replace":"arity > 0 && matches!(id, Some(B::Trim | B::Ltrim | B::Rtrim))"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/call_step.rs","function":"default_space","category":"postcondition not satisfied"}]
+    },
     "window_lag_reversed": {
       "defect": "LAG runs the LEAD evaluator.",
       "mutate": [{"file": "rust/crates/lang/src/call_id.rs", "find": "(W::Lag, ", "replace": "(W::Lead, "}],
