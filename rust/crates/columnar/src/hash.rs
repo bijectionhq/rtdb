@@ -5,7 +5,7 @@ use arrow_buffer::{IntervalDayTime, IntervalMonthDayNano};
 use arrow_schema::{DataType, Field, Fields};
 use rtdb_value::{
     decimal_arrow::{decimal_storage_precision, decimal_storage_scale}, decimal_text::DecimalValue, error::{Anomaly, Result},
-    gather::{Gather, Node, gather}, logical::TimeUnit, uri::UriParts, value::Value,
+    gather::{Gather, gather}, logical::TimeUnit, uri::UriParts, value::Value,
 };
 
 use crate::{
@@ -15,6 +15,10 @@ use rtdb_value::{column_type::{ColumnKind, IntervalUnit}, scalar_table::{carrier
 
 use crate::hash_step::combine;
 use rtdb_value::murmur3::murmur3_32;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod family;
+use family::{Family, family};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod vector_step;
@@ -63,14 +67,17 @@ fn hash_value_with(value: &Value, seed: u32, hash_bytes: fn(&[u8], u32) -> u32) 
 }
 
 /// The vector hash of the JVM under one seed. A value has one hash, decoded or still in its columns: [`hash_raw`] hashes what
-/// has no members, and `rtdb_value::gather` is the one walk over the members of everything else.
+/// has no members, and `rtdb_value::gather` folds each level of the tree.
 #[derive(Clone, Copy)]
 struct VectorHash { seed: u32, hash_bytes: fn(&[u8], u32) -> u32 }
 
 impl VectorHash {
     fn of(self, node: &Hashed<'_>) -> Result<i32> {
-        gather(node, |node| self.says(node), combine, u32::wrapping_add)
-            .map(|hash| hash as i32)
+        let root = family(node, node.arity());
+        gather(&root, |request| match request {
+            Family::Parent(parent, _) => self.says(parent),
+            Family::Child(parent, at) => Ok(Gather::Leaf(self.of(&parent.child(*at))? as u32)),
+        }, combine, u32::wrapping_add).map(|hash| hash as i32)
     }
 
     fn says(self, node: &Hashed<'_>) -> Result<Gather> {
@@ -186,10 +193,8 @@ impl<'a> Hashed<'a> {
             _ => None,
         }
     }
-}
 
-impl Node for Hashed<'_> {
-    fn count(&self) -> usize {
+    fn arity(&self) -> usize {
         match self {
             Self::Entry(..) => 2,
             Self::Fields { fields, .. } => fields.len(),
@@ -205,26 +210,20 @@ impl Node for Hashed<'_> {
         }
     }
 
-    fn member(&self, at: usize) -> Self {
-        let own = |value: Cow<'_, Value>| Cow::Owned(value.into_owned());
+    fn child(&self, at: usize) -> Hashed<'_> {
         let member = match self {
-            Self::Value(Cow::Borrowed(value)) => Self::of_value(value, at),
-            Self::Value(Cow::Owned(value)) => match Hashed::of_value(value, at) {
-                Some(Hashed::Value(value)) => Some(Self::Value(own(value))),
-                Some(Hashed::Entry(key, value)) => Some(Self::Entry(own(key), own(value))),
-                _ => None,
-            },
-            Self::Entry(key, value) => Some(Self::Value(if at == 0 { key.clone() } else { value.clone() })),
+            Self::Value(value) => Hashed::of_value(value.as_ref(), at),
+            Self::Entry(key, value) => Some(Hashed::Value(Cow::Borrowed(if at == 0 { key.as_ref() } else { value.as_ref() }))),
             Self::Fields { fields, values, row } => fields.get(at).zip(values.columns().get(at))
-                .map(|(field, column)| Self::cell(field, column.as_ref(), *row)),
+                .map(|(field, column)| Hashed::cell(field, column.as_ref(), *row)),
             Self::Run { field, array, column, rows, .. } => rows.start.checked_add(at).map(|row| match column {
-                Some(column) => Self::Single { column: *column, row },
-                None => Self::cell(field, *array, row),
+                Some(column) => Hashed::Single { column: *column, row },
+                None => Hashed::cell(field, *array, row),
             }),
             Self::Null | Self::Single { .. } | Self::Flawed(_) => None,
         };
         // The walk asks only for a member that the node counts.
-        member.unwrap_or_else(|| Self::Flawed(layout_error()))
+        member.unwrap_or_else(|| Hashed::Flawed(layout_error()))
     }
 }
 
@@ -405,6 +404,17 @@ mod tests {
             let bytes: Vec<u8> = (0..length).collect();
             assert_eq!(xxhash32(&bytes, seed), expected, "{length}");
         }
+    }
+
+    #[test]
+    fn nested_map_hashes_its_key_before_its_list_in_owned_and_borrowed_values() {
+        let hash = VectorHash { seed: 13, hash_bytes: xxhash32 };
+        let single = |n| hash_value(&Value::U64(n), hash.seed).unwrap() as u32;
+        let list = Value::list(vec![Value::U64(2), Value::U64(3)]);
+        let map = Value::Map { entries: vec![(Value::U64(1), list)], sorted: false };
+        let expected = combine(single(1), combine(single(2), single(3))) as i32;
+        assert_eq!(hash_value(&map, hash.seed).unwrap(), expected);
+        assert_eq!(hash.of(&Hashed::Value(Cow::Owned(map))).unwrap(), expected);
     }
 
     #[test]

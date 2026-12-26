@@ -4,11 +4,20 @@
     "rust/crates/columnar/src/hash.rs"
   ],
   "flags": [
-    "--no-external-by-default"
+    "--no-external-by-default",
+    "--verify-module",
+    "hash_step",
+    "--verify-module",
+    "family",
+    "--verify-module",
+    "laws"
   ],
   "required_functions": {
     "proof::hash_step::combine": "rust/crates/columnar/src/hash_step.rs",
-    "proof::laws::the_last_member_counts": "verification/verus/vector_hash/laws.rs"
+    "proof::laws::the_last_member_counts": "verification/verus/vector_hash/laws.rs",
+    "proof::family::Family::count": "rust/crates/columnar/src/hash/family.rs",
+    "proof::family::Family::member": "rust/crates/columnar/src/hash/family.rs",
+    "proof::family::family": "rust/crates/columnar/src/hash/family.rs"
   },
   "controls": {
     "the_order_is_lost": {
@@ -24,6 +33,57 @@
         {
           "file": "rust/crates/columnar/src/hash_step.rs",
           "function": "combine",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_family_count": {
+      "defect": "Drop all children of the parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/hash/family.rs",
+          "find": "Self::Parent(_, size) => *size",
+          "replace": "Self::Parent(_, size) => 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/hash/family.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_family_member": {
+      "defect": "Resolve every child to position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/hash/family.rs",
+          "find": "Self::Child(*source, at)",
+          "replace": "Self::Child(*source, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/hash/family.rs",
+          "function": "member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_family_family": {
+      "defect": "Construct a parent without its children.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/hash/family.rs",
+          "find": "    Family::Parent(source, size)",
+          "replace": "    Family::Parent(source, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/hash/family.rs",
+          "function": "family",
           "category": "postcondition not satisfied"
         }
       ]

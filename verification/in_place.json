@@ -11397,6 +11397,9 @@
         "rtdb_columnar::funded_step::run_array_is_empty": "rust/crates/columnar/src/funded_step.rs",
         "rtdb_columnar::funded_step::schema_width_matches": "rust/crates/columnar/src/funded_step.rs",
         "rtdb_columnar::funded_step::sole_owner_kind": "rust/crates/columnar/src/funded_step.rs",
+        "rtdb_columnar::hash::family::Family::count": "rust/crates/columnar/src/hash/family.rs",
+        "rtdb_columnar::hash::family::Family::member": "rust/crates/columnar/src/hash/family.rs",
+        "rtdb_columnar::hash::family::family": "rust/crates/columnar/src/hash/family.rs",
         "rtdb_columnar::hash::vector_step::avalanche": "rust/crates/columnar/src/hash/vector_step.rs",
         "rtdb_columnar::hash::vector_step::byte_round": "rust/crates/columnar/src/hash/vector_step.rs",
         "rtdb_columnar::hash::vector_step::cell_stands": "rust/crates/columnar/src/hash/vector_step.rs",
@@ -12693,6 +12696,24 @@
           "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
           "find": "        Some(length) => length == end && buffers != 0 && buffer == buffers - 1,\n        None => end == 0 && buffers == 0,",
           "replace": "        Some(length) => length == end && buffers != 0 && buffer == buffers - 1,\n        None => buffers == 0,"
+        },
+        "vector_family_count": {
+          "function": "rtdb_columnar::hash::family::Family::count",
+          "file": "rust/crates/columnar/src/hash/family.rs",
+          "find": "Self::Parent(_, size) => *size",
+          "replace": "Self::Parent(_, size) => 0"
+        },
+        "vector_family_member": {
+          "function": "rtdb_columnar::hash::family::Family::member",
+          "file": "rust/crates/columnar/src/hash/family.rs",
+          "find": "Self::Child(*source, at)",
+          "replace": "Self::Child(*source, 0)"
+        },
+        "vector_family_family": {
+          "function": "rtdb_columnar::hash::family::family",
+          "file": "rust/crates/columnar/src/hash/family.rs",
+          "find": "    Family::Parent(source, size)",
+          "replace": "    Family::Parent(source, 0)"
         },
         "w15_c05_hash_avalanche": {
           "function": "rtdb_columnar::hash::vector_step::avalanche",

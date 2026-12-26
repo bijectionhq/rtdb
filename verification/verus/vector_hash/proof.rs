@@ -1,5 +1,18 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/truth.rs"]
+pub mod truth;
+#[path = "../../../rust/crates/value/src/float_bits.rs"]
+pub mod float_bits;
+#[path = "../../../rust/crates/value/src/scalar_order.rs"]
+pub mod scalar_order;
+#[path = "../../../rust/crates/value/src/tree.rs"]
+pub mod tree;
+#[path = "../../../rust/crates/columnar/src/hash/family.rs"]
+mod family;
+
 #[path = "../../../rust/crates/columnar/src/hash_step.rs"]
 mod hash_step;
 
