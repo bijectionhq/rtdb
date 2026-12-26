@@ -16,6 +16,14 @@ pub open spec fn needs_disposal(disposed: bool) -> bool {
     disposed == false
 }
 
+// lean-link: erase_outstanding = RTDB.Erase.Outstanding.candidate
+pub open spec fn candidate_spec<T, E>(reading: Result<(T, bool), (E, bool)>) -> Result<Option<T>, E> {
+    match reading {
+        Ok(state) => if state.1 { Ok(Some(state.0)) } else { Ok(None) },
+        Err(failure) => if failure.1 { Ok(None) } else { Err(failure.0) },
+    }
+}
+
 // lean-link: erase_outstanding = RTDB.Erase.Outstanding.lateDebt
 pub open spec fn resolve_late_spec<T, D, E>(since: T, disposal: Result<Option<D>, E>) -> Result<Option<T>, E> {
     match disposal {
@@ -68,10 +76,24 @@ pub(crate) fn log_lines(held: bool, images_retired: bool) -> (bool, bool) {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> lines == 0,
+    ensures out == (lines == 0),
 ))]
+// lean-link: erase_outstanding = RTDB.Erase.Outstanding.NeedsUndated
 pub(crate) fn undated(lines: usize) -> bool {
     lines == 0
+}
+
+/// Disposal can offer only the purged state to the archive.
+/// A staging hold keeps the erase open. Other failures stop the disposal pass.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == candidate_spec(reading),
+))]
+pub(crate) fn candidate<T, E>(reading: Result<(T, bool), (E, bool)>) -> Result<Option<T>, E> {
+    match reading {
+        Ok((state, true)) => Ok(Some(state)),
+        Ok((_, false)) | Err((_, true)) => Ok(None),
+        Err((error, false)) => Err(error),
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -97,6 +119,16 @@ pub(crate) fn resolve_late<T, D, E>(since: T, disposal: Result<Option<D>, E>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_staging_hold_turns_a_read_failure_into_a_wait() {
+        assert_eq!(candidate::<_, u8>(Ok((14, true))), Ok(Some(14)));
+        assert_eq!(candidate::<_, u8>(Ok((14, false))), Ok(None));
+        assert_eq!(candidate::<u64, _>(Err((7, true))), Ok(None));
+        assert_eq!(candidate::<u64, _>(Err((7, false))), Err(7));
+        assert!(undated(0));
+        assert!(!undated(1));
+    }
 
     #[test]
     fn an_unjudged_late_root_needs_a_disposal_record() {

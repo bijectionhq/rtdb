@@ -5,6 +5,26 @@ namespace RTDB.Link.erase_outstanding
 
 open RTDB.Erase
 
+theorem link_candidate_spec {T E : Type} [Nonempty T] [Nonempty E]
+    (reading : Except (E × Bool) (T × Bool)) :
+    candidate_spec reading = Outstanding.candidate reading := by
+  cases reading with
+  | error failure =>
+    obtain ⟨reason, held⟩ := failure
+    cases held <;> rfl
+  | ok pair =>
+    obtain ⟨state, purged⟩ := pair
+    cases purged <;> rfl
+
+theorem link_undated (lines : Nat) :
+    undated lines ↔ Outstanding.NeedsUndated lines := by
+  simp [undated, Outstanding.NeedsUndated]
+
+#print axioms link_candidate_spec
+#print axioms link_undated
+#print axioms Outstanding.only_a_purged_read_can_reach_the_archive
+#print axioms Outstanding.a_wait_never_reports_an_empty_set
+
 theorem link_read_late_roots (count : Nat) :
     read_late_roots count ↔ Outstanding.NeedsReview count := by
   simp [read_late_roots, Outstanding.NeedsReview]

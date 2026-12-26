@@ -36,6 +36,7 @@
     "proof::arrow_answer_step::valid_from": "rust/crates/typed/src/read/arrow_answer_step.rs",
     "proof::arrow_answer_step::complete_scores": "rust/crates/typed/src/read/arrow_answer_step.rs",
     "proof::arrow_answer_step::valid_score": "rust/crates/typed/src/read/arrow_answer_step.rs",
+    "proof::missing_step::candidate": "rust/crates/erasure/src/settlement/missing_step.rs",
     "proof::missing_step::recovery": "rust/crates/erasure/src/settlement/missing_step.rs",
     "proof::missing_step::files": "rust/crates/erasure/src/settlement/missing_step.rs",
     "proof::missing_step::subject_lines": "rust/crates/erasure/src/settlement/missing_step.rs",
@@ -282,6 +283,23 @@
         {
           "file": "rust/crates/typed/src/read/arrow_answer_step.rs",
           "function": "valid_score",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c20_missing_candidate": {
+      "defect": "Disposal treats an unreadable receipt as a staging hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement/missing_step.rs",
+          "find": "Err((error, false)) => Err(error),",
+          "replace": "Err((_, false)) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement/missing_step.rs",
+          "function": "candidate",
           "category": "postcondition not satisfied"
         }
       ]

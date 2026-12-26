@@ -13,6 +13,43 @@ namespace RTDB.Erase.Outstanding
 
 def NeedsReview (count : Nat) : Prop := 0 < count
 
+def NeedsUndated (lines : Nat) : Prop := lines = 0
+
+def candidate {T E : Type} : Except (E × Bool) (T × Bool) → Except E (Option T)
+  | .ok (state, true) => .ok (some state)
+  | .ok (_, false) => .ok none
+  | .error (_, true) => .ok none
+  | .error (reason, false) => .error reason
+
+theorem only_a_purged_read_can_reach_the_archive {T E : Type}
+    (reading : Except (E × Bool) (T × Bool)) (state : T) :
+    candidate reading = .ok (some state) ↔ reading = .ok (state, true) := by
+  cases reading with
+  | error failure =>
+    obtain ⟨_, held⟩ := failure
+    cases held <;> simp [candidate]
+  | ok pair =>
+    obtain ⟨_, purged⟩ := pair
+    cases purged <;> simp [candidate]
+
+/-- A wait still calls for evidence. Even with no dated line, a last word names a debt. -/
+theorem a_wait_never_reports_an_empty_set {T E Line : Type}
+    {reading : Except (E × Bool) (T × Bool)} (waiting : candidate reading = .ok none)
+    (lines : List Line) (undated : Line) :
+    (∀ state, reading ≠ .ok (state, true)) ∧
+      (∃ line, line ∈ lines ∨ (NeedsUndated lines.length ∧ line = undated)) := by
+  constructor
+  · intro state h
+    have accepted := (only_a_purged_read_can_reach_the_archive reading state).mpr h
+    rw [waiting] at accepted
+    cases accepted
+  · cases lines with
+    | nil => exact ⟨undated, .inr ⟨rfl, rfl⟩⟩
+    | cons first rest => exact ⟨first, .inl (by simp)⟩
+
+#print axioms only_a_purged_read_can_reach_the_archive
+#print axioms a_wait_never_reports_an_empty_set
+
 def RootOwed (disposed judged : Bool) : Prop := disposed = false ∧ judged = false
 
 def lateDebt {T D E : Type} (since : T) : Except E (Option D) → Except E (Option T)

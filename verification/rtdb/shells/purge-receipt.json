@@ -1,6 +1,14 @@
 {
   "checks": [
   {
+    "paths": ["rust/crates/erasure/src/settlement/missing.rs"],
+    "require": {
+      "disposal offers the same purged state under the debt count read before the attempt": "if self\\.published\\(committed\\)\\.await\\?\\.is_some\\(\\) \\{ return Ok\\(true\\); \\}\\s*let judged = self\\.debts\\(committed\\)\\.await\\?;\\s*let reading = match self\\.state\\(committed\\.basis, committed, \\|_\\| 0\\)\\.await \\{\\s*Ok\\(state\\) => \\{\\s*let purged = matches!\\(state, ErasureState::Purged \\{ \\.\\. \\}\\);\\s*Ok\\(\\(state, purged\\)\\)\\s*\\}\\s*Err\\(error\\) => \\{\\s*let held = error\\.code == crate::errors::ERASE_STAGING_HELD;\\s*Err\\(\\(error, held\\)\\)\\s*\\}\\s*\\};\\s*let Some\\(state\\) = missing_step::candidate\\(reading\\)\\? else \\{ return Ok\\(false\\) \\};\\s*let answered = self\\.archive_settled\\(committed\\.basis\\.position\\(\\), committed, judged, state, std::future::ready\\(Ok\\(\\(\\)\\)\\)\\)\\.await\\?;\\s*Ok\\(matches!\\(answered, ErasureState::Purged \\{ \\.\\. \\}\\)\\)",
+      "missing lines include resolutions and lost regions before the undated fallback": "self\\.log_lines\\(position, evidence, later, &mut missing\\)\\.await\\?;\\s*if self\\.resolutions_settled\\(position, entry, &settlement\\)\\.await\\?\\.is_none\\(\\) \\{ missing\\.insert\\(MissingLine::Resolutions\\); \\}\\s*missing\\.extend\\(LostRegions::read\\(self\\.store, self\\.issuer\\)\\.await\\?\\.outstanding\\.iter\\(\\)\\s*\\.map\\(\\|lost\\| MissingLine::LostRegion \\{ region: lost\\.region\\(\\)\\.to_owned\\(\\) \\}\\)\\);\\s*if missing_step::undated\\(missing\\.len\\(\\)\\) \\{ missing\\.insert\\(MissingLine::Undated\\); \\}\\s*Ok\\(missing\\)",
+      "only the winning give up writes the missing evidence at its own position": "match archive\\.give_up\\(self\\.issuer, basis\\.position\\(\\), judged\\)\\.await\\? \\{\\s*GaveUp::GivenUp => \\{\\}\\s*stays @ \\(GaveUp::Published \\| GaveUp::OwedSince\\) => return Ok\\(Some\\(stays\\)\\),\\s*\\}\\s*marks\\.unproven\\(\\)\\.record\\(self\\.issuer, basis\\.position\\(\\), &rtdb_erase_ledger::unproven::UnprovenErase \\{\\s*erased: rtdb_value::coord::TimedCut \\{ basis, system_time: entry\\.t_e \\},\\s*requested_at: entry\\.requested_at,\\s*target: rtdb_history::erasure_time::purge_target\\(entry\\.t_e\\)\\.unwrap_or\\(entry\\.erase_by\\),\\s*erase_by: entry\\.erase_by,\\s*erase_ordinals: entry\\.erase_ordinals\\.clone\\(\\), held_losses: entry\\.held_losses\\.clone\\(\\), missing,\\s*\\}\\)\\.await\\?;\\s*Ok\\(Some\\(GaveUp::GivenUp\\)\\)"
+    }
+  },
+  {
     "paths": ["rust/crates/erasure/src/receipt/window.rs"],
     "require": {
       "only recorded lossless unstaged work supports a completed claim": "fn claim_ready\\(loss: Option<bool>, staged: bool\\) -> bool \\{\\s*match loss \\{\\s*Some\\(lost\\) => !lost && !staged,\\s*None => false,\\s*\\}\\s*\\}"

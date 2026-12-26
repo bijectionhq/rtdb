@@ -1,5 +1,19 @@
 [
   {
+    "name": "all_read_failures_become_staging_holds",
+    "file": "rust/crates/erasure/src/settlement/missing_step.rs",
+    "find": "if failure.1 { Ok(None) } else { Err(failure.0) }",
+    "replace": "Ok(None)",
+    "theorem": "link_candidate_spec"
+  },
+  {
+    "name": "an_empty_report_stays_empty",
+    "file": "rust/crates/erasure/src/settlement/missing_step.rs",
+    "find": "ensures out == (lines == 0)",
+    "replace": "ensures out == (lines > 0)",
+    "theorem": "link_undated"
+  },
+  {
     "name": "publication_ignores_a_new_root",
     "file": "rust/crates/erasure/src/progress/progress_step.rs",
     "find": "waits == (audit_owed || owes_root)",

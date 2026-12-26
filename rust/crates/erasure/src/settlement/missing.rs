@@ -127,11 +127,17 @@ impl ErasureRecords<'_> {
         use rtdb_typed::purge::ErasureState;
         if self.published(committed).await?.is_some() { return Ok(true); }
         let judged = self.debts(committed).await?;
-        let state = match self.state(committed.basis, committed, |_| 0).await {
-            Err(error) if error.code == crate::errors::ERASE_STAGING_HELD => return Ok(false),
-            state => state?,
+        let reading = match self.state(committed.basis, committed, |_| 0).await {
+            Ok(state) => {
+                let purged = matches!(state, ErasureState::Purged { .. });
+                Ok((state, purged))
+            }
+            Err(error) => {
+                let held = error.code == crate::errors::ERASE_STAGING_HELD;
+                Err((error, held))
+            }
         };
-        if !matches!(state, ErasureState::Purged { .. }) { return Ok(false); }
+        let Some(state) = missing_step::candidate(reading)? else { return Ok(false) };
         let answered = self.archive_settled(committed.basis.position(), committed, judged, state, std::future::ready(Ok(()))).await?;
         Ok(matches!(answered, ErasureState::Purged { .. }))
     }

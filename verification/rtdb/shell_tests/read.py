@@ -446,6 +446,19 @@ class ReadShellTests(ShellCase):
 
     def test_a_purge_receipt_authenticates_the_mask_audited_over_retained_roots(self):
         for law, original, mutants in (
+            ("disposal offers the same purged state under the debt count read before the attempt",
+             "let held = error.code == crate::errors::ERASE_STAGING_HELD;", ("let held = true;",)),
+            ("disposal offers the same purged state under the debt count read before the attempt",
+             "Ok((state, purged))", ("Ok((state, true))",)),
+            ("disposal offers the same purged state under the debt count read before the attempt",
+             "committed.basis.position(), committed, judged, state,", ("committed.basis.position(), committed, 0, state,",)),
+            ("missing lines include resolutions and lost regions before the undated fallback",
+             "missing_step::undated(missing.len())", ("false",)),
+            ("only the winning give up writes the missing evidence at its own position",
+             "archive.give_up(self.issuer, basis.position(), judged)", ("archive.give_up(self.issuer, basis.position(), 0)",)),
+            ("only the winning give up writes the missing evidence at its own position",
+             "stays @ (GaveUp::Published | GaveUp::OwedSince) => return Ok(Some(stays)),",
+             ("GaveUp::Published | GaveUp::OwedSince => {}",)),
             ("a hosted receipt binds the audited mask from the committed ledger to its settled surfaces",
              "if !evidence.audited_under(&family_mask_digest) {",
              ("if false {", "if !evidence.audits.passed_under(&family_mask_digest) {")),
