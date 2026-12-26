@@ -1,10 +1,11 @@
 //! Laws over the bounds of spatial joins, ended uploads, spatial requests, moved bounds, held copies and operator names.
 
+use crate::{held_copies_step, movement, operator_step, unrooted_step};
+use crate::selection::{Predicate, rankable, within_radius};
+use crate::spatial_read_step::{DistanceKind, distance_request};
 use vstd::prelude::*;
 
 verus! {
-
-
 
 /// The registered epoch only grows, so an upload whose writer has ended never counts as live again.
 proof fn an_ended_epoch_stays_ended(epoch: u64, registered: u64, later: u64, lapsed: bool)
@@ -21,7 +22,33 @@ proof fn the_next_look_ignores_the_order_of_uploads(held: Option<i64>, one: i64,
 {
 }
 
+/// A supplied radius can only produce a distance predicate and cannot change its limit.
+fn only_a_read_by_distance_takes_a_radius(kind: DistanceKind, radius: f64, reported_center: bool) {
+    let request = distance_request(kind, Some(radius), reported_center);
+    if let Ok(accepted) = request {
+        assert(!(kind is Other));
+        assert(accepted is Some);
+        assert(accepted == Some(Predicate::Nearest { radius_m: Some(radius), reported_center })
+            || (!reported_center && accepted == Some(Predicate::WithinDistance(radius))));
+    }
+}
 
+/// Removing the radius preserves every score, including its value and eligibility.
+fn a_radius_only_narrows_a_nearest_read(
+    measured: Option<f64>, accuracy: Option<Option<f64>>, reported_center: bool, radius: f64,
+)
+    requires crate::float::ieee(),
+{
+    if rankable(accuracy, reported_center) {
+        let bounded = within_radius(measured, Some(radius));
+        let unlimited = within_radius(measured, None);
+        if let Some(score) = bounded {
+            assert(unlimited == Some(score));
+            assert(score.ieee_le(radius));
+            assert(accuracy is None || reported_center);
+        }
+    }
+}
 
 /// A row whose range has an end moves its quantity by nothing in the long run.
 proof fn a_row_that_ends_takes_back_what_it_moved(changes: Seq<(i64, i128)>)

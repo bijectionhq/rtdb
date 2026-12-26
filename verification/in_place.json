@@ -38870,6 +38870,9 @@
         "rtdb_geometry::spatial_read::selection::Predicate::accepts_origin": "rust/crates/geometry/src/spatial_read/selection.rs",
         "rtdb_geometry::spatial_read::selection::Predicate::cover_predicate": "rust/crates/geometry/src/spatial_read/selection.rs",
         "rtdb_geometry::spatial_read::selection::Predicate::reference_indexes": "rust/crates/geometry/src/spatial_read/selection.rs",
+        "rtdb_geometry::spatial_read::spatial_read_step::distance_request": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+        "rtdb_geometry::spatial_read::spatial_read_step::is_readable": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+        "rtdb_geometry::spatial_read::spatial_read_step::reference_bytes": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
         "rtdb_geometry::spatial_tree::frontier::Frontier::add": "rust/crates/geometry/src/spatial_tree/frontier.rs",
         "rtdb_geometry::spatial_tree::frontier::Frontier::new": "rust/crates/geometry/src/spatial_tree/frontier.rs",
         "rtdb_geometry::spatial_tree::frontier::Frontier::take": "rust/crates/geometry/src/spatial_tree/frontier.rs",
@@ -39221,6 +39224,24 @@
           "file": "rust/crates/geometry/src/spatial_read/selection.rs",
           "find": "!crate::float::at_most(distance, limit)",
           "replace": "!crate::float::at_most(limit, distance)"
+        },
+        "geometry_radius_leaks_into_topology": {
+          "function": "rtdb_geometry::spatial_read::spatial_read_step::distance_request",
+          "file": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+          "find": "Some(_) => Err(ArgumentFault::UnexpectedRadius),",
+          "replace": "Some(_) => Ok(None),"
+        },
+        "geometry_observation_needs_no_point": {
+          "function": "rtdb_geometry::spatial_read::spatial_read_step::is_readable",
+          "file": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+          "find": "point || accuracy.is_none()",
+          "replace": "point || accuracy.is_some()"
+        },
+        "geometry_reservation_omits_segments": {
+          "function": "rtdb_geometry::spatial_read::spatial_read_step::reference_bytes",
+          "file": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+          "find": "Some(bytes) => point_bytes.saturating_add(bytes)",
+          "replace": "Some(_) => point_bytes"
         },
         "geometry_no_reference_segments": {
           "function": "rtdb_geometry::spatial_read::selection::Predicate::reference_indexes",

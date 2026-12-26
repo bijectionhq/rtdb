@@ -29,14 +29,14 @@
     "proof::unrooted_step::known_time": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
     "proof::unrooted_step::next_look": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
     "proof::unrooted_step::earliest": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
-    "proof::spatial_read_step::radius_is_sound": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
-    "proof::spatial_read_step::misasked": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+    "proof::predicates_step::valid_measure": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "proof::spatial_read_step::distance_request": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
     "proof::spatial_read_step::is_readable": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
     "proof::spatial_read_step::reference_bytes": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
-    "proof::spatial_read_step::is_within": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
-    "proof::spatial_read_step::is_ranked": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
-    "proof::spatial_read_step::is_near": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
-    "proof::spatial_read_step::is_operand": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+    "proof::selection::Predicate::reference_indexes": "rust/crates/geometry/src/spatial_read/selection.rs",
+    "proof::selection::rankable": "rust/crates/geometry/src/spatial_read/selection.rs",
+    "proof::selection::within_radius": "rust/crates/geometry/src/spatial_read/selection.rs",
+    "proof::selection::Predicate::accepts_origin": "rust/crates/geometry/src/spatial_read/selection.rs",
     "proof::held_copies_step::unit_bytes": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
     "proof::held_copies_step::sum_bytes": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
     "proof::held_copies_step::copy_bytes": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
@@ -73,6 +73,71 @@
     "proof::laws::reserved_names_stay_apart": "verification/verus/w22_c05_steps/laws.rs"
   },
   "controls": {
+    "geometry_missing_radius_defaults_to_zero": {
+      "defect": "A distance predicate without a radius silently asks for zero metres.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+        "find": "None => Err(ArgumentFault::MissingRadius),",
+        "replace": "None => Ok(Some(Predicate::WithinDistance(0.0))),"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+        "function": "distance_request",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "geometry_observed_shape": {
+      "defect": "Unknown accuracy lets an observation name a nonpoint geometry.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+        "find": "point || accuracy.is_none()",
+        "replace": "point || accuracy.is_none() || matches!(accuracy, Some(None))"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+        "function": "is_readable",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "geometry_segment_reservation_replaces_points": {
+      "defect": "Preparing the segment index loses the point index charge.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+        "find": "Some(bytes) => point_bytes.saturating_add(bytes)",
+        "replace": "Some(bytes) => bytes"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+        "function": "reference_bytes",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "geometry_radius_discarded_in_request": {
+      "defect": "An unbounded request stands in for a supplied radius.",
+      "mutate": [{
+        "file": "verification/verus/w22_c05_steps/laws.rs",
+        "find": "distance_request(kind, Some(radius), reported_center)",
+        "replace": "distance_request(kind, None, reported_center)"
+      }],
+      "expect": [{
+        "file": "verification/verus/w22_c05_steps/laws.rs",
+        "function": "only_a_read_by_distance_takes_a_radius",
+        "category": "assertion failed"
+      }]
+    },
+    "geometry_no_unbounded_score": {
+      "defect": "Dropping the bound also drops the measured distance.",
+      "mutate": [{
+        "file": "verification/verus/w22_c05_steps/laws.rs",
+        "find": "let unlimited = within_radius(measured, None);",
+        "replace": "let unlimited = within_radius(None, None);"
+      }],
+      "expect": [{
+        "file": "verification/verus/w22_c05_steps/laws.rs",
+        "function": "a_radius_only_narrows_a_nearest_read",
+        "category": "assertion failed"
+      }]
+    },
     "w22_c05_unrooted_lease_end": {
       "defect": "Ends a lease past the last instant at the epoch.",
       "mutate": [

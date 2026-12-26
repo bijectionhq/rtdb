@@ -40,7 +40,7 @@ impl Location {
             work,
         )
         .map_err(geometry_error)?;
-        if position_accuracy.is_some() && !matches!(&geometry.coords, Coords::Point(_)) {
+        if !step::is_readable(position_accuracy, matches!(&geometry.coords, Coords::Point(_))) {
             return Err(invalid("An observed position requires a nonempty Point"));
         }
         Ok(Self {
@@ -53,6 +53,9 @@ impl Location {
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod selection;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod spatial_read_step;
+use spatial_read_step::{self as step, ArgumentFault, DistanceKind};
 pub use selection::Predicate;
 
 pub use crate::predicates::Classification;
@@ -62,11 +65,20 @@ impl Predicate {
         if radius_m.is_some_and(|radius| !predicates::valid_measure(radius.to_bits())) {
             return Err(invalid("Radius must be finite and nonnegative"));
         }
-        if name != "nearest" && reported_center {
-            return Err(invalid("Reported-center ordering requires nearest"));
-        }
-        if !matches!(name, "nearest" | "within_distance") && radius_m.is_some() {
-            return Err(invalid("This predicate does not take a radius"));
+        let kind = match name {
+            "nearest" => DistanceKind::Nearest,
+            "within_distance" => DistanceKind::Within,
+            _ => DistanceKind::Other,
+        };
+        let metric = step::distance_request(kind, radius_m, reported_center).map_err(|fault| {
+            invalid(match fault {
+                ArgumentFault::UnexpectedCenter => "Reported-center ordering requires nearest",
+                ArgumentFault::UnexpectedRadius => "This predicate does not take a radius",
+                ArgumentFault::MissingRadius => "Distance requires a radius",
+            })
+        })?;
+        if let Some(predicate) = metric {
+            return Ok(predicate);
         }
         Ok(Self::Topology(match name {
             "all" => return Ok(Self::All),
@@ -80,17 +92,6 @@ impl Predicate {
             "touches" => TopologyPredicate::Touches,
             "crosses" => TopologyPredicate::Crosses,
             "overlaps" => TopologyPredicate::Overlaps,
-            "within_distance" => {
-                return Ok(Self::WithinDistance(
-                    radius_m.ok_or_else(|| invalid("Distance requires a radius"))?,
-                ));
-            }
-            "nearest" => {
-                return Ok(Self::Nearest {
-                    radius_m,
-                    reported_center,
-                });
-            }
             _ => {
                 return Classification::of_name(name)
                     .map(Self::Classification)
@@ -108,13 +109,10 @@ impl Predicate {
         let mut prepared = PreparedGeometry::try_new(region, Preparation::Topology, work)
             .map_err(|(region, error)| (region, geometry_error(error)))?;
         let (points, segments) = self.reference_indexes();
-        let mut reference = 0usize;
-        if points {
-            reference = prepared.reference_points_bound();
-        }
-        if segments {
-            reference = reference.saturating_add(prepared.reference_segments_bound());
-        }
+        let reference = step::reference_bytes(
+            points.then(|| prepared.reference_points_bound()),
+            segments.then(|| prepared.reference_segments_bound()),
+        );
         if let Err(error) = account_references(0, reference) {
             return Err((prepared.into_geometry(), error));
         }
@@ -222,6 +220,33 @@ pub fn geometry_error(error: crate::GeometryRefusal) -> Anomaly {
 mod tests {
     use super::*;
     use crate::Kind;
+
+    #[test]
+    fn metric_arguments_do_not_leak_into_other_predicates() -> anyhow::Result<()> {
+        for name in ["all", "equals", "intersects", "inside"] {
+            assert!(Predicate::parse(name, Some(0.0), false).is_err());
+            assert!(Predicate::parse(name, None, true).is_err());
+        }
+        assert!(Predicate::parse("within_distance", None, false).is_err());
+        assert!(Predicate::parse("within_distance", Some(0.0), true).is_err());
+        assert!(matches!(
+            Predicate::parse("nearest", None, true)?,
+            Predicate::Nearest { radius_m: None, reported_center: true }
+        ));
+        assert!(matches!(
+            Predicate::parse("within_distance", Some(3.0), false)?,
+            Predicate::WithinDistance(3.0)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn reference_reservations_charge_each_requested_index_and_saturate() {
+        assert_eq!(step::reference_bytes(None, None), 0);
+        assert_eq!(step::reference_bytes(Some(17), None), 17);
+        assert_eq!(step::reference_bytes(Some(17), Some(4)), 21);
+        assert_eq!(step::reference_bytes(Some(usize::MAX), Some(1)), usize::MAX);
+    }
 
     #[test]
     fn nearest_scores_only_finite_eligible_distances_including_the_limit() -> anyhow::Result<()> {
