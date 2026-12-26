@@ -171,7 +171,16 @@ impl Completion {
             &&& (ending is Unborn && unjournalled) || (proof matches Some(gone) && gone.end == made.end && gone.until <= made.until)
             &&& outlasts(made, leases)
         },
-        !pending && ending is Unborn && unjournalled ==> out is Some,
+        out is Some <==> !pending && !(ending is DeclaredLoss)
+            && ((ending is Unborn && unjournalled) || (proof matches Some(gone) && gone.end == end_of(ending))),
+        out matches Some(made) ==> {
+            let base = match proof {
+                Some(gone) => if ending is Unborn && unjournalled { i64::MIN } else { gone.until },
+                None => i64::MIN,
+            };
+            &&& base <= made.until
+            &&& (made.until == base || leases == Some(made.until))
+        },
 ))]
 pub(super) fn completion(
     ending: DisposalEnd, unjournalled: bool, proof: Option<Completion>, pending: bool, leases: Option<i64>,

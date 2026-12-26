@@ -41,6 +41,8 @@ fn no_lease_outlasts_the_receipt(
     ending: DisposalEnd, unjournalled: bool, proof: Option<Completion>, first: Option<i64>, last: Option<i64>,
 ) -> (receipt: Option<Completion>)
     ensures
+        receipt is Some <==> !(ending is DeclaredLoss)
+            && ((ending is Unborn && unjournalled) || (proof matches Some(gone) && gone.end == end_of(ending))),
         receipt matches Some(made) ==> made.end == end_of(ending)
             && (first matches Some(until) ==> until <= made.until) && (last matches Some(until) ==> until <= made.until),
 {

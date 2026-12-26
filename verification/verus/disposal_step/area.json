@@ -214,6 +214,40 @@
         }
       ]
     },
+    "a_matching_proof_is_discarded": {
+      "defect": "A complete log waits forever when its matching proof is available.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "    gone.joined(pending, leases)",
+          "replace": "    gone.joined(true, leases)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "completion",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_receipt_invents_an_indefinite_lease": {
+      "defect": "A receipt waits until the end of time without evidence of such a lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "    gone.joined(pending, leases)",
+          "replace": "    gone.joined(pending, Some(i64::MAX))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "completion",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_law_takes_every_receipt": {
       "defect": "A write that found another end counts as done.",
       "mutate": [
