@@ -1,5 +1,5 @@
 // What a certified walk of a dropped log's last segment has opened (`rtdb_log::ended::LogEnded::certify_held_tail`).
-use crate::tail_step::extends;
+use crate::tail_step::{complete, extends, next_position};
 use vstd::prelude::*;
 
 verus! {
@@ -31,11 +31,16 @@ pub fn a_certified_walk_leaves_no_gap(before: u64, end: u64, batches: &[(u64, u6
             forall|at: int| before < at <= through ==> #[trigger] covered(batches@, next as int, at),
         decreases batches@.len() - next,
     {
+        let at = match next_position(through, end) {
+            Some(at) => at,
+            None => return false,
+        };
         let (previous_last, last) = batches[next];
         if !extends(through, end, previous_last, last, true, reseals[next]) {
             return false;
         }
         proof {
+            assert(previous_last < at <= last);
             assert forall|at: int| before < at <= last implies #[trigger] covered(batches@, next + 1, at) by {
                 if at <= through {
                     assert(covered(batches@, next as int, at));
@@ -49,7 +54,7 @@ pub fn a_certified_walk_leaves_no_gap(before: u64, end: u64, batches: &[(u64, u6
         through = last;
         next = next + 1;
     }
-    through == end
+    complete(through, end, true)
 }
 
 }

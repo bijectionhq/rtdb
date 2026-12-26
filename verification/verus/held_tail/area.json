@@ -1,5 +1,5 @@
 {
-  "summary": "The walk that opens the last segment of a dropped log before the drop is certified. A batch is taken only if it starts where the walk stands, continues its chain, ends no later than the drop and, at the drop's end, holds the selected batch (extends). So a walk that reaches the end has opened every position (a_certified_walk_leaves_no_gap). That a batch is signed and its frames verify is checked beside the step, not here.",
+  "summary": "The walk that opens the last segment of a dropped log before the drop is certified. Given a matching chain at completion, each requested position is inside the batch taken for it. A batch is taken only if it starts where the walk stands, continues its chain, ends no later than the drop and, at the drop's end, holds the selected batch (extends). So a walk that reaches the end has opened every position (a_certified_walk_leaves_no_gap). That a batch is signed and its frames verify is checked beside the step, not here.",
   "caller_sources": [
     "rust/crates/log/src/ended.rs"
   ],
@@ -7,10 +7,81 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::tail_step::basis": "rust/crates/log/src/ended/tail_step.rs",
+    "proof::tail_step::next_position": "rust/crates/log/src/ended/tail_step.rs",
+    "proof::tail_step::complete": "rust/crates/log/src/ended/tail_step.rs",
     "proof::tail_step::extends": "rust/crates/log/src/ended/tail_step.rs",
     "proof::laws::a_certified_walk_leaves_no_gap": "verification/verus/held_tail/laws.rs"
   },
   "controls": {
+    "certify_beyond_cut": {
+      "defect": "Certify a segment that begins after the terminal cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "find": "selected_chain && through == end",
+          "replace": "selected_chain && through >= end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "certify_another_chain": {
+      "defect": "Certify the right position on another chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "find": "selected_chain && through == end",
+          "replace": "selected_chain || through == end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reopen_previous_position": {
+      "defect": "Ask for a position already opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "find": "Some(through + 1)",
+          "replace": "Some(through)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "function": "next_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_unborn_tail": {
+      "defect": "Accept a witness that does not represent a drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "find": "same_db && dropped && same_pool && end == last",
+          "replace": "same_db && (dropped || same_pool) && end == last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "function": "basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_batch_after_a_gap_is_taken": {
       "defect": "A batch that starts above the position the walk has opened is taken, so a missing batch is certified.",
       "mutate": [
@@ -67,7 +138,7 @@
       "mutate": [
         {
           "file": "verification/verus/held_tail/laws.rs",
-          "find": "    through == end\n}",
+          "find": "    complete(through, end, true)\n}",
           "replace": "    true\n}"
         }
       ],

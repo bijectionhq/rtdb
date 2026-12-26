@@ -106,8 +106,9 @@ impl LogEnded {
         mut self, log: &crate::DatabaseLog, head: &logkeeper_contract::Versioned<Head>, held: &logkeeper_contract::BatchSeal,
     ) -> Result<Self> {
         let invalid = || crate::log_error(logkeeper_contract::Refusal::InvalidBasis);
-        if self.db != log.database() || self.kind != EndKind::Dropped || self.end != held.last
-            || head.pool != log.db.pool || !head.value.matches_held_terminal(&log.db, held)
+        if !tail_step::basis(
+            self.db == log.database(), self.kind == EndKind::Dropped, self.end.0, held.last.0, head.pool == log.db.pool,
+        ) || !head.value.matches_held_terminal(&log.db, held)
             || log.head().await.map_err(crate::log_error)? != *head
         {
             return Err(invalid());
@@ -118,8 +119,8 @@ impl LogEnded {
         let segment = logkeeper_contract::SegmentRef::new((**last).clone());
         let mut through = last.predecessor_end();
         let mut chain = logkeeper_contract::chain_base(segment.id);
-        while through < self.end {
-            let at = Lsn(through.0 + 1);
+        while let Some(position) = tail_step::next_position(through.0, self.end.0) {
+            let at = Lsn(position);
             let batch = log.retained_frame_batch(&segment, at, Some(self.end)).await?
                 .into_option_or_loss()?.ok_or_else(|| crate::log_error(logkeeper_contract::Refusal::Busy))?;
             let seal = batch.witness().seal.ok_or_else(invalid)?;
@@ -132,7 +133,7 @@ impl LogEnded {
             }
             (through, chain) = (seal.last, seal.chain);
         }
-        if through != self.end || chain != held.chain { return Err(invalid()); }
+        if !tail_step::complete(through.0, self.end.0, chain == held.chain) { return Err(invalid()); }
         self.certified_from = Some(last.base);
         Ok(self)
     }

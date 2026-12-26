@@ -39,7 +39,7 @@
     {
       "paths": ["rust/crates/log/src/ended.rs"],
       "require": {
-        "held coverage advances from genesis only by contiguous authenticated batches": "(?s)fn certify_held_tail.*?matches_held_terminal.*?log.check_head.*?last.predecessor_end.*?chain_base.*?while through < self.end.*?retained_frame_batch.*?let linked = batch.witness[(][)].genesis == segment.genesis && seal.previous == chain;.*?!tail_step::extends[(]through.0, self.end.0, seal.previous_last.0, seal.last.0, linked, seal.reseals[(]held[)][)].*?frame.verify.*?chain != held.chain.*?self.certified_from = Some[(]last.base[)]"
+        "held coverage advances from genesis only by contiguous authenticated batches": "(?s)fn certify_held_tail.*?!tail_step::basis[(]\\s*self.db == log.database[(][)], self.kind == EndKind::Dropped, self.end.0, held.last.0, head.pool == log.db.pool,\\s*[)] [|][|] !head.value.matches_held_terminal.*?log.check_head.*?last.predecessor_end.*?chain_base.*?while let Some[(]position[)] = tail_step::next_position[(]through.0, self.end.0[)].*?let at = Lsn[(]position[)];.*?retained_frame_batch.*?let linked = batch.witness[(][)].genesis == segment.genesis && seal.previous == chain;.*?!tail_step::extends[(]through.0, self.end.0, seal.previous_last.0, seal.last.0, linked, seal.reseals[(]held[)][)].*?frame.verify.*?!tail_step::complete[(]through.0, self.end.0, chain == held.chain[)].*?self.certified_from = Some[(]last.base[)]"
       }
     },
     {
