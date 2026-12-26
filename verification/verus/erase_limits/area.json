@@ -18,7 +18,9 @@
     "proof::limits::ledger_lacks_runs": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
     "proof::laws::a_growing_ledger_gains_no_room": "verification/verus/erase_limits/laws.rs",
     "proof::laws::a_punctual_erase_keeps_its_deadline": "verification/verus/erase_limits/laws.rs",
-    "proof::limits::past_capture": "rust/crates/erase-ledger/src/erase_ledger/limits.rs"
+    "proof::limits::past_capture": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+    "proof::limits::same_request": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+    "proof::limits::same_continuation": "rust/crates/erase-ledger/src/erase_ledger/limits.rs"
   },
   "controls": {
     "a_full_ledger_has_room": {
@@ -221,6 +223,40 @@
         {
           "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
           "function": "past_capture",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_same_request": {
+      "defect": "A missing request time matches a recorded timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "(Some(a), Some(b)) => a == b,\n        (None, None) => true,\n        _ => false,",
+          "replace": "(Some(a), Some(b)) => a == b,\n        (None, None) => true,\n        _ => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "function": "same_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_same_continuation": {
+      "defect": "A continuation from another issuer is accepted at the same position.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "=> issuer == other && at == position,",
+          "replace": "=> at == position,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "function": "same_continuation",
           "category": "postcondition not satisfied"
         }
       ]

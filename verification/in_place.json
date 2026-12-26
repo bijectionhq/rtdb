@@ -15944,6 +15944,8 @@
         "rtdb_erase_ledger::closed_units::runs::next_run": "rust/crates/erase-ledger/src/closed_units/runs.rs",
         "rtdb_erase_ledger::closed_units::runs::reaches": "rust/crates/erase-ledger/src/closed_units/runs.rs",
         "rtdb_erase_ledger::closed_units::runs::retry_was_overtaken": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+        "rtdb_erase_ledger::erase_ledger::limits::same_continuation": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+        "rtdb_erase_ledger::erase_ledger::limits::same_request": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
         "rtdb_erase_ledger::erase_ledger::limits::LedgerRoom::of": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
         "rtdb_erase_ledger::erase_ledger::limits::cache_matches_chain": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
         "rtdb_erase_ledger::erase_ledger::limits::inherited_range_valid": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
@@ -16059,6 +16061,18 @@
         "rtdb_erase_ledger::closed_units::pages::answer": "rust/crates/erase-ledger/src/closed_units/pages.rs"
       },
       "controls": {
+        "erase_limits_wrong_same_continuation": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::same_continuation",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "=> issuer == other && at == position,",
+          "replace": "=> at == position,"
+        },
+        "erase_limits_wrong_same_request": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::same_request",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "(Some(a), Some(b)) => a == b,\n        (None, None) => true,\n        _ => false,",
+          "replace": "(Some(a), Some(b)) => a == b,\n        (None, None) => true,\n        _ => true,"
+        },
         "answer_holds_without_units": {
           "function": "rtdb_erase_ledger::carried::answer::holds_at",
           "file": "rust/crates/erase-ledger/src/carried/answer.rs",

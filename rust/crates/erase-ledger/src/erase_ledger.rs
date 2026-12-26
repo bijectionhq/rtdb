@@ -1099,7 +1099,7 @@ async fn publish_entry_keys(
     if !crate::operations::same(issued.time, issued.ordinals, written.t_e, &written.erase_ordinals) {
         return Err(corrupt("The sealed erase differs from its committed time or operation ordinals"));
     }
-    if issued.requested_at != written.requested_at {
+    if !limits::same_request(issued.requested_at.map(|time| time.0), written.requested_at.map(|time| time.0)) {
         return Err(corrupt("The sealed erase differs from the time its committed record says it was asked for"));
     }
     if *issued.held_losses != written.held_losses {
@@ -1108,7 +1108,8 @@ async fn publish_entry_keys(
     if !closes_the_record(&each_once(issued.units), &written.units) || each_once(issued.resolves) != written.resolves {
         return Err(corrupt("The sealed erase differs from the units or the family erases of its committed record"));
     }
-    if (issued.rows_owed, issued.part_of) != (written.rows_owed, written.part_of) {
+    let part = |(db, at)| (u128::from_be_bytes(db), at);
+    if !limits::same_continuation(issued.rows_owed, written.rows_owed, issued.part_of.map(part), written.part_of.map(part)) {
         return Err(corrupt("The sealed erase and its committed record differ in what later entries name"));
     }
     let mut keys = vec![entry_key(domain, issuer, position)?];

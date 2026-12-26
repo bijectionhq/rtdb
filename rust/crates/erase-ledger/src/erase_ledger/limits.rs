@@ -149,3 +149,39 @@ fn remasking_reads_only_the_suffix_after_capture() {
         }
     }
 }
+
+/// A missing request time is distinct from every timestamp, including zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (issued == sealed)))]
+pub(super) fn same_request(issued: Option<i64>, sealed: Option<i64>) -> bool {
+    match (issued, sealed) {
+        (Some(a), Some(b)) => a == b,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// A continuation binds the full issuer and erase position independently of whether rows are still owed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (owed == recorded && part == standing),
+))]
+pub(super) fn same_continuation(owed: bool, recorded: bool, part: Option<(u128, u64)>, standing: Option<(u128, u64)>) -> bool {
+    if owed != recorded { return false; }
+    match (part, standing) {
+        (Some((issuer, at)), Some((other, position))) => issuer == other && at == position,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn publication_requires_the_same_request_and_continuation() {
+    assert!(!same_request(None, Some(0)));
+    assert!(same_request(Some(i64::MIN), Some(i64::MIN)));
+    let part = Some((1, u64::MAX));
+    assert!(same_continuation(true, true, part, part));
+    assert!(!same_continuation(true, false, part, part));
+    assert!(!same_continuation(false, false, part, None));
+    assert!(!same_continuation(false, false, part, Some((1, 0))));
+    assert!(!same_continuation(false, false, part, Some((1 + (1 << 127), u64::MAX))));
+}
