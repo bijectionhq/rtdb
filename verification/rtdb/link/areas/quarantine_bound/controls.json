@@ -40,5 +40,19 @@
     "find": "    same_spec(left, dispute.sent.previous) || same_spec(left, dispute.sent.end)",
     "replace": "    same_spec(left, dispute.sent.previous)",
     "theorem": "link_own_spec"
+  },
+  {
+    "name": "an_unrelated_head_certifies_the_held_end",
+    "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+    "find": "out == accepted(held, continues)",
+    "replace": "out == Some(held)",
+    "theorem": "link_certified_bound"
+  },
+  {
+    "name": "an_unrelated_recovered_seal_suffices",
+    "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+    "find": "out == accepted(last, same_batch)",
+    "replace": "out == Some(last)",
+    "theorem": "link_recovered_bound"
   }
 ]

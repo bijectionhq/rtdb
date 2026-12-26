@@ -12,6 +12,17 @@ namespace RTDB.Link.quarantine_bound
 
 open RTDB.System.SuccessorCut
 
+theorem link_certified_bound (held : Nat) (continues : Bool) :
+    certified_bound held continues = certifiedBound held continues := by
+  cases continues <;> simp [certified_bound, accepted, certifiedBound]
+
+theorem link_recovered_bound (last : Nat) (sameBatch : Bool) :
+    recovered_bound last sameBatch = recoveredBound last sameBatch := by
+  cases sameBatch <;> simp [recovered_bound, accepted, recoveredBound]
+
+#print axioms link_certified_bound
+#print axioms link_recovered_bound
+
 theorem link_reaches_acknowledged (held_last sent_previous_last : Nat) :
     reaches_acknowledged held_last sent_previous_last ↔
       reachesAcknowledged held_last sent_previous_last = true := by

@@ -89,6 +89,24 @@ the sent batch's predecessor end. -/
 def reachesAcknowledged (heldLast sentPrevious : Nat) : Bool :=
   decide (sentPrevious ≤ heldLast)
 
+def certifiedBound (held : Nat) (continues : Bool) : Option Nat :=
+  if continues then some held else none
+
+def recoveredBound (last : Nat) (sameBatch : Bool) : Option Nat :=
+  if sameBatch then some last else none
+
+/-- Only a continuing head dispenses with recovery.
+Equality of the full seals implies equality of their last positions. -/
+theorem quarantine_returns_exactly_the_held_end (held last position : Nat) (continues sameBatch : Bool)
+    (sameEnd : sameBatch = true → last = held) :
+    (match certifiedBound held continues with
+     | some endAt => some endAt
+     | none => recoveredBound last sameBatch) = some position ↔
+      held = position ∧ (continues = true ∨ sameBatch = true) := by
+  cases continues <;> cases sameBatch <;> simp_all [certifiedBound, recoveredBound]
+
+#print axioms quarantine_returns_exactly_the_held_end
+
 /-- The writer's premise: it acknowledged nothing past the predecessor end of the batch it sent
 when the keeper answered equivocation. -/
 def WriterBound (acked sentPrevious : Nat) : Prop :=

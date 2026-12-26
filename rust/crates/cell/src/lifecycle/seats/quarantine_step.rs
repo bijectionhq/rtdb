@@ -14,6 +14,7 @@ pub open spec fn same_seal(left: Seq<u8>, right: Seq<u8>) -> bool {
         && forall|i: int| 0 <= i < left.len() ==> #[trigger] left[i] == right[i]
 }
 
+// lean-link: quarantine_bound
 pub open spec fn accepted(position: u64, confirmed: bool) -> Option<u64> {
     if confirmed { Some(position) } else { None }
 }
@@ -89,6 +90,7 @@ pub(super) fn bounded_batch<S, B>(segment: S, held: B, reaches: bool) -> Option<
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == accepted(held, continues),
 ))]
+// lean-link: quarantine_bound = RTDB.System.SuccessorCut.certifiedBound
 pub(super) fn certified_bound(held: u64, continues: bool) -> Option<u64> {
     if continues { Some(held) } else { None }
 }
@@ -96,6 +98,7 @@ pub(super) fn certified_bound(held: u64, continues: bool) -> Option<u64> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == accepted(last, same_batch),
 ))]
+// lean-link: quarantine_bound = RTDB.System.SuccessorCut.recoveredBound
 pub(super) fn recovered_bound(last: u64, same_batch: bool) -> Option<u64> {
     if same_batch { Some(last) } else { None }
 }
@@ -107,4 +110,15 @@ fn the_record_must_name_all_the_bytes() {
     assert!(!recorded_seal(Some(&[1]), &[1, 0]));
     assert!(!recorded_seal(Some(&[1, 2]), &[1, 3]));
     assert!(recorded_seal(Some(&[1, 2]), &[1, 2]));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_bound_requires_a_continuing_head_or_the_same_recovered_batch() {
+    for held in [0, u64::MAX] {
+        assert_eq!(certified_bound(held, true), Some(held));
+        assert_eq!(certified_bound(held, false), None);
+        assert_eq!(recovered_bound(held, false), None);
+        assert_eq!(recovered_bound(held, true), Some(held));
+    }
 }
