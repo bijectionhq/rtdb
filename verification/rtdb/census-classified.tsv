@@ -24354,6 +24354,7 @@ rust/crates/reclaim-ledger/src/collection/late_writes.rs	regions	shell	exhaustiv
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	sort_failure	shell	projects CorruptObject into late_claim::failure and inserts only the damage address it returns
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	unsettled	shell	formats the unavailable anomaly for an unsettled upload key
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	busy	shell	translates the busy refusal through log_error
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	claimed	shell	projects each claim and forwards its version and optional ObjectKey::below verdict to writer_claim
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	close_claims	shell	loads the loss record and applies closes_claims before closing the writer mark
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	close_empty_loss	shell	reads a tagged loss and persists nothing_left after is_of validates the loss
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	custody_question	shell	reads completion and both marks before the loss record, then projects sealed_empty
@@ -24365,7 +24366,7 @@ rust/crates/reclaim-ledger/src/collection/loss_holds.rs	end_at	shell	forwards th
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	fmt	shell	renders the four typed loss decision refusals
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	holds_staged_payloads	shell	walks staged payload pages until the first nonempty page, propagating storage errors
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	is_of	shell	projects both database IDs and durable end to same_loss_name, propagating missing-end refusal
-rust/crates/reclaim-ledger/src/collection/loss_holds.rs	keeps	shell	applies keeps_claimed to each projected claim with existential short circuit; open callee: claimed (this file)
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	keeps	shell	applies keeps_claimed to each projected claim with existential short circuit
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_holds	shell	takes the record of tagged_loss_holds
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_leaves_objects	shell	checks staged payload custody before applying the recorded loss retention rule to each group of claims
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_remains	shell	reads custody for a declared loss and closes claims only when remains returns a free loss

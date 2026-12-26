@@ -9,6 +9,7 @@
   ],
   "required_functions": {
     "proof::loss_step::same_loss_name": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+    "proof::loss_step::writer_claim": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
     "proof::loss_step::storable_loss": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
     "proof::laws::another_loss_is_refused": "verification/verus/loss_step/laws.rs",
     "proof::loss_step::judge": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
@@ -33,6 +34,23 @@
     "proof::loss_step::overdue": "rust/crates/reclaim-ledger/src/collection/loss_step.rs"
   },
   "controls": {
+    "unknown_directory_releases_an_upload": {
+      "defect": "Failure to construct the roots directory exempts an upload from the loss hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "Some(true) => Claimed::Root,\n        Some(false) | None => Claimed::Upload(projected),",
+          "replace": "Some(true) | None => Claimed::Root,\n        Some(false) => Claimed::Upload(projected),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "writer_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "loss_step_wrong_mismatch": {
       "defect": "The custodian name is ignored by the judgment.",
       "mutate": [

@@ -1,6 +1,6 @@
 //! What is left of a lost log stays until one decision about its legal holds is recorded, and that decision lasts.
 
-use super::loss_step::{Claimed, LossRemains, Reading, Recorded, Stage, Standing, Verdict, closes_claims, covers, judge, remains, same_loss_name};
+use super::loss_step::{Claimed, LossRemains, Reading, Recorded, Stage, Standing, Verdict, closes_claims, covers, judge, remains, same_loss_name, writer_claim};
 use vstd::prelude::*;
 
 verus! {
@@ -29,6 +29,10 @@ fn an_open_loss_keeps_an_upload_that_can_hold_a_lost_commit(record: Option<(u64,
     requires projected == 0 || (record matches Some(end) ==> end.1 < projected),
 {
     let upload = unsettled(record).keeps_claimed(Claimed::Upload(projected));
+    let beside = unsettled(record).keeps_claimed(writer_claim(projected, Some(false)));
+    let unknown = unsettled(record).keeps_claimed(writer_claim(projected, None));
+    let root = unsettled(record).keeps_claimed(writer_claim(projected, Some(true)));
+    assert(beside && unknown && !root);
     let rewrite = unsettled(record).keeps_claimed(Claimed::Rewrite);
     assert(upload && rewrite);
 }

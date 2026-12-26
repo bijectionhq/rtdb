@@ -21,7 +21,7 @@
 
 use bytes::Bytes;
 use logkeeper_contract::Refusal;
-use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
+use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, key::ObjectKey};
 use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_lineage::lineage::{hold_fence::HoldRuling, lost_holds::{HoldRelease, LostHolds}};
 use rtdb_log::lost_end::LostEnd;
@@ -283,18 +283,12 @@ impl LossRemains {
 fn claimed(claim: &Claim) -> Claimed {
     match claim.claimant {
         Claimant::LogTail { position, .. } => Claimed::Record(position),
-        Claimant::WriterEpoch { .. } if names_root(claim) => Claimed::Root,
-        Claimant::WriterEpoch { projected, .. } => Claimed::Upload(projected.0),
+        Claimant::WriterEpoch { projected, .. } => loss_step::writer_claim(
+            projected.0, Passthrough::roots(claim.db).ok().map(|roots| ObjectKey::below(claim.object.as_str(), roots.as_str())),
+        ),
         Claimant::Rewrite(_) => Claimed::Rewrite,
         Claimant::EraseJob { .. } => Claimed::Patch,
     }
-}
-
-/// Whether the claimed object lies in the directory of its database's root objects.
-fn names_root(claim: &Claim) -> bool {
-    Passthrough::roots(claim.db).is_ok_and(|roots| {
-        claim.object.as_str().strip_prefix(roots.as_str()).is_some_and(|name| name.starts_with('/'))
-    })
 }
 
 fn busy() -> Anomaly { rtdb_log::log_error(Refusal::Busy) }
@@ -456,7 +450,6 @@ impl CollectionRecords<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_blob::key::ObjectKey;
     use rtdb_value::coord::WriterEpoch;
 
     /// A loss of an imported database, whose versions lie 100 above the positions of its log.
@@ -582,7 +575,13 @@ mod tests {
         assert!(remains(true, None).keeps(&[claim(upload(1), "~objects/file")]), "no end is known before the wait opens");
         let roots = Passthrough::roots(LOSS.database).unwrap();
         assert!(!open.keeps(&[claim(upload(0), &format!("{roots}/{:020}/x", 9))]), "a root says its position in its name");
+        assert!(open.keeps(&[claim(upload(0), roots.as_str())]));
         assert!(open.keeps(&[claim(upload(0), &format!("{roots}-x/9"))]));
+        let other = Passthrough::roots(LOSS.successor).unwrap();
+        assert!(open.keeps(&[claim(upload(110), &format!("{other}/{:020}/x", 9))]));
+        assert!(open.keeps_claimed(loss_step::writer_claim(0, None)));
+        assert!(open.keeps_claimed(loss_step::writer_claim(110, None)));
+        assert!(!open.keeps_claimed(loss_step::writer_claim(109, None)));
     }
 
     #[test]

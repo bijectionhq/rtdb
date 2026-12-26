@@ -117,6 +117,18 @@ pub(super) enum Claimed {
     Patch,
 }
 
+/// Only an object known to be below this database's roots is exempt from the upload rule.
+/// If the directory could not be constructed, retain the writer's projection, including zero for an unknown version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if below_roots == Some(true) { Claimed::Root } else { Claimed::Upload(projected) },
+))]
+pub(super) fn writer_claim(projected: u64, below_roots: Option<bool>) -> Claimed {
+    match below_roots {
+        Some(true) => Claimed::Root,
+        Some(false) | None => Claimed::Upload(projected),
+    }
+}
+
 /// What a pass may destroy of a lost database.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
