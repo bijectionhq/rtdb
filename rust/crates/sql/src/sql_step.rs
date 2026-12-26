@@ -58,11 +58,11 @@ pub(crate) enum RegexpArgKind {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum ExtendedShape {
+pub(crate) enum ExtendedShape<T> {
     Empty,
     Multiple,
-    Ordinary,
-    Prepare,
+    Ordinary(T),
+    Prepare(T),
 }
 
 /// SQL grammar restrictions checked before resolving an overload.
@@ -420,27 +420,70 @@ pub(crate) fn in_list_uses_subquery(len: usize, any_row_constructor: bool) -> bo
     len > IN_LIST_INLINE_LIMIT || any_row_constructor
 }
 
-/// Classifies an extended-protocol SQL Parse batch by statement presence and leading `PREPARE` keyword.
+/// Only a single nonempty statement carries a range into the extended-protocol parser.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Empty <==> !has_first,
-    out is Multiple <==> (has_first && has_second),
-    out is Prepare <==> (has_first && !has_second && first_is_prepare),
-    out is Ordinary <==> (has_first && !has_second && !first_is_prepare),
+    out == match first {
+        None => ExtendedShape::Empty,
+        Some((range, prepare)) => if has_second { ExtendedShape::Multiple }
+            else if prepare { ExtendedShape::Prepare(range) }
+            else { ExtendedShape::Ordinary(range) },
+    },
 ))]
-pub(crate) fn extended_batch_shape(
-    has_first: bool,
-    has_second: bool,
-    first_is_prepare: bool,
-) -> ExtendedShape {
-    if !has_first {
-        ExtendedShape::Empty
-    } else if has_second {
-        ExtendedShape::Multiple
-    } else if first_is_prepare {
-        ExtendedShape::Prepare
-    } else {
-        ExtendedShape::Ordinary
+pub(crate) fn extended_batch_shape<T>(first: Option<(T, bool)>, has_second: bool) -> ExtendedShape<T> {
+    match first {
+        None => ExtendedShape::Empty,
+        Some(_) if has_second => ExtendedShape::Multiple,
+        Some((range, true)) => ExtendedShape::Prepare(range),
+        Some((range, false)) => ExtendedShape::Ordinary(range),
     }
+}
+
+/// Simple batches permit a single trailing delimiter and require a body before it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (tokens == 0 || (trailing && tokens == 1)),
+    out matches Some(n) ==> (0 < n <= tokens && n + (if trailing { 1int } else { 0int }) == tokens),
+))]
+pub(crate) fn batch_body(tokens: usize, trailing: bool) -> Option<usize> {
+    if tokens == 0 || (trailing && tokens == 1) {
+        None
+    } else if trailing {
+        Some(tokens - 1)
+    } else {
+        Some(tokens)
+    }
+}
+
+/// Advance over one nonempty range and, only between ranges, its separator.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (len > 0 && start + len <= tokens),
+    out matches Some(next) ==> (start < next <= tokens),
+    out matches Some(next) ==> next == start + len + (if start + len < tokens { 1int } else { 0int }),
+))]
+pub(crate) fn batch_advance(start: usize, len: usize, tokens: usize) -> Option<usize> {
+    if len == 0 || start > tokens || len > tokens - start {
+        return None;
+    }
+    let end = start + len;
+    Some(if end == tokens { end } else { end + 1 })
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn extended_ranges_preserve_the_only_statement_and_simple_ranges_stop_at_the_end() {
+    use ExtendedShape::*;
+    assert_eq!(extended_batch_shape::<u8>(None, false), Empty);
+    assert_eq!(extended_batch_shape(Some((7, false)), false), Ordinary(7));
+    assert_eq!(extended_batch_shape(Some((7, true)), false), Prepare(7));
+    assert_eq!(extended_batch_shape(Some((7, true)), true), Multiple);
+    assert_eq!(batch_body(0, false), None);
+    assert_eq!(batch_body(1, true), None);
+    assert_eq!(batch_body(4, true), Some(3));
+    assert_eq!(batch_body(3, false), Some(3));
+    assert_eq!(batch_advance(0, 1, 3), Some(2));
+    assert_eq!(batch_advance(2, 1, 3), Some(3));
+    assert_eq!(batch_advance(2, 0, 3), None);
+    assert_eq!(batch_advance(usize::MAX - 1, 1, usize::MAX), Some(usize::MAX));
+    assert_eq!(batch_advance(usize::MAX, 1, usize::MAX), None);
 }
 
 /// Whether stepping past `current_layer` inside a nested `PREPARE` wrapper stays within `total_layers`.

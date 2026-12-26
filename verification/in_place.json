@@ -59030,6 +59030,8 @@
         "rtdb_sql::scoping::scoping": "rust/crates/sql/src/scoping.rs",
         "rtdb_sql::sql_step::accepts_arity": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::arithmetic_needs_real_widening": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::batch_advance": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::batch_body": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::cast_precision_unit": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::decimal_cast": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::derived_window_valid": "rust/crates/sql/src/sql_step.rs",
@@ -59232,8 +59234,26 @@
         "sql_extended_batch_ignores_prepare": {
           "function": "rtdb_sql::sql_step::extended_batch_shape",
           "file": "rust/crates/sql/src/sql_step.rs",
-          "find": "    } else if first_is_prepare {\n        ExtendedShape::Prepare\n    }",
-          "replace": "    } else if first_is_prepare {\n        ExtendedShape::Ordinary\n    }"
+          "find": "Some((range, true)) => ExtendedShape::Prepare(range),",
+          "replace": "Some((range, true)) => ExtendedShape::Ordinary(range),"
+        },
+        "sql_extended_first_of_many": {
+          "function": "rtdb_sql::sql_step::extended_batch_shape",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(_) if has_second => ExtendedShape::Multiple,",
+          "replace": "Some((range, _)) if has_second => ExtendedShape::Ordinary(range),"
+        },
+        "sql_batch_keeps_delimiter": {
+          "function": "rtdb_sql::sql_step::batch_body",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "        Some(tokens - 1)",
+          "replace": "        Some(tokens)"
+        },
+        "sql_batch_reuses_delimiter": {
+          "function": "rtdb_sql::sql_step::batch_advance",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(if end == tokens { end } else { end + 1 })",
+          "replace": "Some(end)"
         },
         "sql_format_forwards_template": {
           "function": "rtdb_sql::expression::expression_step::argument_rule",

@@ -136,6 +136,8 @@
     "proof::sql_step::regexp_replace_arg_kind": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::in_list_uses_subquery": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::extended_batch_shape": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::batch_body": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::batch_advance": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::prepare_child_is_nested": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::interval_literal_fractional": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::report_bypassed": "rust/crates/sql/src/sql_step.rs",
@@ -1987,8 +1989,8 @@
       "mutate": [
         {
           "file": "rust/crates/sql/src/sql_step.rs",
-          "find": "    } else if first_is_prepare {\n        ExtendedShape::Prepare\n    }",
-          "replace": "    } else if first_is_prepare {\n        ExtendedShape::Ordinary\n    }"
+          "find": "Some((range, true)) => ExtendedShape::Prepare(range),",
+          "replace": "Some((range, true)) => ExtendedShape::Ordinary(range),"
         }
       ],
       "expect": [
@@ -1998,6 +2000,45 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "sql_extended_first_of_many": {
+      "defect": "Admit the first statement of a multi-statement Parse.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "Some(_) if has_second => ExtendedShape::Multiple,",
+        "replace": "Some((range, _)) if has_second => ExtendedShape::Ordinary(range),"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "extended_batch_shape",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sql_batch_keeps_delimiter": {
+      "defect": "Treat the trailing delimiter as an empty final statement.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "        Some(tokens - 1)",
+        "replace": "        Some(tokens)"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "batch_body",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sql_batch_reuses_delimiter": {
+      "defect": "Leave the cursor on a consumed separator.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "Some(if end == tokens { end } else { end + 1 })",
+        "replace": "Some(end)"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "batch_advance",
+        "category": "postcondition not satisfied"
+      }]
     },
     "sql_prepare_child_allows_eq_len": {
       "defect": "Prepare child nesting allows layer + 1 == total_layers.",

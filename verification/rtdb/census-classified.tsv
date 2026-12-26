@@ -24601,6 +24601,7 @@ rust/crates/sql-syntax/src/parser/query.rs	try_parse_pipeline_item	shell	item_en
 rust/crates/sql-syntax/src/parser/query.rs	try_parse_qualified_wildcard	shell	reads names between dots up to an asterisk
 rust/crates/sql/src/batch.rs	batch_size	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/batch.rs	child	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/batch.rs	classify_extended_range	shell	Pairs the first token range with its PREPARE keyword and renders or retains only the range returned by extended_batch_shape
 rust/crates/sql/src/batch.rs	command_size	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/batch.rs	copy_in	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/batch.rs	current	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step

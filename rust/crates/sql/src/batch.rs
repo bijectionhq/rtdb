@@ -282,21 +282,18 @@ fn classify_extended_range<'input>(
     allocation: &Arc<MemoryReservation>,
     memory: &Arc<MemoryBudget>,
 ) -> Result<ExtendedStatement<'input>> {
-    let first_is_prepare = first.is_some_and(|(tok, _, _)| matches!(
-        &tok.kind,
-        TokenKind::Word { keyword: Some(kw), .. } if kw.canonical == "PREPARE"
-    ));
-    match sql_step::extended_batch_shape(first.is_some(), has_second, first_is_prepare) {
+    let first = first.map(|(first, last, range)| {
+        let span = SourceSpan { start: first.span.start, end: last.span.end };
+        let prepare = matches!(&first.kind, TokenKind::Word { keyword: Some(kw), .. } if kw.canonical == "PREPARE");
+        ((span, range), prepare)
+    });
+    match sql_step::extended_batch_shape(first, has_second) {
         ExtendedShape::Empty => Ok(ExtendedStatement::Empty),
         ExtendedShape::Multiple => Ok(ExtendedStatement::Multiple),
-        ExtendedShape::Ordinary => {
-            let Some((first, last, _)) = first else { return Ok(ExtendedStatement::Empty); };
-            let span = SourceSpan { start: first.span.start, end: last.span.end };
+        ExtendedShape::Ordinary((span, _)) => {
             Ok(ExtendedStatement::Ordinary(StatementSource::bounded(source, span).text()))
         }
-        ExtendedShape::Prepare => {
-            let Some((first, last, range)) = first else { return Ok(ExtendedStatement::Empty); };
-            let span = SourceSpan { start: first.span.start, end: last.span.end };
+        ExtendedShape::Prepare((span, range)) => {
             let (layers, command) = parse_batch_statement(source, range, span.end, memory)?;
             let source = SqlPrepareSource::copy_in(source, memory)?;
             Ok(ExtendedStatement::Prepare(SqlPrepareSyntax::from_parsed(source, layers, command, Arc::clone(allocation))))
@@ -314,15 +311,12 @@ pub fn parse_statement_batch<'input>(source: &'input str, memory: &'input Arc<Me
     if matches!(tokens.last().map(|t| &t.kind), Some(TokenKind::Eof)) {
         tokens.pop();
     }
-    let body = match tokens.split_last() {
-        Some((last, body)) if last.kind == TokenKind::Punct(Punct::Semi) => body,
-        _ => tokens.as_slice(),
-    };
-    if body.is_empty() {
+    let trailing = tokens.last().is_some_and(|last| last.kind == TokenKind::Punct(Punct::Semi));
+    let Some(body) = sql_step::batch_body(tokens.len(), trailing) else {
         let span = tokens.last().map_or_else(|| Span::empty(0), |token| token.span);
         return Err(sql_error("Expected an SQL statement", source, span));
-    }
-    let tokens = body;
+    };
+    let tokens = &tokens[..body];
     let ranges = tokens.split(|token| token.kind == TokenKind::Punct(Punct::Semi));
     let count = ranges.clone().count();
     let bytes = Layout::array::<BatchStatement<'_>>(count).map_err(|_| batch_size())?.size();
@@ -342,7 +336,7 @@ pub fn parse_statement_batch<'input>(source: &'input str, memory: &'input Arc<Me
         let allocation = memory.reserve(end - start)?;
         let (preparations, command) = parse_batch_statement(source, range, end, memory)?;
         statements.push(BatchStatement { preparations, command, allocation });
-        next += range.len() + 1;
+        next = sql_step::batch_advance(next, range.len(), tokens.len()).ok_or_else(batch_size)?;
     }
     Ok(StatementBatch {
         statements: statements.into_iter(),
