@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub use super::loss_step::LossRemains;
-use super::loss_step::{Claimed, Recorded, Stage, Standing, Verdict, closes_claims, judge, loss_reading, remains, sealed_empty};
+use super::loss_step::{self, Claimed, Recorded, Stage, Standing, Verdict, closes_claims, judge, loss_reading, remains, sealed_empty};
 use super::{COLLECTION_FORMAT, Claim, CollectionKey, CollectionRecords, DisposalEnd, StoredEnding, malformed_retirement};
 
 /// How long a loss waits for its decision before each pass over it raises an incident.
@@ -202,10 +202,10 @@ impl LossHolds {
     }
 
     /// Whether nothing waits any more: the segments of the lost log may go. The objects outside it ask [`LossRemains`].
-    pub fn settled(&self) -> bool { !matches!(self.state, LossHoldState::Waiting { .. }) }
+    pub fn settled(&self) -> bool { loss_step::settled(self.recorded().stage) }
 
     /// Whether the custodian decided. Only that releases a hold that the lost database left ([`LostHolds`]).
-    pub fn decided(&self) -> bool { matches!(self.state, LossHoldState::Decided { .. }) }
+    pub fn decided(&self) -> bool { loss_step::decided(self.recorded().stage) }
 
     fn recorded(&self) -> Recorded {
         let stage = match self.state {
@@ -245,8 +245,6 @@ impl LossHolds {
 }
 
 impl LossRemains {
-    pub fn kept(self) -> bool { matches!(self, Self::Kept { .. }) }
-
     /// Whether `claims`, all those of one object, say that it can hold a commit above the end. A flush stores its files under
     /// the claim of its writer alone, and claims them for the log only after the last one. So such a claim keeps its file too,
     /// unless it names a version at or below the end. The claim of an ended database protects nothing else.
@@ -519,6 +517,11 @@ mod tests {
             object: ObjectKey::new("~objects/file").unwrap(), ring: None, key: ObjectKey::new("claim").unwrap(),
         }];
         let empty = waiting(AboveEnd::Unknown).nothing_left(6);
+        let sealed = LossHolds { state: LossHoldState::SealedEmpty, ..empty };
+        for record in [empty, sealed] {
+            assert!(record.settled() && !record.decided());
+            assert!(remains(true, Some(record.recorded())).kept());
+        }
         assert!(empty.settled() && remains(true, Some(empty.recorded())).keeps(&late));
         let decided = empty.decide(LOSS, LossHoldDecision::Released { statement: [1; 32] }, 7).unwrap();
         assert!(!remains(true, Some(decided.recorded())).keeps(&late));

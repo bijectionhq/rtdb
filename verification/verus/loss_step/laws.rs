@@ -35,6 +35,11 @@ fn a_decided_loss_keeps_nothing(end: u64, end_version: u64, claimed: Claimed) {
 fn an_empty_loss_frees_no_late_upload(end: u64, end_version: u64, claimed: Claimed, reading: Option<Reading>)
     requires reading matches Some(reading) ==> covers(reading),
 {
+    let stage = Stage::NothingLeft;
+    let settled = crate::loss_step::settled(stage);
+    let released = crate::loss_step::decided(stage);
+    let checks_claims = remains(true, Some(Recorded { stage, end, end_version })).kept();
+    assert(settled && !released && checks_claims);
     let closed = remains(true, Some(Recorded { stage: Stage::NothingLeft, end, end_version })).keeps_claimed(claimed);
     let open = remains(true, Some(Recorded { stage: Stage::Waiting, end, end_version })).keeps_claimed(claimed);
     assert(closed == open);

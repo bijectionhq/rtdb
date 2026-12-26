@@ -134,6 +134,10 @@ pub(super) open spec fn past_the_end(claimed: Claimed, end: u64, end_version: u6
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl LossRemains {
+    /// Whether a pass must still check claims before destroying objects.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> self is Kept))]
+    pub fn kept(self) -> bool { matches!(self, Self::Kept { .. }) }
+
     /// Whether an object with this claim stays.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == (self matches LossRemains::Kept { end, end_version } && past_the_end(claimed, end, end_version)),
@@ -156,6 +160,18 @@ pub(super) enum Stage {
     /// A pass found nothing of the remains. A writer that stood still can bring some later.
     NothingLeft,
     Decided,
+}
+
+/// A completed empty pass ends the wait without releasing any late upload.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> stage is Waiting))]
+pub(super) fn settled(stage: Stage) -> bool {
+    matches!(stage, Stage::NothingLeft | Stage::Decided)
+}
+
+/// Only a custodian's decision authorizes hold release.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> stage is Decided))]
+pub(super) fn decided(stage: Stage) -> bool {
+    matches!(stage, Stage::Decided)
 }
 
 /// The recorded state of a loss, as a pass reads it.

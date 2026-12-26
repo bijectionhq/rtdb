@@ -22,7 +22,10 @@
     "proof::laws::an_undecided_loss_refuses_no_late_writer": "verification/verus/loss_step/laws.rs",
     "proof::laws::claims_close_only_before_the_last_reading": "verification/verus/loss_step/laws.rs",
     "proof::loss_step::loss_reading": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
-    "proof::loss_step::sealed_empty": "rust/crates/reclaim-ledger/src/collection/loss_step.rs"
+    "proof::loss_step::sealed_empty": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+    "proof::loss_step::LossRemains::kept": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+    "proof::loss_step::settled": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+    "proof::loss_step::decided": "rust/crates/reclaim-ledger/src/collection/loss_step.rs"
   },
   "controls": {
     "an_open_loss_is_told_as_decided": {
@@ -361,6 +364,57 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
           "function": "sealed_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_kept": {
+      "defect": "A pass treats a zero end as free.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "matches!(self, Self::Kept { .. })",
+          "replace": "matches!(self, Self::Kept { end, .. } if end > 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_settled": {
+      "defect": "An empty pass leaves the loss waiting.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "matches!(stage, Stage::NothingLeft | Stage::Decided)",
+          "replace": "matches!(stage, Stage::Decided)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_decided": {
+      "defect": "An empty pass releases late uploads.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "matches!(stage, Stage::Decided)",
+          "replace": "matches!(stage, Stage::NothingLeft | Stage::Decided)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "decided",
           "category": "postcondition not satisfied"
         }
       ]

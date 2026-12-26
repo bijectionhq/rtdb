@@ -44109,6 +44109,9 @@
         "rtdb_reclaim_ledger::collection::lease_edit_run::LeaseEditRun::on": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
         "rtdb_reclaim_ledger::collection::lease_edit_run::LeaseEditRun::step": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
         "rtdb_reclaim_ledger::collection::lease_edit_run::begin": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+        "rtdb_reclaim_ledger::collection::loss_step::decided": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+        "rtdb_reclaim_ledger::collection::loss_step::settled": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+        "rtdb_reclaim_ledger::collection::loss_step::LossRemains::kept": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::LossRemains::keeps_claimed": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::closes_claims": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::judge": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
@@ -44232,6 +44235,24 @@
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::valid_pack_name": "rust/crates/reclaim-ledger/src/seal_archive_step.rs"
       },
       "controls": {
+        "loss_step_wrong_decided": {
+          "function": "rtdb_reclaim_ledger::collection::loss_step::decided",
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "matches!(stage, Stage::Decided)",
+          "replace": "matches!(stage, Stage::NothingLeft | Stage::Decided)"
+        },
+        "loss_step_wrong_settled": {
+          "function": "rtdb_reclaim_ledger::collection::loss_step::settled",
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "matches!(stage, Stage::NothingLeft | Stage::Decided)",
+          "replace": "matches!(stage, Stage::Decided)"
+        },
+        "loss_step_wrong_kept": {
+          "function": "rtdb_reclaim_ledger::collection::loss_step::LossRemains::kept",
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "matches!(self, Self::Kept { .. })",
+          "replace": "matches!(self, Self::Kept { end, .. } if end > 0)"
+        },
         "a_basis_is_never_given": {
           "function": "rtdb_reclaim_ledger::collection::basis::Selected::basis",
           "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
