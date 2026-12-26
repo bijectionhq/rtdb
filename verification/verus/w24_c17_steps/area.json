@@ -34,6 +34,8 @@
     "proof::ending_step::owner_end": "rust/crates/unit-store/src/publication/ending_step.rs",
     "proof::history_floor_step::caught_up": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
     "proof::history_floor_step::required_position": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+    "proof::history_floor_step::collection_target": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+    "proof::laws::certification_consumes_exactly_the_owed_prefix": "verification/verus/w24_c17_steps/laws.rs",
     "proof::history_floor_step::needs_collection": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
     "proof::history_floor_step::writer_must_prune": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
     "proof::history_floor_step::inventory_incomplete": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
@@ -227,6 +229,28 @@
           "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
           "function": "caught_up",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_catalog_raise_alone_sets_the_collection_target": {
+      "defect": "The catalog floor is certified past the active floor by changing both the decision and its contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+          "find": "out matches Some(at) ==> at == bound(raised, active)",
+          "replace": "out matches Some(at) ==> at == raised"
+        },
+        {
+          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+          "find": "if needs_collection(required, collected) { Some(required) }",
+          "replace": "if needs_collection(required, collected) { Some(raised) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w24_c17_steps/laws.rs",
+          "function": "certification_consumes_exactly_the_owed_prefix",
+          "category": "assertion failed"
         }
       ]
     },

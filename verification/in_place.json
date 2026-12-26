@@ -26870,6 +26870,7 @@
         "rtdb_erasure::storage::storage_step::unmarked": "rust/crates/erasure/src/storage_step.rs",
         "rtdb_erasure::passes::collection::history_floor::history_floor_step::archive_blocks": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
         "rtdb_erasure::passes::collection::history_floor::history_floor_step::caught_up": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+        "rtdb_erasure::passes::collection::history_floor::history_floor_step::collection_target": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
         "rtdb_erasure::passes::collection::history_floor::history_floor_step::inventory_incomplete": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
         "rtdb_erasure::passes::collection::history_floor::history_floor_step::needs_collection": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
         "rtdb_erasure::passes::collection::history_floor::history_floor_step::older_copy_blocks": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
@@ -28802,6 +28803,12 @@
           "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
           "find": "    active == collected",
           "replace": "    active != collected"
+        },
+        "w24_c17_history_floor_collection_target": {
+          "function": "rtdb_erasure::passes::collection::history_floor::history_floor_step::collection_target",
+          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+          "find": "if needs_collection(required, collected) { Some(required) }",
+          "replace": "if needs_collection(required, collected) { Some(active) }"
         },
         "w24_c17_history_floor_inventory_incomplete": {
           "function": "rtdb_erasure::passes::collection::history_floor::history_floor_step::inventory_incomplete",

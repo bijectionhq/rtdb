@@ -9779,6 +9779,7 @@ rust/crates/erasure/src/passes/collection/last_word.rs	set_aside	shell	propagate
 rust/crates/erasure/src/passes/collection/last_word.rs	way_out	shell	Formats the operator message for the selected repair and names the unread object
 rust/crates/erasure/src/passes/collection/late_erase.rs	point_needs	shell	Reads the names for each withdrawable root and stops on withdrawal::may_need, propagating read failures
 rust/crates/erasure/src/passes/collection/late_erase.rs	unkept	shell	Enumerates registered root identities in retirement order after withdrawal::withdrawable filters newest and kept roots
+rust/crates/erasure/src/passes/collection/late_erase.rs	warn_held	shell	reports the held recovery point to the operator without deciding release
 rust/crates/erasure/src/passes/collection/late_erase.rs	withdraw_points	shell	Withdraws standing recovery claims in unkept order and propagates failure before any collection
 rust/crates/erasure/src/passes/collection/rooted.rs	in_published_roots	shell	Visits only published catalogs, intersects each with the remaining candidates and propagates an incomplete walk under shared-reach
 rust/crates/erasure/src/passes/collection/rooted.rs	missing_root_custody	shell	Re-reads the register through still_published before consulting the selected copy and reporting an absent object under shared-reach and reverse-birth
@@ -37437,13 +37438,7 @@ rust/crates/domain/src/claim.rs	record_database	shell	installs the database-wide
 rust/crates/erasure/src/passes/collection/history_floor.rs	archives_below	shell	Applies the archive decision to each manifest at the supplied time
 rust/crates/erasure/src/passes/collection/history_floor.rs	certify_history_collection	shell	Reads the register and inventory at the witnessed head before passing the complete evidence to certification
 rust/crates/erasure/src/passes/collection/history_floor.rs	certify_inventory	shell	Opens the selected catalog and obtains the archive bound for its raised floor
-rust/crates/erasure/src/passes/collection/history_floor.rs	certify_raised	shell	Checks retirement and staging evidence and the selected root before consulting older copies
-rust/crates/erasure/src/passes/collection/history_floor.rs	copy_blocks	shell	Opens an older catalog and checks live files and archive manifests while propagating storage errors
 rust/crates/erasure/src/passes/collection/history_floor.rs	damaged_members	shell	Reads the founder and descendants and collects damaged roots of members still in service
-rust/crates/erasure/src/passes/collection/history_floor.rs	history_writer_needed	shell	Reads the covered image and retained floor and routes damage to root replacement
-rust/crates/erasure/src/passes/collection/history_floor.rs	journal_writer	shell	Checks predecessor coverage and reads outstanding segment retirements, leases and sweep work in order
-rust/crates/erasure/src/passes/collection/history_floor.rs	other_roots_block	shell	Visits every other registered catalog and preserves the block from fork and imported roots
-rust/crates/erasure/src/passes/collection/history_floor.rs	parked_writer	shell	Probes the parked checkpoint against cached and stored roots and propagates unresolved keeper evidence
 rust/crates/erasure/src/passes/collection/history_floor.rs	record_history	shell	Checks leases and settled segments and rereads the register before recording collection
 rust/crates/erasure/src/passes/collection/history_floor.rs	root_serves_pruned_floor	shell	Checks the published floors before asking the catalog about pruning
 rust/crates/erasure/src/passes/collection/history_floor.rs	writer_for_root	shell	Opens the raised catalog and sends the verified pruning decision to the writer or the parked probe
@@ -37451,7 +37446,6 @@ rust/crates/erasure/src/passes/collection/late_erase.rs	collect_superseded	shell
 rust/crates/erasure/src/passes/collection/late_erase.rs	damaged_objects	shell	Renders the optional object context for the recovery incident.
 rust/crates/erasure/src/passes/collection/late_erase.rs	let_late_erases_go	shell	Reads publications and inventory, reports damaged pages and raises an incident when no complete point remains.
 rust/crates/erasure/src/passes/collection/late_erase.rs	of	shell	Projects live catalog entries through the database ownership check into a sorted set.
-rust/crates/erasure/src/passes/collection/late_erase.rs	released_by_custody	shell	No persisted custody decision exists, so the collection pass cannot release a hold.
 rust/crates/erasure/src/passes/collection/retirement_seals.rs	holds	shell	looks up the original mark for the waiting projection
 rust/crates/erasure/src/passes/collection/retirement_seals.rs	leads_to_unfollowed	shell	looks up the object mark for the loss projection
 rust/crates/erasure/src/passes/collection/retirement_seals.rs	of	shell	indexes reverse edges and starts loss propagation at each unfollowed object
@@ -37462,10 +37456,6 @@ rust/crates/erasure/src/settlement/missing.rs	issuer_lines	shell	Reads recovery,
 rust/crates/erasure/src/settlement/missing.rs	line_of	shell	Converts each family receipt debt to the corresponding public missing line.
 rust/crates/erasure/src/settlement/missing.rs	log_lines	shell	Reads and combines the purge records from the original and later positions before enumerating log debts.
 rust/crates/erasure/src/settlement/missing.rs	member_lines	shell	Maps retired and in-scope member evidence to outstanding disposal and rewrite lines.
-rust/crates/erasure/src/settlement/missing.rs	missing_lines	shell	Collects family and member evidence, reads resolutions and lost regions and supplies an undated line if needed.
-rust/crates/erasure/src/settlement/missing.rs	owed_since_the_last_word	shell	Reads late debts and checks disposal for each relative that still owes a root.
-rust/crates/erasure/src/settlement/missing.rs	publish_settled	shell	Reads the prior publication and archives the judged purged state unless staging is held.
-rust/crates/erasure/src/settlement/missing.rs	record_unproven	shell	Records the missing lines only after the archive accepts the observed debt count.
 rust/crates/erasure/src/settlement/missing.rs	subject_lines	shell	Reads subjects and projects audit and router evidence into missing lines.
 rust/crates/eval/src/run/column/drawn.rs	draw_piece	shell	Reserves storage, evaluates the fresh mask and stores singleton results as scalars.
 rust/crates/eval/src/run/column/drawn.rs	drawn	shell	Reserves page storage and temporarily takes the slot, restoring it after draw and assembly errors.

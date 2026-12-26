@@ -373,6 +373,7 @@
         "rust/crates/erasure/src/passes/collection/history_floor.rs"
       ],
       "require": {
+        "collection wakes and certifies at the same bounded position": "let Some\\(at\\) = history_floor_step::collection_target\\(raised\\.position, history\\.in_force\\.position, history\\.collected_before\\)\\s*else \\{ return Ok\\(HistoryWriter::NotNeeded\\) \\};\\s*let serves = root_serves_pruned_floor\\(root, &catalog, at, raised\\.time\\)\\.await\\?;[\\s\\S]*?let Some\\(required\\) = history_floor_step::collection_target\\(raised\\.position, history\\.in_force\\.position, history\\.collected_before\\)\\s*else \\{ return Ok\\(false\\) \\};[\\s\\S]*?let root = RaisedRoot \\{ newest, catalog, meta, raised, required \\};\\s*self\\.certify_raised\\(pass, inventory, root, archive, archive_bound\\)\\.await",
         "an archived run holds the collection certificate back": "if archives_below\\(&meta, raised\\.time\\) \\{ return Ok\\(true\\); \\}[\\s\\S]*?if !root_serves_pruned_floor\\(root, &copy, required, raised\\.time\\)\\.await\\?\\s*\\|\\| self\\.storage\\.open_head\\(&copy\\)\\?\\.is_some_and\\(\\|meta\\| archives_below\\(&meta, raised\\.time\\)\\)[\\s\\S]*?log\\.record_collection\\("
       }
     },

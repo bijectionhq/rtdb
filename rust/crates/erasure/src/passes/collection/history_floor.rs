@@ -61,8 +61,8 @@ impl Reclamation<'_> {
         let catalog = self.collection_catalog(log.database(), root).await?;
         let Some(meta) = self.storage.open_head(&catalog)? else { return Ok(HistoryWriter::NotNeeded) };
         let Some(raised) = meta.raised_floor() else { return Ok(HistoryWriter::NotNeeded) };
-        let at = history_floor_step::required_position(raised.position, history.in_force.position);
-        if !history_floor_step::needs_collection(at, history.collected_before) { return Ok(HistoryWriter::NotNeeded); }
+        let Some(at) = history_floor_step::collection_target(raised.position, history.in_force.position, history.collected_before)
+            else { return Ok(HistoryWriter::NotNeeded) };
         let serves = root_serves_pruned_floor(root, &catalog, at, raised.time).await?;
         if history_floor_step::writer_must_prune(serves, meta.fork_edge().is_some()) {
             return Ok(HistoryWriter::Prune);
@@ -184,8 +184,8 @@ impl Reclamation<'_> {
         let catalog = self.collection_catalog(db, newest).await?;
         let Some(meta) = self.storage.open_head(&catalog)? else { return Ok(false) };
         let Some(raised) = meta.raised_floor() else { return Ok(false) };
-        let required = raised.position.min(history.in_force.position);
-        if !history_floor_step::needs_collection(required, history.collected_before) { return Ok(false); }
+        let Some(required) = history_floor_step::collection_target(raised.position, history.in_force.position, history.collected_before)
+            else { return Ok(false) };
         let log = pass.log;
         let head = pass.head;
         let store = self.storage.store().as_ref();
@@ -284,6 +284,17 @@ impl Reclamation<'_> {
 mod tests {
     use super::*;
     use logkeeper_contract::Lsn as LogLsn;
+
+    #[test]
+    fn collection_stops_at_the_first_of_the_catalog_and_active_floors() {
+        use history_floor_step::collection_target;
+
+        assert_eq!(collection_target(7, 9, 6), Some(7));
+        assert_eq!(collection_target(9, 7, 6), Some(7));
+        assert_eq!(collection_target(7, 9, 7), None);
+        assert_eq!(collection_target(9, 7, 7), None);
+        assert_eq!(collection_target(u64::MAX, u64::MAX, u64::MAX - 1), Some(u64::MAX));
+    }
 
     #[test]
     fn a_collection_receipt_requires_the_physical_prefix_under_its_version() {

@@ -38,6 +38,16 @@ pub(crate) fn needs_collection(required: u64, collected: u64) -> bool {
     required > collected
 }
 
+/// Writer wakeup and certification must agree on the exact outstanding prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (collected < raised && collected < active),
+    out matches Some(at) ==> at == bound(raised, active),
+))]
+pub(crate) fn collection_target(raised: u64, active: u64, collected: u64) -> Option<u64> {
+    let required = required_position(raised, active);
+    if needs_collection(required, collected) { Some(required) } else { None }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (!serves || fork),
 ))]

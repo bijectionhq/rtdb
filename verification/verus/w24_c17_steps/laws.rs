@@ -39,6 +39,16 @@ proof fn the_writer_owes_only_a_raise_supported_by_both_floors(raised: u64, acti
         <==> (history::owes(raised, collected) && history::owes(active, collected)),
 {}
 
+fn certification_consumes_exactly_the_owed_prefix(raised: u64, active: u64, collected: u64) {
+    if let Some(target) = history::collection_target(raised, active, collected) {
+        assert(collected < target && target <= raised && target <= active);
+        let remaining = history::collection_target(raised, active, target);
+        assert(remaining is None);
+    } else {
+        assert(collected >= raised || collected >= active);
+    }
+}
+
 proof fn a_settled_floor_covers_every_earlier_copy_requirement(raised: u64, active: u64, settled: u64)
     requires !history::owes(active, settled),
     ensures !history::owes(history::bound(raised, active), settled),

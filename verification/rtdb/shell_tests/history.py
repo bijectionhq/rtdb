@@ -10,6 +10,18 @@ from shell_tests.base import ShellCase
 
 
 class HistoryShellTests(ShellCase):
+    def test_collection_wakeup_and_certification_use_the_same_two_floors(self):
+        law = "collection wakes and certifies at the same bounded position"
+        for original, mutant in (
+            ("let Some(at) = history_floor_step::collection_target(raised.position, history.in_force.position, history.collected_before)",
+             "let Some(at) = Some(raised.position)"),
+            ("let Some(required) = history_floor_step::collection_target(raised.position, history.in_force.position, history.collected_before)",
+             "let Some(required) = Some(history.in_force.position)"),
+            ("let root = RaisedRoot { newest, catalog, meta, raised, required };",
+             "let root = RaisedRoot { newest, catalog, meta, raised, required: u64::MAX };"),
+        ):
+            self.check_rejected_replacements("restorable-floor", law, original, (mutant,))
+
     def test_closed_pin_replay_cannot_choose_a_victim(self):
         self.check_rejected_replacements(
             "pin-floor", "closed pins prune before replay and only new names displace",
