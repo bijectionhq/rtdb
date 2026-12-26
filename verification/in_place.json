@@ -37317,6 +37317,12 @@
         "rtdb_keys::pool_lineage::envelope::read": "rust/crates/keys/src/pool_lineage/envelope.rs"
       },
       "controls": {
+        "recovery_birth_wrong_cut": {
+          "function": "rtdb_keys::family_head::recovery::cell::cell_step::birth_bound",
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "at_cut && same_certificate && birth_certified(birth)",
+          "replace": "same_certificate && birth_certified(birth)"
+        },
         "cell_accepts_unpublished": {
           "function": "rtdb_keys::family_head::recovery::cell::cell_step::manifest_selected",
           "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",

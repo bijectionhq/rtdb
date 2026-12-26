@@ -638,8 +638,14 @@ class StorageShellTests(ShellCase):
     def test_replica_frozen_inventory_mutants(self):
         for law, original, mutant in (
             ('a replacement binding names the certified position and version of its source',
-             "!database.is_taken_over_at(self.covered_position, self.covered_version)",
-             "!database.is_taken_over_at(self.covered_position, database.covered_version)"),
+             "self.database_certificate_digest == database.certificate_digest, birth,",
+             "true, birth,"),
+            ('a replacement binding names the certified position and version of its source',
+             "known: cut.manifest().names(self.replacement_database),",
+             "known: false,"),
+            ('a replacement binding names the certified position and version of its source',
+             "database.is_taken_over_at(self.covered_position, self.covered_version)",
+             "database.is_taken_over_at(self.covered_position, database.covered_version)"),
             ('a replacement binding names the certified position and version of its source',
              "SourceCut { position: self.covered_position, version: self.covered_version }",
              "SourceCut { position: self.covered_position, version: self.covered_position }"),

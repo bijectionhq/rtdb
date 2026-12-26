@@ -104,6 +104,23 @@
     "proof::family_subjects_step::member_served": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs"
   },
   "controls": {
+    "recovery_birth_wrong_cut": {
+      "defect": "The right certificate authorizes a replacement at a different source cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "at_cut && same_certificate && birth_certified(birth)",
+          "replace": "same_certificate && birth_certified(birth)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "function": "birth_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "cell_accepts_unpublished": {
       "defect": "A witness with no selected publication grants coverage.",
       "mutate": [
