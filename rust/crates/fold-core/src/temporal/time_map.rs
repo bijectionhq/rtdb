@@ -80,13 +80,9 @@ mod batch_key;
 fn receipt_digest(namespace: Option<[u8; 32]>, key: &[u8]) -> [u8; 16] {
     let mut hash = Sha256::new();
     hash.update(b"rtdb.receipts.iid.v1");
-    match namespace {
-        None => hash.update([0]),
-        Some(namespace) => {
-            hash.update([1]);
-            hash.update(namespace);
-        }
-    }
+    let (tag, bytes) = address::namespace_frame(&namespace);
+    hash.update([tag]);
+    hash.update(bytes);
     hash.update((key.len() as u64).to_be_bytes());
     hash.update(key);
     let mut digest = [0; 16];
@@ -131,6 +127,16 @@ mod tests {
         assert!(positions.windows(2).all(|pair| batch_iid(pair[0]) < batch_iid(pair[1])));
         assert!(positions.iter().all(|&pos| batch_pos(batch_iid(pos)) == Some(pos)));
         assert_eq!(batch_pos(Iid([1; 16])), None);
+    }
+
+    #[test]
+    fn a_receipt_without_a_namespace_has_only_the_absence_tag() {
+        let zero = [0u8; 32];
+        let mut last = zero;
+        last[31] = 1;
+        assert_eq!(address::namespace_frame(&None), (0, b"".as_slice()));
+        assert_eq!(address::namespace_frame(&Some(zero)), (1, zero.as_slice()));
+        assert_eq!(address::namespace_frame(&Some(last)), (1, last.as_slice()));
     }
 
     #[test]

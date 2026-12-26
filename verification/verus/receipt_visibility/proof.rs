@@ -432,6 +432,22 @@ fn intervening_fork(local: [u8; 16], parent: [u8; 16], issuer: [u8; 16])
 }
 
 
+/// The namespace frame distinguishes absence and preserves all 32 bytes before hashing.
+fn namespace_frames_identify_the_namespace(left: Option<[u8; 32]>, right: Option<[u8; 32]>) {
+    let a = address::namespace_frame(&left);
+    let b = address::namespace_frame(&right);
+    proof {
+        if a.0 == b.0 && a.1@ == b.1@ {
+            if let (Some(x), Some(y)) = (left, right) {
+                assert(x@ == y@);
+                assert(x =~= y);
+            }
+            assert(left == right);
+        }
+        assert(left == right ==> a.0 == b.0 && a.1@ == b.1@);
+    }
+}
+
 /// The address recovers its anchor and all 16 bytes of the receipt
 /// digest. Every successful parse has a unique canonical re-encoding.
 fn address_bijection(

@@ -19,6 +19,25 @@ pub open spec fn wire(digest: [u8; 16], anchor: Place) -> Seq<u8> {
 
 } // verus!
 
+/// The presence byte precedes exactly the namespace bytes, even for an all-zero namespace.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match *namespace {
+        None => out.0 == 0 && out.1@ == Seq::<u8>::empty(),
+        Some(bytes) => out.0 == 1 && out.1@ == bytes@,
+    },
+))]
+pub(super) fn namespace_frame(namespace: &Option<[u8; 32]>) -> (u8, &[u8]) {
+    match namespace {
+        None => {
+            let empty: &[u8] = &[];
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(empty@ =~= Seq::<u8>::empty()); }
+            (0, empty)
+        }
+        Some(bytes) => (1, bytes.as_slice()),
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out@ == wire(digest, anchor),
 ))]

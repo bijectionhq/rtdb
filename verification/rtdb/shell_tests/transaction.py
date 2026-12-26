@@ -2598,6 +2598,12 @@ class TransactionShellTests(ShellCase):
 
     def test_adapter_retries_use_the_recorded_receipt_anchor(self):
         for law, original, mutants in (
+            ("receipt identity binds the namespace frame and length before the key",
+             "address::namespace_frame(&namespace)", ("address::namespace_frame(&None)",)),
+            ("receipt identity binds the namespace frame and length before the key",
+             "hash.update([tag]);\n    hash.update(bytes);", ("hash.update(bytes);", "hash.update([tag]);")),
+            ("receipt identity binds the namespace frame and length before the key",
+             "hash.update((key.len() as u64).to_be_bytes());", ("", "hash.update((key.len() as u64).to_le_bytes());")),
             ("retained decoding borrows the body at the checked slot",
              "StoredReceipt::decode(body, anchor)",
              ("StoredReceipt::decode(body, Place::Home)",)),

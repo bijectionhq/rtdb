@@ -10090,10 +10090,11 @@ rust/crates/fold-core/src/temporal/repr/coverage.rs	visit	shell	advances calcula
 rust/crates/fold-core/src/temporal/repr/point_cell.rs	new	shell	initializes the resolver when single_cell admits both axes
 rust/crates/fold-core/src/temporal/repr/point_cell.rs	new_with_basis	shell	checks the cap and installs the supplied basis in a new resolver
 rust/crates/fold-core/src/temporal/repr/point_cell.rs	resolve	shell	advances admission and passes IID equality to Cell::begin_version, mapping Cell::meet and shown_slice to bounds or refusal
-rust/crates/fold-core/src/temporal/time_map.rs	anchored_receipt_id	shell	wraps address::encode output as a binary ID, open callee receipt_digest
+rust/crates/fold-core/src/temporal/time_map.rs	anchored_receipt_id	shell	wraps address::encode output as a binary ID with the supplied anchor
 rust/crates/fold-core/src/temporal/time_map.rs	batches_columns	shell	materializes the fixed batch schema
 rust/crates/fold-core/src/temporal/time_map.rs	batches_table	shell	constructs the fixed batch table reference
-rust/crates/fold-core/src/temporal/time_map.rs	receipt_anchor	shell	address::decode decides acceptance against the digest from the open receipt_digest
+rust/crates/fold-core/src/temporal/time_map.rs	receipt_anchor	shell	address::decode decides acceptance against the recomputed digest
+rust/crates/fold-core/src/temporal/time_map.rs	receipt_digest	shell	streams the domain, namespace_frame and length-prefixed key into SHA-256 and copies the first 16 bytes
 rust/crates/fold-core/src/temporal/time_map.rs	receipt_id	shell	passes the Home anchor to anchored_receipt_id
 rust/crates/fold-core/src/temporal/time_map.rs	receipts_columns	shell	materializes the fixed receipt schema
 rust/crates/fold-core/src/temporal/time_map.rs	receipts_table	shell	constructs the fixed receipt table reference

@@ -1451,8 +1451,8 @@ rust/crates/fold-core/src/temporal/row_step.rs	rust/crates/fold-core	kernel+test
 rust/crates/fold-core/src/temporal/shown_step.rs	rust/crates/fold-core	kernel+test	10	4	0	0	0	0	0	0	5	1	4	0	shown_fragments
 rust/crates/fold-core/src/temporal/table_class.rs	rust/crates/fold-core	kernel+test	7	3	0	1	0	0	0	0	2	1	3	0	batch_key
 rust/crates/fold-core/src/temporal/temporal_step.rs	rust/crates/fold-core	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w13_c03_steps
-rust/crates/fold-core/src/temporal/time_map.rs	rust/crates/fold-core	kernel+test	14	0	0	3	0	1	0	7	2	1	0	0	-
-rust/crates/fold-core/src/temporal/time_map/address.rs	rust/crates/fold-core	kernel	2	2	0	0	0	0	0	0	0	0	2	0	receipt_lifetime;receipt_visibility
+rust/crates/fold-core/src/temporal/time_map.rs	rust/crates/fold-core	kernel+test	15	0	0	3	0	0	0	8	3	1	0	0	-
+rust/crates/fold-core/src/temporal/time_map/address.rs	rust/crates/fold-core	kernel	3	3	0	0	0	0	0	0	0	0	3	0	receipt_lifetime;receipt_visibility
 rust/crates/fold-core/src/temporal/time_map/batch_key.rs	rust/crates/fold-core	kernel	2	2	0	0	0	0	0	0	0	0	2	0	batch_key
 rust/crates/fold-core/tests/polygons.rs	rust/crates/fold-core	test	31	0	0	0	0	0	0	0	31	0	0	0	-
 rust/crates/fold-core/tests/visibility.rs	rust/crates/fold-core	test	22	0	0	0	0	0	0	0	22	0	0	0	-

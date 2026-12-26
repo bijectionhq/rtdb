@@ -50,6 +50,7 @@
         "rust/crates/fold-core/src/temporal/time_map.rs"
       ],
       "require": {
+        "receipt identity binds the namespace frame and length before the key": "fn receipt_digest\\(namespace: Option<\\[u8; 32\\]>, key: &\\[u8\\]\\) -> \\[u8; 16\\] \\{\\s*let mut hash = Sha256::new\\(\\);\\s*hash\\.update\\(b\"rtdb\\.receipts\\.iid\\.v1\"\\);\\s*let \\(tag, bytes\\) = address::namespace_frame\\(&namespace\\);\\s*hash\\.update\\(\\[tag\\]\\);\\s*hash\\.update\\(bytes\\);\\s*hash\\.update\\(\\(key\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*hash\\.update\\(key\\);\\s*let mut digest = \\[0; 16\\];",
         "the home receipt id is a 16-byte digest": "let mut digest = \\[0; 16\\];\\s*let hash: \\[u8; 32\\] = hash\\.finalize\\(\\)\\.into\\(\\);\\s*digest\\.copy_from_slice\\(&hash\\[\\.\\.16\\]\\);\\s*digest\\s*\\}[\\s\\S]*?pub fn receipt_id\\([^\\n]*\\{\\s*anchored_receipt_id\\(Place::Home, namespace, key\\)\\s*\\}",
         "a placed receipt appends its recorded anchor to the unchanged Home digest": "pub fn anchored_receipt_id\\([^\\n]*\\{\\s*EntityId::Binary\\(address::encode\\(receipt_digest\\(namespace, key\\), anchor\\)\\)\\s*\\}",
         "receipt_anchor requires the exact digest and reads its suffix as the recorded anchor": "pub fn receipt_anchor\\([^\\n]*\\{\\s*address::decode\\(receipt_digest\\(namespace, key\\), id\\)\\s*\\}"

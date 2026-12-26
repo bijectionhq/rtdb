@@ -85,6 +85,8 @@
     "proof::place::Place::is_home": "rust/crates/value/src/id/place.rs",
     "proof::address::encode": "rust/crates/fold-core/src/temporal/time_map/address.rs",
     "proof::address::decode": "rust/crates/fold-core/src/temporal/time_map/address.rs",
+    "proof::address::namespace_frame": "rust/crates/fold-core/src/temporal/time_map/address.rs",
+    "proof::namespace_frames_identify_the_namespace": "verification/verus/receipt_visibility/proof.rs",
     "proof::retained::same_row": "rust/crates/tx/src/transact/receipts/retained.rs",
     "proof::address_bijection": "verification/verus/receipt_visibility/proof.rs",
     "proof::check_row": "verification/verus/receipt_visibility/proof.rs",
@@ -228,6 +230,57 @@
     "proof::recorded::origin_sized": "rust/crates/tx/src/transact/recorded.rs"
   },
   "controls": {
+    "missing_namespace_has_presence_tag": {
+      "defect": "The input to the receipt digest claims a namespace even when none was supplied.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/time_map/address.rs",
+          "find": "(0, empty)",
+          "replace": "(1, empty)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/time_map/address.rs",
+          "function": "namespace_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "present_namespace_loses_bytes": {
+      "defect": "The input to the receipt digest retains the tag alone for a present namespace.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/time_map/address.rs",
+          "find": "Some(bytes) => (1, bytes.as_slice()),",
+          "replace": "Some(bytes) => (1, bytes.as_slice().split_at(0).0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/time_map/address.rs",
+          "function": "namespace_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_namespace_tags_are_compared": {
+      "defect": "Distinct namespaces compare equal whenever both are present.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/proof.rs",
+          "find": "if a.0 == b.0 && a.1@ == b.1@ {",
+          "replace": "if a.0 == b.0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/proof.rs",
+          "function": "namespace_frames_identify_the_namespace",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "hidden_put_exposes_body": {
       "defect": "A put leaving the scope discloses its new body to the predecessor reader.",
       "mutate": [

@@ -23487,6 +23487,7 @@
         "rtdb_fold_core::temporal::table_class::table_class": "rust/crates/fold-core/src/temporal/table_class.rs",
         "rtdb_fold_core::temporal::time_map::address::decode": "rust/crates/fold-core/src/temporal/time_map/address.rs",
         "rtdb_fold_core::temporal::time_map::address::encode": "rust/crates/fold-core/src/temporal/time_map/address.rs",
+        "rtdb_fold_core::temporal::time_map::address::namespace_frame": "rust/crates/fold-core/src/temporal/time_map/address.rs",
         "rtdb_fold_core::temporal::time_map::batch_key::decode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
         "rtdb_fold_core::temporal::time_map::batch_key::encode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs"
       },
