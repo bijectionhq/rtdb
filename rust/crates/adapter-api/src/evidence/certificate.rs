@@ -589,20 +589,22 @@ pub fn encode_single_log_time_witness(witness: &core::SingleLogTimeWitness) -> R
 fn check_owner_page(
     page: &proto::RowChangePage, complete: &proto::OwnerCompleteThrough, position: u64, after: u64, owner: u32,
 ) -> Result<()> {
-    let bounded = step::owner_page_bounds(page.after == after, position, after, complete.version);
     let bare = step::owner_evidence_bare(
         complete.owner == Some(owner), page.sealed.is_some(), page.frame.is_some(), page.certificate.is_some(), page.inherited.is_some(),
     );
-    if !bounded || !bare || (position == after && !moves_within_version(page)) {
-        return Err(Invalid::Malformed.anomaly());
+    match step::owner_route(page.after, after, position, complete.version, bare) {
+        step::OwnerRoute::Refuse => Err(Invalid::Malformed.anomaly()),
+        step::OwnerRoute::CheckEvents => moves_within_version(page).then_some(()).ok_or_else(|| Invalid::Malformed.anomaly()),
+        step::OwnerRoute::Advanced => Ok(()),
     }
-    Ok(())
 }
 
 /// Whether a page that ends in the version it resumes at names events that lie behind each other.
 fn moves_within_version(page: &proto::RowChangePage) -> bool {
     let (start, end) = (page.after_event.as_ref(), page.through_event.as_ref());
-    let later = start.zip(end).is_some_and(|(start, end)| (&end.event_key, end.interest) > (&start.event_key, start.interest));
+    let later = start.zip(end).is_some_and(|(start, end)| {
+        step::event_follows(start.event_key.cmp(&end.event_key), start.interest, end.interest)
+    });
     step::event_window_admitted(start.map(|start| start.event_key.len()), end.map(|end| end.event_key.len()), later)
 }
 
@@ -625,10 +627,9 @@ pub fn verify_owner_change_page(
     let mut next = state.clone();
     let verified = verify_wire(certificate, database, complete.version, selection, &kind, &mut next)?;
     let progress = verified.owner_page.as_ref().ok_or_else(invalid)?;
-    if progress.epoch != complete.epoch || progress.time.map(|time| time.0) != complete.time_micros {
-        return Err(invalid());
-    }
-    *state = next;
+    *state = step::owner_history(
+        progress.epoch, progress.time.map(|time| time.0), complete.epoch, complete.time_micros, next,
+    ).ok_or_else(invalid)?;
     Ok(verified)
 }
 
@@ -848,6 +849,50 @@ mod tests {
             let decoded = proto::OwnerCompleteThrough::decode(wire.encode_to_vec().as_slice()).unwrap();
             assert_eq!(decoded.edep_evidence, edep_evidence);
             assert_eq!(admit(decoded.edep_evidence.as_ref(), Some(Opening::SingleLog), 11).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn owner_resume_orders_interests_only_within_the_same_event() {
+        use prost::Message as _;
+        let complete = proto::OwnerCompleteThrough { owner: Some(0), version: 12, ..Default::default() };
+        let event = |last, interest| {
+            let mut key = [0u8; 32];
+            key[31] = last;
+            proto::ChangeEventPosition { event_key: key.to_vec().into(), interest }
+        };
+        let mut page = proto::RowChangePage {
+            after: 10, after_event: Some(event(4, 17)), owner_complete_through: Some(complete.clone()), ..Default::default()
+        };
+        for (end, accepted) in [
+            (None, true), (Some(event(3, u64::MAX)), false), (Some(event(4, 17)), false),
+            (Some(event(4, 18)), true), (Some(event(5, 0)), true), (Some(proto::ChangeEventPosition::default()), false),
+        ] {
+            page.through_event = end;
+            let decoded = proto::RowChangePage::decode(page.encode_to_vec().as_slice()).unwrap();
+            let report = decoded.owner_complete_through.as_ref().unwrap();
+            assert_eq!(check_owner_page(&decoded, report, 10, 10, 0).is_ok(), accepted);
+        }
+        page.after_event = None;
+        assert!(check_owner_page(&page, &complete, 10, 10, 0).is_err());
+        assert!(check_owner_page(&page, &complete, 12, 10, 0).is_ok());
+        assert!(check_owner_page(&page, &complete, 13, 10, 0).is_err());
+        assert!(check_owner_page(&page, &complete, 12, 11, 0).is_err());
+        assert!(check_owner_page(&page, &complete, 12, 10, 1).is_err());
+    }
+
+    #[test]
+    fn owner_history_requires_exact_epoch_and_time_presence_after_protobuf() {
+        use prost::Message as _;
+        let times = [None, Some(i64::MIN), Some(0), Some(i64::MAX)];
+        for time_micros in times {
+            let progress = proto::OwnerCompleteThrough { epoch: u64::MAX, time_micros, ..Default::default() };
+            let decoded = proto::OwnerCompleteThrough::decode(progress.encode_to_vec().as_slice()).unwrap();
+            for signed in times {
+                let staged = step::owner_history(u64::MAX, signed, decoded.epoch, decoded.time_micros, 83);
+                assert_eq!(staged, (time_micros == signed).then_some(83));
+                assert_eq!(step::owner_history(0, signed, decoded.epoch, decoded.time_micros, 83), None);
+            }
         }
     }
 

@@ -20,12 +20,14 @@
     "proof::certificate_step::scan_shape": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::scan_next": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::scan_tokens": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::laws::owner_progress_is_not_an_unsigned_time": "verification/verus/w14_c07_steps/laws.rs",
     "proof::laws::strict_scan_handoff": "verification/verus/w14_c07_steps/laws.rs",
     "proof::certificate_step::anchor_matches": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::birth_end": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::birth_inputs": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::birth_root": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::inherited_end": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::owner_route": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::real_position": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::seal_inlined": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::digest_sized": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
@@ -34,12 +36,14 @@
     "proof::certificate_step::scan_evidence_bare": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::completes_window": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::version_agrees": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::owner_history": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::owner_opening_bare": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::covers_database": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::change_page_admitted": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::inherited_page_admitted": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::inherited_evidence_bare": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::owner_page_bounds": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::event_follows": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::event_window_admitted": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::owner_evidence_bare": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::vectorized_filter_step::parallel_stages": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
@@ -278,6 +282,23 @@
         }
       ]
     },
+    "w14_c07_certificate_owner_route": {
+      "defect": "Skip event checks on a stationary owner page.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "if position == after { OwnerRoute::CheckEvents } else { OwnerRoute::Advanced }",
+          "replace": "if position < after { OwnerRoute::CheckEvents } else { OwnerRoute::Advanced }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "owner_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w14_c07_certificate_real_position": {
       "defect": "Lets an inherited cut stand at the origin.",
       "mutate": [
@@ -414,6 +435,40 @@
         }
       ]
     },
+    "w14_c07_certificate_owner_history": {
+      "defect": "Release staged history despite a different epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "if epoch != stated_epoch { return None; }",
+          "replace": "if epoch < stated_epoch { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "owner_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_owner_history_zero": {
+      "defect": "Release staged history when the wire substitutes a zero for absent time.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "(None, None) => Some(candidate),",
+          "replace": "(None, None) | (None, Some(0)) => Some(candidate),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "owner_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w14_c07_certificate_owner_opening_bare": {
       "defect": "Accepts an owner opening that binds a read selection.",
       "mutate": [
@@ -512,6 +567,23 @@
         {
           "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
           "function": "owner_page_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_certificate_event_follows": {
+      "defect": "Admit a repeated interest at the same event key.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "Ordering::Equal => previous < next,",
+          "replace": "Ordering::Equal => previous <= next,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "event_follows",
           "category": "postcondition not satisfied"
         }
       ]

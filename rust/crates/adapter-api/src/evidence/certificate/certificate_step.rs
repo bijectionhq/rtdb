@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use std::cmp::Ordering;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -218,6 +219,53 @@ pub(super) fn event_window_admitted(start: Option<usize>, end: Option<usize>, la
 ))]
 pub(super) fn owner_evidence_bare(same_owner: bool, sealed: bool, frame: bool, certificate: bool, inherited: bool) -> bool {
     same_owner && !sealed && !frame && !certificate && !inherited
+}
+
+/// A page can advance within a version only by advancing its event cursor.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum OwnerRoute {
+    Refuse,
+    CheckEvents,
+    Advanced,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is CheckEvents <==> (bare_page && resumed == after && after == position && position <= complete),
+    out is Advanced <==> (bare_page && resumed == after && after < position && position <= complete),
+    out is Refuse <==> (!bare_page || resumed != after || position < after || position > complete),
+))]
+pub(super) fn owner_route(resumed: u64, after: u64, position: u64, complete: u64, bare_page: bool) -> OwnerRoute {
+    if !bare_page || !owner_page_bounds(resumed == after, position, after, complete) {
+        return OwnerRoute::Refuse;
+    }
+    if position == after { OwnerRoute::CheckEvents } else { OwnerRoute::Advanced }
+}
+
+/// Only projections of one event use interest as the tie-breaker.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (keys is Less || (keys is Equal && previous < next)),
+))]
+pub(super) fn event_follows(keys: Ordering, previous: u64, next: u64) -> bool {
+    match keys {
+        Ordering::Less => true,
+        Ordering::Equal => previous < next,
+        Ordering::Greater => false,
+    }
+}
+
+/// Release the staged history only for an exact match, including the absence of a signed time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if epoch == stated_epoch && time == stated_time { Some(candidate) } else { None },
+))]
+pub(super) fn owner_history<T>(
+    epoch: u64, time: Option<i64>, stated_epoch: u64, stated_time: Option<i64>, candidate: T,
+) -> Option<T> {
+    if epoch != stated_epoch { return None; }
+    match (time, stated_time) {
+        (None, None) => Some(candidate),
+        (Some(signed), Some(stated)) if signed == stated => Some(candidate),
+        _ => None,
+    }
 }
 
 /// Only one strict query and one answer can participate in a scan page.

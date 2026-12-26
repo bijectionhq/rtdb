@@ -63,7 +63,7 @@ rust/crates/adapter-api/src/evidence/audit.rs	written_columns	shell	passes each 
 rust/crates/adapter-api/src/evidence/certificate.rs	birth_cut_frame	shell	anchor_matches and birth_end decide the named cut against the opened birth point
 rust/crates/adapter-api/src/evidence/certificate.rs	birth_frame	shell	birth_inputs, anchor_matches and birth_root decide around the sealed frame and import verifier
 rust/crates/adapter-api/src/evidence/certificate.rs	certified_read_page	shell	check_scan_page and verify_wire decide; dispatches by the kind of read
-rust/crates/adapter-api/src/evidence/certificate.rs	check_owner_page	shell	owner_page_bounds, owner_evidence_bare and event_window_admitted decide
+rust/crates/adapter-api/src/evidence/certificate.rs	check_owner_page	shell	owner_route selects event checks only after owner_evidence_bare and resume bounds
 rust/crates/adapter-api/src/evidence/certificate.rs	check_scan_page	shell	scan_evidence_bare and completes_window decide
 rust/crates/adapter-api/src/evidence/certificate.rs	decode_birth_frame	shell	seal_inlined decides, and SealedFrame::decode_birth reads the parts
 rust/crates/adapter-api/src/evidence/certificate.rs	decode_single_log	shell	owner_opening_bare decides
@@ -79,7 +79,7 @@ rust/crates/adapter-api/src/evidence/certificate.rs	framed_read_page	shell	origi
 rust/crates/adapter-api/src/evidence/certificate.rs	inherited_cut_frame	shell	anchor_matches and real_position precede opening the frame, then inherited_end decides the bound and time
 rust/crates/adapter-api/src/evidence/certificate.rs	inherited_page_frame	shell	inherited_page_admitted and inherited_evidence_bare decide
 rust/crates/adapter-api/src/evidence/certificate.rs	judge	shell	core::judge decides
-rust/crates/adapter-api/src/evidence/certificate.rs	moves_within_version	shell	event_window_admitted decides over the lengths and the order of the two event keys
+rust/crates/adapter-api/src/evidence/certificate.rs	moves_within_version	shell	Passes key comparison and interests to event_follows and key lengths to event_window_admitted
 rust/crates/adapter-api/src/evidence/certificate.rs	opens_frame	shell	seal_inlined decides
 rust/crates/adapter-api/src/evidence/certificate.rs	page_digest	shell	hashes the encoded certificate under its label
 rust/crates/adapter-api/src/evidence/certificate.rs	page_window	shell	copies the window of the certificate and refuses one without a start
@@ -100,7 +100,7 @@ rust/crates/adapter-api/src/evidence/certificate.rs	verify_fork_birth	shell	deco
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_head_observation	shell	refuses an observation that names another database
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_inherited_cut	shell	inherited_cut_frame decides
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_inherited_page	shell	inherited_page_frame decides
-rust/crates/adapter-api/src/evidence/certificate.rs	verify_owner_change_page	shell	check_owner_page and the core verification of the owner's change decide
+rust/crates/adapter-api/src/evidence/certificate.rs	verify_owner_change_page	shell	Opens the owner certificate on a clone and publishes only the history released by owner_history
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_owner_pass_cut	shell	covers_database, verify_wire and core::verify_single_log_owner_cut decide
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_read_page	shell	refuses another database and hands the page to the judge of its evidence
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_wire	shell	version_agrees and core::verify_single_log_owner_cut decide; picks the decoder by the kind of read

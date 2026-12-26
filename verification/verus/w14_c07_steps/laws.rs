@@ -5,6 +5,15 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A history candidate cannot cross epochs or acquire a time absent from the certificate.
+fn owner_progress_is_not_an_unsigned_time(epoch: u64, stated_epoch: u64, stated: Option<i64>, candidate: u64) {
+    let absent = certificate_step::owner_history(epoch, None, stated_epoch, stated, candidate);
+    let zero = certificate_step::owner_history(epoch, Some(0), stated_epoch, stated, candidate);
+    assert(absent == Some(candidate) <==> (epoch == stated_epoch && stated is None));
+    assert(zero == Some(candidate) <==> (epoch == stated_epoch && stated == Some(0)));
+    assert(!(absent is Some && zero is Some));
+}
+
 /// Both cursors of a continuing page bind this cut and retain their distinct positions.
 fn strict_scan_handoff(before: u64, after: u64, prior_cut: bool, next_cut: bool) {
     let tokens = certificate_step::scan_tokens(Some((prior_cut, before)), Some((next_cut, after)));
