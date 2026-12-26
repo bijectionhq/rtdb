@@ -11,10 +11,19 @@ use crate::float::{ieee, less, more, product};
 use vstd::prelude::*;
 
 /// Where a fraction lies on its arc. The ends are given back exactly.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Place {
     Start,
     End,
     Within,
+}
+
+/// The next probe to measure and the other probe's retained (fraction, distance) pair.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Refinement {
+    Resolved,
+    MeasureLower { interval: (f64, f64), kept: (f64, f64) },
+    MeasureUpper { interval: (f64, f64), kept: (f64, f64) },
 }
 
 #[cfg(verus_keep_ghost)]
@@ -145,4 +154,30 @@ pub(super) fn keeps_lower(at_lower: f64, at_upper: f64) -> bool {
 pub(super) fn narrowed(cuts: (f64, f64, f64, f64), lower: bool) -> (f64, f64) {
     let (start, at_lower, at_upper, end) = cuts;
     if lower { (start, at_upper) } else { (at_lower, end) }
+}
+
+/// Stop at the resolution boundary. A tie keeps the lower probe as the new upper probe.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
+    ensures out == if left.ieee_le(resolution) {
+        Refinement::Resolved
+    } else if distances.0.ieee_le(distances.1) {
+        Refinement::MeasureLower { interval: (cuts.0, cuts.2), kept: (cuts.1, distances.0) }
+    } else {
+        Refinement::MeasureUpper { interval: (cuts.1, cuts.3), kept: (cuts.2, distances.1) }
+    },
+))]
+pub(super) fn refine(
+    cuts: (f64, f64, f64, f64), distances: (f64, f64), left: f64, resolution: f64,
+) -> Refinement {
+    if is_resolved(left, resolution) {
+        return Refinement::Resolved;
+    }
+    let lower = keeps_lower(distances.0, distances.1);
+    let interval = narrowed(cuts, lower);
+    if lower {
+        Refinement::MeasureLower { interval, kept: (cuts.1, distances.0) }
+    } else {
+        Refinement::MeasureUpper { interval, kept: (cuts.2, distances.1) }
+    }
 }

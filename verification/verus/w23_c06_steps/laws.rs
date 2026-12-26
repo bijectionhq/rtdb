@@ -80,6 +80,35 @@ proof fn a_narrowed_interval_keeps_one_end(cuts: (f64, f64, f64, f64), lower: bo
 {
 }
 
+/// The retained sample lies in the next interval and has the smaller measured distance.
+/// Ordering the input cuts is a separate obligation of the floating-point probe calculation.
+fn refinement_keeps_the_nearer_sample(
+    cuts: (f64, f64, f64, f64), first: f64, second: f64, left: f64, resolution: f64,
+)
+    requires
+        crate::float::ieee(),
+        crate::float::number(first), crate::float::number(second),
+        cuts.0.ieee_le(cuts.1), cuts.1.ieee_le(cuts.2), cuts.2.ieee_le(cuts.3),
+{
+    proof { crate::float::one_is_at_most(first, second); }
+    let next = distance::refine(cuts, (first, second), left, resolution);
+    assert(next is Resolved <==> left.ieee_le(resolution));
+    match next {
+        distance::Refinement::Resolved => {},
+        distance::Refinement::MeasureLower { interval, kept } => {
+            assert(interval.0.ieee_le(kept.0) && kept.0.ieee_le(interval.1));
+            assert(kept == (cuts.1, first));
+            assert(kept.1.ieee_le(second));
+        },
+        distance::Refinement::MeasureUpper { interval, kept } => {
+            assert(interval.0.ieee_le(kept.0) && kept.0.ieee_le(interval.1));
+            assert(kept == (cuts.2, second));
+            assert(kept.1.ieee_le(first));
+            assert(!first.ieee_le(second));
+        },
+    }
+}
+
 /// A clock that stands still changes no count, so reads of one minute add up.
 proof fn a_minute_rolls_once(held: (u64, u64, u64), now: u64)
     ensures demand::rolled(demand::rolled(held, now), now) == demand::rolled(held, now),

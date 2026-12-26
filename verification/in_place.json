@@ -41411,6 +41411,7 @@
         "rtdb_geometry::predicates::segment_distance::segment_distance_step::lower_probe": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
         "rtdb_geometry::predicates::segment_distance::segment_distance_step::narrowed": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
         "rtdb_geometry::predicates::segment_distance::segment_distance_step::place_on": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+        "rtdb_geometry::predicates::segment_distance::segment_distance_step::refine": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
         "rtdb_geometry::predicates::segment_distance::segment_distance_step::shares_vertex": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
         "rtdb_geometry::predicates::segment_distance::segment_distance_step::upper_probe": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
         "rtdb_geometry::space::space_step::any_name_stands": "rust/crates/geometry/src/space/space_step.rs",
@@ -43684,6 +43685,12 @@
           "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
           "find": "        Place::End\n    } else {\n",
           "replace": "        Place::Within\n    } else {\n"
+        },
+        "w23_c06_segment_refine": {
+          "function": "rtdb_geometry::predicates::segment_distance::segment_distance_step::refine",
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "find": "Refinement::MeasureUpper { interval, kept: (cuts.2, distances.1) }",
+          "replace": "Refinement::MeasureUpper { interval, kept: (cuts.1, distances.1) }"
         },
         "w23_c06_segment_shares_vertex": {
           "function": "rtdb_geometry::predicates::segment_distance::segment_distance_step::shares_vertex",

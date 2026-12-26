@@ -23,6 +23,8 @@
     "--verify-module",
     "segment_distance_step",
     "--verify-module",
+    "float",
+    "--verify-module",
     "read_demand_step",
     "--verify-module",
     "evidence_step",
@@ -66,6 +68,8 @@
     "proof::segment_distance_step::is_resolved": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
     "proof::segment_distance_step::keeps_lower": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
     "proof::segment_distance_step::narrowed": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::refine": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+    "proof::float::one_is_at_most": "rust/crates/geometry/src/float.rs",
     "proof::read_demand_step::minute_target": "rust/crates/host/src/read_demand_step.rs",
     "proof::read_demand_step::tracked": "rust/crates/host/src/read_demand_step.rs",
     "proof::read_demand_step::counts_here": "rust/crates/host/src/read_demand_step.rs",
@@ -90,6 +94,7 @@
     "proof::laws::only_a_change_is_told": "verification/verus/w23_c06_steps/laws.rs",
     "proof::laws::a_database_on_track_only_alerts_or_throttles": "verification/verus/w23_c06_steps/laws.rs",
     "proof::laws::a_narrowed_interval_keeps_one_end": "verification/verus/w23_c06_steps/laws.rs",
+    "proof::laws::refinement_keeps_the_nearer_sample": "verification/verus/w23_c06_steps/laws.rs",
     "proof::laws::a_minute_rolls_once": "verification/verus/w23_c06_steps/laws.rs",
     "proof::laws::a_quiet_database_is_forgotten_in_two_minutes": "verification/verus/w23_c06_steps/laws.rs",
     "proof::laws::an_idle_database_has_one_follower": "verification/verus/w23_c06_steps/laws.rs",
@@ -538,6 +543,32 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w23_c06_segment_mismatched_distance": {
+      "defect": "The reused lower probe receives the distance measured at the upper probe.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+        "find": "Refinement::MeasureLower { interval, kept: (cuts.1, distances.0) }",
+        "replace": "Refinement::MeasureLower { interval, kept: (cuts.1, distances.1) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+        "function": "refine",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w23_c06_segment_reversed_probes": {
+      "defect": "Refinement receives the two measurements in the wrong order.",
+      "mutate": [{
+        "file": "verification/verus/w23_c06_steps/laws.rs",
+        "find": "distance::refine(cuts, (first, second), left, resolution)",
+        "replace": "distance::refine(cuts, (second, first), left, resolution)"
+      }],
+      "expect": [{
+        "file": "verification/verus/w23_c06_steps/laws.rs",
+        "function": "refinement_keeps_the_nearer_sample",
+        "category": "assertion failed"
+      }]
     },
     "w23_c06_segment_narrowed": {
       "defect": "Cuts the lower part off at the nearer probe.",

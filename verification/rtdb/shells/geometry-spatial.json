@@ -1,6 +1,18 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/geometry/src/predicates/segment_distance.rs"],
+      "require": {
+        "geodesic fractions preserve the two endpoints and the invalid fraction refusal": "match segment_distance_step::geodesic_place\\(fraction, a == b\\) \\{\\s*None => Err\\(crate::invalid\\(\"Geodesic fraction must be in \\[0, 1\\]\"\\)\\),\\s*Some\\(Place::Start\\) => Ok\\(a\\),\\s*Some\\(Place::End\\) => Ok\\(b\\),\\s*Some\\(Place::Within\\) => inside_geodesic\\(a, b, fraction\\),\\s*\\}",
+        "the inverse line is checked for antipodes before advancing by the chosen fraction": "let line = crate::geodesy::inverse\\(a\\[1\\], a\\[0\\], b\\[1\\], b\\[0\\]\\);\\s*if segment_distance_step::is_antipodal\\(line\\.s12, super::MAX_POINT_DISTANCE_METRES - 1e-3\\) \\{\\s*return Err\\(crate::invalid\\(\\s*\"Antipodal endpoints have no unique geodesic\",\\s*\\)\\);\\s*\\}\\s*let point = crate::geodesy::direct\\(a\\[1\\], a\\[0\\], line\\.azi1, fraction \\* line\\.s12\\);\\s*Ok\\(\\[point\\.lon2, point\\.lat2\\]\\)",
+        "only an interior arc fraction is interpolated in endpoint order": "match segment_distance_step::place_on\\(fraction\\) \\{\\s*Place::Start => a,\\s*Place::End => b,\\s*Place::Within => arcs::position\\(arcs::interpolate\\(\\s*arcs::direction\\(a\\),\\s*arcs::direction\\(b\\),\\s*fraction,\\s*\\)\\),\\s*\\}",
+        "each distance probe charges before measuring the selected point": "work\\.charge\\(GEODESIC_WORK\\)\\?;\\s*Ok\\(point_distance\\(p, arc_position\\(a, b, fraction\\)\\)\\)",
+        "the next probe uses the measured width and both cached distances in cut order": "let left = segment_distance_step::left_to_search\\(lo, hi, length\\);\\s*match segment_distance_step::refine\\(\\(lo, c, d, hi\\), \\(fc, fd\\), left, RESOLUTION_METRES\\) \\{\\s*Refinement::Resolved => break,",
+        "a new lower probe reuses the saved upper measurement": "Refinement::MeasureLower \\{ interval, kept \\} => \\{\\s*\\(lo, hi\\) = interval;\\s*\\(d, fd\\) = kept;\\s*c = segment_distance_step::lower_probe\\(lo, hi, RATIO\\);\\s*fc = distance_at\\(p, ends, c, work\\)\\?;\\s*found = found\\.min\\(fc\\);\\s*\\}",
+        "a new upper probe reuses the saved lower measurement": "Refinement::MeasureUpper \\{ interval, kept \\} => \\{\\s*\\(lo, hi\\) = interval;\\s*\\(c, fc\\) = kept;\\s*d = segment_distance_step::upper_probe\\(lo, hi, RATIO\\);\\s*fd = distance_at\\(p, ends, d, work\\)\\?;\\s*found = found\\.min\\(fd\\);\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/geometry/src/spatial_index.rs"],
       "require": {
         "query coverage receives the capped reach and the query cell budget": "^fn cover_for_reach\\(\\s*region: &PreparedGeometry,\\s*reach: f64,\\s*work: &mut GeometryWork,\\s*\\) -> Result<Vec<cells::CellId>, GeometryRefusal> \\{\\s*let reach_m = crate::float::least\\(reach, MAX_POINT_DISTANCE_METRES\\);\\s*cells::cover\\(&Near \\{ geometry: region, reach_m \\}, MAX_QUERY_CELLS, work\\)\\s*\\}",

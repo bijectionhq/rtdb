@@ -14,7 +14,7 @@
 mod segment_distance_step;
 
 use super::point_distance;
-use segment_distance_step::Place;
+use segment_distance_step::{Place, Refinement};
 use crate::{
     arcs,
     geodesy::{
@@ -139,21 +139,22 @@ fn golden_section(
     found = found.min(fc).min(fd);
     for _ in 0..MAX_STEPS {
         let left = segment_distance_step::left_to_search(lo, hi, length);
-        if segment_distance_step::is_resolved(left, RESOLUTION_METRES) {
-            break;
-        }
-        let lower = segment_distance_step::keeps_lower(fc, fd);
-        (lo, hi) = segment_distance_step::narrowed((lo, c, d, hi), lower);
-        if lower {
-            (d, fd) = (c, fc);
-            c = segment_distance_step::lower_probe(lo, hi, RATIO);
-            fc = distance_at(p, ends, c, work)?;
-            found = found.min(fc);
-        } else {
-            (c, fc) = (d, fd);
-            d = segment_distance_step::upper_probe(lo, hi, RATIO);
-            fd = distance_at(p, ends, d, work)?;
-            found = found.min(fd);
+        match segment_distance_step::refine((lo, c, d, hi), (fc, fd), left, RESOLUTION_METRES) {
+            Refinement::Resolved => break,
+            Refinement::MeasureLower { interval, kept } => {
+                (lo, hi) = interval;
+                (d, fd) = kept;
+                c = segment_distance_step::lower_probe(lo, hi, RATIO);
+                fc = distance_at(p, ends, c, work)?;
+                found = found.min(fc);
+            }
+            Refinement::MeasureUpper { interval, kept } => {
+                (lo, hi) = interval;
+                (c, fc) = kept;
+                d = segment_distance_step::upper_probe(lo, hi, RATIO);
+                fd = distance_at(p, ends, d, work)?;
+                found = found.min(fd);
+            }
         }
     }
     Ok(found)
@@ -207,6 +208,23 @@ pub(super) fn segment_distance(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refinement_stops_at_resolution_and_reuses_the_nearer_measurement() {
+        let cuts = (0.0, 0.375, 0.625, 1.0);
+        let step = |distances, left| segment_distance_step::refine(cuts, distances, left, RESOLUTION_METRES);
+        assert!(matches!(step((7.0, 5.0), RESOLUTION_METRES), Refinement::Resolved));
+        assert!(matches!(
+            step((7.0, 5.0), 1.0),
+            Refinement::MeasureUpper { interval: (0.375, 1.0), kept: (0.625, 5.0) },
+        ));
+        for distances in [(5.0, 7.0), (5.0, 5.0)] {
+            assert!(matches!(
+                step(distances, 1.0),
+                Refinement::MeasureLower { interval: (0.0, 0.625), kept: (0.375, 5.0) },
+            ));
+        }
+    }
 
     #[test]
     fn a_short_edge_that_is_nearer_than_the_best_is_measured() -> Result<(), GeometryRefusal> {

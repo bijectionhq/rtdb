@@ -16064,14 +16064,10 @@ rust/crates/geometry/src/predicates/prepared.rs	topology	shell	passes both topol
 rust/crates/geometry/src/predicates/prepared.rs	topology_from	shell	passes the call on to the held topology, or to the unprepared predicate
 rust/crates/geometry/src/predicates/prepared.rs	trajectory_intervals	shell	passes the segment on to the topology, or refuses a shape without one
 rust/crates/geometry/src/predicates/prepared.rs	try_new	shell	gathers the inputs and acts on the result; prepared_step::derived_bytes and prepared_step::held_bytes decide
-rust/crates/geometry/src/predicates/segment_distance.rs	arc_position	shell	place_on decides; interpolates between the directions of the ends
-rust/crates/geometry/src/predicates/segment_distance.rs	arcs_meet	shell	shares_vertex and crosses decide; asks on_arc for each vertex in turn
-rust/crates/geometry/src/predicates/segment_distance.rs	distance_at	shell	charges one measurement and makes it; open callees: arc_position (this file)
-rust/crates/geometry/src/predicates/segment_distance.rs	geodesic_position	shell	geodesic_place decides; open callees: inside_geodesic (this file)
-rust/crates/geometry/src/predicates/segment_distance.rs	golden_section	shell	is_resolved, keeps_lower and narrowed decide; measures each probe; open callees: distance_at (this file)
-rust/crates/geometry/src/predicates/segment_distance.rs	inside_geodesic	shell	is_antipodal decides; two calls of the geodesic library
-rust/crates/geometry/src/predicates/segment_distance.rs	point_to_arc	shell	may_be_nearer decides; measures the foot and both ends; open callees: distance_at, golden_section, lower_bound (this file)
-rust/crates/geometry/src/predicates/segment_distance.rs	segment_distance	shell	asks for the distance of each end in turn; open callees: arcs_meet, point_to_arc (this file)
+rust/crates/geometry/src/predicates/segment_distance.rs	arc_position	shell	geometry-spatial checks endpoint identity and the direction order passed to interpolation after place_on
+rust/crates/geometry/src/predicates/segment_distance.rs	distance_at	shell	geometry-spatial checks that the work charge precedes the distance call on the supplied fraction
+rust/crates/geometry/src/predicates/segment_distance.rs	geodesic_position	shell	geometry-spatial checks all four branches of geodesic_place including the refusal and the exact endpoints
+rust/crates/geometry/src/predicates/segment_distance.rs	inside_geodesic	shell	geometry-spatial checks the inverse and direct geodesy arguments and the is_antipodal refusal
 rust/crates/geometry/src/space.rs	binary64	shell	constructs a constant
 rust/crates/geometry/src/space.rs	cmp	shell	the total order of binary64
 rust/crates/geometry/src/space.rs	deserialize	shell	reads a number and constructs it

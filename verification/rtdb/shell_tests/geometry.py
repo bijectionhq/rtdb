@@ -4,6 +4,25 @@ from shell_tests.base import ShellCase
 
 
 class GeometryShellTests(ShellCase):
+    def test_segment_probes_preserve_positions_and_measured_distances(self):
+        for law, original, mutant in (
+            ("geodesic fractions preserve the two endpoints and the invalid fraction refusal",
+             "Some(Place::End) => Ok(b)", "Some(Place::End) => Ok(a)"),
+            ("the inverse line is checked for antipodes before advancing by the chosen fraction",
+             "fraction * line.s12", "line.s12"),
+            ("the inverse line is checked for antipodes before advancing by the chosen fraction",
+             "super::MAX_POINT_DISTANCE_METRES - 1e-3", "super::MAX_POINT_DISTANCE_METRES"),
+            ("only an interior arc fraction is interpolated in endpoint order",
+             "Place::Start => a,", "Place::Start => b,"),
+            ("each distance probe charges before measuring the selected point",
+             "work.charge(GEODESIC_WORK)?;\n    Ok(point_distance", "Ok(point_distance"),
+            ("the next probe uses the measured width and both cached distances in cut order",
+             "(fc, fd), left, RESOLUTION_METRES", "(fd, fc), left, RESOLUTION_METRES"),
+            ("a new lower probe reuses the saved upper measurement", "(d, fd) = kept;", "(c, fc) = kept;"),
+            ("a new upper probe reuses the saved lower measurement", "(c, fc) = kept;", "(d, fd) = kept;"),
+        ):
+            self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
+
     def test_reference_growth_and_nearest_permission(self):
         settlement = "reference preparation reserves both selected bounds before building and settles only the growth"
         nearest = "the nearest path checks the reported center before measuring at the requested radius"

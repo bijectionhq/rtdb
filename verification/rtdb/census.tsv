@@ -2234,7 +2234,7 @@ rust/crates/geometry/src/encounters/geodesic.rs	rust/crates/geometry	kernel+test
 rust/crates/geometry/src/encounters/geodesic_step.rs	rust/crates/geometry	kernel	12	11	0	0	0	0	0	0	0	1	11	0	w22_c08_steps
 rust/crates/geometry/src/encounters/time_step.rs	rust/crates/geometry	kernel	5	3	2	0	0	0	0	0	0	0	5	0	w20_c09_steps;w7_geometry_steps
 rust/crates/geometry/src/exact.rs	rust/crates/geometry	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
-rust/crates/geometry/src/float.rs	rust/crates/geometry	kernel+test	12	10	0	0	0	0	0	0	2	0	10	0	box_latitudes;box_sides;box_tree;cell_faces;cover_reach;exposed_pieces;pole_angles;polygon_regions;seam_cuts;shape_answers;spatial_candidates;topology_matrix;w22_c05_steps;w23_c05_steps
+rust/crates/geometry/src/float.rs	rust/crates/geometry	kernel+test	12	10	0	0	0	0	0	0	2	0	10	0	box_latitudes;box_sides;box_tree;cell_faces;cover_reach;exposed_pieces;pole_angles;polygon_regions;seam_cuts;shape_answers;spatial_candidates;topology_matrix;w22_c05_steps;w23_c05_steps;w23_c06_steps
 rust/crates/geometry/src/generator.rs	rust/crates/geometry	kernel	64	0	0	1	0	14	0	44	0	5	0	0	-
 rust/crates/geometry/src/generator/generator_step.rs	rust/crates/geometry	kernel	20	17	0	0	0	0	0	0	0	3	17	0	w14_c04_steps
 rust/crates/geometry/src/generator_tests.rs	rust/crates/geometry	test	27	0	0	0	0	0	0	0	27	0	0	0	-
@@ -2270,7 +2270,8 @@ rust/crates/geometry/src/predicates/predicates_step.rs	rust/crates/geometry	kern
 rust/crates/geometry/src/predicates/prepared.rs	rust/crates/geometry	kernel+test	40	0	0	3	0	2	0	27	7	1	0	0	-
 rust/crates/geometry/src/predicates/prepared/prepared_step.rs	rust/crates/geometry	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w15_c07_steps;w23_c05_steps
 rust/crates/geometry/src/predicates/reach.rs	rust/crates/geometry	kernel+test	8	5	0	0	0	0	0	0	2	1	5	0	cover_reach;shape_answers;w22_c05_steps;w23_c05_steps
-rust/crates/geometry/src/predicates/segment_distance.rs	rust/crates/geometry	kernel+test	7	0	0	0	0	6	0	0	1	0	0	0	-
+rust/crates/geometry/src/predicates/segment_distance.rs	rust/crates/geometry	kernel+test	11	0	0	0	0	5	0	4	2	0	0	0	-
+rust/crates/geometry/src/predicates/segment_distance_step.rs	rust/crates/geometry	kernel	16	14	0	0	0	0	0	0	0	2	14	0	w23_c06_steps
 rust/crates/geometry/src/raster.rs	rust/crates/geometry	kernel+test	2	0	0	0	0	1	0	0	1	0	0	0	-
 rust/crates/geometry/src/space.rs	rust/crates/geometry	kernel	32	0	0	1	0	0	0	26	0	5	0	0	-
 rust/crates/geometry/src/space/space_step.rs	rust/crates/geometry	kernel	14	10	0	0	0	0	0	0	0	4	10	0	w17_c10_steps
