@@ -411,6 +411,18 @@ impl AdmittedCapability {
         Ok(self.leaf.access.is_some_and(|access| access.admits_lifecycle(self.leaf.coverage.reach(), self.leaf.rights, verb)))
     }
 
+    /// A floor request needs its own signed act over this database, in addition to
+    /// unrestricted row authority. The ordinary writer binding still authenticates
+    /// its pool, audience and exact birth key against the serving attachment.
+    pub fn admits_floor_request(&self, database: [u8; 16], now: WallTime) -> Result<bool> {
+        use crate::rights::Right;
+        Ok(self.admits_lifecycle(AccessVerb::RaiseFloor, now)?
+            && self.may_cover_database(database)
+            && self.reader_scope() == rtdb_value::labels::ReaderScope::Unrestricted
+            && self.rights().contains(Right::Read)
+            && self.rights().contains(Right::Write))
+    }
+
     /// Whether this capability holds the access of the lifecycle `verb`, over whatever it covers. This admits nothing alone.
     pub fn holds_lifecycle(&self, verb: AccessVerb) -> bool {
         self.leaf.access.is_some_and(|access| access.holds_lifecycle(self.leaf.rights, verb))
@@ -1154,7 +1166,7 @@ mod tests {
             assert!(admitted.admits_lifecycle(verb, now).unwrap(), "{verb:?} of the covered database");
         }
         for verb in [AccessVerb::ReadSuspension, AccessVerb::Resume, AccessVerb::Restore, AccessVerb::ReadLossHolds,
-            AccessVerb::DecideLossHolds, AccessVerb::Split] {
+            AccessVerb::DecideLossHolds, AccessVerb::Split, AccessVerb::RaiseFloor] {
             assert!(!admitted.admits_lifecycle(verb, now).unwrap(), "{verb:?} needs its own bit");
         }
         assert!(admitted.covers_database(database, &[9]) && admitted.may_cover_database(database));
@@ -1232,10 +1244,19 @@ mod tests {
         let interval = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(vec![1], vec![5]).unwrap()] };
         let worker = admit(interval.clone(), Access::SHAPE);
         assert!(!worker.admits_lifecycle(AccessVerb::Fork, now).unwrap());
-        let all = Access::from_bits(0x3fff).unwrap();
+        let all = Access::from_bits(0x7fff).unwrap();
+        let db = Coverage::Database { id: [1; 16], birth_key: vec![2], labels: LabelCoverage::All };
+        let writing = Access::READ.union(Access::WRITE);
+        assert!(!admit(db.clone(), writing).admits_floor_request([1; 16], now).unwrap());
+        assert!(!admit(db.clone(), Access::RAISE_FLOOR).admits_floor_request([1; 16], now).unwrap());
+        let keeper = admit(db, writing.union(Access::RAISE_FLOOR));
+        assert!(keeper.admits_floor_request([1; 16], now).unwrap());
+        assert!(!keeper.admits_floor_request([2; 16], now).unwrap());
+        assert!(!keeper.covers_database([1; 16], &[3]));
+        assert!(keeper.admits_floor_request([1; 16], WallTime::from_micros(1_000)).is_err());
         for verb in [
             AccessVerb::Suspend, AccessVerb::ReadSuspension, AccessVerb::Resume, AccessVerb::Restore, AccessVerb::Drop,
-            AccessVerb::Split, AccessVerb::ReadLossHolds, AccessVerb::DecideLossHolds,
+            AccessVerb::Split, AccessVerb::ReadLossHolds, AccessVerb::DecideLossHolds, AccessVerb::RaiseFloor,
         ] {
             assert!(!shell.admits_lifecycle(verb, now).unwrap(), "Recover admits no act: {verb:?}");
             for coverage in [Coverage::Cell, interval.clone()] {

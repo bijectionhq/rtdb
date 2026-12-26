@@ -31,13 +31,13 @@ fn the_extension_of_one_right_leaves_the_other(leaf: LeafRights)
     assert(!erase && !export);
 }
 
-/// The bits of the acts on one database, 0x3fc0, keep no right on its rows.
+/// The bits of the acts on one database, 0x7fc0, keep no right on its rows.
 fn who_orders_acts_alone_reads_and_writes_nothing(access: Access, rights: RightSet, right: Right)
-    requires access.mask() & !0x3fc0u16 == 0,
+    requires access.mask() & !0x7fc0u16 == 0,
 {
     let bits = access.bits();
     assert(bits & 1u16 == 0 && bits & 2u16 == 0 && bits & 0x10u16 == 0 && bits & 0x20u16 == 0 && bits & 0u16 == 0) by (bit_vector)
-        requires bits & !0x3fc0u16 == 0;
+        requires bits & !0x7fc0u16 == 0;
     let kept = access.database_rights(rights).contains(right);
     assert(!kept);
 }

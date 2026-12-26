@@ -178,7 +178,7 @@ The rows say what a call asks for beyond that, and what is marked.
 | `SwapFenceLineage` | A configured grant to write the whole name, or a capability with Read and Write on all rows of the next ledger, audience first | Nothing |
 | `Handoff` | The right to hand off the writer, for the whole name. A capability has to see every row, as an account does | Nothing |
 | `EraseStatus` | The right to erase the name. What can hold a pending erase is named only to a caller that may also read the whole database | The kinds of those holds, without an enrollment or the name of a counter or group |
-| `RaiseFloor` | A configured account that controls the name | Nothing |
+| `RaiseFloor` | A proved configured account that controls the name, or an assigned RaiseFloor grant with Read and Write on every row of exactly this database | Audience and exact birth for a grant. The writer clamps the raise and seals the reply under the pool signer |
 | `SealedRead`, `SealedChanges`, `PendingRowDues`, `ReactionDebt` | A grant to read. The audience is asked by the same rule as for the Cell reads, and no writer is needed | Nothing |
 | `RetainedFootprint`, `LogicalCensus`, `RetainedFloor`, `RestorableFloors` | The right to footprints. The audience is asked as for the Cell reads | Nothing. **Marked:** a grant root in `censusClientRoots` reads sizes, counts and floors of every database that it covers |
 | `FamilyScan`, `FamilyMemberPage`, `DescendantBindingProbe` | A grant to read the member that is named | **Marked.** `ProtectedRowUnreadable` tells that a descendant exists which the caller may not read. It names none |

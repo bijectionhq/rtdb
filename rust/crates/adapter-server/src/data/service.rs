@@ -2050,15 +2050,24 @@ impl DataService {
         ).await
     }
 
-    /// Raises a database's history floor under its configured control authority on a serving seat.
+    /// A control account or an assigned custodian asks the serving writer.
+    /// A relay repeats this check, and binding checks the exact database birth.
     async fn raise_floor(&self, request: Request<proto::RaiseFloorRequest>) -> Result<Response<proto::RaiseFloorReply>, WriteStatus> {
         let before = |status| WriteStatus::before(Verb::RaiseFloor, status);
         let request = self.unary_request(request, UnaryBudget::Message(32)).map_err(before)?;
         let body = &request.body;
-        if request.admitted.principal().proved_account().is_none() {
-            return Err(before(forbidden_status("History floor authority requires a proved account")));
+        let principal = request.admitted.principal();
+        if let Some(capability) = principal.capability() {
+            let decoded = DecodedRaiseFloor::try_from(body).map_err(before)?;
+            if !capability.admits_floor_request(decoded.database.0, self.0.wall.now()).map_err(|error| before(pre(error)))? {
+                return Err(before(forbidden_status("History floor authority requires a grant for this database")));
+            }
+        } else {
+            if principal.proved_account().is_none() {
+                return Err(before(forbidden_status("History floor authority requires a proved account")));
+            }
+            principal.authorize_control(&body.database).map_err(|error| before(pre(error)))?;
         }
-        request.admitted.principal().authorize_control(&body.database).map_err(|error| before(pre(error)))?;
         let route = WriterRoute { verb: WriterVerb::RaiseFloor, name: body.database.clone(), epoch: body.writer_epoch };
         self.unary_write(
             request, route,

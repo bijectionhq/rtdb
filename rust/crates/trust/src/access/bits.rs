@@ -14,14 +14,14 @@ use crate::access_step::{admitted, held, lifecycle_admitted};
 
 /// Access bits: Read 1, Write 2, Shape 4, Recover 8, Erase 16, Export 32, and one for each act on one database: Suspend 64,
 /// ReadSuspension 128, Resume 256, Restore 512, Drop 1024, DecideLossHolds 2048, Split 4096,
-/// ReadLossHolds 8192.
+/// ReadLossHolds 8192, RaiseFloor 16384.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Access(u16);
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) const KNOWN_BITS: u16 = 0x3fff;
+pub(super) const KNOWN_BITS: u16 = 0x7fff;
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl Access {
@@ -39,6 +39,7 @@ impl Access {
     pub const DECIDE_LOSS_HOLDS: Self = Self(access_step::DECIDE_LOSS_HOLDS);
     pub const SPLIT: Self = Self(access_step::SPLIT);
     pub const READ_LOSS_HOLDS: Self = Self(access_step::READ_LOSS_HOLDS);
+    pub const RAISE_FLOOR: Self = Self(access_step::RAISE_FLOOR);
 }
 
 #[cfg(verus_keep_ghost)]
@@ -80,7 +81,7 @@ impl Access {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out matches Some(access) ==> access.mask() == bits,
-            out is Some <==> bits != 0 && bits & !0x3fffu16 == 0,
+            out is Some <==> bits != 0 && bits & !0x7fffu16 == 0,
     ))]
     pub const fn from_bits(bits: u16) -> Option<Self> {
         if bits != 0 && bits & !KNOWN_BITS == 0 { Some(Self(bits)) } else { None }

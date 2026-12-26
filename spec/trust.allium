@@ -470,7 +470,7 @@ rule AssignedChainCarriesAccess {
 rule AccessAdmitsItsVerbs {
     -- An assigned leaf's access narrows its rights per verb.
     -- Read admits reads and feeds, Write admits appends under the writer epoch and handoff, Shape admits feeds of the assigned interval and forks, and Recover admits lifecycle Create and Fork.
-    -- Suspend, ReadSuspension, Resume, Restore, Drop, ReadLossHolds, DecideLossHolds and the split of a range are acts on one database. Each needs an access bit of its own in a leaf that covers exactly that database, compared by its id and birth key and never by a name.
+    -- Suspend, ReadSuspension, Resume, Restore, Drop, ReadLossHolds, DecideLossHolds, RaiseFloor and the split of a range are acts on one database. Each needs an access bit of its own in a leaf that covers exactly that database, compared by its id and birth key and never by a name.
     -- So a leaf for a Resume admits no Drop, and neither Read, Write, Shape, Recover nor coverage of the whole cell admits any act.
     -- A leaf whose only right is retire_pool admits no lifecycle verb, whatever its access and coverage. It retires pools and orders nothing of a database.
     -- No subject is admitted to the terminal seal that names a single successor. It carries no decision about legal holds, and a Drop ends the database with one.

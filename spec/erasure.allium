@@ -7,7 +7,7 @@
 -- An assigned capability must carry both the Erase right and the signed ERASE access bit.
 -- Typed Submit checks the effects of both branches before selecting erasure-only wake, and checks them again at bound dispatch.
 -- An erase-only Submit carries no ordinary write authority, and a mixed Submit requires both Erase and Write.
--- EraseStatus uses Erase, and RaiseFloor requires a proved configured control grant and a serving writer seat.
+-- EraseStatus uses Erase, and RaiseFloor requires a serving writer and either a proved configured control grant or an assigned RaiseFloor bit with unrestricted Read and Write on exactly the named database birth.
 -- Native Transact admits erasure independently in both branches, and a session checks SQL and document erasure before staging and commitment.
 -- Public staging and publication APIs refuse an erase in a part or terminal mutation.
 

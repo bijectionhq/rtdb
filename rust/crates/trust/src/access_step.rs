@@ -40,6 +40,8 @@ pub(crate) const DECIDE_LOSS_HOLDS: u16 = 0x800;
 pub(crate) const SPLIT: u16 = 0x1000;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const READ_LOSS_HOLDS: u16 = 0x2000;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const RAISE_FLOOR: u16 = 0x4000;
 /// The one right `RetirePool` in a set of rights.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const RETIRE_POOL: u16 = 0x40;
@@ -78,6 +80,8 @@ pub enum AccessVerb {
     ReadLossHolds,
     /// The decision about the legal holds of a lost database. It lets go what a hold can cover.
     DecideLossHolds,
+    /// Ask the writer to advance one database's history floor, subject to all live holds.
+    RaiseFloor,
 }
 
 /// What the coverage of an assigned chain's leaf reaches.
@@ -112,6 +116,7 @@ pub open spec fn needed(verb: AccessVerb) -> (u16, u16) {
         AccessVerb::DecideLossHolds => (0x800, 0x800),
         AccessVerb::Split => (0x1000, 0x1000),
         AccessVerb::ReadLossHolds => (0x2000, 0x2000),
+        AccessVerb::RaiseFloor => (0x4000, 0x4000),
     }
 }
 
@@ -132,7 +137,7 @@ pub open spec fn held(rights: u16, bits: u16, verb: AccessVerb) -> bool {
 /// The verbs that touch one database that exists, and need a chain over exactly that one.
 pub open spec fn act(verb: AccessVerb) -> bool {
     verb is Suspend || verb is ReadSuspension || verb is Resume || verb is Restore || verb is Drop
-        || verb is ReadLossHolds || verb is DecideLossHolds || verb is Split
+        || verb is ReadLossHolds || verb is DecideLossHolds || verb is Split || verb is RaiseFloor
 }
 
 /// A chain over the cell creates and forks. One over a single database orders the acts on it, each with its own bit, and
@@ -172,6 +177,7 @@ pub const fn admits(bits: u16, verb: AccessVerb) -> bool {
         AccessVerb::DecideLossHolds => bits & DECIDE_LOSS_HOLDS != 0,
         AccessVerb::Split => bits & SPLIT != 0,
         AccessVerb::ReadLossHolds => bits & READ_LOSS_HOLDS != 0,
+        AccessVerb::RaiseFloor => bits & RAISE_FLOOR != 0,
     }
 }
 
@@ -180,7 +186,7 @@ pub const fn admits(bits: u16, verb: AccessVerb) -> bool {
 pub const fn is_act(verb: AccessVerb) -> bool {
     match verb {
         AccessVerb::Suspend | AccessVerb::ReadSuspension | AccessVerb::Resume | AccessVerb::Restore | AccessVerb::Drop
-        | AccessVerb::ReadLossHolds | AccessVerb::DecideLossHolds | AccessVerb::Split => true,
+        | AccessVerb::ReadLossHolds | AccessVerb::DecideLossHolds | AccessVerb::Split | AccessVerb::RaiseFloor => true,
         AccessVerb::Read | AccessVerb::Write | AccessVerb::Feed | AccessVerb::Create | AccessVerb::Fork => false,
     }
 }

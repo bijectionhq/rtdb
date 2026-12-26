@@ -103,8 +103,8 @@ mod tests {
     #[test]
     fn access_bits_are_closed_nonempty_and_admit_their_verbs() {
         assert_eq!(Access::from_bits(0), None);
-        assert_eq!(Access::from_bits(0x4000), None);
-        assert_eq!(Access::from_bits(0x3fff).map(Access::bits), Some(0x3fff));
+        assert_eq!(Access::from_bits(0x8000), None);
+        assert_eq!(Access::from_bits(0x7fff).map(Access::bits), Some(0x7fff));
         assert_eq!(Access::from_bits(0x800), Some(Access::DECIDE_LOSS_HOLDS));
         assert_eq!(Access::from_bits(0x20), Some(Access::EXPORT));
         assert_eq!(Access::from_bits(0x10), Some(Access::ERASE));
@@ -135,7 +135,7 @@ mod tests {
             }
             for other in [AccessVerb::Read, AccessVerb::Write, AccessVerb::Feed, AccessVerb::Create, AccessVerb::Fork, AccessVerb::Restore,
                 AccessVerb::Drop, AccessVerb::Split, AccessVerb::Suspend, AccessVerb::ReadSuspension, AccessVerb::Resume,
-                AccessVerb::ReadLossHolds, AccessVerb::DecideLossHolds] {
+                AccessVerb::ReadLossHolds, AccessVerb::DecideLossHolds, AccessVerb::RaiseFloor] {
                 assert_eq!(own.admits(other), other == verb, "{own:?} {other:?}");
             }
             assert!(own.database_rights(every_right).is_empty());
@@ -143,11 +143,11 @@ mod tests {
         }
     }
 
-    const ACTS: [(Access, AccessVerb); 8] = [
+    const ACTS: [(Access, AccessVerb); 9] = [
         (Access::SUSPEND, AccessVerb::Suspend), (Access::READ_SUSPENSION, AccessVerb::ReadSuspension),
         (Access::RESUME, AccessVerb::Resume), (Access::RESTORE, AccessVerb::Restore), (Access::DROP, AccessVerb::Drop),
         (Access::DECIDE_LOSS_HOLDS, AccessVerb::DecideLossHolds), (Access::READ_LOSS_HOLDS, AccessVerb::ReadLossHolds),
-        (Access::SPLIT, AccessVerb::Split),
+        (Access::SPLIT, AccessVerb::Split), (Access::RAISE_FLOOR, AccessVerb::RaiseFloor),
     ];
 
     const READER: RightSet = RightSet::only(Right::Read);
@@ -185,7 +185,7 @@ mod tests {
                 assert!(!own.admits_lifecycle(Reach::Cell, READER, verb) && !own.admits_lifecycle(Reach::Database, READER, verb), "{verb:?}");
             }
         }
-        assert!(Access::from_bits(0x3fc0).unwrap().database_rights(RightSet::ALL).is_empty(), "the right of an act reads nothing");
+        assert!(Access::from_bits(0x7fc0).unwrap().database_rights(RightSet::ALL).is_empty(), "the right of an act reads nothing");
     }
 
     #[test]
