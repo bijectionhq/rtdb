@@ -6,6 +6,20 @@ use crate::family_step::*;
 
 verus! {
 
+fn a_parked_read_has_both_authorities(covered: Option<bool>, local: Option<bool>, recorded: u64, answered: Option<u64>) {
+    if !member_gate(Evidence::Coverage(covered)) { return; }
+    if !member_gate(Evidence::Route(local)) { return; }
+    let by = read_by(Rest::Parked { recorded, answered });
+    assert(by is Prefix ==> covered == Some(true) && local != Some(false) && answered == Some(recorded));
+    assert(by == ReadBy::Prefix(Prefix::Recorded) <==> answered == Some(recorded));
+}
+
+fn two_resumptions_name_one_root(held: u128, first: u128, second: u128) {
+    let a = resumes_roster(held, first);
+    let b = resumes_roster(held, second);
+    assert(a && b ==> first == second);
+}
+
 /// FAMILY-WALK-1: whatever is not wholly disposed of has its children looked at, so no live descendant hides behind it.
 fn no_living_child_is_hidden(met: Met) {
     let taken = takes(met);

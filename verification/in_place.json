@@ -10556,6 +10556,8 @@
         "rtdb_cell::peer::relay_admission::RelayAdmission::closed": "rust/crates/cell/src/peer/relay_admission.rs",
         "rtdb_cell::peer::relay_admission::RelayAdmission::is_drained": "rust/crates/cell/src/peer/relay_admission.rs",
         "rtdb_cell::peer::relay_admission::RelayAdmission::released": "rust/crates/cell/src/peer/relay_admission.rs",
+        "rtdb_cell::pool_reads::family_step::resumes_roster": "rust/crates/cell/src/pool_reads/family_step.rs",
+        "rtdb_cell::pool_reads::family_step::member_gate": "rust/crates/cell/src/pool_reads/family_step.rs",
         "rtdb_cell::pool_reads::family_step::Climb::at": "rust/crates/cell/src/pool_reads/family_step.rs",
         "rtdb_cell::pool_reads::family_step::Climb::from": "rust/crates/cell/src/pool_reads/family_step.rs",
         "rtdb_cell::pool_reads::family_step::Climb::rise": "rust/crates/cell/src/pool_reads/family_step.rs",
@@ -10668,6 +10670,36 @@
           "file": "rust/crates/cell/src/peer/open_step.rs",
           "find": "(Opens::Relay, _, _, Holder::Member) => same_pool,",
           "replace": "(Opens::Relay, _, _, Holder::Member) => same_cell,"
+        },
+        "ended_member_opens_recorded": {
+          "function": "rtdb_cell::pool_reads::family_step::read_by",
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "find": "Rest::Ended => ReadBy::Prefix(Prefix::Ended),",
+          "replace": "Rest::Ended => ReadBy::Prefix(Prefix::Recorded),"
+        },
+        "roster_uses_an_ordered_bound": {
+          "function": "rtdb_cell::pool_reads::family_step::resumes_roster",
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "find": "    held == asked\n",
+          "replace": "    held <= asked\n"
+        },
+        "absent_audience_admits": {
+          "function": "rtdb_cell::pool_reads::family_step::member_gate",
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "find": "Evidence::Coverage(covered) => matches!(covered, Some(true)),",
+          "replace": "Evidence::Coverage(covered) => !matches!(covered, Some(false)),"
+        },
+        "foreign_route_admits": {
+          "function": "rtdb_cell::pool_reads::family_step::member_gate",
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "find": "Evidence::Route(local) => !matches!(local, Some(false)),",
+          "replace": "Evidence::Route(local) => !matches!(local, Some(true)),"
+        },
+        "no_cold_response_confirms_prefix": {
+          "function": "rtdb_cell::pool_reads::family_step::read_by",
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "find": "Rest::Parked { answered: None, .. } => ReadBy::Nobody,",
+          "replace": "Rest::Parked { answered: None, .. } => ReadBy::Prefix(Prefix::Recorded),"
         },
         "a_member_under_disposal_is_read": {
           "function": "rtdb_cell::pool_reads::family_step::takes",

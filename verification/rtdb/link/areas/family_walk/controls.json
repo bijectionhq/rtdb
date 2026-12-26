@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_roster_for_a_different_root",
+    "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+    "find": "    held == asked\n",
+    "replace": "    held != asked\n",
+    "theorem": "link_resumes_roster"
+  },
+  {
+    "name": "a_later_position_confirms_a_parked_prefix",
+    "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+    "find": "Some(through) => through == recorded,",
+    "replace": "Some(through) => through >= recorded,",
+    "theorem": "link_prefix_confirmed"
+  },
+  {
+    "name": "absent_coverage_is_sufficient",
+    "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+    "find": "None => !required,",
+    "replace": "None => true,",
+    "theorem": "link_admits_evidence"
+  }
+]

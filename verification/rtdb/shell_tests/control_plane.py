@@ -11,6 +11,37 @@ from shell_tests.base import ShellCase
 
 
 class ControlPlaneShellTests(ShellCase):
+    def test_family_roster_and_member_scope(self):
+        for law, original, mutant in (
+            ("a bounded roster consumes all bytes and resumes only at its original root",
+             ".reject_trailing_bytes()", ".allow_trailing_bytes()"),
+            ("a bounded roster consumes all bytes and resumes only at its original root",
+             "roster.root.uuid().as_u128()", "root.uuid().as_u128()"),
+            ("the page tokens belong to the same admitted root and its reader state",
+             "self.admit(name, account, Some(capability))", "self.admit(name, account, None)"),
+            ("a family history and a current route both name the requested logical member",
+             "FamilySubjectHistory::new(self.log.database(member.uuid()))", "FamilySubjectHistory::new(self.log.database(uuid::Uuid::nil()))"),
+            ("a family history and a current route both name the requested logical member",
+             "|| self.pool.clone(), |route| route.value.pool", "|| self.pool.clone(), |_| self.pool.clone()"),
+            ("checking the current route never substitutes for the head pool and quarantine checks",
+             "member_gate(Evidence::Route(local))", "member_gate(Evidence::Route(None))"),
+            ("checking the current route never substitutes for the head pool and quarantine checks",
+             "Standing::read_live(&log, &head).await?.require_unquarantined(db)?;", ""),
+            ("audience and birth coverage precede disposal, head and attachment reads",
+             ".filter(|binding| binding.access.admits(account))", ""),
+            ("audience and birth coverage precede disposal, head and attachment reads",
+             "member_gate(Evidence::Coverage(covered))", "member_gate(Evidence::Route(covered))"),
+            ("audience and birth coverage precede disposal, head and attachment reads",
+             "!self.attachment_access(Db(member.uuid())).await?.admits(account)", "false"),
+            ("a parked head takes a fresh probe and the reader opens exactly the selected prefix",
+             "FreshCut::Hot { .. } => None,", "FreshCut::Hot { .. } => Some(image.cut.through.0),"),
+            ("a parked head takes a fresh probe and the reader opens exactly the selected prefix",
+             "HeadSelector::Ended(head)", "HeadSelector::Recorded(head)"),
+            ("a parked head takes a fresh probe and the reader opens exactly the selected prefix",
+             "ReadBy::Nobody => return Err(incomplete()),", "ReadBy::Nobody => HeadSelector::Recorded(head),"),
+        ):
+            self.check_rejected_replacements("family-subjects", law, original, (mutant,))
+
     def test_fork_time_policy_reaches_the_witness(self):
         for law, original, replacement in (
             ("offline evidence cannot enter ForkTime through the keeper producer",

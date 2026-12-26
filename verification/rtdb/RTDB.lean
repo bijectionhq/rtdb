@@ -49,6 +49,7 @@ import RTDB.Cell.Settlement
 import RTDB.Cell.StoreAdmission
 import RTDB.Cell.Standing
 import RTDB.Cell.StandingActs
+import RTDB.Cell.FamilyWalk
 import RTDB.Cell.FixedAudience
 import RTDB.Cell.HostedSuspension
 import RTDB.Cell.ForkList

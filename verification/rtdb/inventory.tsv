@@ -1277,8 +1277,8 @@ rust/crates/cell/src/pool_reads.rs	followed_head	verus	keep	r-w1-core	A followed
 rust/crates/cell/src/pool_reads.rs	gone_answer	verus	keep	r-w1-core	What a caller is told of a database that does not serve where it was asked for	inferred	active
 rust/crates/cell/src/pool_reads.rs	pool_reach	verus	keep	r-w2-fold	Which pool answers a read, and who hears where a database went (no Lean rule)	inferred	active
 rust/crates/cell/src/pool_reads.rs	w16_c07_steps	verus	keep	r-w1-core	W16-C07: Pure decisions for refusal codes, join traversal, selection forms, spilled join frames, pool reads and attested key buckets. (w16_c07_steps)	inferred	active
-rust/crates/cell/src/pool_reads/family.rs	family_walk	verus	keep	r-w2-fold	Which members of a fork family are read, and without their writer (no Lean rule)	inferred	active
-rust/crates/cell/src/pool_reads/family_step.rs	family_walk	verus	keep	r-w2-fold	Which members of a fork family are read, and without their writer (no Lean rule)	inferred	active
+rust/crates/cell/src/pool_reads/family.rs	family_walk	verus	keep	r-w2-fold	Which members a fork scan reads and when a resumed roster and parked head agree with the route and authority (RTDB.Cell.FamilyWalk)	inferred	active
+rust/crates/cell/src/pool_reads/family_step.rs	family_walk	verus	keep	r-w2-fold	Which members a fork scan reads and when a resumed roster and parked head agree with the route and authority (RTDB.Cell.FamilyWalk)	inferred	active
 rust/crates/cell/src/pool_reads/pool_reads_step.rs	w16_c07_steps	verus	keep	r-w1-core	W16-C07: Pure decisions for refusal codes, join traversal, selection forms, spilled join frames, pool reads and attested key buckets. (w16_c07_steps)	design	active
 rust/crates/cell/src/pool_reads/reach_step.rs	pool_reach	verus	keep	r-w2-fold	Which pool answers a read, and who hears where a database went (no Lean rule)	inferred	active
 rust/crates/cell/src/pool_reads/still_head.rs	followed_head	verus	keep	r-w1-core	A followed replica answers for the present only from the newest head [rtdb-cell]	design	active
@@ -10199,6 +10199,7 @@ verification/rtdb/RTDB/Algebra/Heap.lean	-	lean	keep	r-w4-query	RTDB.Algebra (ro
 verification/rtdb/RTDB/Algebra/Join.lean	-	lean	keep	r-w4-query	RTDB.Algebra (raises_cover, raises_are_least, order_is_irrelevant): a value raised many times covers its start and every raise, is no higher than it must be, and does not depend on their order [spec/rtdb.allium]	design	active
 verification/rtdb/RTDB/Cell/ArchiveOwner.lean	-	lean	keep	r-w1-core	RTDB.Cell.ArchiveOwner (a_counter_names_one_home_and_database, only_the_hot_revision_is_installed) [spec/control-plane.allium; rtdb-cell]	design	active
 verification/rtdb/RTDB/Cell/AudienceBytes.lean	-	lean	keep	r-w2-fold	RTDB.Cell.AudienceBytes.audience_binds: the digest a birth signs hashes exactly its audience and its explicit ceilings	design	active
+verification/rtdb/RTDB/Cell/FamilyWalk.lean	-	lean	keep	r-w2-fold	RTDB.Cell.FamilyWalk (a_parked_read_requires_coverage, one_roster_and_round_cannot_open_two_cuts) [spec/read.allium; rtdb-cell]	design	active
 verification/rtdb/RTDB/Cell/FixedAudience.lean	-	lean	keep	r-w2-fold	RTDB.Cell.FixedAudience (fixed, never_changes, step_spent, spent_forever, signed_audience, expected_audience, prepared_statement, outside_refused, namespace_ignores_request, retry_namespace): the audience and statement of an id never change, a destroyed id is never used again, and a retry meets the namespace of its first attempt	design	active
 verification/rtdb/RTDB/Cell/ForkList.lean	-	lean	keep	r-w10-system	RTDB.Cell.ForkList (no_admitted_fork_is_missing, a_fork_missing_from_a_later_page_is_refused; controls a_judgment_before_the_edge_is_not_enough, a_list_that_reads_the_register_first_is_not_enough) [spec/control-plane.allium]	design	active
 verification/rtdb/RTDB/Cell/HeldRoutes.lean	-	lean	keep	r-w1-core	RTDB.Cell.HeldRoutes (next_entry_has_exactly_one_index, expiration_cannot_follow_the_floor, ahead_is_local_to_the_asked_cursor) [spec/control-plane.allium; rtdb-cell]	design	active
@@ -13918,12 +13919,12 @@ verification/verus/family_member/laws.rs	-	verus	keep	r-w1-core	A member of a fa
 verification/verus/family_member/laws.rs	family_member	verus	keep	r-w1-core	A member of a family is read under one authority that holds the right [rtdb-adapter-server]	design	active
 verification/verus/family_member/proof.rs	-	verus	keep	r-w1-core	A member of a family is read under one authority that holds the right [rtdb-adapter-server]	design	active
 verification/verus/family_member/proof.rs	family_member	verus	keep	r-w1-core	A member of a family is read under one authority that holds the right [rtdb-adapter-server]	design	active
-verification/verus/family_walk/area.json	-	verus	keep	r-w2-fold	Which members of a fork family are read, and without their writer (no Lean rule)	design	active
-verification/verus/family_walk/area.json	family_walk	verus	keep	r-w2-fold	Which members of a fork family are read, and without their writer (no Lean rule)	design	active
-verification/verus/family_walk/laws.rs	-	verus	keep	r-w2-fold	Which members of a fork family are read, and without their writer (no Lean rule)	design	active
-verification/verus/family_walk/laws.rs	family_walk	verus	keep	r-w2-fold	Which members of a fork family are read, and without their writer (no Lean rule)	design	active
-verification/verus/family_walk/proof.rs	-	verus	keep	r-w2-fold	Which members of a fork family are read, and without their writer (no Lean rule)	design	active
-verification/verus/family_walk/proof.rs	family_walk	verus	keep	r-w2-fold	Which members of a fork family are read, and without their writer (no Lean rule)	design	active
+verification/verus/family_walk/area.json	-	verus	keep	r-w2-fold	Which members a fork scan reads and when a resumed roster and parked head agree with the route and authority (RTDB.Cell.FamilyWalk)	design	active
+verification/verus/family_walk/area.json	family_walk	verus	keep	r-w2-fold	Which members a fork scan reads and when a resumed roster and parked head agree with the route and authority (RTDB.Cell.FamilyWalk)	design	active
+verification/verus/family_walk/laws.rs	-	verus	keep	r-w2-fold	Which members a fork scan reads and when a resumed roster and parked head agree with the route and authority (RTDB.Cell.FamilyWalk)	design	active
+verification/verus/family_walk/laws.rs	family_walk	verus	keep	r-w2-fold	Which members a fork scan reads and when a resumed roster and parked head agree with the route and authority (RTDB.Cell.FamilyWalk)	design	active
+verification/verus/family_walk/proof.rs	-	verus	keep	r-w2-fold	Which members a fork scan reads and when a resumed roster and parked head agree with the route and authority (RTDB.Cell.FamilyWalk)	design	active
+verification/verus/family_walk/proof.rs	family_walk	verus	keep	r-w2-fold	Which members a fork scan reads and when a resumed roster and parked head agree with the route and authority (RTDB.Cell.FamilyWalk)	design	active
 verification/verus/feed_admission/area.json	-	verus	keep	r-w1-core	A feed registers only what it can serve [rtdb-adapter-server]	design	active
 verification/verus/feed_admission/area.json	feed_admission	verus	keep	r-w1-core	A feed registers only what it can serve [rtdb-adapter-server]	design	active
 verification/verus/feed_admission/laws.rs	-	verus	keep	r-w1-core	A feed registers only what it can serve [rtdb-adapter-server]	design	active

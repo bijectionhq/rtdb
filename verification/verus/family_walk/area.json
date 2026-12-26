@@ -19,7 +19,11 @@
     "proof::family_step::Climb::at": "rust/crates/cell/src/pool_reads/family_step.rs",
     "proof::family_step::Climb::rise": "rust/crates/cell/src/pool_reads/family_step.rs",
     "proof::family_step::passes": "rust/crates/cell/src/pool_reads/family_step.rs",
-    "proof::laws::only_a_descendant_is_read": "verification/verus/family_walk/laws.rs"
+    "proof::laws::only_a_descendant_is_read": "verification/verus/family_walk/laws.rs",
+    "proof::family_step::resumes_roster": "rust/crates/cell/src/pool_reads/family_step.rs",
+    "proof::family_step::member_gate": "rust/crates/cell/src/pool_reads/family_step.rs",
+    "proof::laws::a_parked_read_has_both_authorities": "verification/verus/family_walk/laws.rs",
+    "proof::laws::two_resumptions_name_one_root": "verification/verus/family_walk/laws.rs"
   },
   "controls": {
     "a_member_under_disposal_is_read": {
@@ -61,8 +65,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/pool_reads/family_step.rs",
-          "find": "if answered == recorded { ReadBy::Prefix } else { ReadBy::Nobody }",
-          "replace": "ReadBy::Prefix"
+          "find": "if answered == recorded { ReadBy::Prefix(Prefix::Recorded) } else { ReadBy::Nobody }",
+          "replace": "ReadBy::Prefix(Prefix::Recorded)"
         }
       ],
       "expect": [
@@ -210,6 +214,91 @@
         {
           "file": "verification/verus/family_walk/laws.rs",
           "function": "only_a_descendant_is_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roster_uses_an_ordered_bound": {
+      "defect": "A different later root resumes the roster.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "find": "    held == asked\n",
+          "replace": "    held <= asked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "function": "resumes_roster",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "absent_audience_admits": {
+      "defect": "A missing member or a rejected audience has no coverage and still passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "find": "Evidence::Coverage(covered) => matches!(covered, Some(true)),",
+          "replace": "Evidence::Coverage(covered) => !matches!(covered, Some(false)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "function": "member_gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_route_admits": {
+      "defect": "An explicit foreign route still opens the local head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "find": "Evidence::Route(local) => !matches!(local, Some(false)),",
+          "replace": "Evidence::Route(local) => !matches!(local, Some(true)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "function": "member_gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_cold_response_confirms_prefix": {
+      "defect": "A wake during the quorum round confirms an old cold prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "find": "Rest::Parked { answered: None, .. } => ReadBy::Nobody,",
+          "replace": "Rest::Parked { answered: None, .. } => ReadBy::Prefix(Prefix::Recorded),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "function": "read_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ended_member_opens_recorded": {
+      "defect": "An ended head is opened through a recorded selector.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "find": "Rest::Ended => ReadBy::Prefix(Prefix::Ended),",
+          "replace": "Rest::Ended => ReadBy::Prefix(Prefix::Recorded),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "function": "read_by",
           "category": "postcondition not satisfied"
         }
       ]

@@ -13,7 +13,9 @@ use serde::{Deserialize, Serialize};
 
 use rtdb_cell_records::standing::Standing;
 use super::*;
-use super::family_step::{Climb, Met, Passes, ReadBy, Rest, Rise, Rung, Takes, passes, read_by, takes};
+use super::family_step::{
+    Climb, Evidence, Met, Passes, Prefix, ReadBy, Rest, Rise, Rung, Takes, member_gate, passes, read_by, resumes_roster, takes,
+};
 use crate::cut_views::{CutView, HeadSelector};
 
 const CROSS_POOL: Code = Code::new(
@@ -56,7 +58,7 @@ impl FamilyRoster {
 
     pub fn decode(bytes: &[u8], root: DatabaseId) -> Option<Self> {
         let roster: Self = Self::encoding().deserialize(bytes).ok()?;
-        (roster.root == root).then_some(roster)
+        resumes_roster(roster.root.uuid().as_u128(), root.uuid().as_u128()).then_some(roster)
     }
 }
 
@@ -221,11 +223,8 @@ impl PoolReads {
         let records = self.registers.control_records();
         let cross_pool =
             || Anomaly::from_code(CROSS_POOL, "A family member belongs to another pool");
-        if records
-            .read_route(&self.cell, db)
-            .await?
-            .is_some_and(|route| route.value.pool != self.pool)
-        {
+        let local = records.read_route(&self.cell, db).await?.map(|route| route.value.pool == self.pool);
+        if !member_gate(Evidence::Route(local)) {
             return Err(cross_pool());
         }
         let log = self.log.database(member.uuid());
@@ -247,8 +246,10 @@ impl PoolReads {
         coverage: &rtdb_trust::capability::Coverage,
     ) -> Result<()> {
         let binding = self.registers.control_records().binding(&self.cell, Db(member.uuid())).await?;
-        let audience = binding.is_some_and(|binding| binding.access.admits(account)
-            && reaches(coverage, member, &rtdb_log::feed_key::at_birth(&binding.birth.feed_key, member.uuid())));
+        let covered = binding.filter(|binding| binding.access.admits(account)).map(|binding| {
+            reaches(coverage, member, &rtdb_log::feed_key::at_birth(&binding.birth.feed_key, member.uuid()))
+        });
+        let audience = member_gate(Evidence::Coverage(covered));
         if !audience {
             return Err(ProtectedRowUnreadable.into());
         }
@@ -279,9 +280,43 @@ impl PoolReads {
         let selector = match read_by(rest) {
             ReadBy::Writer => return Ok(FamilyMember::Hot),
             ReadBy::Nobody => return Err(incomplete()),
-            ReadBy::Prefix if matches!(rest, Rest::Ended) => HeadSelector::Ended(head),
-            ReadBy::Prefix => HeadSelector::Recorded(head),
+            ReadBy::Prefix(Prefix::Ended) => HeadSelector::Ended(head),
+            ReadBy::Prefix(Prefix::Recorded) => HeadSelector::Recorded(head),
         };
         Ok(FamilyMember::Dormant(self.views.open_cut_view(member, selector).await?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_roster_resumes_only_at_its_root_and_with_no_trailing_bytes() {
+        let root = DatabaseId([1; 16]);
+        let mut bytes = FamilyRoster::new(root).encode().unwrap();
+        assert!(FamilyRoster::decode(&bytes, root).is_some());
+        assert!(FamilyRoster::decode(&bytes, DatabaseId([2; 16])).is_none());
+        bytes.push(0);
+        assert!(FamilyRoster::decode(&bytes, root).is_none());
+    }
+
+    #[test]
+    fn an_absent_route_can_reach_the_head_but_absent_coverage_cannot() {
+        assert!(member_gate(Evidence::Route(None)));
+        assert!(!member_gate(Evidence::Coverage(None)));
+        for allowed in [true, false] {
+            assert_eq!(member_gate(Evidence::Route(Some(allowed))), allowed);
+            assert_eq!(member_gate(Evidence::Coverage(Some(allowed))), allowed);
+        }
+    }
+
+    #[test]
+    fn only_a_confirmed_parked_prefix_opens_a_recorded_view() {
+        assert_eq!(read_by(Rest::Ended), ReadBy::Prefix(Prefix::Ended));
+        assert_eq!(read_by(Rest::Awake), ReadBy::Writer);
+        assert_eq!(read_by(Rest::Parked { recorded: 7, answered: Some(7) }), ReadBy::Prefix(Prefix::Recorded));
+        assert_eq!(read_by(Rest::Parked { recorded: 7, answered: Some(8) }), ReadBy::Nobody);
+        assert_eq!(read_by(Rest::Parked { recorded: 7, answered: None }), ReadBy::Nobody);
     }
 }

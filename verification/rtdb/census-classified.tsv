@@ -6545,6 +6545,15 @@ rust/crates/cell/src/pool_reads.rs	scope	shell	opens the scope of a database
 rust/crates/cell/src/pool_reads.rs	suspended_read	shell	opens a read at the suspended head
 rust/crates/cell/src/pool_reads.rs	unplaced	shell	tells a caller of this node where a named database went
 rust/crates/cell/src/pool_reads.rs	unserved	shell	reads the route and the birth record in order and asks the verified may_hear
+rust/crates/cell/src/pool_reads/family.rs	admit_family_member	shell	applies member_gate to coverage of an audience-admitted binding before disposal, head and attachment checks
+rust/crates/cell/src/pool_reads/family.rs	decode	shell	decodes with the same bounded codec and requires resumes_roster for the full root UUID
+rust/crates/cell/src/pool_reads/family.rs	encode	shell	serializes the passive roster with the shared bounded codec and maps failure to incomplete
+rust/crates/cell/src/pool_reads/family.rs	encoding	shell	configures the fixed integer codec with a one MiB bound and rejection of trailing bytes
+rust/crates/cell/src/pool_reads/family.rs	family_head	shell	requires member_gate on the route, log scope, the exact head pool and unquarantined standing before returning the head
+rust/crates/cell/src/pool_reads/family.rs	family_member	shell	projects a hot, ended or independently probed parked head into read_by and opens only the prefix it selects
+rust/crates/cell/src/pool_reads/family.rs	family_member_pool	shell	reads the current member route and projects its pool or this pool if no route exists
+rust/crates/cell/src/pool_reads/family.rs	family_root	shell	uses the root returned by admit to obtain reader state, token keys and object names for that same database
+rust/crates/cell/src/pool_reads/family.rs	family_subject_history	shell	constructs the history reader over the log scoped to this member; open callees: database (log/src/database_scope.rs)
 rust/crates/cell/src/pool_reads/family.rs	incomplete	shell	constructs INCOMPLETE for a missing settled head
 rust/crates/cell/src/pool_reads/family.rs	member_read_skew	shell	passes the call to the opener
 rust/crates/cell/src/residency.rs	admit_wake	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 2 <= 8)
