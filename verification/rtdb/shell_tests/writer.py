@@ -4388,8 +4388,12 @@ class WriterShellTests(ShellCase):
     def test_suspension_checks_bound_calls_but_allows_erases_and_tallies(self):
         for law, original, replacement in (
             ("reads check the writer scope after capturing each chunk",
-             "let snapshot = reading.monotonic.now();\n                let scope = if speculative {",
-             "let scope = if speculative {"),
+             "let snapshot = reading.monotonic.now();\n                let scope = reading.check_read_scope(speculative, Some(snapshot)).await;",
+             "let scope = reading.check_read_scope(speculative, None).await;"),
+            ("reads check the writer scope after capturing each chunk",
+             "authority_step::after_scope(failure, scope)", "authority_step::after_scope(failure, Ok(()))"),
+            ("reads check the writer scope after capturing each chunk",
+             "authority_step::after_scope(chunk, scope)", "authority_step::after_scope(chunk, Ok(()))"),
             ("reads check the writer scope after capturing each chunk",
              "\n    async fn read(&self, request: DecodedRead) -> std::result::Result<AdapterRead, CheckedReadFailure> {",
              "\n    pub(crate) async fn read(&self, request: DecodedRead) -> std::result::Result<AdapterRead, CheckedReadFailure> {"),
@@ -4643,7 +4647,7 @@ class WriterShellTests(ShellCase):
     def test_scoped_delivery_checks_the_captured_page_with_the_conservative_lease(self):
         for shell, law, original, replacement in (
             ("suspension", "reads check the writer scope after capturing each chunk",
-             "reading.bound_scope_after_snapshot(snapshot).await", "reading.bound_scope().await"),
+             "ReadScope::Captured(at) => self.bound_scope_after_snapshot(at).await", "ReadScope::Captured(_) => self.bound_scope().await"),
             ("suspension", "changes check the writer scope before polling and after capturing the page",
              "let (advances, invalid) = self.witness_advances(request.interests, witness_head, request.witness_after.unwrap_or(request.after)).await;\n"
              "        let snapshot = self.opened.monotonic.now();\n"

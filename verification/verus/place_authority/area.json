@@ -12,6 +12,11 @@
   ],
   "required_functions": {
     "proof::authority_step::reads_every_place": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+    "proof::authority_step::read_scope": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+    "proof::authority_step::after_scope": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+    "proof::authority_step::refusal_work": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+    "proof::laws::scope_takes_precedence": "verification/verus/place_authority/laws.rs",
+    "proof::laws::no_denied_work": "verification/verus/place_authority/laws.rs",
     "proof::authority_step::guard": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
     "proof::authority_step::part_guards": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
     "proof::authority_step::describes": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
@@ -39,6 +44,21 @@
     "proof::laws::a_renewal_gains_nothing": "verification/verus/place_authority/laws.rs"
   },
   "controls": {
+    "capture_skips_scope": {
+      "defect": "A bound captured page checks credentials alone.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter/authority_step.rs","find":"Some(at) => ReadScope::Captured(at),","replace":"Some(_) => ReadScope::Reader,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter/authority_step.rs","function":"read_scope","category":"postcondition not satisfied"}]
+    },
+    "revocation_releases_read": {
+      "defect": "The reader still gets the original outcome when authority has lapsed.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter/authority_step.rs","find":"Err(refusal) => Err(refusal),","replace":"Err(_) => Ok(value),"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter/authority_step.rs","function":"after_scope","category":"postcondition not satisfied"}]
+    },
+    "protected_refusal_discloses_work": {
+      "defect": "A protected-row refusal discloses the work of the denied reader.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter/authority_step.rs","find":"Some(WorkRefusal::Other)) => Some((snapshot, report)),","replace":"Some(WorkRefusal::Other | WorkRefusal::Protected)) => Some((snapshot, report)),"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter/authority_step.rs","function":"refusal_work","category":"postcondition not satisfied"}]
+    },
     "elapsed_time_wraps": {
       "defect": "A duration beyond the renewal clock horizon starts a new waiting period.",
       "mutate": [{"file":"rust/crates/adapter-server/src/protocol/renewal_step.rs","find":"if micros > u64::MAX as u128 { u64::MAX }","replace":"if micros > u64::MAX as u128 { 0 }"}],

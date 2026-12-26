@@ -2,9 +2,27 @@ use vstd::prelude::*;
 
 use crate::authority_step::{attributed, change, describes, guard, lineage_swap, part_guards, reads_every_place, renews, submits, Guard, Held};
 use crate::lapse_step::micros_until_lapse;
+use crate::authority_step::{ReadScope, WorkRefusal, after_scope, read_scope, refusal_work};
 use crate::renewal_step::{after_asking, retry_micros, AfterAsking};
 
 verus! {
+
+/// A pre-scan structural failure survives only a successful second scope check.
+pub fn scope_takes_precedence<S, T, E>(at: S, captured: T, revoked: E) {
+    let opening = read_scope::<S>(false, None);
+    let page = read_scope(false, Some(at));
+    assert(opening is Bound);
+    assert(page == ReadScope::Captured(at));
+    let result = after_scope(captured, Err(revoked));
+    assert(result == Err::<T, E>(revoked));
+}
+
+/// Even an admitted basis and a report cannot authorize disclosure after a denial.
+pub fn no_denied_work<B, W>(basis: B, work: W, unauthorized: bool) {
+    let why = if unauthorized { WorkRefusal::Unauthorized } else { WorkRefusal::Protected };
+    let report = refusal_work(Some(basis), Some(work), Some(why));
+    assert(report is None);
+}
 
 /// Saturating the two durations can end a wait at the clock horizon, but can never reopen a spent wait.
 pub fn retry_before_both_limits(waited: u128, patience: u128, unjudged: bool, error: u64) {

@@ -28,6 +28,64 @@ pub(super) fn reads_every_place(at_epoch: bool, held: Held) -> bool {
     at_epoch || (held.reads && held.every_row)
 }
 
+/// A speculative read checks credentials only. A bound page must use its own capture tick.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ReadScope<S> {
+    Reader,
+    Bound,
+    Captured(S),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Reader <==> speculative,
+    out is Bound <==> !speculative && snapshot is None,
+    out is Captured <==> !speculative && snapshot is Some,
+    out matches ReadScope::Captured(at) ==> snapshot == Some(at),
+))]
+pub(super) fn read_scope<S>(speculative: bool, snapshot: Option<S>) -> ReadScope<S> {
+    if speculative { return ReadScope::Reader; }
+    match snapshot {
+        None => ReadScope::Bound,
+        Some(at) => ReadScope::Captured(at),
+    }
+}
+
+/// A revoked scope masks even a structural refusal. Otherwise the read survives unchanged.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match scope {
+    Ok(_) => out == Ok::<T, E>(value),
+    Err(refusal) => out == Err::<T, E>(refusal),
+}))]
+pub(super) fn after_scope<T, E>(value: T, scope: Result<(), E>) -> Result<T, E> {
+    match scope {
+        Ok(()) => Ok(value),
+        Err(refusal) => Err(refusal),
+    }
+}
+
+/// A refusal of access cannot disclose how much work ran before it was refused.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum WorkRefusal {
+    Unauthorized,
+    Protected,
+    Other,
+}
+
+/// Only a non-sensitive refusal with the original capture may proceed to the release checks.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> basis is Some && work is Some && refusal == Some(WorkRefusal::Other),
+    out matches Some((snapshot, report)) ==> basis == Some(snapshot) && work == Some(report),
+))]
+pub(super) fn refusal_work<B, W>(
+    basis: Option<B>, work: Option<W>, refusal: Option<WorkRefusal>,
+) -> Option<(B, W)> {
+    match (basis, work, refusal) {
+        (Some(snapshot), Some(report), Some(WorkRefusal::Other)) => Some((snapshot, report)),
+        _ => None,
+    }
+}
+
 /// How a Submit guards the places that it read.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

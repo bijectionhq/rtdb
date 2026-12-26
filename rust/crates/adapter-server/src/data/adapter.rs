@@ -979,6 +979,15 @@ impl ReadCall {
         Ok(AdapterRead { chunks, delivery: view })
     }
 
+    async fn check_read_scope(&self, speculative: bool, snapshot: Option<bijection_effects::Tick>) -> Outcome<()> {
+        use authority_step::ReadScope;
+        match authority_step::read_scope(speculative, snapshot) {
+            ReadScope::Reader => self.check_reader_authority().await,
+            ReadScope::Bound => self.bound_scope().await,
+            ReadScope::Captured(at) => self.bound_scope_after_snapshot(at).await,
+        }
+    }
+
     /// The read's pages, checked against the call's scope before the read and, for each captured page, again after
     /// its snapshot: a page whose scope a successor fenced or a suspension narrowed after its capture is refused, never
     /// delivered. Preserves pre-scan structural epoch refusal kinds for `DataService::read`.
@@ -987,17 +996,19 @@ impl ReadCall {
     ) -> std::result::Result<AdapterRead, CheckedReadFailure> {
         let reading = self;
         let speculative = request.at == typed_wire::ReadAt::Speculative;
-        if speculative { reading.check_reader_authority().await?; } else { reading.bound_scope().await?; }
+        reading.check_read_scope(speculative, None).await?;
         let work = request.work.clone();
         let read = match reading.read(request).await {
             Ok(read) => read,
             Err(failure) => {
-                let scope = if speculative { reading.check_reader_authority().await } else { reading.bound_scope().await };
-                if let Err(refusal) = scope {
-                    work.discard();
-                    return Err(CheckedReadFailure::Reason(refusal));
-                }
-                return Err(failure);
+                let scope = reading.check_read_scope(speculative, None).await;
+                return Err(match authority_step::after_scope(failure, scope) {
+                    Ok(failure) => failure,
+                    Err(refusal) => {
+                        work.discard();
+                        CheckedReadFailure::Reason(refusal)
+                    }
+                });
             }
         };
         let chunks = read.chunks.then(move |chunk| {
@@ -1005,16 +1016,14 @@ impl ReadCall {
             let work = work.clone();
             async move {
                 let snapshot = reading.monotonic.now();
-                let scope = if speculative {
-                    reading.check_reader_authority().await
-                } else {
-                    reading.bound_scope_after_snapshot(snapshot).await
-                };
-                if let Err(refusal) = scope {
-                    work.discard();
-                    return Err(refusal);
+                let scope = reading.check_read_scope(speculative, Some(snapshot)).await;
+                match authority_step::after_scope(chunk, scope) {
+                    Ok(chunk) => chunk,
+                    Err(refusal) => {
+                        work.discard();
+                        Err(refusal)
+                    }
                 }
-                chunk
             }
         });
         Ok(AdapterRead { chunks: Box::pin(chunks), delivery: read.delivery })
@@ -1742,8 +1751,13 @@ impl WriteCall {
             Ok(SubmitResult::Refused { reason, .. }) => Some(reason),
             _ => None,
         };
-        let work = match basis.zip(work).zip(refusal) {
-            Some(((basis, work), reason)) if !matches!(reason, Reason::ProtectedRowUnreadable(_) | Reason::Unauthorized(_)) => {
+        let refusal = refusal.map(|reason| match reason {
+            Reason::ProtectedRowUnreadable(_) => authority_step::WorkRefusal::Protected,
+            Reason::Unauthorized(_) => authority_step::WorkRefusal::Unauthorized,
+            _ => authority_step::WorkRefusal::Other,
+        });
+        let work = match authority_step::refusal_work(basis, work, refusal) {
+            Some((basis, work)) => {
                 let attachment = self.attachment();
                 let pool = self.principal.capability().map(|capability| capability.pool().as_str());
                 if attachment.check_erased_since(&basis, &self.cancellation).await.is_ok()
@@ -1755,7 +1769,7 @@ impl WriteCall {
                     None
                 }
             }
-            _ => None,
+            None => None,
         };
         SubmitAnswer { outcome, work }
     }
@@ -2124,6 +2138,26 @@ mod tests {
 
     use super::*;
 
+
+    #[test]
+    fn a_read_keeps_its_snapshot_and_only_a_current_scope_can_reveal_its_outcome() {
+        use authority_step::{ReadScope, after_scope, read_scope};
+        assert_eq!(read_scope(false, None::<u8>), ReadScope::Bound);
+        assert_eq!(read_scope(false, Some(7)), ReadScope::Captured(7));
+        assert_eq!(read_scope(true, Some(7)), ReadScope::Reader);
+        assert_eq!(after_scope(Err::<(), _>(3), Err(5)), Err(5));
+        assert_eq!(after_scope(Err::<(), _>(3), Ok::<_, u8>(())), Ok(Err(3)));
+    }
+
+    #[test]
+    fn protected_refusals_never_return_work_even_with_an_admitted_basis() {
+        use authority_step::{WorkRefusal, refusal_work};
+        for refusal in [None, Some(WorkRefusal::Unauthorized), Some(WorkRefusal::Protected)] {
+            assert_eq!(refusal_work(Some(1), Some(2), refusal), None);
+        }
+        assert_eq!(refusal_work(None::<u8>, Some(2), Some(WorkRefusal::Other)), None);
+        assert_eq!(refusal_work(Some(1), Some(2), Some(WorkRefusal::Other)), Some((1, 2)));
+    }
 
     #[test]
     fn a_caller_who_may_not_read_learns_the_kind_of_each_hold_and_no_name() {
