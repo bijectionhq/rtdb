@@ -28103,6 +28103,8 @@
         "rtdb_fold_persisted::history::expiry_carries::expiry_carries_step::validate_checkpoint": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
         "rtdb_fold_persisted::history::fence_edits::turn::turn": "rust/crates/fold-persisted/src/history/fence_edits/turn.rs",
         "rtdb_fold_persisted::history::fork_child::line_start::line_start": "rust/crates/fold-persisted/src/history/fork_child/line_start.rs",
+        "rtdb_fold_persisted::history::generation_floors::checkpoint::read": "rust/crates/fold-persisted/src/history/generation_floors/checkpoint.rs",
+        "rtdb_fold_persisted::history::generation_floors::checkpoint::write": "rust/crates/fold-persisted/src/history/generation_floors/checkpoint.rs",
         "rtdb_fold_persisted::history::global_generations::global_generations_step::can_start": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
         "rtdb_fold_persisted::history::global_generations::global_generations_step::definition_reached": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
         "rtdb_fold_persisted::history::global_generations::global_generations_step::first_generation": "rust/crates/fold-persisted/src/history/global_generations_step.rs",
@@ -29191,6 +29193,12 @@
           "find": "None => if another { Redeemed::Refused } else { Redeemed::Fresh },",
           "replace": "None => { let _ = another; Redeemed::Fresh }"
         },
+        "a_checkpoint_admits_the_initial_floor": {
+          "function": "rtdb_fold_persisted::history::generation_floors::checkpoint::read",
+          "file": "rust/crates/fold-persisted/src/history/generation_floors/checkpoint.rs",
+          "find": "Some(0) => None,",
+          "replace": "Some(0) => Some(GenerationFloor::AtLeast(0)),"
+        },
         "a_checkpoint_forgets_the_place_version": {
           "function": "rtdb_fold_persisted::history::expiry_carries::checkpoint::write_origin",
           "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
@@ -29208,6 +29216,12 @@
           "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
           "find": "if count == 0 || count > i64::MAX as u64",
           "replace": "if count == 0 || count >= i64::MAX as u64"
+        },
+        "a_checkpoint_reopens_the_last_generation": {
+          "function": "rtdb_fold_persisted::history::generation_floors::checkpoint::write",
+          "file": "rust/crates/fold-persisted/src/history/generation_floors/checkpoint.rs",
+          "find": "GenerationFloor::Exhausted => None,\n    }\n}",
+          "replace": "GenerationFloor::Exhausted => Some(u64::MAX),\n    }\n}"
         },
         "a_child_begins_at_its_cap": {
           "function": "rtdb_fold_persisted::history::fork_child::line_start::line_start",
@@ -29823,6 +29837,12 @@
           "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
           "find": "if i > 0 && steps[i].0.0 <= steps[i - 1].0.0 { return false; }",
           "replace": "if i > 0 && steps[i].0.0 <= steps[i - 1].0.0 { return true; }"
+        },
+        "an_exhausted_minimum_is_dropped": {
+          "function": "rtdb_fold_persisted::history::generation_floors::checkpoint::read",
+          "file": "rust/crates/fold-persisted/src/history/generation_floors/checkpoint.rs",
+          "find": "None => Some(GenerationFloor::Exhausted),",
+          "replace": "None => None,"
         },
         "unread_delete_still_needs_a_document": {
           "function": "rtdb_fold_persisted::unread_cell::evidence::keeps_mark",

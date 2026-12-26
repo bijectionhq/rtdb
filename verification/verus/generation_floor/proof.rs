@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_typed;
 
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 pub mod big_endian;
@@ -31,6 +32,9 @@ pub mod unit_digest {
 mod floor;
 #[path = "../../../rust/crates/typed/src/generation_floor/held.rs"]
 mod held;
+pub mod generation_floor { pub use crate::floor::GenerationFloor; }
+#[path = "../../../rust/crates/fold-persisted/src/history/generation_floors/checkpoint.rs"]
+mod checkpoint;
 
 mod laws;
 

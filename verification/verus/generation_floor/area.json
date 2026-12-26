@@ -1,6 +1,7 @@
 {
   "summary": "The lowest generation of each wrapping protection that a write may name. A purge closes a generation and all before it, floors join to the higher one, a stored floor only rises, and a write is admitted only with a live publication of just its generation. These hold for the owner's whole map and for every unit of a row, read from the unit's bytes. So a purged generation is never written again.",
   "caller_sources": [
+    "rust/crates/fold-persisted/src/history/generation_floors.rs",
     "rust/crates/typed/src/generation_floor.rs",
     "rust/crates/value/src/unit_digest.rs"
   ],
@@ -15,6 +16,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::checkpoint::write": "rust/crates/fold-persisted/src/history/generation_floors/checkpoint.rs",
+    "proof::checkpoint::read": "rust/crates/fold-persisted/src/history/generation_floors/checkpoint.rs",
+    "proof::laws::raised_floors_reopen": "verification/verus/generation_floor/laws.rs",
+    "proof::laws::accepted_minima_are_canonical": "verification/verus/generation_floor/laws.rs",
+    "proof::laws::reopened_purge_refuses_publication": "verification/verus/generation_floor/laws.rs",
     "proof::floor::GenerationFloor::after": "rust/crates/typed/src/generation_floor/floor.rs",
     "proof::floor::GenerationFloor::later": "rust/crates/typed/src/generation_floor/floor.rs",
     "proof::floor::GenerationFloor::including_purge": "rust/crates/typed/src/generation_floor/floor.rs",
@@ -43,6 +49,21 @@
     "proof::laws::a_named_generation_reads_back": "verification/verus/generation_floor/laws.rs"
   },
   "controls": {
+    "a_checkpoint_reopens_the_last_generation": {
+      "defect": "The writer turns exhaustion into a floor that admits the last generation.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/generation_floors/checkpoint.rs", "find": "GenerationFloor::Exhausted => None,\n    }\n}", "replace": "GenerationFloor::Exhausted => Some(u64::MAX),\n    }\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/generation_floors/checkpoint.rs", "function": "write", "category": "postcondition not satisfied"}]
+    },
+    "a_checkpoint_admits_the_initial_floor": {
+      "defect": "A present zero is mistaken for a raised floor.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/generation_floors/checkpoint.rs", "find": "Some(0) => None,", "replace": "Some(0) => Some(GenerationFloor::AtLeast(0)),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/generation_floors/checkpoint.rs", "function": "read", "category": "postcondition not satisfied"}]
+    },
+    "an_exhausted_minimum_is_dropped": {
+      "defect": "An exhausted protection is missing from the restored register.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/generation_floors/checkpoint.rs", "find": "None => Some(GenerationFloor::Exhausted),", "replace": "None => None,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/generation_floors/checkpoint.rs", "function": "read", "category": "postcondition not satisfied"}]
+    },
     "a_purge_leaves_its_own_generation_open": {
       "defect": "The floor after a purge is the purged generation itself.",
       "mutate": [

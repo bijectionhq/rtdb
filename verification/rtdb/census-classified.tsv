@@ -11690,6 +11690,8 @@ rust/crates/fold-persisted/src/history/fork_child.rs	fork_line_start	shell	takes
 rust/crates/fold-persisted/src/history/fork_child.rs	imported_birth	shell	names every field of the head and says what becomes of it
 rust/crates/fold-persisted/src/history/fork_child.rs	inherited_through	shell	gives the version of the root to a filtered birth, the cut to any other one, and 0 to a line of its own; a shell rule holds the filtered case
 rust/crates/fold-persisted/src/history/fork_child.rs	starts_below_root	shell	asks for the version of the root and a cut below it; a shell rule holds both
+rust/crates/fold-persisted/src/history/generation_floors.rs	encode	shell	checks register emptiness and serializes each protection with the minimum from checkpoint::write
+rust/crates/fold-persisted/src/history/generation_floors.rs	try_decode	shell	reads fixed-width protections in SNAPSHOT.ascending order and passes checkpoint::read floors to the register
 rust/crates/fold-persisted/src/history/generation_floors.rs	with_generation_floors	shell	makes the same change on a copy: `index_mut`, `join` with its own arguments
 rust/crates/fold-persisted/src/history/global_generations.rs	admit	shell	adds the named global and transaction families to the admitted inventory
 rust/crates/fold-persisted/src/history/global_generations.rs	definition_generation	shell	finds the last reached definition and omits it when dropped

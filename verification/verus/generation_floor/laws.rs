@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
+    checkpoint,
     floor::{Denied, GenerationFloor, floor_at, floor_of, judge},
     held::{admit, any_rises, close_named, join, raise, rises},
     unit_digest::{GenerationUnit, names, one_name},
@@ -8,6 +9,41 @@ use crate::{
 use vstd::{prelude::*, std_specs::btree::*};
 
 verus! {
+
+/// M59. A checkpoint preserves every raised floor, including exhaustion.
+fn raised_floors_reopen(floor: GenerationFloor)
+    requires floor.first() > 0,
+{
+    let field = checkpoint::write(floor);
+    let reopened = checkpoint::read(field);
+    assert(reopened == Some(floor));
+}
+
+/// Every readable minimum has a unique representation.
+fn accepted_minima_are_canonical(field: Option<u64>) {
+    match checkpoint::read(field) {
+        Some(floor) => {
+            let encoded = checkpoint::write(floor);
+            assert(encoded == field);
+            assert(floor.first() > 0);
+        }
+        None => assert(field == Some(0u64)),
+    }
+}
+
+/// Even a new publication cannot reopen a generation closed before the checkpoint.
+fn reopened_purge_refuses_publication(purged: u64, named: u64, inherited: GenerationFloor)
+    requires named <= purged,
+{
+    let floor = GenerationFloor::after(purged).later(inherited);
+    let field = checkpoint::write(floor);
+    let reopened = checkpoint::read(field);
+    assert(reopened == Some(floor));
+    if let Some(held) = reopened {
+        let judged = judge(named, held, Some(Some(named)));
+        assert(judged == Err::<(), Denied>(Denied::Below(floor)));
+    }
+}
 
 // LAW: a purged generation is never written again, whatever is joined to the floor and whatever a publication says.
 fn a_purged_generation_never_returns(

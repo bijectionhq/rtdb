@@ -1,11 +1,14 @@
 //! The non-rewindable generation floor register (R80).
 
 use prost::Message;
-use rtdb_typed::generation_floor::{GenerationFloor, GenerationFloors};
+use rtdb_typed::generation_floor::GenerationFloors;
 use rtdb_value::{error::Result, schema::{Schema, SchemaId}};
 
 use super::snapshots::{invalid, malformed, SNAPSHOT};
 use crate::{proto, schemas::{GENERATION_FLOORS_ID, GENERATION_FLOORS_NAME}};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod checkpoint;
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct GenerationFloorSection(pub GenerationFloors);
@@ -19,10 +22,7 @@ impl Schema for GenerationFloorSection {
         Ok(proto::GenerationFloors {
             floors: self.0.entries().iter().map(|(protection, floor)| proto::generation_floors::Floor {
                 protection: Some(protection.to_vec()),
-                minimum: match floor {
-                    GenerationFloor::AtLeast(minimum) => Some(*minimum),
-                    GenerationFloor::Exhausted => None,
-                },
+                minimum: checkpoint::write(*floor),
             }).collect(),
         }.encode_to_vec())
     }
@@ -34,8 +34,8 @@ impl Schema for GenerationFloorSection {
             .map(|entry| Ok((SNAPSHOT.fixed::<32>(entry.protection, "a generation floor's protection")?, entry.minimum))).collect::<Result<Vec<_>>>()?;
         SNAPSHOT.ascending(&entries, |(left, _), (right, _)| left < right, "the generation floors")?;
         for (protection, minimum) in entries {
-            if minimum == Some(0) { return Err(invalid("A generation floor must be non-initial")); }
-            floors.raise(protection, minimum.map_or(GenerationFloor::Exhausted, GenerationFloor::AtLeast));
+            let floor = checkpoint::read(minimum).ok_or_else(|| invalid("A generation floor must be non-initial"))?;
+            floors.raise(protection, floor);
         }
         if floors.is_empty() { return Err(invalid("A generation floor section names no protection")); }
         Ok(Self(floors))
@@ -55,11 +55,28 @@ impl super::DbHead {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_typed::generation_floor::GenerationFloor;
     use rtdb_value::{coord::{Cut, TimedCut, Version}, schema::Framed, timestamp::Timestamp};
 
     use super::*;
     use rtdb_catalog::publish::ForkEdge;
     use crate::{catalog::roots::base_inventory, history::{DbHead, restore::Restore}, meta::HeadLimits};
+
+    #[test]
+    fn a_missing_minimum_closes_the_last_generation_but_a_zero_floor_is_refused() -> Result<()> {
+        let protection = [5; 32];
+        let wire = |minimum| proto::GenerationFloors {
+            floors: vec![proto::generation_floors::Floor { protection: Some(protection.to_vec()), minimum }],
+        }.encode_to_vec();
+        assert!(GenerationFloorSection::try_decode(&wire(Some(0))).is_err());
+        for (minimum, floor) in [(Some(u64::MAX), GenerationFloor::AtLeast(u64::MAX)), (None, GenerationFloor::Exhausted)] {
+            let bytes = wire(minimum);
+            let restored = GenerationFloorSection::try_decode(&bytes)?;
+            assert_eq!(restored.0.get(&protection), floor);
+            assert_eq!(restored.encode()?, bytes);
+        }
+        Ok(())
+    }
 
     #[test]
     fn equal_rows_after_reopen_do_not_authorize_reusing_a_closed_generation() -> Result<()> {
