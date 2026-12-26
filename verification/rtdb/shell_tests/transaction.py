@@ -2609,6 +2609,54 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("control-stream-sites", law, original, (replacement,))
 
+    def test_decision_rounds_use_their_own_retry_keys_history_and_witnesses(self):
+        source = "the first read distinguishes writes and both kinds of router receipt"
+        receipt = "router receipt reads propagate invalid retry keys and preserve the namespace"
+        history = "an unbounded first read includes the entire valid history"
+        progress = "an empty read round requires a pending answer replay"
+        witnesses = "a write receives both witnesses of its own frame in order"
+        for law, original, mutant in (
+            (source, "Source::Router(router),", "Source::Publication,"),
+            (source, "Source::Calibration(router),", "Source::Resolution,"),
+            (receipt, "First::Router(router) => router.retry()?,", "First::Router(_) => return Ok(BTreeSet::new()),"),
+            (receipt, "receipt_read_key(&key.key, key.namespace)", "receipt_read_key(&key.key, None)"),
+            (history, "decide_step::valid_from(bound, Timestamp::MIN.0)", "decide_step::valid_from(bound, 0)"),
+            (progress, "replays.is_some_and(|replays| replays.awaits_reads())", "replays.is_some()"),
+            (progress, "let count = keys.len();", "let count = 1;"),
+            (progress, "next_round(keys, count, awaits_answers)", "next_round(keys, count, true)"),
+            (witnesses, "context.frame.witnessed_lower, context.frame.witnessed_upper",
+             "context.frame.witnessed_upper, context.frame.witnessed_lower"),
+        ):
+            with self.subTest(law=law, original=original):
+                self.check_rejected_replacements("window-pending", law, original, (mutant,))
+
+    def test_fingerprints_require_original_identity_and_checked_intent_fields(self):
+        fields = "the committed fields retain the database, retry key, window, lineage and all three parts"
+        recovery = "recovery checks the retained commitments before binding publication and submission premises"
+        fences = "a present fence binds its encoded premises to the submission"
+        verbs = "a delete carries both valid times and an erase carries only the table and ids"
+        arrow = "each Arrow row must decode to one document under its original header"
+        sql = "the SQL fingerprint includes client binding fields and every supplied argument row"
+        for law, original, mutant in (
+            (fields, "&submit.database_id, submit.retry_key.as_bytes()", "submit.retry_key.as_bytes(), &submit.database_id"),
+            (fields, "parts.premises, parts.primary, parts.alternative", "parts.alternative, parts.primary, parts.premises"),
+            (fields, "within: submit.within.map(typed::history_window)", "within: None"),
+            (recovery, "&submission.commitments()?", "&commitments(submit)"),
+            (recovery, "bind_publication(base, submission.publication_manifest, submission.publication_intent)",
+             "bind_publication(base, None, None)"),
+            (fences, ".chain_update(premises.encode_to_vec())", ""),
+            (verbs, "step::delete_fields(table, *valid_from, *valid_to, ids.ids())",
+             "step::delete_fields(table, *valid_to, *valid_from, ids.ids())"),
+            (verbs, "step::erase_fields(table, ids.ids())", "(IntentVerb::Delete, table, ids.ids())"),
+            (arrow, "step::one_document(documents.document_at(row, memory)?.rows())", "documents.document_at(row, memory)?.rows().first()"),
+            (arrow, 'None => Err(Anomaly::from_code(crate::errors::WRITE_INTENT_DIGEST, "One Arrow row reads back as one document")),',
+             "None => Ok(()),"),
+            (sql, "step::argument_header(args.types(), args.row_count())", "step::argument_header(args.types(), 0)"),
+            (sql, "for row in args.rows() { self.put(&*row?)?; }", ""),
+        ):
+            with self.subTest(law=law, original=original):
+                self.check_rejected_replacements("recorded-request", law, original, (mutant,))
+
     def test_a_record_keeps_only_the_arm_its_answer_judged(self):
         shell = "recorded-request"
         for law, original, mutants in (

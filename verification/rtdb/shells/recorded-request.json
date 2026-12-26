@@ -21,7 +21,18 @@
     {
       "paths": ["rust/crates/tx/src/adapter/fingerprint.rs"],
       "require": {
+        "the committed fields retain the database, retry key, window, lineage and all three parts": "let \\(database_id, retry_key\\) = step::identity_fields\\(&submit\\.database_id, submit\\.retry_key\\.as_bytes\\(\\)\\);\\s*let \\(premises, primary, alternative\\) = step::part_fields\\(parts\\.premises, parts\\.primary, parts\\.alternative\\);\\s*let message = proto::SubmitCommitments \\{\\s*database_id,\\s*retry_key,\\s*within: submit\\.within\\.map\\(typed::history_window\\),\\s*fence_lineage: submit\\.fence_lineage\\.as_ref\\(\\)\\.map\\(\\|name\\| name\\.as_str\\(\\)\\.to_owned\\(\\)\\),\\s*premises,\\s*primary,\\s*alternative,\\s*\\};",
+        "recovery checks the retained commitments before binding publication and submission premises": "let submit = &submission\\.submit;\\s*let base = committed\\(submit, &submission\\.commitments\\(\\)\\?\\);\\s*let base = bind_publication\\(base, submission\\.publication_manifest, submission\\.publication_intent\\);\\s*Ok\\(bind_submit_premises\\(base, &submission\\.fences, custody_edep, tag\\)\\)",
+        "a present fence binds its encoded premises to the submission": "match step::fence_input\\(base, crate::family::fences::premises\\(fences\\)\\) \\{\\s*step::FenceInput::Unchanged\\(digest\\) => digest,\\s*step::FenceInput::Bind\\(digest, premises\\) => Sha256::new_with_prefix\\(b\"rtdb\\.data\\.v1/tenure-fences\\\\0\"\\)\\s*\\.chain_update\\(digest\\)\\.chain_update\\(premises\\.encode_to_vec\\(\\)\\)\\.finalize\\(\\)\\.into\\(\\),\\s*\\}",
         "every commitment of a request is taken under the blinding of its own part": "let\\s+blinding\\s+=\\s+\\|part\\|\\s+submit\\.blinding\\.map\\(\\|blinding\\|\\s+blinding\\.of_part\\(part\\)\\);[\\s\\S]*?blinding\\(branch\\.into\\(\\)\\)\\.as_ref\\(\\),\\s+arm\\);[\\s\\S]*?blinding\\(Part::Premises\\)\\.as_ref\\(\\),\\s+&premises\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/resolution.rs"],
+      "require": {
+        "a delete carries both valid times and an erase carries only the table and ids": "TxOp::DeleteDocs \\{ table, ids, valid_from, valid_to \\} =>\\s*self\\.put\\(&step::delete_fields\\(table, \\*valid_from, \\*valid_to, ids\\.ids\\(\\)\\)\\),\\s*TxOp::EraseDocs \\{ table, ids \\} => self\\.put\\(&step::erase_fields\\(table, ids\\.ids\\(\\)\\)\\),",
+        "each Arrow row must decode to one document under its original header": "self\\.put\\(&step::document_header\\(verb, table, valid_from, valid_to, documents\\.row_count\\(\\)\\)\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*\\(0\\.\\.documents\\.row_count\\(\\)\\)\\.try_for_each\\(\\|row\\| match step::one_document\\(documents\\.document_at\\(row, memory\\)\\?\\.rows\\(\\)\\) \\{\\s*Some\\(document\\) => self\\.put\\(document\\),\\s*None => Err\\(Anomaly::from_code\\(crate::errors::WRITE_INTENT_DIGEST,",
+        "the SQL fingerprint includes client binding fields and every supplied argument row": "let meant = step::binding_fields\\(binding\\.map\\(\\|b\\| \\(&b\\.search_path, &b\\.timezone, &b\\.tables\\)\\)\\);\\s*self\\.put\\(&step::sql_header\\(sql, meant\\)\\)\\?;\\s*let Some\\(args\\) = args else \\{ return self\\.put\\(&false\\) \\};\\s*self\\.put\\(&step::argument_header\\(args\\.types\\(\\), args\\.row_count\\(\\)\\)\\)\\?;\\s*for row in args\\.rows\\(\\) \\{ self\\.put\\(&\\*row\\?\\)\\?; \\}"
       }
     },
     {
