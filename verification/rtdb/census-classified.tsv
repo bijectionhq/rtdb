@@ -34040,6 +34040,7 @@ rust/crates/typed/src/read/series.rs	page	shell	Serialize the continuation bindi
 rust/crates/typed/src/read/series.rs	retain	shell	Mirror resolved samples in the range index and delegate unmasked seeks to the overlay
 rust/crates/typed/src/read/series.rs	seek	shell	Mirror resolved samples in the range index and delegate unmasked seeks to the overlay
 rust/crates/typed/src/read/series.rs	selects	shell	Project predicate and label inputs for series_step and verdict visibility
+rust/crates/typed/src/read/series.rs	selects_address	shell	reads the id set only when asks_ids directs and hands place, prefix and list observations to selected_id
 rust/crates/typed/src/read/series.rs	touches	shell	Read window boundaries and staged masks for series_step dependency decisions
 rust/crates/typed/src/read/series.rs	visible	shell	Project predicate and label inputs for series_step and verdict visibility
 rust/crates/typed/src/read/series/range.rs	append	shell	folds the pending pieces; range_step::precedes and range_step::splits_off decide the order and which fold

@@ -4802,14 +4802,14 @@ rust/crates/typed/src/read/read_step.rs	rust/crates/typed	kernel+test	25	17	2	0	
 rust/crates/typed/src/read/reader_reach.rs	rust/crates/typed	kernel+test	5	2	0	0	0	0	0	0	1	2	2	0	reader_reach
 rust/crates/typed/src/read/row_page.rs	rust/crates/typed	kernel+test	6	5	0	0	0	0	0	0	1	0	5	0	page_room
 rust/crates/typed/src/read/select_step.rs	rust/crates/typed	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w17_c10_steps
-rust/crates/typed/src/read/series.rs	rust/crates/typed	kernel+test	41	0	0	3	0	2	0	14	21	1	0	0	-
+rust/crates/typed/src/read/series.rs	rust/crates/typed	kernel+test	41	0	0	3	0	1	0	15	21	1	0	0	-
 rust/crates/typed/src/read/series/pages.rs	rust/crates/typed	kernel+test	12	3	3	0	0	0	0	0	4	2	6	0	series_page
 rust/crates/typed/src/read/series/range.rs	rust/crates/typed	kernel+test	33	0	0	4	0	1	0	19	8	1	0	0	-
 rust/crates/typed/src/read/series/range/range_step.rs	rust/crates/typed	kernel	14	12	0	0	0	0	0	0	0	2	12	0	w16_c05_steps
 rust/crates/typed/src/read/series/step.rs	rust/crates/typed	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	series_walk
 rust/crates/typed/src/read/series/verdict.rs	rust/crates/typed	kernel+test	9	6	0	0	0	0	0	0	2	1	6	0	series_page
 rust/crates/typed/src/read/series/window.rs	rust/crates/typed	kernel+test	8	5	0	0	0	0	0	0	3	0	5	0	series_window
-rust/crates/typed/src/read/series_step.rs	rust/crates/typed	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w19_c13_steps
+rust/crates/typed/src/read/series_step.rs	rust/crates/typed	kernel+test	12	6	5	0	0	0	0	0	1	0	11	0	w19_c13_steps
 rust/crates/typed/src/read/walk_ranges.rs	rust/crates/typed	kernel+test	8	2	2	0	0	0	0	0	4	0	4	0	walk_ranges
 rust/crates/typed/src/read/window_rows.rs	rust/crates/typed	kernel+test	4	2	0	0	0	0	0	0	2	0	2	0	window_rows
 rust/crates/typed/src/read/work.rs	rust/crates/typed	kernel+test	35	0	0	8	0	0	0	17	6	4	0	0	-

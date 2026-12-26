@@ -70,6 +70,7 @@
     "proof::trace_step::attribute_target": "rust/crates/query/src/trace_step.rs",
     "proof::trace_step::pull_rows": "rust/crates/query/src/trace_step.rs",
     "proof::trace_step::estimates": "rust/crates/query/src/trace_step.rs",
+    "proof::series_step::asks_ids": "rust/crates/typed/src/read/series_step.rs",
     "proof::series_step::selected_id": "rust/crates/typed/src/read/series_step.rs",
     "proof::series_step::label": "rust/crates/typed/src/read/series_step.rs",
     "proof::series_step::withheld_units": "rust/crates/typed/src/read/series_step.rs",
@@ -542,6 +543,15 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w19_c13_series_asks_ids": {
+      "defect": "Series prefix reads consult the explicit id set.",
+      "mutate": [{
+        "file": "rust/crates/typed/src/read/series_step.rs",
+        "find": "    place && !has_prefix\n",
+        "replace": "    place\n"
+      }],
+      "expect": [{"file": "rust/crates/typed/src/read/series_step.rs", "function": "asks_ids", "category": "postcondition not satisfied"}]
     },
     "w19_c13_series_selected_id": {
       "defect": "Ignores an explicit series prefix.",

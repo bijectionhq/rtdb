@@ -6,6 +6,37 @@ namespace RTDB.Read.SeriesInstant
 
 open RTDB.Transaction.SeriesInstant
 
+def consultIds (place hasPrefix : Bool) : Prop :=
+  place = true ∧ hasPrefix = false
+
+def addressMatches (place : Bool) (hit : Option Bool) (listed : Bool) : Prop :=
+  place = true ∧ (hit = some true ∨ (hit = none ∧ listed = true))
+
+def sameAddress (sameTable selected : Bool) : Prop :=
+  sameTable = true ∧ selected = true
+
+def checkExtent (span agrees : Bool) : Prop :=
+  span = true → agrees = false
+
+def editDisturbs (relevant : Bool) (first last : Int) (masked : Bool) : Prop :=
+  relevant = true ∧ (first = last → masked = false)
+
+theorem explicit_id_lookup (place listed : Bool)
+    (selected : addressMatches place none listed) :
+    consultIds place false ∧ listed = true := by
+  simp [addressMatches] at selected
+  exact ⟨⟨selected.1, rfl⟩, selected.2⟩
+
+theorem replay_candidate {sameTable selected span agrees relevant masked : Bool} {first last : Int}
+    (address : sameAddress sameTable selected) (inspect : checkExtent span agrees)
+    (edit : editDisturbs relevant first last masked) :
+    sameTable = true ∧ selected = true ∧ relevant = true ∧
+      (span = true → agrees = false) ∧ (masked = true → first ≠ last) := by
+  refine ⟨address.1, address.2, edit.1, inspect, ?_⟩
+  intro hidden point
+  have exposed := edit.2 point
+  simp [hidden] at exposed
+
 namespace Sampling
 
 /-- Every sample has a value slot, and no slot lies beyond the frame. -/

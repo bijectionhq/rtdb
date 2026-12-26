@@ -4,6 +4,19 @@ from shell_tests.base import ShellCase
 
 
 class ReadShellTests(ShellCase):
+    def test_instant_series_uses_the_same_address_and_whole_edit(self):
+        select = "series address selection consults the id list only on an admitted place without a prefix"
+        replay = "series replay checks the same address and entire extent before using a staged mask"
+        for law, original, mutant in (
+            (select, "series_step::asks_ids(admitted, prefix.is_some())", "admitted"),
+            (select, "id.starts_with(p)", "place.starts_with(p)"),
+            (replay, "series_step::edit_address(edit.table == query.predicate.table,", "series_step::edit_address(true,"),
+            (replay, "series_step::probe_mask(first, last)", "true"),
+            (replay, "series_step::disturbs(relevant, first, last, masked)", "series_step::disturbs(relevant, first, first, masked)"),
+        ):
+            with self.subTest(original=original):
+                self.check_rejected_replacements("primary-row-page", law, original, (mutant,))
+
     def test_primary_restrictions_use_the_actual_filter_and_first_place(self):
         points = "placed point admission receives the whole row conjunction only for eligible reads"
         window = "the primary plan compares the actual first place window when no point set exists"

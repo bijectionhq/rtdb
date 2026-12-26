@@ -113,7 +113,8 @@ pub(crate) fn selects_address(
     place: &[u8], id: &[u8],
 ) -> bool {
     let admitted = predicate.admits_place(place);
-    series_step::selected_id(admitted, prefix.map(|p| id.starts_with(p)), admitted && prefix.is_none() && ids.contains(id))
+    let listed = series_step::asks_ids(admitted, prefix.is_some()) && ids.contains(id);
+    series_step::selected_id(admitted, prefix.map(|p| id.starts_with(p)), listed)
 }
 
 #[derive(Debug, PartialEq, Eq)]

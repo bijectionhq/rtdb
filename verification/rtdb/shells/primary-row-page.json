@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/typed/src/read/series.rs"],
+      "require": {
+        "series address selection consults the id list only on an admitted place without a prefix": "let admitted = predicate\\.admits_place\\(place\\);\\s*let listed = series_step::asks_ids\\(admitted, prefix\\.is_some\\(\\)\\) && ids\\.contains\\(id\\);\\s*series_step::selected_id\\(admitted, prefix\\.map\\(\\|p\\| id\\.starts_with\\(p\\)\\), listed\\)",
+        "series replay checks the same address and entire extent before using a staged mask": "if !series_step::edit_address\\(edit\\.table == query\\.predicate\\.table, selects\\(query, &edit\\.place, &edit\\.series_id\\)\\) \\{ return false; \\}\\s*let Some\\(\\(first, last\\)\\) = edit\\.op\\.extent\\(\\) else \\{ return false; \\};\\s*if !series_step::check_extent\\(matches!\\(&edit\\.op, Op::Span \\{ \\.\\. \\}\\), agrees\\) \\{ return false; \\}\\s*let relevant = self\\.touches\\(query, edit, \\(first, last\\)\\);\\s*let masked = relevant && series_step::probe_mask\\(first, last\\)\\s*&& crate::instant::Edit::deciding\\(&query\\.staged\\.instant_series, &edit\\.table, &edit\\.place, &edit\\.series_id, first\\)\\.is_some\\(\\);\\s*series_step::disturbs\\(relevant, first, last, masked\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/fold-persisted/src/persisted/read_set.rs",
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"

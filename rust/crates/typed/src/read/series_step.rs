@@ -8,18 +8,30 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: series_walk
 pub open spec fn depends_on(first: i64, last: i64, masked: bool) -> bool {
     first != last || !masked
 }
 
+// lean-link: series_walk
 pub open spec fn relevant_span(span: bool, agrees: bool) -> bool {
     !(span && agrees)
 }
 }
 
+/// An explicit prefix owns the answer even when no id matches it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (place && !has_prefix),
+))]
+// lean-link: series_walk = RTDB.Read.SeriesInstant.consultIds
+pub(crate) fn asks_ids(place: bool, has_prefix: bool) -> bool {
+    place && !has_prefix
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (place && match prefix_match { Some(hit) => hit, None => listed }),
 ))]
+// lean-link: series_walk = RTDB.Read.SeriesInstant.addressMatches
 pub(crate) fn selected_id(place: bool, prefix_match: Option<bool>, listed: bool) -> bool {
     place && match prefix_match { Some(matches) => matches, None => listed }
 }
@@ -46,8 +58,9 @@ pub(crate) fn holds(before_present: bool, boundaries_hold: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (same_table && selected),
+    ensures out == (same_table && selected),
 ))]
+// lean-link: series_walk = RTDB.Read.SeriesInstant.sameAddress
 pub(crate) fn edit_address(same_table: bool, selected: bool) -> bool {
     same_table && selected
 }
@@ -55,6 +68,7 @@ pub(crate) fn edit_address(same_table: bool, selected: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == relevant_span(span, agrees),
 ))]
+// lean-link: series_walk = RTDB.Read.SeriesInstant.checkExtent
 pub(crate) fn check_extent(span: bool, agrees: bool) -> bool {
     !span || !agrees
 }
@@ -69,6 +83,7 @@ pub(crate) fn probe_mask(first: i64, last: i64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (relevant && depends_on(first, last, masked)),
 ))]
+// lean-link: series_walk = RTDB.Read.SeriesInstant.editDisturbs
 pub(crate) fn disturbs(relevant: bool, first: i64, last: i64, masked: bool) -> bool {
     relevant && (first != last || !masked)
 }
@@ -85,4 +100,26 @@ pub(crate) fn cursor_matches(binding: Option<bool>) -> bool {
 ))]
 pub(crate) fn resume_row<T>(last: Option<T>, more: bool) -> Option<T> {
     if more { last } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_prefix_supersedes_the_id_set_and_one_mask_only_covers_a_point() {
+        assert!(asks_ids(true, false));
+        assert!(!asks_ids(true, true));
+        assert!(!asks_ids(false, false));
+        assert!(!selected_id(false, Some(true), true));
+        assert!(!selected_id(true, Some(false), true));
+        assert!(selected_id(true, Some(true), false));
+        assert!(selected_id(true, None, true));
+        assert!(!edit_address(false, true));
+        assert!(!check_extent(true, true));
+        assert!(check_extent(true, false));
+        assert!(!disturbs(true, 7, 7, true));
+        assert!(disturbs(true, 7, 8, true));
+        assert!(!disturbs(false, 7, 8, false));
+    }
 }

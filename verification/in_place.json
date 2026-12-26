@@ -94405,6 +94405,7 @@
         "rtdb_typed::read::series::range::range_step::place": "rust/crates/typed/src/read/series/range/range_step.rs",
         "rtdb_typed::read::series::range::range_step::precedes": "rust/crates/typed/src/read/series/range/range_step.rs",
         "rtdb_typed::read::series::range::range_step::splits_off": "rust/crates/typed/src/read/series/range/range_step.rs",
+        "rtdb_typed::read::series::series_step::asks_ids": "rust/crates/typed/src/read/series_step.rs",
         "rtdb_typed::read::series::series_step::check_extent": "rust/crates/typed/src/read/series_step.rs",
         "rtdb_typed::read::series::series_step::cursor_matches": "rust/crates/typed/src/read/series_step.rs",
         "rtdb_typed::read::series::series_step::disturbs": "rust/crates/typed/src/read/series_step.rs",
@@ -99616,6 +99617,12 @@
           "file": "rust/crates/typed/src/filter/operand_step.rs",
           "find": "    valid && (!held || shown)\n",
           "replace": "    valid && shown\n"
+        },
+        "w19_c13_series_asks_ids": {
+          "function": "rtdb_typed::read::series::series_step::asks_ids",
+          "file": "rust/crates/typed/src/read/series_step.rs",
+          "find": "    place && !has_prefix\n",
+          "replace": "    place\n"
         },
         "w19_c13_series_check_extent": {
           "function": "rtdb_typed::read::series::series_step::check_extent",

@@ -9,6 +9,36 @@ namespace RTDB.Link.series_walk
 
 open RTDB.Read.SeriesInstant (nearestIn)
 
+theorem link_asks_ids (place hasPrefix : Bool) :
+    asks_ids place hasPrefix ↔ RTDB.Read.SeriesInstant.consultIds place hasPrefix := by
+  cases hasPrefix <;> simp [asks_ids, RTDB.Read.SeriesInstant.consultIds]
+
+theorem link_selected_id (place : Bool) (hit : Option Bool) (listed : Bool) :
+    selected_id place hit listed ↔ RTDB.Read.SeriesInstant.addressMatches place hit listed := by
+  cases hit with
+  | none => simp [selected_id, RTDB.Read.SeriesInstant.addressMatches]
+  | some value => cases value <;> simp [selected_id, RTDB.Read.SeriesInstant.addressMatches]
+
+theorem link_edit_address (sameTable selected : Bool) :
+    edit_address sameTable selected ↔ RTDB.Read.SeriesInstant.sameAddress sameTable selected := by
+  simp [edit_address, RTDB.Read.SeriesInstant.sameAddress]
+
+theorem link_check_extent (span agrees : Bool) :
+    check_extent span agrees ↔ RTDB.Read.SeriesInstant.checkExtent span agrees := by
+  cases span <;> cases agrees <;> simp [check_extent, relevant_span, RTDB.Read.SeriesInstant.checkExtent]
+
+theorem link_disturbs (relevant : Bool) (first last : Int) (masked : Bool) :
+    disturbs relevant first last masked ↔ RTDB.Read.SeriesInstant.editDisturbs relevant first last masked := by
+  cases masked <;> simp [disturbs, depends_on, RTDB.Read.SeriesInstant.editDisturbs]
+
+#print axioms link_asks_ids
+#print axioms link_selected_id
+#print axioms link_edit_address
+#print axioms link_check_extent
+#print axioms link_disturbs
+#print axioms RTDB.Read.SeriesInstant.explicit_id_lookup
+#print axioms RTDB.Read.SeriesInstant.replay_candidate
+
 theorem link_nearest (present : Int → Bool) (window : Option (Int × Int)) (reverse : Bool) (found : Option Int) :
     nearest present window reverse found ↔ nearestIn (fun start => present start = true) window reverse found := by
   cases window with
