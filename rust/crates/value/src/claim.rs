@@ -30,9 +30,10 @@ impl ClaimRegion {
 }
 
 const MAX_CLAIM_TABLES: usize = 32;
-pub const MAX_REGIONS_PER_TABLE: usize = 16;
-const MAX_REGION_BYTES: usize = 1024;
-pub const MAX_FOOTPRINT_BYTES: usize = 16 * 1024;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod limits;
+pub use limits::{MAX_FOOTPRINT_BYTES, MAX_REGIONS_PER_TABLE, coarsen_table};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClaimFootprint(Option<BTreeSet<ClaimRegion>>);
@@ -42,7 +43,7 @@ impl ClaimFootprint {
         let mut tables = BTreeMap::<TableRef, Option<BTreeSet<ClaimRegion>>>::new();
         for region in regions {
             let table = region.table();
-            if table.schema.len().saturating_add(table.table.len()) > MAX_REGION_BYTES
+            if !limits::region_fits(table.schema.len(), table.table.len(), 0)
                 || (tables.len() == MAX_CLAIM_TABLES && !tables.contains_key(table))
             {
                 return Self::default();
@@ -54,7 +55,7 @@ impl ClaimFootprint {
                 continue;
             }
             parts.insert(region);
-            if parts.len() > MAX_REGIONS_PER_TABLE {
+            if coarsen_table(parts.len()) {
                 *entry = None;
             }
         }
@@ -77,17 +78,16 @@ impl ClaimFootprint {
 
 fn oversized_or_invalid(region: &ClaimRegion) -> bool {
     if let ClaimRegion::IndexRange { index, lower, upper, .. } = region
-        && (index.len().saturating_add(lower.as_ref().map_or(0, Vec::len))
-            .saturating_add(upper.as_ref().map_or(0, Vec::len)) > MAX_REGION_BYTES
+        && (!limits::region_fits(index.len(), lower.as_ref().map_or(0, Vec::len), upper.as_ref().map_or(0, Vec::len))
             || lower.as_ref().zip(upper.as_ref()).is_some_and(|(lower, upper)| lower > upper))
     {
         return true;
     }
-    encoded_len(region).is_ok_and(|len| len > MAX_REGION_BYTES)
+    encoded_len(region).is_ok_and(|len| !limits::region_fits(len, 0, 0))
 }
 
 fn fits_footprint(regions: &BTreeSet<ClaimRegion>) -> bool {
-    encoded_len(regions).is_ok_and(|len| len <= MAX_FOOTPRINT_BYTES)
+    limits::footprint_fits(encoded_len(regions).ok())
 }
 
 fn encoded_len(value: &impl Serialize) -> serde_json::Result<usize> {
@@ -100,6 +100,18 @@ fn encoded_len(value: &impl Serialize) -> serde_json::Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn footprint_limits_are_inclusive_and_never_wrap() {
+        assert!(!coarsen_table(16));
+        assert!(coarsen_table(17));
+        assert!(limits::region_fits(1, 511, 512));
+        assert!(!limits::region_fits(1, 511, 513));
+        assert!(!limits::region_fits(1, usize::MAX, 1));
+        assert!(limits::footprint_fits(Some(16384)));
+        assert!(!limits::footprint_fits(Some(16385)));
+        assert!(!limits::footprint_fits(None));
+    }
 
     #[test]
     fn nested_footprint_encoding_preserves_the_outer_point_and_the_next_miss() {

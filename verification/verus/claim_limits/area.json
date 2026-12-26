@@ -1,0 +1,66 @@
+{
+  "summary": "Per-table coarsening and inclusive byte limits for transaction read footprints.",
+  "caller_sources": [
+    "rust/crates/domain/src/claim.rs",
+    "rust/crates/value/src/claim.rs"
+  ],
+  "flags": ["--edition", "2024", "--no-external-by-default"],
+  "required_functions": {
+    "proof::limits::footprint_fits": "rust/crates/value/src/claim/limits.rs",
+    "proof::limits::region_fits": "rust/crates/value/src/claim/limits.rs",
+    "proof::limits::coarsen_table": "rust/crates/value/src/claim/limits.rs"
+  },
+  "controls": {
+    "an_unmeasured_footprint_fits": {
+      "defect": "An encoding error keeps a footprint whose size is unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/claim/limits.rs",
+          "find": "None => false,",
+          "replace": "None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/claim/limits.rs",
+          "function": "footprint_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_lower_bound_is_free": {
+      "defect": "The upper bound can consume space already used by the lower bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/claim/limits.rs",
+          "find": "upper <= MAX_REGION_BYTES - name - lower",
+          "replace": "upper <= MAX_REGION_BYTES - name"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/claim/limits.rs",
+          "function": "region_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_table_is_coarsened": {
+      "defect": "The last permitted row loses its precise footprint.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/claim/limits.rs",
+          "find": "count > MAX_REGIONS_PER_TABLE",
+          "replace": "count >= MAX_REGIONS_PER_TABLE"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/claim/limits.rs",
+          "function": "coarsen_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

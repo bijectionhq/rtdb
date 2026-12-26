@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use parking_lot::Mutex;
-use rtdb_value::{claim::{ClaimFootprint, ClaimRegion, MAX_REGIONS_PER_TABLE}, id::{Iid, TableRef}};
+use rtdb_value::{claim::{ClaimFootprint, ClaimRegion, coarsen_table}, id::{Iid, TableRef}};
 
 /// The bounded union of reads from one transaction's base and its staged overlays.
 pub struct ClaimReads(Mutex<ClaimFootprint>);
@@ -28,7 +28,7 @@ impl ClaimReads {
 
     /// Records rows of which the transaction reads what stands.
     pub fn record_iids(&self, table: &TableRef, iids: &BTreeSet<Iid>) {
-        if iids.len() > MAX_REGIONS_PER_TABLE {
+        if coarsen_table(iids.len()) {
             self.record_table(table);
         } else {
             self.record(ClaimFootprint::from_regions(iids.iter().map(|&iid| ClaimRegion::Row { table: table.clone(), iid, standing: true })));
@@ -47,6 +47,7 @@ impl ClaimReads {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::claim::MAX_REGIONS_PER_TABLE;
 
     #[test]
     fn claim_reads_coarsen_only_the_table_that_exceeds_its_iid_limit() {

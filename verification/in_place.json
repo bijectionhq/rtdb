@@ -65813,6 +65813,9 @@
         "rtdb_value::cell::number::halves": "rust/crates/value/src/cell/number.rs",
         "rtdb_value::cell::number::joined": "rust/crates/value/src/cell/number.rs",
         "rtdb_value::cell::number::place": "rust/crates/value/src/cell/number.rs",
+        "rtdb_value::claim::limits::coarsen_table": "rust/crates/value/src/claim/limits.rs",
+        "rtdb_value::claim::limits::footprint_fits": "rust/crates/value/src/claim/limits.rs",
+        "rtdb_value::claim::limits::region_fits": "rust/crates/value/src/claim/limits.rs",
         "rtdb_value::codec::codec_step::first_byte": "rust/crates/value/src/codec/codec_step.rs",
         "rtdb_value::codec::codec_step::high_word": "rust/crates/value/src/codec/codec_step.rs",
         "rtdb_value::codec::codec_step::holds": "rust/crates/value/src/codec/codec_step.rs",
@@ -67326,6 +67329,12 @@
           "find": "{ self.schema }",
           "replace": "{ SchemaId([0; 32]) }"
         },
+        "a_full_table_is_coarsened": {
+          "function": "rtdb_value::claim::limits::coarsen_table",
+          "file": "rust/crates/value/src/claim/limits.rs",
+          "find": "count > MAX_REGIONS_PER_TABLE",
+          "replace": "count >= MAX_REGIONS_PER_TABLE"
+        },
         "a_group_holds_what_its_first_member_does_not": {
           "function": "rtdb_value::order::node::keys_group_by_an_equivalence",
           "file": "rust/crates/value/src/order/node.rs",
@@ -68064,6 +68073,12 @@
           "find": "Key::Uncompared => open(error),",
           "replace": "Key::Uncompared => error,"
         },
+        "an_unmeasured_footprint_fits": {
+          "function": "rtdb_value::claim::limits::footprint_fits",
+          "file": "rust/crates/value/src/claim/limits.rs",
+          "find": "None => false,",
+          "replace": "None => true,"
+        },
         "an_unread_row_is_counted_as_absent": {
           "function": "rtdb_value::row_fate::row_fate",
           "file": "rust/crates/value/src/row_fate.rs",
@@ -68471,6 +68486,12 @@
           "file": "rust/crates/value/src/place/range.rs",
           "find": "if place.len() > 65535 { return None; }",
           "replace": "if place.len() >= 65535 { return None; }"
+        },
+        "the_lower_bound_is_free": {
+          "function": "rtdb_value::claim::limits::region_fits",
+          "file": "rust/crates/value/src/claim/limits.rs",
+          "find": "upper <= MAX_REGION_BYTES - name - lower",
+          "replace": "upper <= MAX_REGION_BYTES - name"
         },
         "the_members_are_not_identified": {
           "function": "rtdb_value::same_value::identify",
