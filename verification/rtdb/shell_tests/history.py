@@ -471,6 +471,8 @@ class HistoryShellTests(ShellCase):
              "let (Some(marks), Some(relied)) = (&self.marks, ledger.relied.filter(|_| ledger.lacks_runs())) else { return ledger };",
              "let (Some(marks), Some(relied)) = (&self.marks, known.and_then(|known| known.relied)) else { return ledger };"),
             ("masks and the count of the retired entries come from one reading of the ledger",
+             "include_answer(waits, answer)", "include_answer(false, answer)"),
+            ("masks and the count of the retired entries come from one reading of the ledger",
              "                None => waits = true,\n", "                None => {}\n"),
             ("each question about a unit brings the count of its own reading",
              "        for unit in called { self.fetch(unit); }\n        said\n",

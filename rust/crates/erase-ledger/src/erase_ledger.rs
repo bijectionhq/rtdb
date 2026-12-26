@@ -2381,9 +2381,10 @@ pub fn closes_one(
             continue;
         };
         for runs in runs {
-            match own.map_or_else(|| runs.ask(&unit), |own| own.ask(&runs, &unit)) {
+            let answer = own.map_or_else(|| runs.ask(&unit), |own| own.ask(&runs, &unit));
+            match crate::closed_units::own::include_answer(waits, answer) {
                 Some(true) => return Ok(true),
-                Some(false) => {}
+                Some(false) => waits = false,
                 None => waits = true,
             }
         }

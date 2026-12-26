@@ -26,6 +26,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::own::include_answer": "rust/crates/erase-ledger/src/closed_units/own.rs",
     "proof::runs::next_run": "rust/crates/erase-ledger/src/closed_units/runs.rs",
     "proof::runs::cover": "rust/crates/erase-ledger/src/closed_units/runs.rs",
     "proof::runs::joined_from": "rust/crates/erase-ledger/src/closed_units/runs.rs",
@@ -82,6 +83,23 @@
     "proof::laws::the_rounds_end": "verification/verus/closed_units/laws.rs"
   },
   "controls": {
+    "include_answer": {
+      "defect": "A later miss cancels an outstanding lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "find": "Some(false) if !waits => Some(false),",
+          "replace": "Some(false) if waits => Some(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "function": "include_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_gap_is_passed_over": {
       "defect": "A run counts although entries before it are in no run.",
       "mutate": [

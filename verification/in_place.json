@@ -15497,6 +15497,7 @@
         "rtdb_erase_ledger::closed_units::kept::room": "rust/crates/erase-ledger/src/closed_units/kept.rs",
         "rtdb_erase_ledger::closed_units::kept::stand": "rust/crates/erase-ledger/src/closed_units/kept.rs",
         "rtdb_erase_ledger::closed_units::kept::step": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+        "rtdb_erase_ledger::closed_units::own::include_answer": "rust/crates/erase-ledger/src/closed_units/own.rs",
         "rtdb_erase_ledger::closed_units::own::find": "rust/crates/erase-ledger/src/closed_units/own.rs",
         "rtdb_erase_ledger::closed_units::own::goes_on": "rust/crates/erase-ledger/src/closed_units/own.rs",
         "rtdb_erase_ledger::closed_units::own::keep": "rust/crates/erase-ledger/src/closed_units/own.rs",
@@ -15635,6 +15636,12 @@
           "file": "rust/crates/erase-ledger/src/carried/naming.rs",
           "find": "Some(ack) => position <= through && position <= ack,",
           "replace": "Some(_ack) => position <= through,"
+        },
+        "closed_units_include_answer": {
+          "function": "rtdb_erase_ledger::closed_units::own::include_answer",
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "find": "Some(false) if !waits => Some(false),",
+          "replace": "Some(false) if waits => Some(false),"
         },
         "own_goes_on_zero": {
           "function": "rtdb_erase_ledger::closed_units::own::goes_on",

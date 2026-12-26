@@ -37,7 +37,7 @@
         "rust/crates/erase-ledger/src/erase_ledger.rs"
       ],
       "require": {
-        "a unit that has to be looked up is neither closed nor open for whoever takes a new version": "match masks\\.closes\\(&unit\\) \\{\\s*Closes::Closed => return Ok\\(true\\),\\s*Closes::Open => continue,\\s*Closes::Ask => \\{\\}\\s*\\}\\s*let Some\\(runs\\) = masks\\.runs_to_ask\\(&unit\\) else \\{\\s*waits = true;\\s*continue;\\s*\\};\\s*for runs in runs \\{\\s*match own\\.map_or_else\\(\\|\\| runs\\.ask\\(&unit\\), \\|own\\| own\\.ask\\(&runs, &unit\\)\\) \\{\\s*Some\\(true\\) => return Ok\\(true\\),\\s*Some\\(false\\) => \\{\\}\\s*None => waits = true,\\s*\\}\\s*\\}\\s*\\}\\s*if waits \\{ Err\\(unit_not_known\\(\\)\\) \\} else \\{ Ok\\(false\\) \\}"
+        "a unit that has to be looked up is neither closed nor open for whoever takes a new version": "let mut waits = false;\\s*for unit in units \\{\\s*match masks\\.closes\\(&unit\\) \\{\\s*Closes::Closed => return Ok\\(true\\),\\s*Closes::Open => continue,\\s*Closes::Ask => \\{\\}\\s*\\}\\s*let Some\\(runs\\) = masks\\.runs_to_ask\\(&unit\\) else \\{\\s*waits = true;\\s*continue;\\s*\\};\\s*for runs in runs \\{\\s*let answer = own\\.map_or_else\\(\\|\\| runs\\.ask\\(&unit\\), \\|own\\| own\\.ask\\(&runs, &unit\\)\\);\\s*match crate::closed_units::own::include_answer\\(waits, answer\\) \\{\\s*Some\\(true\\) => return Ok\\(true\\),\\s*Some\\(false\\) => waits = false,\\s*None => waits = true,\\s*\\}\\s*\\}\\s*\\}\\s*if waits \\{ Err\\(unit_not_known\\(\\)\\) \\} else \\{ Ok\\(false\\) \\}"
       }
     },
     {

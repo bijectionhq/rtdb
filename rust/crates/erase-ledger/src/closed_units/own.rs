@@ -100,9 +100,32 @@ pub(crate) fn next(held: usize, lacked: usize) -> Next {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (learnt > 0)))]
 pub(crate) fn goes_on(learnt: usize) -> bool { learnt > 0 }
 
+/// Fold one run into the outstanding lookup. A hit decides immediately.
+/// A miss can establish an open unit only if every prior answer was known.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == Some(true)) <==> (answer == Some(true)),
+    (out == Some(false)) <==> (!waits && answer == Some(false)),
+    out is None <==> (answer is None || (waits && answer == Some(false))),
+))]
+pub(crate) fn include_answer(waits: bool, answer: Option<bool>) -> Option<bool> {
+    match answer {
+        Some(true) => Some(true),
+        Some(false) if !waits => Some(false),
+        Some(false) | None => None,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_hit_can_decide_after_an_unanswered_run() {
+        assert_eq!(include_answer(false, None), None);
+        assert_eq!(include_answer(true, Some(false)), None);
+        assert_eq!(include_answer(true, Some(true)), Some(true));
+        assert_eq!(include_answer(false, Some(false)), Some(false));
+    }
 
     /// Unrun.
     #[test]
