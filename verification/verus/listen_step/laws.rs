@@ -1,11 +1,29 @@
 // The places of a listener and the patience it has with a peer (`rtdb_net::listen::Listening`).
 use crate::listen_step::{
     Alarm, Arrival, admit, after_poll, arrival, capacity, defaults, elapsed, from_permits, late,
-    occupied, overdue, waiting, waits_since,
+    occupied, overdue, permits_alpn, protocol_names, waiting, waits_since,
 };
 use vstd::prelude::*;
 
 verus! {
+
+/// Two restricted listeners with disjoint protocol lists cannot both accept one handshake.
+pub fn disjoint_protocol_lists(left: &[Vec<u8>], right: &[Vec<u8>], negotiated: Option<&[u8]>)
+    requires
+        left@.len() > 0, right@.len() > 0,
+        forall|name: Seq<u8>| #[trigger] protocol_names(left@).contains(name)
+            ==> !protocol_names(right@).contains(name),
+{
+    let first = permits_alpn(left, negotiated);
+    let second = permits_alpn(right, negotiated);
+    if let Some(protocol) = negotiated {
+        if first {
+            assert(protocol_names(left@).contains(protocol@));
+            assert(!protocol_names(right@).contains(protocol@));
+        }
+    }
+    assert(!(first && second));
+}
 
 /// Charging time twice at two successive polls still leaves the original deadline.
 pub fn retry_keeps_one_deadline(start: u64, first: u64, second: u64, limit: u64)

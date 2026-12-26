@@ -3312,7 +3312,7 @@ rust/crates/net/src/contract.rs	rust/crates/net	test	34	0	0	0	0	0	0	0	34	0	0	0	-
 rust/crates/net/src/faulty.rs	rust/crates/net	out-of-scope	10	0	0	0	0	0	0	0	10	0	0	0	-
 rust/crates/net/src/lib.rs	rust/crates/net	kernel	43	0	0	10	0	0	8	24	0	1	0	0	-
 rust/crates/net/src/listen.rs	rust/crates/net	kernel+test	32	0	0	6	0	0	6	10	9	1	0	0	-
-rust/crates/net/src/listen/listen_step.rs	rust/crates/net	kernel	15	8	5	0	0	0	0	0	0	2	13	0	listen_step
+rust/crates/net/src/listen/listen_step.rs	rust/crates/net	kernel	15	6	7	0	0	0	0	0	0	2	13	0	listen_step
 rust/crates/net/src/memory.rs	rust/crates/net	kernel	8	0	0	3	0	0	0	5	0	0	0	0	-
 rust/crates/net/src/net_step.rs	rust/crates/net	kernel	24	15	8	0	0	0	0	0	0	1	23	0	w16_c03_steps
 rust/crates/net/src/tcp.rs	rust/crates/net	kernel+test	17	0	0	5	0	0	2	9	1	0	0	0	-

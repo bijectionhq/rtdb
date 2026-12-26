@@ -27,6 +27,30 @@ theorem permit_projection (places service refusal : Nat) :
 
 #print axioms permit_projection
 
+/-- The negotiated application protocol is an opaque byte sequence. -/
+def sameProtocol (left right : List UInt8) : Prop := left = right
+
+/-- An empty list leaves the protocol unrestricted.
+Otherwise the peer must have negotiated one of the configured names. -/
+def protocolAccepted (allowed : List (List UInt8)) (negotiated : Option (List UInt8)) : Prop :=
+  allowed = [] ∨ match negotiated with
+    | none => False
+    | some name => name ∈ allowed
+
+theorem disjoint_protocols (left right : List (List UInt8)) (negotiated : Option (List UInt8))
+    (first : left ≠ []) (second : right ≠ [])
+    (separate : ∀ a ∈ left, ∀ b ∈ right, ¬ sameProtocol a b) :
+    ¬ (protocolAccepted left negotiated ∧ protocolAccepted right negotiated) := by
+  unfold protocolAccepted
+  rintro ⟨hl, hr⟩
+  have l := hl.resolve_left first
+  have r := hr.resolve_left second
+  cases negotiated with
+  | none => exact l
+  | some name => exact separate name l name r rfl
+
+#print axioms disjoint_protocols
+
 /-- Pending I/O starts one wait. Only progress clears it. -/
 def since (previous : Option Nat) (pending : Bool) (now : Nat) : Option Nat :=
   if pending then some (previous.getD now) else none

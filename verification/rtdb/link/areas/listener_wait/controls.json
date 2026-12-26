@@ -1,5 +1,19 @@
 [
   {
+    "name": "same_width_protocols_are_interchangeable",
+    "file": "rust/crates/net/src/listen/listen_step.rs",
+    "find": "    left == right\n",
+    "replace": "    left.len() == right.len()\n",
+    "theorem": "link_same_protocol_spec"
+  },
+  {
+    "name": "an_unlisted_protocol_suffices",
+    "file": "rust/crates/net/src/listen/listen_step.rs",
+    "find": "Some(protocol) => allowed.contains(protocol),",
+    "replace": "Some(protocol) => !allowed.contains(protocol),",
+    "theorem": "link_permits_alpn_spec"
+  },
+  {
     "name": "a_full_service_pool_still_admits",
     "file": "rust/crates/net/src/listen/listen_step.rs",
     "find": "if serving < places { Arrival::Serve }",

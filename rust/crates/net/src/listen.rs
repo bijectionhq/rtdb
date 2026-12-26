@@ -396,6 +396,13 @@ fn configured_alpn_requires_an_exact_negotiated_protocol() {
     assert!(!permits_alpn(&allowed, None));
     assert!(!permits_alpn(&allowed, Some(b"postgres")));
     assert!(!permits_alpn(&allowed, Some(b"H2")));
+    let other = [b"h3".to_vec(), b"postgresqL".to_vec(), b"h3".to_vec()];
+    for protocol in allowed.iter().chain(&other) {
+        let negotiated = Some(protocol.as_slice());
+        assert_ne!(permits_alpn(&allowed, negotiated), permits_alpn(&other, negotiated));
+    }
+    assert!(!permits_alpn(&allowed, Some(b"h2\0")));
+    assert!(!permits_alpn(&other, Some(b"h2\0")));
 }
 
 #[cfg(test)]

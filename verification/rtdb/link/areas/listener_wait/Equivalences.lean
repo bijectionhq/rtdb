@@ -28,6 +28,26 @@ theorem saturating_permits_select_arrival (places service refusal : Nat) :
 #print axioms link_permit_arrival
 #print axioms saturating_permits_select_arrival
 
+theorem link_same_protocol_spec (left right : List UInt8) :
+    same_protocol_spec left right ↔ sameProtocol left right := by
+  simp [same_protocol_spec, sameProtocol]
+
+theorem link_permits_alpn_spec (allowed : List (List UInt8)) (negotiated : Option (List UInt8)) :
+    permits_alpn_spec allowed negotiated ↔ protocolAccepted allowed negotiated := by
+  cases negotiated <;> simp [permits_alpn_spec, protocolAccepted, List.length_eq_zero_iff] <;> rfl
+
+theorem disjoint_listeners (left right : List (List UInt8)) (negotiated : Option (List UInt8))
+    (first : left ≠ []) (second : right ≠ [])
+    (separate : ∀ a ∈ left, ∀ b ∈ right, ¬ same_protocol_spec a b) :
+    ¬ (permits_alpn_spec left negotiated ∧ permits_alpn_spec right negotiated) := by
+  simp only [link_same_protocol_spec] at separate
+  simp only [link_permits_alpn_spec]
+  exact disjoint_protocols left right negotiated first second separate
+
+#print axioms link_same_protocol_spec
+#print axioms link_permits_alpn_spec
+#print axioms disjoint_listeners
+
 theorem link_waits_since (prior : Option Nat) (pending : Bool) (now : Nat) :
     waits_since prior pending now = since prior pending now := by
   cases prior <;> cases pending <;> simp [waits_since, since]

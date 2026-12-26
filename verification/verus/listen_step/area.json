@@ -17,6 +17,7 @@
     "proof::listen_step::waiting": "rust/crates/net/src/listen/listen_step.rs",
     "proof::listen_step::overdue": "rust/crates/net/src/listen/listen_step.rs",
     "proof::listen_step::permits_alpn": "rust/crates/net/src/listen/listen_step.rs",
+    "proof::laws::disjoint_protocol_lists": "verification/verus/listen_step/laws.rs",
     "proof::laws::places_are_never_exceeded": "verification/verus/listen_step/laws.rs",
     "proof::laws::a_free_place_serves": "verification/verus/listen_step/laws.rs",
     "proof::laws::a_wait_keeps_its_start": "verification/verus/listen_step/laws.rs",
@@ -33,6 +34,16 @@
     "proof::listen_step::alarm": "rust/crates/net/src/listen/listen_step.rs"
   },
   "controls": {
+    "other_listener_uses_first_list": {
+      "defect": "The second listener validates the handshake against the first listener's protocol list.",
+      "mutate": [{"file":"verification/verus/listen_step/laws.rs","find":"let second = permits_alpn(right, negotiated);","replace":"let second = permits_alpn(left, negotiated);"}],
+      "expect": [{"file":"verification/verus/listen_step/laws.rs","function":"disjoint_protocol_lists","category":"assertion failed"}]
+    },
+    "alpn_accepts_substituted_byte": {
+      "defect": "A protocol of the same length is accepted at its first differing byte.",
+      "mutate": [{"file":"rust/crates/net/src/listen/listen_step.rs","find":"if left[i] != right[i] {\n            return false;","replace":"if left[i] != right[i] {\n            return true;"}],
+      "expect": [{"file":"rust/crates/net/src/listen/listen_step.rs","function":"same_protocol","category":"postcondition not satisfied"}]
+    },
     "drop_excess_service_permits": {
       "defect": "A stale count above capacity makes a free pool appear full.",
       "mutate": [{"file":"verification/verus/listen_step/laws.rs","find":"if service > places { places } else { service }","replace":"if service > places { 0 } else { service }"}],

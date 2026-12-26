@@ -73504,6 +73504,12 @@
           "find": "if nanos > u64::MAX as u128 { u64::MAX } else { nanos as u64 }",
           "replace": "if nanos > u64::MAX as u128 { 0 } else { nanos as u64 }"
         },
+        "alpn_accepts_substituted_byte": {
+          "function": "rtdb_net::listen::listen_step::same_protocol",
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "if left[i] != right[i] {\n            return false;",
+          "replace": "if left[i] != right[i] {\n            return true;"
+        },
         "missing_negotiated_protocol": {
           "function": "rtdb_net::listen::listen_step::permits_alpn",
           "file": "rust/crates/net/src/listen/listen_step.rs",

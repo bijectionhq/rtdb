@@ -49,6 +49,23 @@ pub open spec fn late(since: Option<u64>, now: u64, limit: u64) -> bool {
     since matches Some(start) && now - start >= limit
 }
 
+// lean-link: listener_wait = RTDB.Trust.ListenerWait.sameProtocol
+pub open spec fn same_protocol_spec(left: Seq<u8>, right: Seq<u8>) -> bool {
+    left == right
+}
+
+pub open spec fn protocol_names(allowed: Seq<Vec<u8>>) -> Seq<Seq<u8>> {
+    Seq::new(allowed.len(), |i: int| allowed[i]@)
+}
+
+// lean-link: listener_wait = RTDB.Trust.ListenerWait.protocolAccepted
+pub open spec fn permits_alpn_spec(allowed: Seq<Seq<u8>>, negotiated: Option<Seq<u8>>) -> bool {
+    allowed.len() == 0 || match negotiated {
+        None => false,
+        Some(protocol) => allowed.contains(protocol),
+    }
+}
+
 } // verus!
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -202,10 +219,15 @@ pub(super) fn after_poll(before: Option<u64>, pending: bool, now: u64, limit: u6
 
 /// An unrestricted listener needs no ALPN. Otherwise one configured protocol must match byte for byte.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> allowed@.len() == 0 || match negotiated {
-        None => false,
-        Some(protocol) => exists|i: int| 0 <= i < allowed@.len() && (#[trigger] allowed@[i])@ == protocol@,
-    },
+    ensures
+        out == permits_alpn_spec(protocol_names(allowed@), match negotiated {
+            None => None,
+            Some(protocol) => Some(protocol@),
+        }),
+        out <==> allowed@.len() == 0 || match negotiated {
+            None => false,
+            Some(protocol) => exists|i: int| 0 <= i < allowed@.len() && (#[trigger] allowed@[i])@ == protocol@,
+        },
 ))]
 #[allow(clippy::indexing_slicing, reason = "The loop stays below the protocol count.")]
 pub(super) fn permits_alpn(allowed: &[Vec<u8>], negotiated: Option<&[u8]>) -> bool {
@@ -228,15 +250,30 @@ pub(super) fn permits_alpn(allowed: &[Vec<u8>], negotiated: Option<&[u8]>) -> bo
     while at < allowed.len() {
         if same_protocol(allowed[at].as_slice(), protocol) {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(allowed@[at as int]@ == protocol@); }
+            proof! {
+                assert(allowed@[at as int]@ == protocol@);
+                assert(protocol_names(allowed@)[at as int] == protocol@);
+                assert(protocol_names(allowed@).contains(protocol@));
+            }
             return true;
         }
         at += 1;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let names = protocol_names(allowed@);
+        assert forall|i: int| 0 <= i < names.len() implies #[trigger] names[i] != protocol@ by {
+            assert(allowed@[i]@ != protocol@);
+        }
+        assert(!names.contains(protocol@));
+    }
     false
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left@ == right@)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == same_protocol_spec(left@, right@),
+    out == (left@ == right@),
+))]
 #[allow(clippy::indexing_slicing, reason = "Both protocols have the same length and the index stays below it.")]
 fn same_protocol(left: &[u8], right: &[u8]) -> bool {
     if left.len() != right.len() {
