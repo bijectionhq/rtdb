@@ -3631,11 +3631,13 @@
         "rtdb_adapter_server::data::service::family_subjects::member_step::probe_results": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::probe_shape": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::read_header": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::member_step::read_phase": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::read_probe_point": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::reads_at": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::stands": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::work": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::write_header": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::member_step::write_phase": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::write_probe_point": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::fences::fences_step::after_cursor": "rust/crates/adapter-server/src/data/service/fences_step.rs",
         "rtdb_adapter_server::data::service::fences::fences_step::current_confirmation": "rust/crates/adapter-server/src/data/service/fences_step.rs",
@@ -4687,6 +4689,18 @@
           "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
           "find": "Some(p) => Some((current, Some(p))),",
           "replace": "Some(p) => Some((current + 1, Some(p))),"
+        },
+        "family_phase_replaces_context": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::member_step::read_phase",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "phase(stated, context, tag[0])?",
+          "replace": "phase(context, context, tag[0])?"
+        },
+        "family_phase_relabels_read": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::member_step::write_phase",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "prefix[32] = phase_tag(value);",
+          "replace": "prefix[32] = phase_tag(Phase::Discover);"
         },
         "foreign_cursor": {
           "function": "rtdb_adapter_server::data::service::family_subjects::member_step::phase",

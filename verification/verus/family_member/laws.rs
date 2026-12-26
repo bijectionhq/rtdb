@@ -167,6 +167,41 @@ pub(crate) fn canonical_phase(stated: [u8; 32], context: [u8; 32], tag: u8) {
     }
 }
 
+/// M59 for the actual context and phase bytes, with an arbitrary roster or member payload.
+pub(crate) fn phase_frame_round_trip(value: crate::member_step::Phase, context: [u8; 32], payload: &[u8])
+    requires 33 + payload@.len() <= usize::MAX,
+{
+    let prefix = crate::member_step::write_phase(&context, value);
+    let mut wire = Vec::<u8>::new();
+    wire.extend_from_slice(&prefix);
+    wire.extend_from_slice(payload);
+    assert(wire@.subrange(0, 32) =~= prefix@.subrange(0, 32));
+    assert(wire@.subrange(33, wire@.len() as int) =~= payload@);
+    match crate::member_step::read_phase(wire.as_slice(), context) {
+        Some((opened, rest)) => {
+            assert(opened == value);
+            assert(rest@ == payload@);
+        },
+        None => assert(false),
+    }
+}
+
+/// Rewriting any accepted prefix and appending its untouched suffix reproduces every byte.
+pub(crate) fn canonical_phase_frame(wire: &[u8], context: [u8; 32]) {
+    if let Some((opened, payload)) = crate::member_step::read_phase(wire, context) {
+        let prefix = crate::member_step::write_phase(&context, opened);
+        assert(prefix@[32] == wire@[32]);
+        assert(prefix@ =~= wire@.subrange(0, 33)) by {
+            assert forall|i: int| 0 <= i < 33 implies #[trigger] prefix@[i] == wire@[i] by {
+                if i < 32 {
+                    assert(prefix@.subrange(0, 32)[i] == wire@.subrange(0, 32)[i]);
+                }
+            }
+        }
+        assert(prefix@ + payload@ =~= wire@);
+    }
+}
+
 /// M59 for the three canonical header fields together with the position boundary.
 pub(crate) fn cursor_header_round_trip(members: usize, most: usize, intaken: usize, current: usize, tail: usize)
     requires 24 * members + tail <= usize::MAX,

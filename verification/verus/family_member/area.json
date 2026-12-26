@@ -81,11 +81,25 @@
     "proof::laws::no_page_is_last_before_every_intake": "verification/verus/family_member/laws.rs",
     "proof::laws::phases_round_trip": "verification/verus/family_member/laws.rs",
     "proof::laws::canonical_phase": "verification/verus/family_member/laws.rs",
+    "proof::laws::phase_frame_round_trip": "verification/verus/family_member/laws.rs",
+    "proof::laws::canonical_phase_frame": "verification/verus/family_member/laws.rs",
+    "proof::member_step::write_phase": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::read_phase": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::laws::coordinate_boundary": "verification/verus/family_member/laws.rs",
     "proof::member_step::phase": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::phase_tag": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs"
   },
   "controls": {
+    "writes_discovery_as_read": {
+      "defect": "The roster is decoded as a member cursor.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"prefix[32] = phase_tag(value);","replace":"prefix[32] = phase_tag(Phase::Read);"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","function":"write_phase","category":"postcondition not satisfied"}]
+    },
+    "phase_becomes_payload": {
+      "defect": "The payload decoder sees a duplicate phase byte before the roster or member header.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"Some((phase(stated, context, tag[0])?, payload))","replace":"Some((phase(stated, context, tag[0])?, rest))"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","function":"read_phase","category":"postcondition not satisfied"}]
+    },
     "exclude_intake_turn": {
       "defect": "The last observation made at intake disappears.",
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "    intake >= observed\n}", "replace": "    intake > observed\n}"}],

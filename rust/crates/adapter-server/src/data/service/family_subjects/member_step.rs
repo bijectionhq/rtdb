@@ -48,6 +48,53 @@ pub(super) fn phase_tag(phase: Phase) -> u8 {
     }
 }
 
+/// The continuation always starts with the complete query context and a single phase byte.
+#[allow(clippy::indexing_slicing, reason = "The context is 32 bytes and the prefix has one more byte for the phase.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@.subrange(0, 32) == context@,
+    out@[32] == if value is Discover { 0u8 } else { 1u8 },
+))]
+pub(super) fn write_phase(context: &[u8; 32], value: Phase) -> [u8; 33] {
+    let mut prefix = [0u8; 33];
+    let mut next = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= 32,
+            forall|i: int| 0 <= i < next ==> #[trigger] prefix@[i] == context@[i],
+        decreases 32 - next,
+    ))]
+    while next < 32 {
+        prefix[next] = context[next];
+        next += 1;
+    }
+    prefix[32] = phase_tag(value);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(prefix@.subrange(0, 32) =~= context@); }
+    prefix
+}
+
+/// Return exactly the suffix after the phase, including an empty suffix.
+#[allow(clippy::indexing_slicing, reason = "The full 33-byte prefix was checked before reading the tag.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> wire@.len() >= 33 && wire@.subrange(0, 32) == context@ && wire@[32] <= 1,
+    out matches Some((value, payload)) ==> payload@ == wire@.subrange(33, wire@.len() as int)
+        && (value is Discover <==> wire@[32] == 0),
+))]
+pub(super) fn read_phase(wire: &[u8], context: [u8; 32]) -> Option<(Phase, &[u8])> {
+    if wire.len() < 33 { return None; }
+    let (source, rest) = wire.split_at(32);
+    let mut stated = [0u8; 32];
+    stated.copy_from_slice(source);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if source@ == context@ { assert(stated =~= context); }
+    }
+    let (tag, payload) = rest.split_at(1);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(payload@ =~= wire@.subrange(33, wire@.len() as int)); }
+    Some((phase(stated, context, tag[0])?, payload))
+}
+
 /// A descendant probe is tied to a parent request and names at least one binding.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> digest == 32 && bindings > 0,

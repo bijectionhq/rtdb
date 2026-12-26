@@ -10,7 +10,7 @@ use rtdb_typed::model::MAX_KEY_BYTES;
 use rtdb_value::coord::DatabaseId;
 use tonic::Status;
 
-use super::{incomplete, member_error, member_position, member_step::{COORDINATE_BYTES, Phase, advance_member, phase, phase_tag, read_header, write_header}, proto};
+use super::{incomplete, member_error, member_position, member_step::{COORDINATE_BYTES, Phase, advance_member, read_header, read_phase, write_header, write_phase}, proto};
 
 pub(super) const MAX_MEMBERS: usize = ((1 << 20) - 6 * MAX_KEY_BYTES) / COORDINATE_BYTES;
 
@@ -28,24 +28,24 @@ pub(super) enum Progress {
 
 impl Progress {
     pub(super) fn encode(&self, context: &[u8; 32]) -> Result<Vec<u8>, Status> {
-        let mut bytes = Framing::new(context);
-        match self {
+        let bytes = match self {
             Self::Discover(roster) => {
-                bytes.tag(phase_tag(Phase::Discover));
+                let mut bytes = Framing::new(&write_phase(context, Phase::Discover));
                 bytes.fixed(&roster.encode().map_err(member_error)?);
+                bytes
             }
             Self::Read(cursor) => {
-                bytes.tag(phase_tag(Phase::Read));
+                let mut bytes = Framing::new(&write_phase(context, Phase::Read));
                 cursor.encode(&mut bytes)?;
+                bytes
             }
-        }
+        };
         Ok(bytes.into_bytes())
     }
 
     pub(super) fn decode(bytes: &[u8], context: &[u8; 32], root: DatabaseId) -> Option<Self> {
-        let (found, bytes) = bytes.split_first_chunk::<32>()?;
-        let (tag, payload) = bytes.split_first()?;
-        match phase(*found, *context, *tag)? {
+        let (phase, payload) = read_phase(bytes, *context)?;
+        match phase {
             Phase::Discover => FamilyRoster::decode(payload, root).map(Self::Discover),
             Phase::Read => Cursor::decode(payload).map(Self::Read),
         }
@@ -108,7 +108,7 @@ impl Cursor {
 mod tests {
     use bytes::Bytes;
 
-    use super::super::member_step::coordinate_span;
+    use super::super::member_step::{coordinate_span, phase, phase_tag};
     use super::*;
 
     #[test]
@@ -163,6 +163,29 @@ mod tests {
         assert_eq!(cursor.members, members);
         assert_eq!(cursor.position, Some(after));
         assert!(Progress::decode(&sealed, &[4; 32], root).is_none());
+    }
+
+    #[test]
+    fn both_phase_prefixes_keep_the_entire_suffix_and_require_every_context_byte() {
+        let context = [9; 32];
+        for value in [Phase::Discover, Phase::Read] {
+            let mut wire = write_phase(&context, value).to_vec();
+            for end in 0..wire.len() {
+                assert!(read_phase(&wire[..end], context).is_none());
+            }
+            assert!(read_phase(&wire, context).unwrap().1.is_empty());
+            wire.extend_from_slice(&[0, 1, 255]);
+            let (opened, payload) = read_phase(&wire, context).unwrap();
+            assert_eq!(phase_tag(opened), phase_tag(value));
+            assert_eq!(payload, &[0, 1, 255]);
+            for index in 0..32 {
+                wire[index] ^= 1;
+                assert!(read_phase(&wire, context).is_none());
+                wire[index] ^= 1;
+            }
+            wire[32] = 2;
+            assert!(read_phase(&wire, context).is_none());
+        }
     }
 
     #[test]
