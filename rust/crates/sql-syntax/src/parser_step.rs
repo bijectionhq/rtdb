@@ -40,9 +40,9 @@ pub enum IsTestBase {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum IsTestChoice {
+pub enum IsTest {
     Null,
     NotNull,
     True,
@@ -76,25 +76,25 @@ pub enum PeriodBase {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum PeriodOp {
-    Overlaps,
+pub enum PeriodPredicateKind {
     Contains,
     Equals,
-    Precedes,
-    Succeeds,
-    Lags,
-    Leads,
+    Overlaps,
     StrictlyContains,
     StrictlyOverlaps,
+    Precedes,
     StrictlyPrecedes,
-    StrictlySucceeds,
-    StrictlyLags,
-    StrictlyLeads,
     ImmediatelyPrecedes,
+    Succeeds,
+    StrictlySucceeds,
     ImmediatelySucceeds,
+    Lags,
+    StrictlyLags,
     ImmediatelyLags,
+    Leads,
+    StrictlyLeads,
     ImmediatelyLeads,
 }
 
@@ -229,16 +229,16 @@ pub fn transaction_read_with_admitted(allow_empty: bool, saw_with: bool) -> bool
         (base is Unknown && !negated) ==> (choice is Unknown),
         (base is Unknown && negated) ==> (choice is NotUnknown),
 ))]
-pub fn resolve_is_test(base: IsTestBase, negated: bool) -> IsTestChoice {
+pub fn resolve_is_test(base: IsTestBase, negated: bool) -> IsTest {
     match (base, negated) {
-        (IsTestBase::Null, false) => IsTestChoice::Null,
-        (IsTestBase::Null, true) => IsTestChoice::NotNull,
-        (IsTestBase::True, false) => IsTestChoice::True,
-        (IsTestBase::True, true) => IsTestChoice::NotTrue,
-        (IsTestBase::False, false) => IsTestChoice::False,
-        (IsTestBase::False, true) => IsTestChoice::NotFalse,
-        (IsTestBase::Unknown, false) => IsTestChoice::Unknown,
-        (IsTestBase::Unknown, true) => IsTestChoice::NotUnknown,
+        (IsTestBase::Null, false) => IsTest::Null,
+        (IsTestBase::Null, true) => IsTest::NotNull,
+        (IsTestBase::True, false) => IsTest::True,
+        (IsTestBase::True, true) => IsTest::NotTrue,
+        (IsTestBase::False, false) => IsTest::False,
+        (IsTestBase::False, true) => IsTest::NotFalse,
+        (IsTestBase::Unknown, false) => IsTest::Unknown,
+        (IsTestBase::Unknown, true) => IsTest::NotUnknown,
     }
 }
 
@@ -246,53 +246,53 @@ pub fn resolve_is_test(base: IsTestBase, negated: bool) -> IsTestChoice {
 #[cfg_attr(verus_keep_ghost, verus_spec(op =>
     ensures
         (modifier is Bare) ==> (op is Some),
-        (modifier is Bare && base is Overlaps) ==> op == Some(PeriodOp::Overlaps),
-        (modifier is Bare && base is Contains) ==> op == Some(PeriodOp::Contains),
-        (modifier is Bare && base is Equals) ==> op == Some(PeriodOp::Equals),
-        (modifier is Bare && base is Precedes) ==> op == Some(PeriodOp::Precedes),
-        (modifier is Bare && base is Succeeds) ==> op == Some(PeriodOp::Succeeds),
-        (modifier is Bare && base is Lags) ==> op == Some(PeriodOp::Lags),
-        (modifier is Bare && base is Leads) ==> op == Some(PeriodOp::Leads),
-        (modifier is Strictly && base is Overlaps) ==> op == Some(PeriodOp::StrictlyOverlaps),
-        (modifier is Strictly && base is Contains) ==> op == Some(PeriodOp::StrictlyContains),
-        (modifier is Strictly && base is Precedes) ==> op == Some(PeriodOp::StrictlyPrecedes),
-        (modifier is Strictly && base is Succeeds) ==> op == Some(PeriodOp::StrictlySucceeds),
-        (modifier is Strictly && base is Lags) ==> op == Some(PeriodOp::StrictlyLags),
-        (modifier is Strictly && base is Leads) ==> op == Some(PeriodOp::StrictlyLeads),
-        (modifier is Immediately && base is Precedes) ==> op == Some(PeriodOp::ImmediatelyPrecedes),
-        (modifier is Immediately && base is Succeeds) ==> op == Some(PeriodOp::ImmediatelySucceeds),
-        (modifier is Immediately && base is Lags) ==> op == Some(PeriodOp::ImmediatelyLags),
-        (modifier is Immediately && base is Leads) ==> op == Some(PeriodOp::ImmediatelyLeads),
+        (modifier is Bare && base is Overlaps) ==> op == Some(PeriodPredicateKind::Overlaps),
+        (modifier is Bare && base is Contains) ==> op == Some(PeriodPredicateKind::Contains),
+        (modifier is Bare && base is Equals) ==> op == Some(PeriodPredicateKind::Equals),
+        (modifier is Bare && base is Precedes) ==> op == Some(PeriodPredicateKind::Precedes),
+        (modifier is Bare && base is Succeeds) ==> op == Some(PeriodPredicateKind::Succeeds),
+        (modifier is Bare && base is Lags) ==> op == Some(PeriodPredicateKind::Lags),
+        (modifier is Bare && base is Leads) ==> op == Some(PeriodPredicateKind::Leads),
+        (modifier is Strictly && base is Overlaps) ==> op == Some(PeriodPredicateKind::StrictlyOverlaps),
+        (modifier is Strictly && base is Contains) ==> op == Some(PeriodPredicateKind::StrictlyContains),
+        (modifier is Strictly && base is Precedes) ==> op == Some(PeriodPredicateKind::StrictlyPrecedes),
+        (modifier is Strictly && base is Succeeds) ==> op == Some(PeriodPredicateKind::StrictlySucceeds),
+        (modifier is Strictly && base is Lags) ==> op == Some(PeriodPredicateKind::StrictlyLags),
+        (modifier is Strictly && base is Leads) ==> op == Some(PeriodPredicateKind::StrictlyLeads),
+        (modifier is Immediately && base is Precedes) ==> op == Some(PeriodPredicateKind::ImmediatelyPrecedes),
+        (modifier is Immediately && base is Succeeds) ==> op == Some(PeriodPredicateKind::ImmediatelySucceeds),
+        (modifier is Immediately && base is Lags) ==> op == Some(PeriodPredicateKind::ImmediatelyLags),
+        (modifier is Immediately && base is Leads) ==> op == Some(PeriodPredicateKind::ImmediatelyLeads),
         (modifier is Strictly && base is Equals) ==> (op is None),
         (modifier is Strictly && !(base is Equals)) ==> (op is Some),
         (modifier is Immediately && (base is Overlaps || base is Contains || base is Equals)) ==> (op is None),
         (modifier is Immediately && (base is Precedes || base is Succeeds || base is Lags || base is Leads)) ==> (op is Some),
 ))]
-pub fn resolve_period_predicate(modifier: PeriodModifier, base: PeriodBase) -> Option<PeriodOp> {
+pub fn resolve_period_predicate(modifier: PeriodModifier, base: PeriodBase) -> Option<PeriodPredicateKind> {
     match modifier {
         PeriodModifier::Bare => Some(match base {
-            PeriodBase::Overlaps => PeriodOp::Overlaps,
-            PeriodBase::Contains => PeriodOp::Contains,
-            PeriodBase::Equals => PeriodOp::Equals,
-            PeriodBase::Precedes => PeriodOp::Precedes,
-            PeriodBase::Succeeds => PeriodOp::Succeeds,
-            PeriodBase::Lags => PeriodOp::Lags,
-            PeriodBase::Leads => PeriodOp::Leads,
+            PeriodBase::Overlaps => PeriodPredicateKind::Overlaps,
+            PeriodBase::Contains => PeriodPredicateKind::Contains,
+            PeriodBase::Equals => PeriodPredicateKind::Equals,
+            PeriodBase::Precedes => PeriodPredicateKind::Precedes,
+            PeriodBase::Succeeds => PeriodPredicateKind::Succeeds,
+            PeriodBase::Lags => PeriodPredicateKind::Lags,
+            PeriodBase::Leads => PeriodPredicateKind::Leads,
         }),
         PeriodModifier::Strictly => match base {
-            PeriodBase::Contains => Some(PeriodOp::StrictlyContains),
-            PeriodBase::Overlaps => Some(PeriodOp::StrictlyOverlaps),
-            PeriodBase::Precedes => Some(PeriodOp::StrictlyPrecedes),
-            PeriodBase::Succeeds => Some(PeriodOp::StrictlySucceeds),
-            PeriodBase::Lags => Some(PeriodOp::StrictlyLags),
-            PeriodBase::Leads => Some(PeriodOp::StrictlyLeads),
+            PeriodBase::Contains => Some(PeriodPredicateKind::StrictlyContains),
+            PeriodBase::Overlaps => Some(PeriodPredicateKind::StrictlyOverlaps),
+            PeriodBase::Precedes => Some(PeriodPredicateKind::StrictlyPrecedes),
+            PeriodBase::Succeeds => Some(PeriodPredicateKind::StrictlySucceeds),
+            PeriodBase::Lags => Some(PeriodPredicateKind::StrictlyLags),
+            PeriodBase::Leads => Some(PeriodPredicateKind::StrictlyLeads),
             PeriodBase::Equals => None,
         },
         PeriodModifier::Immediately => match base {
-            PeriodBase::Precedes => Some(PeriodOp::ImmediatelyPrecedes),
-            PeriodBase::Succeeds => Some(PeriodOp::ImmediatelySucceeds),
-            PeriodBase::Lags => Some(PeriodOp::ImmediatelyLags),
-            PeriodBase::Leads => Some(PeriodOp::ImmediatelyLeads),
+            PeriodBase::Precedes => Some(PeriodPredicateKind::ImmediatelyPrecedes),
+            PeriodBase::Succeeds => Some(PeriodPredicateKind::ImmediatelySucceeds),
+            PeriodBase::Lags => Some(PeriodPredicateKind::ImmediatelyLags),
+            PeriodBase::Leads => Some(PeriodPredicateKind::ImmediatelyLeads),
             PeriodBase::Overlaps | PeriodBase::Contains | PeriodBase::Equals => None,
         },
     }

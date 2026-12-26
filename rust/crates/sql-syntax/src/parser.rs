@@ -1479,7 +1479,7 @@ impl<'b> Parser<'b> {
             Some("UNKNOWN") => { self.advance(); step::IsTestBase::Unknown }
             _ => return Err(self.unexpected(Expected::Rule("NULL, TRUE, FALSE, UNKNOWN, or DISTINCT FROM"))),
         };
-        let test = is_test_from_choice(step::resolve_is_test(base, negated));
+        let test = step::resolve_is_test(base, negated);
         let span = lhs.span.merge(self.prev_span());
         Ok(Expr { kind: ExprKind::IsTest { expr: Box::new(lhs), test }, span })
     }
@@ -1615,7 +1615,7 @@ impl<'b> Parser<'b> {
             return None;
         };
         self.advance();
-        Some(period_kind_from_op(op))
+        Some(op)
     }
 
     fn parse_prefix_expr(&mut self, min_bp: u8) -> Result<Expr, ParseError> {
@@ -2674,19 +2674,6 @@ fn extend_dot_expr(lhs: Expr, field: Ident) -> Expr {
     }
 }
 
-fn is_test_from_choice(choice: step::IsTestChoice) -> IsTest {
-    match choice {
-        step::IsTestChoice::Null => IsTest::Null,
-        step::IsTestChoice::NotNull => IsTest::NotNull,
-        step::IsTestChoice::True => IsTest::True,
-        step::IsTestChoice::NotTrue => IsTest::NotTrue,
-        step::IsTestChoice::False => IsTest::False,
-        step::IsTestChoice::NotFalse => IsTest::NotFalse,
-        step::IsTestChoice::Unknown => IsTest::Unknown,
-        step::IsTestChoice::NotUnknown => IsTest::NotUnknown,
-    }
-}
-
 fn is_predicate_expr(kind: &ExprKind) -> bool {
     matches!(
         kind,
@@ -2728,40 +2715,6 @@ fn period_base_from_kw(kw: Option<&'static str>) -> Option<step::PeriodBase> {
         "LAGS" => Some(step::PeriodBase::Lags),
         "LEADS" => Some(step::PeriodBase::Leads),
         _ => None,
-    }
-}
-
-fn period_kind_from_op(op: step::PeriodOp) -> PeriodPredicateKind {
-    match op {
-        step::PeriodOp::Overlaps => PeriodPredicateKind::Overlaps,
-        step::PeriodOp::Contains => PeriodPredicateKind::Contains,
-        step::PeriodOp::Equals => PeriodPredicateKind::Equals,
-        step::PeriodOp::Precedes => PeriodPredicateKind::Precedes,
-        step::PeriodOp::Succeeds => PeriodPredicateKind::Succeeds,
-        step::PeriodOp::Lags => PeriodPredicateKind::Lags,
-        step::PeriodOp::Leads => PeriodPredicateKind::Leads,
-        _ => period_modified_kind_from_op(op),
-    }
-}
-
-fn period_modified_kind_from_op(op: step::PeriodOp) -> PeriodPredicateKind {
-    match op {
-        step::PeriodOp::StrictlyContains => PeriodPredicateKind::StrictlyContains,
-        step::PeriodOp::StrictlyOverlaps => PeriodPredicateKind::StrictlyOverlaps,
-        step::PeriodOp::StrictlyPrecedes => PeriodPredicateKind::StrictlyPrecedes,
-        step::PeriodOp::StrictlySucceeds => PeriodPredicateKind::StrictlySucceeds,
-        step::PeriodOp::StrictlyLags => PeriodPredicateKind::StrictlyLags,
-        step::PeriodOp::StrictlyLeads => PeriodPredicateKind::StrictlyLeads,
-        _ => period_immediate_kind_from_op(op),
-    }
-}
-
-fn period_immediate_kind_from_op(op: step::PeriodOp) -> PeriodPredicateKind {
-    match op {
-        step::PeriodOp::ImmediatelyPrecedes => PeriodPredicateKind::ImmediatelyPrecedes,
-        step::PeriodOp::ImmediatelySucceeds => PeriodPredicateKind::ImmediatelySucceeds,
-        step::PeriodOp::ImmediatelyLags => PeriodPredicateKind::ImmediatelyLags,
-        _ => PeriodPredicateKind::ImmediatelyLeads,
     }
 }
 

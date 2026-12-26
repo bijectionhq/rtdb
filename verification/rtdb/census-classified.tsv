@@ -21923,7 +21923,6 @@ rust/crates/sql-syntax/src/parser.rs	is_predicate_expr	shell	thin recursive-desc
 rust/crates/sql-syntax/src/parser.rs	is_punct	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	is_set_separator_at	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	is_string_token	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
-rust/crates/sql-syntax/src/parser.rs	is_test_from_choice	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	is_typed_literal_head	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	is_word_ci	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	looks_like_qualified_call	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
@@ -22071,9 +22070,6 @@ rust/crates/sql-syntax/src/parser.rs	parse_window_partition_by	shell	thin recurs
 rust/crates/sql-syntax/src/parser.rs	parse_window_spec	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	peek_infix_op	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	period_base_from_kw	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
-rust/crates/sql-syntax/src/parser.rs	period_immediate_kind_from_op	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
-rust/crates/sql-syntax/src/parser.rs	period_kind_from_op	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
-rust/crates/sql-syntax/src/parser.rs	period_modified_kind_from_op	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	prev_span	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	propagate_position_budget_err	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	scan_position_in_tokens	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step

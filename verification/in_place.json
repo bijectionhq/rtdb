@@ -47606,8 +47606,8 @@
         "parser_period_reverses_precedence": {
           "function": "rtdb_sql_syntax::parser_step::resolve_period_predicate",
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
-          "find": "PeriodBase::Precedes => Some(PeriodOp::ImmediatelyPrecedes),",
-          "replace": "PeriodBase::Precedes => Some(PeriodOp::ImmediatelySucceeds),"
+          "find": "PeriodBase::Precedes => Some(PeriodPredicateKind::ImmediatelyPrecedes),",
+          "replace": "PeriodBase::Precedes => Some(PeriodPredicateKind::ImmediatelySucceeds),"
         },
         "parser_tie_discards_expectations": {
           "function": "rtdb_sql_syntax::parser_step::failure_choice",
@@ -47619,7 +47619,7 @@
           "function": "rtdb_sql_syntax::parser_step::resolve_period_predicate",
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
           "find": "            PeriodBase::Equals => None,",
-          "replace": "            PeriodBase::Equals => Some(PeriodOp::Equals),"
+          "replace": "            PeriodBase::Equals => Some(PeriodPredicateKind::Equals),"
         },
         "parser_position_candidate_ignores_eof": {
           "function": "rtdb_sql_syntax::parser_step::position_candidate_matched",
@@ -47648,8 +47648,8 @@
         "parser_resolve_is_test_drops_negation": {
           "function": "rtdb_sql_syntax::parser_step::resolve_is_test",
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
-          "find": "        (IsTestBase::Null, true) => IsTestChoice::NotNull,",
-          "replace": "        (IsTestBase::Null, true) => IsTestChoice::Null,"
+          "find": "        (IsTestBase::Null, true) => IsTest::NotNull,",
+          "replace": "        (IsTestBase::Null, true) => IsTest::Null,"
         },
         "parser_script_sep_requires_both": {
           "function": "rtdb_sql_syntax::parser_step::script_statement_separated",

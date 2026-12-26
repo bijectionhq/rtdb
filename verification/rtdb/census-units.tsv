@@ -76,7 +76,7 @@ rust/crates/sim	not-shipped	51	0	0	0	0	0	0	0	51	0	-	0	-	0
 rust/crates/sql	kernel	1570	96	1	39	0	40	0	510	835	49	19.83	97	14.14	0
 rust/crates/sql-ident	kernel	38	23	0	0	0	0	0	6	8	1	79.31	23	79.31	0
 rust/crates/sql-indexes	kernel	194	33	0	7	0	28	1	87	30	8	25.64	33	21.15	0
-rust/crates/sql-syntax	kernel	492	67	3	22	0	11	0	309	19	61	22.33	70	16.99	0
+rust/crates/sql-syntax	kernel	486	67	3	22	0	11	0	305	19	59	22.55	70	17.16	0
 rust/crates/store	kernel	395	59	0	45	0	1	2	162	85	41	38.66	59	21.93	0
 rust/crates/store-fs	kernel	204	24	0	6	0	0	0	135	31	8	18.18	24	14.55	0
 rust/crates/text	kernel	213	41	0	12	0	32	0	80	40	8	32.12	41	24.85	0

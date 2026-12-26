@@ -849,17 +849,7 @@ pub enum UnaryOp {
 
 pub use crate::infix::BinaryOp;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum IsTest {
-    Null,
-    NotNull,
-    True,
-    NotTrue,
-    False,
-    NotFalse,
-    Unknown,
-    NotUnknown,
-}
+pub use crate::parser_step::IsTest;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TrimSide {
@@ -868,26 +858,7 @@ pub enum TrimSide {
     Both,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum PeriodPredicateKind {
-    Contains,
-    Equals,
-    Overlaps,
-    StrictlyContains,
-    StrictlyOverlaps,
-    Precedes,
-    StrictlyPrecedes,
-    ImmediatelyPrecedes,
-    Succeeds,
-    StrictlySucceeds,
-    ImmediatelySucceeds,
-    Lags,
-    StrictlyLags,
-    ImmediatelyLags,
-    Leads,
-    StrictlyLeads,
-    ImmediatelyLeads,
-}
+pub use crate::parser_step::PeriodPredicateKind;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NullTreatment {

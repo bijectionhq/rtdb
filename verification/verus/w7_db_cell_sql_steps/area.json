@@ -1321,8 +1321,8 @@
       "mutate": [
         {
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
-          "find": "        (IsTestBase::Null, true) => IsTestChoice::NotNull,",
-          "replace": "        (IsTestBase::Null, true) => IsTestChoice::Null,"
+          "find": "        (IsTestBase::Null, true) => IsTest::NotNull,",
+          "replace": "        (IsTestBase::Null, true) => IsTest::Null,"
         }
       ],
       "expect": [
@@ -1338,8 +1338,8 @@
       "mutate": [
         {
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
-          "find": "PeriodBase::Precedes => Some(PeriodOp::ImmediatelyPrecedes),",
-          "replace": "PeriodBase::Precedes => Some(PeriodOp::ImmediatelySucceeds),"
+          "find": "PeriodBase::Precedes => Some(PeriodPredicateKind::ImmediatelyPrecedes),",
+          "replace": "PeriodBase::Precedes => Some(PeriodPredicateKind::ImmediatelySucceeds),"
         }
       ],
       "expect": [
@@ -1373,7 +1373,7 @@
         {
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
           "find": "            PeriodBase::Equals => None,",
-          "replace": "            PeriodBase::Equals => Some(PeriodOp::Equals),"
+          "replace": "            PeriodBase::Equals => Some(PeriodPredicateKind::Equals),"
         }
       ],
       "expect": [
