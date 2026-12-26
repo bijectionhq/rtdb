@@ -900,8 +900,13 @@ The hosted database shares the typed judge and retention semantics and uses its 
 
 ## Quiescent in-memory family images
 
-`Families::export_full_snapshot_bytes` uses `RTDBFAMS` 4 to capture the complete live directory, including sealed members, under the caller's exclusive access.
+`Families::export_full_snapshot_bytes` uses `RTDBFAMS` 5 to capture the complete live directory, including sealed members, under the caller's exclusive access.
 It writes the directory once, each root's full erasure ledger once, and each live member's full retained history once.
+The directory records each live route as direct, reserved or attached.
+Roots and retained restore copies are direct.
+`Families::fork` returns the engine for private preparation and linked erasure settlement.
+The host checks `Families::published` before ordinary opens and calls `Families::attach_fork` in the same publication as its matched attachment receipt.
+A reserved member cannot submit, control, restore or fork through the family directory.
 The directory retains each retired identity permanently.
 A retired member names its lineage and contributes one birth and one root revision.
 An identity fenced before birth has no lineage, revision or erasure obligations.
@@ -950,7 +955,7 @@ Reopening issues fresh authority even when no logical transaction has occurred.
 The standalone and hosted openings have separate key domains.
 The checkpoint includes an empty membership directory after the last retirement so retries and retired identities survive.
 
-The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) authenticates a small `family.bin` marker under the `rtdb/typed-memory/durable-family/v4` domain.
+The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) authenticates a small `family.bin` marker under the `rtdb/typed-memory/durable-family/v5` domain.
 It chooses one file, `family.a` or `family.b`, containing an encrypted checkpoint, an optional same-generation receipt and consecutive changes.
 The [manifest](../../rust/crates/typed-memory/src/durable/local/family/manifest.rs) binds an ordered map of directory, member controls, immutable native cuts and host evidence to one digest.
 A delta addresses one key, with a deletion represented separately from a present empty value.

@@ -221,6 +221,7 @@ impl Families {
         &mut self, id: Id, members: &mut BTreeMap<K, T>, attempt: Attempt<'_>,
         request: Result<&Submit, E>, apply: impl FnOnce(Admission<'_, T, E>) -> R,
     ) -> Result<(R, SettlementReport), Anomaly> {
+        self.require_published(id)?;
         let Attempt { principal, key, clock } = attempt;
         let db = self.participant(id, members)?.view();
         let incoming = clock.witness(None);

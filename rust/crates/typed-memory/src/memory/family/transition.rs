@@ -6,7 +6,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_history::basis::RestoreLink;
 use rtdb_value::{coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, error::Anomaly, timestamp::Timestamp};
 
-use super::{Families, ForkShare, Id, KeptCopy, LocalClock, MemoryDatabase, Turn, invalid};
+use super::{Families, ForkShare, Id, KeptCopy, LocalClock, MemberRoute, MemoryDatabase, Turn, invalid};
 use super::super::family_step::{self, RestoreTarget, Settlement, SplitChild};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -104,8 +104,7 @@ pub enum ForkReplay<T> {
 /// An order without a birth receipt can retire a vacant slot only.
 pub enum ForkReservation<'a> {
     Unborn,
-    Hidden(&'a mut MemoryDatabase),
-    Attached,
+    Born(&'a mut MemoryDatabase),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,7 +141,7 @@ impl Families {
         self.check_member(child)?;
         match receipt {
             ForkReceipt::Discarded | ForkReceipt::Expired => Err(invalid("Fork disposition without retirement")),
-            ForkReceipt::Born(_) if self.root(id) == Some(id) => Err(invalid("A root has no fork receipt")),
+            ForkReceipt::Born(_) if self.route(id) == Some(MemberRoute::Direct) => Err(invalid("A direct member has no fork receipt")),
             ForkReceipt::Missing | ForkReceipt::Born(_) if child.is_terminal() => Ok(ForkReplay::Spent),
             ForkReceipt::Born(birth) => Ok(ForkReplay::Born(birth)),
             ForkReceipt::Missing => Ok(ForkReplay::Occupied),
@@ -163,15 +162,36 @@ impl Families {
                 UnbornSlot::Spent => Ok(Discard::Spent),
                 UnbornSlot::Occupied => Ok(Discard::Occupied),
             },
-            ForkReservation::Attached => Ok(Discard::AttachSelected),
-            ForkReservation::Hidden(child) => {
+            ForkReservation::Born(child) => {
                 if !transition_step::reserved_child(reserved, u128::from_be_bytes(child.id), self.root(id).map(u128::from_be_bytes)) {
                     return Err(invalid("Expected the reserved fork child for discard"));
                 }
-                self.drop_member(child)?;
+                match self.route(id) {
+                    Some(MemberRoute::Reserved) => self.drop_member(child)?,
+                    Some(MemberRoute::Attached) => return Ok(Discard::AttachSelected),
+                    Some(MemberRoute::Direct) | None => return Err(invalid("Expected a fork reservation")),
+                }
                 Ok(Discard::Ended)
             }
         }
+    }
+
+    /// The host has matched the exact order. Publish its route in the same
+    /// directory replacement as the host's Attach receipt.
+    pub fn attach_fork(&mut self, child: &MemoryDatabase) -> Result<(), Anomaly> {
+        self.check_member(child)?;
+        if child.is_terminal() { return Err(Anomaly::gone("The fork has ended")); }
+        let member = self.members.get_mut(&child.id).ok_or_else(|| invalid("Unknown fork"))?;
+        match member.route {
+            MemberRoute::Reserved => member.route = MemberRoute::Attached,
+            MemberRoute::Direct | MemberRoute::Attached => return Err(invalid("Expected a reserved fork")),
+        }
+        Ok(())
+    }
+
+    pub(super) fn require_published(&self, id: Id) -> Result<(), Anomaly> {
+        if !self.published(id) { return Err(Anomaly::gone("No published family route")); }
+        Ok(())
     }
 
     pub(super) fn check_member(&self, db: &MemoryDatabase) -> Result<(), Anomaly> {
@@ -214,6 +234,7 @@ impl Families {
         &mut self, member: &mut T, apply: impl FnOnce(&mut T) -> R,
     ) -> Result<R, Anomaly> {
         let db = member.view();
+        self.require_published(db.id)?;
         self.check_member(db)?;
         self.check_turn()?;
         let (id, before) = (db.id, db.head);
@@ -227,15 +248,17 @@ impl Families {
         Ok(reply)
     }
 
-    /// Register the actual child head only after successful native inheritance.
+    /// Reserve a hidden member. Its engine supports preparation and linked
+    /// settlement. Only Attach grants a serving route.
     pub fn fork(
         &mut self, parent: &MemoryDatabase, at: u64, child: KeptCopy, share: ForkShare<'_>,
     ) -> Result<MemoryDatabase, Anomaly> {
+        self.require_published(parent.id)?;
         self.check_member(parent)?;
         self.check_child(child.id)?;
         self.check_turn()?;
         let db = parent.fork_with_birth(child.id, at, child.token_key, share)?;
-        self.begin()?.birth(db.id, Some(parent.id), db.head)?;
+        self.begin()?.register(db.id, Some(parent.id), db.head, MemberRoute::Reserved)?;
         Ok(db)
     }
 
@@ -244,6 +267,7 @@ impl Families {
     pub fn restore(
         &mut self, db: &mut MemoryDatabase, selected: FamilyCut, keep: Option<KeptCopy>,
     ) -> Result<FamilyRestore, Anomaly> {
+        self.require_published(db.id)?;
         self.check_member(db)?;
         let time = match db.restore_target(selected) {
             RestoreTarget::Invalid => return Err(invalid("Restore selection changed")),

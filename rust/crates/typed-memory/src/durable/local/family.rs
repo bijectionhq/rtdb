@@ -17,7 +17,7 @@ use rtdb_value::{coord::{TimedCut, Version}, format_tag, hash::Digest, labels::D
 use super::{Directory, Locked, invalid};
 use crate::memory::{
     ForkShare, LocalClock, MemoryDatabase, StampRefusal, SubmitOrder,
-    family::{Families, KeptCopy, transaction::Progress, transition::{FamilyCut, FamilyMember, SettlementReport}},
+    family::{Families, KeptCopy, MemberRoute, transaction::Progress, transition::{FamilyCut, FamilyMember, SettlementReport}},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -25,7 +25,7 @@ mod family_step;
 use family_step::{FamilyTurn, Moment, Roster};
 
 const NAME: &str = "family.bin";
-const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v4\0");
+const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v5\0");
 type Id = [u8; 16];
 type Members = BTreeMap<Id, MemoryDatabase>;
 type Opening = BTreeMap<Id, [u8; 32]>;
@@ -74,8 +74,10 @@ impl FamilyState {
         FamilyMetadata::capture(&self.families, self.metadata.clone(), self.timeline.clone())
     }
 
-    /// A memory view. Use this state's erase_status for durable evidence.
-    pub fn member(&self, id: Id) -> Option<&MemoryDatabase> { self.members.get(&id) }
+    /// A published memory view. Use this state's erase_status for durable evidence.
+    pub fn member(&self, id: Id) -> Option<&MemoryDatabase> {
+        self.members.get(&id).filter(|_| self.families.published(id))
+    }
 
     /// A decision made inside this transaction still owes publication.
     pub fn erase_status(&self, id: Id, erase: &[u8; 16]) -> io::Result<ErasureState> {
@@ -128,11 +130,12 @@ impl FamilyState {
         Ok(())
     }
 
-    /// Install a kept copy at an exact retained position.
+    /// Install and attach a kept copy in one standalone transaction.
     pub fn fork(&mut self, parent: Id, at: u64, child: KeptCopy, share: ForkShare<'_>) -> io::Result<()> {
         let source = self.members.get(&parent).ok_or_else(|| invalid("missing fork parent"))?;
         let id = child.id;
         let copy = self.families.fork(source, at, child, share).map_err(io::Error::other)?;
+        self.families.attach_fork(&copy).map_err(io::Error::other)?;
         self.members.insert(id, copy);
         Ok(())
     }
@@ -196,6 +199,7 @@ pub struct FamilyDirectory {
 }
 
 struct Member {
+    route: MemberRoute,
     key: [u8; 32],
     root: Id,
     birth: u64,
@@ -217,12 +221,13 @@ impl Published {
         for db in members {
             let (id, key) = db.family_opening();
             let root = families.root(id).ok_or_else(|| invalid("missing family root"))?;
+            let route = families.route(id).ok_or_else(|| invalid("missing family route"))?;
             let birth = families.birth(id).ok_or_else(|| invalid("missing family birth"))?;
             let cut = db.cut();
             require!(cut.basis.database_id() == id && families.head_at(id, families.epoch()) == Some(cut.basis.position()),
                 "family publication head mismatch");
             let outstanding = db.checkpoint_erases().last_key_value().map(|(at, _)| *at);
-            require!(live.insert(id, Member { key, root, birth, cut, outstanding }).is_none(), "repeated family member");
+            require!(live.insert(id, Member { route, key, root, birth, cut, outstanding }).is_none(), "repeated family member");
         }
         require!(live.len() == families.len(), "incomplete family publication");
         Ok(Self { epoch: families.epoch(), live, retired: families.retired_roots().clone() })
@@ -240,6 +245,8 @@ impl Published {
             if let Some(next) = self.live.get(id) {
                 require!(next.key == prior.key && next.birth == prior.birth && next.root == prior.root,
                     "family member changed identity");
+                require!(next.route == prior.route || (prior.route == MemberRoute::Reserved && next.route == MemberRoute::Attached),
+                    "family member changed its publication");
                 require!(next.cut == prior.cut || next.cut.basis.position() > prior.cut.basis.position(),
                     "family member rewound its head");
                 replace |= next.outstanding > prior.outstanding;
@@ -708,6 +715,7 @@ mod tests {
             let branch = state.families.fork(
                 &parent, 0, KeptCopy { id: child, token_key: [6; 32] }, ForkShare::Branch(None),
             ).map_err(io::Error::other)?;
+            state.families.attach_fork(&branch).map_err(io::Error::other)?;
             let cut = branch.cut();
             state.members.insert(root, parent);
             state.members.insert(child, branch);

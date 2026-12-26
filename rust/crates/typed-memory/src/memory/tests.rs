@@ -15080,6 +15080,7 @@ fn family_bytes_keep_row_identity_after_both_ancestors_retire() {
     apply(&mut root, 1, vec![definition(), put(1, "fox", b"subject")]);
     directory.begin().unwrap().birth(root_id, None, root.head).unwrap();
     let mut middle = directory.fork(&root, root.head, KeptCopy { id: parent, token_key: [2; 32] }, ForkShare::Branch(None)).unwrap();
+    directory.attach_fork(&middle).unwrap();
     let leaf = directory.fork(&middle, middle.head, KeptCopy { id: child, token_key: [3; 32] }, ForkShare::Branch(None)).unwrap();
     assert!(directory.retire(parent));
     middle.drop_database();
@@ -15166,7 +15167,9 @@ fn split_source_cannot_cross_the_earliest_intervening_birth() {
     directory.register_root(&root).unwrap();
     let copy = |n| KeptCopy { id: [n; 16], token_key: [n; 32] };
     let middle = directory.fork(&root, 1, copy(2), ForkShare::Branch(None)).unwrap();
+    directory.attach_fork(&middle).unwrap();
     let mut writer = directory.fork(&middle, 2, copy(3), ForkShare::Branch(None)).unwrap();
+    directory.attach_fork(&writer).unwrap();
     let closing = writer.family_cut();
     let mut turn = directory.begin().unwrap();
     apply(&mut root, 2, vec![put(1, "late", b"unit/ada")]);

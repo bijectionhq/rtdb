@@ -51,6 +51,7 @@ fn main() -> Result<(), Anomaly> {
     assert_eq!(families.head_at(next, families.epoch()), Some(child.cut().basis.position()));
     assert!(db.seal_successor(db.family_cut(), prior).is_err());
     db.seal_successor(db.family_cut(), next).unwrap();
+    families.attach_fork(&child)?;
     assert!(db.submit(&write(4), [4; 32], &visibility, Timestamp(4)).is_err());
 
     families.drop_member(&mut copy)?;
