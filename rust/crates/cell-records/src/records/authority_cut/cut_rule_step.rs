@@ -66,7 +66,7 @@ pub(super) fn stands_at(text: &[u8], at: usize, part: &[u8]) -> bool {
     let mut seen = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            seen <= part@.len(), at + part@.len() <= text@.len(),
+            seen <= part@.len(), at + part@.len() <= text@.len(), text@.len() <= usize::MAX,
             forall|i: int| 0 <= i < seen ==> #[trigger] part@[i] == text@[at + i],
         decreases part@.len() - seen,
     ))]

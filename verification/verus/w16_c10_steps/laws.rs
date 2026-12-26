@@ -53,6 +53,11 @@ proof fn a_settled_mark_stays(mark: Option<bool>, row: Option<bool>)
         mark == Some(true) ==> apply_step::any_of(mark, row) == Some(true),
         apply_step::any_of(mark, row) == Some(false) <==> mark == Some(false) && row == Some(false),
 {
+    match (mark, row) {
+        (Some(true), _) | (_, Some(true)) => {}
+        (Some(false), Some(false)) => {}
+        (None, _) | (_, None) => {}
+    }
 }
 
 /// The redacted leg comes after the two legs that every schema has, and leaves the put leg its own type id.
