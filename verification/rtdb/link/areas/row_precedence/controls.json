@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_tied_ordinal_survives_the_erase",
+    "file": "rust/crates/fold-persisted/src/persisted/read_set/later.rs",
+    "find": "&& ordinal > held_ordinal)))),",
+    "replace": "&& ordinal >= held_ordinal)))),",
+    "theorem": "link_follows"
+  },
+  {
+    "name": "an_older_tick_can_win_by_transaction",
+    "file": "rust/crates/fold-persisted/src/persisted/read_set/later.rs",
+    "find": "time > held_time || (time == held_time",
+    "replace": "time > held_time || (time <= held_time",
+    "theorem": "link_follows"
+  },
+  {
+    "name": "an_older_transaction_can_win_by_ordinal",
+    "file": "rust/crates/fold-persisted/src/persisted/read_set/later.rs",
+    "find": "bucket > held_bucket || (bucket == held_bucket && ordinal > held_ordinal)))),",
+    "replace": "bucket > held_bucket || (bucket <= held_bucket && ordinal > held_ordinal)))),",
+    "theorem": "link_follows"
+  }
+]

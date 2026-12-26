@@ -25,6 +25,7 @@
     "proof::taken_step::recheck_postings": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
     "proof::taken_step::clear_to_write": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
     "proof::later::is_later": "rust/crates/fold-persisted/src/persisted/read_set/later.rs",
+    "proof::later::follows": "rust/crates/fold-persisted/src/persisted/read_set/later.rs",
     "proof::given_up::is_over": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
     "proof::given_up::GivenUp::one": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
     "proof::given_up::GivenUp::erased": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
@@ -134,7 +135,12 @@
     },
     "equal_ordinal_advances": {
       "defect": "The same erase advances the floor twice.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/later.rs", "find": "next.1.1 > held.1.1", "replace": "next.1.1 >= held.1.1"}],
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/later.rs", "find": "&& ordinal > held_ordinal)))\n}", "replace": "&& ordinal >= held_ordinal)))\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/later.rs", "function": "follows", "category": "postcondition not satisfied"}]
+    },
+    "the_ordinal_of_the_held_version_is_reused": {
+      "defect": "A later ordinal in the same commit cannot advance the erase floor.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/later.rs", "find": "next.0.0, next.1.0, next.1.1),", "replace": "next.0.0, next.1.0, held.1.1),"}],
       "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/later.rs", "function": "is_later", "category": "postcondition not satisfied"}]
     },
     "evict_final_version": {

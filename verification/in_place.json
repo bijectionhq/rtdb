@@ -34256,6 +34256,7 @@
         "rtdb_fold_persisted::persisted::read_set::given_up::GivenUp::erased": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
         "rtdb_fold_persisted::persisted::read_set::given_up::GivenUp::one": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
         "rtdb_fold_persisted::persisted::read_set::given_up::is_over": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
+        "rtdb_fold_persisted::persisted::read_set::later::follows": "rust/crates/fold-persisted/src/persisted/read_set/later.rs",
         "rtdb_fold_persisted::persisted::read_set::later::is_later": "rust/crates/fold-persisted/src/persisted/read_set/later.rs",
         "rtdb_fold_persisted::persisted::read_set::live_runs::Charged::of": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
         "rtdb_fold_persisted::persisted::read_set::live_runs::LiveRuns::advance": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
@@ -34742,16 +34743,22 @@
           "replace": "if !fresh && held == 0 { return held; }"
         },
         "a version of an older time replaces the one held": {
-          "function": "rtdb_fold_persisted::persisted::read_set::later::is_later",
+          "function": "rtdb_fold_persisted::persisted::read_set::later::follows",
           "file": "rust/crates/fold-persisted/src/persisted/read_set/later.rs",
-          "find": "(next.0.0 == held.0.0 && (next.1.0 > held.1.0",
-          "replace": "(next.0.0 <= held.0.0 && (next.1.0 > held.1.0"
+          "find": "(time == held_time && (bucket > held_bucket",
+          "replace": "(time <= held_time && (bucket > held_bucket"
         },
         "a version of the same place replaces the one held": {
+          "function": "rtdb_fold_persisted::persisted::read_set::later::follows",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/later.rs",
+          "find": "&& ordinal > held_ordinal)))\n}",
+          "replace": "&& ordinal >= held_ordinal)))\n}"
+        },
+        "a repeated bucket hides the newer transaction": {
           "function": "rtdb_fold_persisted::persisted::read_set::later::is_later",
           "file": "rust/crates/fold-persisted/src/persisted/read_set/later.rs",
-          "find": "next.1.1 > held.1.1",
-          "replace": "next.1.1 >= held.1.1"
+          "find": "next.0.0, next.1.0, next.1.1),",
+          "replace": "next.0.0, held.1.0, next.1.1),"
         },
         "a_batch_accepts_other_ticks": {
           "function": "rtdb_fold_persisted::persisted::batch_times::asked::recorded_time",
