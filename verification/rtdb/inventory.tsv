@@ -5354,6 +5354,8 @@ rust/crates/plan/src/side_index.rs	bound_reach	verus	keep	r-w4-query	RTDB.Query.
 rust/crates/plan/src/side_index.rs	plan_access	verus	keep	r-w4-query	Require a side-index claim to match one scanned table declaration and order by cost, kind, name and generation (plan_access)	design	active
 rust/crates/plan/src/sorted_prefix.rs	sorted_prefix	verus	keep	r-w4-query	RTDB.Query.Semantics.Same .sequence: a window reads its rows in the order that it asks for, SORTED-PREFIX-1	design	active
 rust/crates/plan/src/sorted_prefix.rs	w19_c16_steps	verus	keep	r-w4-query	Physical window key count and ordered column identity (w19_c16_steps)	design	active
+rust/crates/plan/src/statement.rs	w10_plsx_steps	verus	keep	r-w4-query	Count each setting parameter with the same saturating successor as the relation (Query.Parameters.slotCount).	design	active
+rust/crates/plan/src/statement.rs	w20_c10_steps	verus	keep	r-w4-query	Combine clock and snapshot argument counts with parameter_bound (Query.Parameters.combined).	design	active
 rust/crates/plan/src/test_places.rs	rule_shapes	verus	keep	r-w4-query	A rule builds the plan of its Lean rule, and only where the conditions of that rule hold (rule_shapes).	design	active
 rust/crates/plan/src/test_places.rs	test_places	verus	keep	r-w4-query	Each test that moves into an input of a join or an apply is asked in one place, and the columns stay (test_places).	design	active
 rust/crates/plan/src/test_stages.rs	apply_shapes	verus	keep	r-w4-query	An apply becomes the join of its kind, and a selection on a mark a semi or anti join on the condition and the comparison (apply_shapes).	design	active

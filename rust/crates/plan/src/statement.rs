@@ -106,7 +106,11 @@ pub enum SettingValue {
 
 impl SettingValue {
     pub fn parameter_count(&self) -> usize {
-        match self { Self::Literal(_) | Self::TimestampLiteral(_) => 0, Self::Parameter { index } => index + 1, Self::Unevaluated { parameter_count } => *parameter_count }
+        match self {
+            Self::Literal(_) | Self::TimestampLiteral(_) => 0,
+            Self::Parameter { index } => crate::relation_step::relation_parameter_count(Some(*index)),
+            Self::Unevaluated { parameter_count } => *parameter_count,
+        }
     }
 }
 
@@ -122,7 +126,7 @@ impl QuerySettings {
     }
     pub fn parameter_count(&self) -> usize {
         [&self.clock_time, &self.snapshot_token, &self.snapshot_time].into_iter().flatten()
-            .map(SettingValue::parameter_count).max().unwrap_or(0)
+            .map(SettingValue::parameter_count).fold(0, crate::control::parameter_bound)
     }
 }
 

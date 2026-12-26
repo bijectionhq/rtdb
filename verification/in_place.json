@@ -66209,6 +66209,12 @@
           "find": "pub(crate) fn join_requires_disjoint_columns(is_semi_or_anti: bool) -> bool {\n    is_semi_or_anti\n}",
           "replace": "pub(crate) fn join_requires_disjoint_columns(is_semi_or_anti: bool) -> bool {\n    !is_semi_or_anti\n}"
         },
+        "plan_parameter_count_wraps": {
+          "function": "rtdb_plan::relation_step::relation_parameter_count",
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "Some(index) => index.saturating_add(1),",
+          "replace": "Some(index) => if index == usize::MAX { 0 } else { index + 1 },"
+        },
         "w10_rel_param_count_none_one": {
           "function": "rtdb_plan::relation_step::relation_parameter_count",
           "file": "rust/crates/plan/src/relation_step.rs",

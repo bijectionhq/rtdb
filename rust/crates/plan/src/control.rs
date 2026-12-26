@@ -2,6 +2,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod control_step;
 use control_step as step;
+pub(crate) use control_step::parameter_bound;
 
 use crate::{AccessMode, Expr, Identifier};
 use serde::{Deserialize, Serialize};

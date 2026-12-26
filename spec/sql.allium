@@ -11,6 +11,8 @@
 
 -- SQL query settings belong to a statement query and apply throughout its nested queries, subject to explicit table extents.
 -- Unevaluated clock and snapshot time expressions validate scalar names, arities and literals without resolving operand overloads.
+-- The required argument count covers the highest parameter in any clock or snapshot setting, including unevaluated expressions.
+-- A count beyond the machine range saturates at the largest representable count, as it does for relation parameters.
 -- A query takes one row of arguments and refuses more.
 -- Row and Arrow execution resolve statement settings from the bound plan and argument row before constructing the execution context.
 -- Splitting an ordered input into Arrow batches preserves the arrival order of tied Top-K survivors and the multiplicity and order of primitive join matches.

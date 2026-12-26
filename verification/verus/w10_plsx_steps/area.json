@@ -5,6 +5,7 @@
     "rust/crates/plan/src/rules.rs",
     "rust/crates/plan/src/expr.rs",
     "rust/crates/plan/src/relation.rs",
+    "rust/crates/plan/src/statement.rs",
     "rust/crates/lang/src/cast.rs",
     "rust/crates/lang/src/interval_cast.rs",
     "rust/crates/lang/src/functions/comparison.rs",
@@ -853,6 +854,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "plan_parameter_count_wraps": {
+      "defect": "The last addressable index wraps the setting or relation parameter count to zero.",
+      "mutate": [{"file": "rust/crates/plan/src/relation_step.rs", "find": "Some(index) => index.saturating_add(1),", "replace": "Some(index) => if index == usize::MAX { 0 } else { index + 1 },"}],
+      "expect": [{"file": "rust/crates/plan/src/relation_step.rs", "function": "relation_parameter_count", "category": "postcondition not satisfied"}]
     },
     "w10_rel_param_count_none_one": {
       "defect": "Relation parameter count returns 1 when no parameters exist.",

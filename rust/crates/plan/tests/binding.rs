@@ -279,3 +279,20 @@ fn table_bindings_resolve_sources_by_qualified_name_on_construction_and_decode()
         assert_eq!(decoded.source(), source);
     }
 }
+
+#[test]
+fn settings_share_slot_numbers_and_the_largest_index_cannot_wrap_to_zero() {
+    let mut settings = QuerySettings::default();
+    assert_eq!(settings.parameter_count(), 0);
+    settings.clock_time = Some(SettingValue::Parameter { index: 4 });
+    settings.snapshot_token = Some(SettingValue::Parameter { index: 4 });
+    settings.snapshot_time = Some(SettingValue::TimestampLiteral("2001-01-01".into()));
+    assert_eq!(settings.parameter_count(), 5);
+    settings.snapshot_time = Some(SettingValue::Unevaluated { parameter_count: 7 });
+    assert_eq!(settings.parameter_count(), 7);
+    settings.snapshot_token = Some(SettingValue::Parameter { index: usize::MAX });
+    assert_eq!(settings.parameter_count(), usize::MAX);
+    settings.snapshot_token = Some(SettingValue::Literal(Value::Null));
+    settings.clock_time = Some(SettingValue::Parameter { index: usize::MAX - 1 });
+    assert_eq!(settings.parameter_count(), usize::MAX);
+}

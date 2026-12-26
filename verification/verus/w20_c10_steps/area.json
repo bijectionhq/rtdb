@@ -6,7 +6,8 @@
     "rust/crates/format/src/parquet/decimals.rs",
     "rust/crates/typed/src/query/fuse.rs",
     "rust/crates/geometry/src/measure.rs",
-    "rust/crates/plan/src/control.rs"
+    "rust/crates/plan/src/control.rs",
+    "rust/crates/plan/src/statement.rs"
   ],
   "flags": [
     "--edition",
