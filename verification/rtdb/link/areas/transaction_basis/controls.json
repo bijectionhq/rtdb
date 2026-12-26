@@ -35,6 +35,20 @@
     "theorem": "link_resolution_of"
   },
   {
+    "name": "an_inherited_receipt_is_local",
+    "file": "rust/crates/session/src/key_births/settle_step.rs",
+    "find": "    recorded == named\n}",
+    "replace": "    true\n}",
+    "theorem": "link_receipt_birth"
+  },
+  {
+    "name": "a_node_without_bindings_admits_an_anchor",
+    "file": "rust/crates/session/src/key_births/settle_step.rs",
+    "find": "    !anchored\n}",
+    "replace": "    true\n}",
+    "theorem": "link_home_only"
+  },
+  {
     "name": "a_miss_at_the_first_claim_is_stale",
     "file": "rust/crates/session/src/key_births/settle_step.rs",
     "find": "else if position < first_claim { None }",

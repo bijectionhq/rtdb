@@ -3867,8 +3867,8 @@ rust/crates/session/src/connection/write_retry.rs	rust/crates/session	kernel+tes
 rust/crates/session/src/connection/write_retry_step.rs	rust/crates/session	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w19_c10_steps
 rust/crates/session/src/host.rs	rust/crates/session	kernel	8	0	0	8	0	0	0	0	0	0	0	0	-
 rust/crates/session/src/inputs.rs	rust/crates/session	kernel+test	27	0	0	9	0	3	0	12	3	0	0	0	-
-rust/crates/session/src/key_births.rs	rust/crates/session	kernel+test	10	0	0	0	0	3	0	3	2	2	0	0	-
-rust/crates/session/src/key_births/settle_step.rs	rust/crates/session	kernel+test	9	1	2	0	0	0	0	0	2	4	3	0	transaction_basis
+rust/crates/session/src/key_births.rs	rust/crates/session	kernel+test	11	0	0	0	0	0	0	7	2	2	0	0	-
+rust/crates/session/src/key_births/settle_step.rs	rust/crates/session	kernel+test	12	0	5	0	0	0	0	0	3	4	5	0	-
 rust/crates/session/src/metadata.rs	rust/crates/session	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
 rust/crates/session/src/node_runtime.rs	rust/crates/session	kernel+test	70	0	0	24	0	2	0	39	5	0	0	0	-
 rust/crates/session/src/node_runtime/config.rs	rust/crates/session	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-

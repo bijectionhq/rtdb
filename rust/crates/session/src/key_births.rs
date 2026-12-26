@@ -17,7 +17,7 @@ use rtdb_value::{coord::DatabaseId as Db, error::{Anomaly, ConflictKind, Kind, N
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settle_step;
 pub use settle_step::{History, Original, history_read};
-use settle_step::{Key, Lookup, settled};
+use settle_step::Key;
 
 /// Where a key's original birth lies relative to the database a request names.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -63,8 +63,7 @@ pub fn another_place() -> Anomaly {
 /// The anchor rule of a node without [`KeyBirths`]. It cannot tell which anchor a key was first used with, so it keeps
 /// every receipt at Home, and a request that names an anchor asks at another place.
 pub fn require_home(anchor: Option<&Anchor>) -> Result<()> {
-    if anchor.is_some() { return Err(another_place()); }
-    Ok(())
+    if settle_step::at_home(anchor) { Ok(()) } else { Err(another_place()) }
 }
 
 pub enum OriginalReceipt {
@@ -104,16 +103,20 @@ pub(crate) fn own_receipt(receipt: Receipt, database: [u8; 16]) -> Result<Receip
         Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "The receipt is of an ancestor of the named database"))
 }
 
-/// The answer of a rebound key: its receipt, or the refusal that says whether the key is free ([`settled`]). An expired key
+/// The answer of a rebound key: its receipt, or the refusal that says whether the key is free ([`settle_step::settled`]). An expired key
 /// keeps its own refusal: no later lookup can settle it.
 fn settle(read: Result<OriginalReceipt>) -> Result<Receipt> {
     let lookup = match read {
         Ok(OriginalReceipt::Recorded(receipt)) => return Ok(receipt),
-        Ok(OriginalReceipt::Missed(history)) => Lookup::Missed(history),
-        Err(error) if matches!(error.kind, Kind::NotFound(NotFoundKind::KeyExpired)) => return Err(error.with_prior_use_unknown()),
-        Err(_) => Lookup::Unread,
+        Ok(OriginalReceipt::Missed(history)) => Ok(history),
+        Err(error) => Err((matches!(error.kind, Kind::NotFound(NotFoundKind::KeyExpired)), error)),
     };
-    Err(match settled(lookup) {
+    let key = settle_step::without_receipt(lookup).map_err(Anomaly::with_prior_use_unknown)?;
+    Err(refusal(key))
+}
+
+fn refusal(key: Key) -> Anomaly {
+    match key {
         Key::Released => Anomaly::from_code(
             Kind::Conflict(ConflictKind::RetryBirthRebound).code(),
             "The name has been rebound, and the original database has ended without a receipt for this key; nothing was applied under it",
@@ -130,7 +133,7 @@ fn settle(read: Result<OriginalReceipt>) -> Result<Receipt> {
             Kind::Unavailable(UnavailableKind::Unavailable).code(),
             "The original transaction outcome cannot be established",
         ).with_prior_use_unknown(),
-    })
+    }
 }
 
 #[cfg(test)]

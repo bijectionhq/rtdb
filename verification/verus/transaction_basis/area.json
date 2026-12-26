@@ -29,9 +29,11 @@
     "proof::basis::moves_zone": "rust/crates/session/src/txn/basis.rs",
     "proof::basis::rows": "rust/crates/session/src/txn/basis.rs",
     "proof::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs",
+    "proof::settle_step::at_home": "rust/crates/session/src/key_births/settle_step.rs",
     "proof::settle_step::history_read": "rust/crates/session/src/key_births/settle_step.rs",
     "proof::settle_step::local_receipt": "rust/crates/session/src/key_births/settle_step.rs",
     "proof::settle_step::settled": "rust/crates/session/src/key_births/settle_step.rs",
+    "proof::settle_step::without_receipt": "rust/crates/session/src/key_births/settle_step.rs",
     "proof::laws::a_statement_keeps_the_basis_that_was_shown": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::a_failed_transaction_stays_failed": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::every_read_answers_at_the_basis_that_was_shown": "verification/verus/transaction_basis/laws.rs",
@@ -308,6 +310,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_node_without_bindings_takes_an_anchor": {
+      "defect": "The untracked anchor has no receipt slot at this node.",
+      "mutate": [{"file": "rust/crates/session/src/key_births/settle_step.rs", "find": "    anchor.is_none()", "replace": "    true"}],
+      "expect": [{"file": "rust/crates/session/src/key_births/settle_step.rs", "function": "at_home", "category": "postcondition not satisfied"}]
+    },
+    "a_failed_lookup_is_absence": {
+      "defect": "An unreadable receipt is treated as a complete history miss.",
+      "mutate": [{"file": "rust/crates/session/src/key_births/settle_step.rs", "find": "Err((false, _)) => Lookup::Unread,", "replace": "Err((false, _)) => Lookup::Missed(History::Whole),"}],
+      "expect": [{"file": "rust/crates/session/src/key_births/settle_step.rs", "function": "without_receipt", "category": "postcondition not satisfied"}]
+    },
+    "an_expired_lookup_is_retryable": {
+      "defect": "An expired key loses its own diagnosis in a transient lookup failure.",
+      "mutate": [{"file": "rust/crates/session/src/key_births/settle_step.rs", "find": "Err((true, expired)) => return Err(expired),", "replace": "Err((true, _)) => Lookup::Unread,"}],
+      "expect": [{"file": "rust/crates/session/src/key_births/settle_step.rs", "function": "without_receipt", "category": "postcondition not satisfied"}]
     },
     "an_inherited_receipt_answers_without_a_binding": {
       "defect": "The caller receives a receipt inherited from another database birth while Control is unavailable.",

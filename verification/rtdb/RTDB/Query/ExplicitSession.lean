@@ -645,6 +645,19 @@ def judgedAt : Bool → Resolution → Judgment
 
 def mayResolveAgain (shown : Bool) : Bool := !shown
 
+/-- Without a binding service only the home slot exists.
+When the service is silent, a receipt must come from the named birth itself. -/
+def homeOnly (anchored : Bool) : Prop := anchored = false
+
+def receiptBirth (recorded named : Vector UInt8 16) : Prop := recorded = named
+
+theorem a_missing_binding_cannot_authorize_another_place
+    (recorded named : Vector UInt8 16) (inherited : recorded ≠ named) :
+    ¬ homeOnly true ∧ ¬ receiptBirth recorded named := by
+  simp [homeOnly, receiptBirth, inherited]
+
+#print axioms a_missing_binding_cannot_authorize_another_place
+
 inductive OriginalBirth where
   | live
   | ended

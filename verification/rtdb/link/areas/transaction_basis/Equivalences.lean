@@ -194,6 +194,14 @@ theorem link_mode_of (origin : ExplicitSession.AttemptOrigin) :
   rcases origin with _ | ⟨_ | _⟩ <;>
     simp [mode_of, startOf, modeOf, ExplicitSession.freshMode, ExplicitSession.opensConfirmed]
 
+theorem link_receipt_birth (recorded named : Vector UInt8 16) :
+    receipt_birth recorded named ↔ ExplicitSession.receiptBirth recorded named := by
+  simp [receipt_birth, ExplicitSession.receiptBirth]
+
+theorem link_home_only (anchored : Bool) :
+    home_only anchored ↔ ExplicitSession.homeOnly anchored := by
+  cases anchored <;> simp [home_only, ExplicitSession.homeOnly]
+
 theorem link_history_at (original : ExplicitSession.OriginalBirth) (position firstClaim : Nat) :
     history_at (originalOf original) position firstClaim =
       (ExplicitSession.historyAt original position firstClaim).map historyOf := by
@@ -224,6 +232,8 @@ theorem link_key_after_miss (history : Option ExplicitSession.ReceiptHistory) :
 #print axioms link_zone_moved
 #print axioms link_rows_of
 #print axioms link_mode_of
+#print axioms link_receipt_birth
+#print axioms link_home_only
 #print axioms link_history_at
 #print axioms link_key_after_miss
 

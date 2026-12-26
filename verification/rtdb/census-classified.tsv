@@ -27222,6 +27222,10 @@ rust/crates/session/src/inputs.rs	single_page	shell	passes the call on with its 
 rust/crates/session/src/inputs.rs	validate_page	shell	passes the call on with its own arguments; open callees: validate_client_columns (columnar/src/client_input.rs)
 rust/crates/session/src/key_births.rs	another_place	shell	constructs RetryAnotherPlace with prior use unknown
 rust/crates/session/src/key_births.rs	own_receipt	shell	local_receipt checks both birth identifiers and returns the original receipt, with absence mapped to Unavailable
+rust/crates/session/src/key_births.rs	refusal	shell	Renders the four settled key outcomes into typed diagnoses. The receipt-birth gate checks the kinds and prior-use markers.
+rust/crates/session/src/key_births.rs	require_home	shell	Passes the supplied anchor to at_home and reports another_place for a refusal
+rust/crates/session/src/key_births.rs	settle	shell	Projects the receipt, history or lookup error with its expiry tag into without_receipt and renders the result. The receipt-birth gate checks each projection.
+rust/crates/session/src/key_births.rs	settle_origin	shell	Dispatches Control's KeyOrigin to the original lookup, recorded future or local admission. The receipt-birth gate checks both lookup routes and the WriteEnd wrappers.
 rust/crates/session/src/key_births.rs	unanswered	shell	logs the diagnostic code and constructs an Unavailable refusal with same-key retry instructions
 rust/crates/session/src/node_runtime.rs	admit_analytical_statement	shell	require_erasure decides; then the settings are copied and QueryAdmission::new follows
 rust/crates/session/src/node_runtime.rs	admit_cell_statement	shell	builds the catalog of one held read and passes it to QueryAdmission::new

@@ -64,6 +64,16 @@ pub(crate) enum Key {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: transaction_basis = RTDB.Query.ExplicitSession.receiptBirth
+pub(super) open spec fn receipt_birth(recorded: [u8; 16], named: [u8; 16]) -> bool {
+    recorded == named
+}
+
+// lean-link: transaction_basis = RTDB.Query.ExplicitSession.homeOnly
+pub(super) open spec fn home_only(anchored: bool) -> bool {
+    !anchored
+}
+
 // lean-link: transaction_basis = RTDB.Query.ExplicitSession.historyAt
 pub(crate) open spec fn history_at(original: Original, position: u64, first_claim: u64) -> Option<History> {
     if original is Lost { Some(History::Survived) }
@@ -120,9 +130,36 @@ pub(crate) fn settled(lookup: Lookup) -> Key {
     }
 }
 
+/// A lookup failure never supplies a history. Preserve the original expiry refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match read {
+        Ok(history) => Ok(key_after_miss(Lookup::Missed(history))),
+        Err(pair) => if pair.0 { Err(pair.1) } else { Ok(Key::Unknown) },
+    },
+    out == Ok(Key::Released) <==> read == Ok(History::Whole),
+))]
+pub(super) fn without_receipt<E>(read: Result<History, (bool, E)>) -> Result<Key, E> {
+    let lookup = match read {
+        Ok(history) => Lookup::Missed(history),
+        Err((true, expired)) => return Err(expired),
+        Err((false, _)) => Lookup::Unread,
+    };
+    Ok(settled(lookup))
+}
+
+/// A node with no binding service keeps every key at Home.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == home_only(anchor is Some),
+    out <==> anchor is None,
+))]
+pub(super) fn at_home<A>(anchor: Option<A>) -> bool {
+    anchor.is_none()
+}
+
 /// Without a binding from Control, an inherited receipt cannot answer for the named birth.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if recorded == named { Some(receipt) } else { None },
+    out is Some <==> receipt_birth(recorded, named),
 ))]
 pub(super) fn local_receipt<T>(recorded: [u8; 16], named: [u8; 16], receipt: T) -> Option<T> {
     if recorded == named {
@@ -132,6 +169,16 @@ pub(super) fn local_receipt<T>(recorded: [u8; 16], named: [u8; 16], receipt: T) 
     } else {
         None
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_failed_lookup_keeps_only_the_exact_expiry_diagnosis() {
+    assert_eq!(without_receipt(Err((true, 23))), Err(23));
+    assert_eq!(without_receipt(Err((false, 23))), Ok(Key::Unknown));
+    assert_eq!(without_receipt::<u8>(Ok(History::Whole)), Ok(Key::Released));
+    assert_eq!(without_receipt::<u8>(Ok(History::SoFar)), Ok(Key::Open));
+    assert_eq!(without_receipt::<u8>(Ok(History::Survived)), Ok(Key::HistoryLost));
 }
 
 #[cfg(test)]
