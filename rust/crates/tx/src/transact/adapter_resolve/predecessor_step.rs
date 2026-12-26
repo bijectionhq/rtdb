@@ -136,11 +136,33 @@ pub fn edit_at(at: Option<u64>, time: i64, since: u64, clock: i64, latest: u64) 
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.withMarker
+pub open spec fn is_closed_spec<E>(ledgers: Result<bool, E>, marked: bool) -> Result<bool, E> {
+    if !marked { ledgers } else { Ok(true) }
+}
+
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.unitAnswer
+pub open spec fn closed_unit_spec<E>(ledgers: Result<bool, E>, read: Result<Option<bool>, E>) -> Result<bool, E> {
+    match ledgers {
+        Ok(true) => Ok(true),
+        _ => match read {
+            Err(refusal) => Err(refusal),
+            Ok(told) => is_closed_spec(ledgers, told == Some(true)),
+        },
+    }
+}
+
+}
+
 /// Whether an erase closed a unit, by what the ledgers of the fork family answer and whether the marker row of the unit holds a
 /// version. The marker is a definite answer where the ledgers have to look the unit up. Without it their refusal stands, so a
 /// unit that nobody could look up is not told open.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == is_closed_spec(ledgers, marked),
         out == Ok::<bool, E>(true) <==> (marked || ledgers == Ok::<bool, E>(true)),
         !marked ==> out == ledgers,
 ))]
@@ -169,10 +191,13 @@ pub fn marker_told<Body, Units>(event: &Operation<Body, Units>) -> Option<bool> 
     requires call_requires(marker, ()),
     ensures
         ledgers == Ok::<bool, E>(true) ==> out == Ok::<bool, E>(true),
-        ledgers != Ok::<bool, E>(true) ==> exists|read: Result<Option<bool>, E>| #[trigger] call_ensures(marker, (), read) && match read {
-            Err(error) => out == Err::<bool, E>(error),
-            Ok(told) => out == if told == Some(true) { Ok::<bool, E>(true) } else { ledgers },
-        },
+        ledgers == Ok::<bool, E>(true) ==> forall|read: Result<Option<bool>, E>|
+            #[trigger] closed_unit_spec(ledgers, read) == out,
+        ledgers != Ok::<bool, E>(true) ==> exists|read: Result<Option<bool>, E>| #[trigger] call_ensures(marker, (), read)
+            && out == closed_unit_spec(ledgers, read) && match read {
+                Err(error) => out == Err::<bool, E>(error),
+                Ok(told) => out == if told == Some(true) { Ok::<bool, E>(true) } else { ledgers },
+            },
 ))]
 pub fn closed_unit<E, F: FnOnce() -> Result<Option<bool>, E>>(ledgers: Result<bool, E>, marker: F) -> Result<bool, E> {
     if let Ok(true) = ledgers { return ledgers; }

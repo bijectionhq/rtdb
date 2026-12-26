@@ -41,4 +41,41 @@ theorem an_unplaced_later_edit_cannot_pass {pos basis latest : Nat} {time clock 
     locate none time basis clock latest = .untold := by
   simp [locate, ordered later]
 
+variable {E : Type}
+
+def withMarker (ledgers : Except E Bool) (marked : Bool) : Except E Bool :=
+  if marked then .ok true else ledgers
+
+def unitAnswer (ledgers : Except E Bool) (read : Except E (Option Bool)) : Except E Bool :=
+  match ledgers with
+  | .ok true => .ok true
+  | _ => match read with
+    | .error refusal => .error refusal
+    | .ok told => withMarker ledgers (told == some true)
+
+theorem a_missing_marker_preserves_refusal (reason : E) :
+    withMarker (.error reason) false = .error reason := rfl
+
+theorem a_positive_ledger_needs_no_marker (read : Except E (Option Bool)) :
+    unitAnswer (.ok true) read = .ok true := rfl
+
+theorem only_two_negative_answers_open_a_unit (ledgers : Except E Bool) (read : Except E (Option Bool)) :
+    unitAnswer ledgers read = .ok false ↔
+      ledgers = .ok false ∧ (read = .ok none ∨ read = .ok (some false)) := by
+  cases ledgers with
+  | ok closed =>
+    cases closed <;> cases read with
+    | error reason => simp [unitAnswer]
+    | ok told =>
+      cases told with
+      | none => simp [unitAnswer, withMarker]
+      | some marked => cases marked <;> simp [unitAnswer, withMarker]
+  | error reason =>
+    cases read with
+    | error refusal => simp [unitAnswer]
+    | ok told =>
+      cases told with
+      | none => simp [unitAnswer, withMarker]
+      | some marked => cases marked <;> simp [unitAnswer, withMarker]
+
 end RTDB.Transaction.Predecessor

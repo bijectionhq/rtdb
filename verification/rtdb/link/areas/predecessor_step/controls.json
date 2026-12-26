@@ -12,5 +12,19 @@
     "find": "if clock <= time { EditAt::Untold }",
     "replace": "if clock < time { EditAt::Untold }",
     "theorem": "link_edit_at_spec"
+  },
+  {
+    "name": "unmarked_units_are_always_open",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "find": "if !marked { ledgers } else { Ok(true) }",
+    "replace": "if !marked { Ok(false) } else { Ok(true) }",
+    "theorem": "link_is_closed_spec"
+  },
+  {
+    "name": "marker_read_failure_falls_back_to_the_ledger",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "find": "Err(refusal) => Err(refusal),",
+    "replace": "Err(refusal) => ledgers,",
+    "theorem": "link_closed_unit_spec"
   }
 ]

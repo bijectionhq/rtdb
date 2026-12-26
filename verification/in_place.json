@@ -49817,6 +49817,18 @@
           "find": "None => if time < clock {",
           "replace": "None => if time <= clock {"
         },
+        "predecessor_ignores_marker": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor_step::is_closed",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "if marked { Ok(true) } else { ledgers }",
+          "replace": "ledgers"
+        },
+        "predecessor_unread_marker_passes": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor_step::closed_unit",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "Err(error) => Err(error),\n        Ok(told) => is_closed(",
+          "replace": "Err(_) => ledgers,\n        Ok(told) => is_closed("
+        },
         "predecessor_expiry_misses_commit": {
           "function": "rtdb_tx::transact::adapter_resolve::predecessor_step::ends_in",
           "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
