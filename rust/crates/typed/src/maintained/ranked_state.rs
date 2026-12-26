@@ -19,6 +19,7 @@ use std::sync::Arc;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ranked_seed_step;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ranked_state_step;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

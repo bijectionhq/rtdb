@@ -4,12 +4,13 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// Which branch a submission site names, if any.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SiteKind {
     Condition,
     Primary,
@@ -19,6 +20,7 @@ pub enum SiteKind {
 /// Which execution arm a refusal or guard belongs to.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ArmKind {
     Primary,
     Alternative,
@@ -27,6 +29,7 @@ pub enum ArmKind {
 /// Valid-time coverage of a whole-row delete.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum DeleteCoverage {
     FromCommit,
     All,
@@ -34,7 +37,7 @@ pub enum DeleteCoverage {
 
 /// Whether a scoped unique address is well-formed: internal `sys` schema, non-empty index name,
 /// and non-empty scope bounded by `max_key_bytes`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (is_sys_schema && index_len > 0 && scope_len > 0 && scope_len <= max_key_bytes),
 ))]
 pub fn valid_scoped_address(
@@ -47,7 +50,7 @@ pub fn valid_scoped_address(
 }
 
 /// Whether a held `ScopedUnique` header is admissible before inspecting individual tuples.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (address_valid && held_through > 0 && tuples_len > 0),
 ))]
 pub fn valid_scoped_header(address_valid: bool, held_through: u64, tuples_len: usize) -> bool {
@@ -55,7 +58,7 @@ pub fn valid_scoped_header(address_valid: bool, held_through: u64, tuples_len: u
 }
 
 /// Whether a predecessor `ScopedHolder` carries a valid bounded id and nonzero position.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (id_len > 0 && id_len <= max_key_bytes && position > 0),
 ))]
 pub fn valid_scoped_holder(id_len: usize, max_key_bytes: usize, position: u64) -> bool {
@@ -63,7 +66,7 @@ pub fn valid_scoped_holder(id_len: usize, max_key_bytes: usize, position: u64) -
 }
 
 /// Whether a `ScopedFinalHolder` carries a valid bounded id.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (id_len > 0 && id_len <= max_key_bytes),
 ))]
 pub fn valid_scoped_final_holder(id_len: usize, max_key_bytes: usize) -> bool {
@@ -71,7 +74,7 @@ pub fn valid_scoped_final_holder(id_len: usize, max_key_bytes: usize) -> bool {
 }
 
 /// Whether a `ScopedTuple`'s values and ascending holder lists are well-formed.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (values_len > 0 && holders_ascend && holders_valid && finals_ascend && finals_valid),
 ))]
 pub fn valid_scoped_tuple(
@@ -85,7 +88,7 @@ pub fn valid_scoped_tuple(
 }
 
 /// Whether a split `(place, id)` sweep key has non-empty parts within `max_key_bytes`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (place_len > 0 && place_len <= max_key_bytes && id_len > 0 && id_len <= max_key_bytes),
 ))]
 pub fn valid_sweep_key_parts(place_len: usize, id_len: usize, max_key_bytes: usize) -> bool {
@@ -93,7 +96,7 @@ pub fn valid_sweep_key_parts(place_len: usize, id_len: usize, max_key_bytes: usi
 }
 
 /// Whether a canonical sweep or reclaim page submission is admissible.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (alone && filled && ascends && all_valid),
 ))]
 pub fn admits_canonical_page(alone: bool, filled: bool, ascends: bool, all_valid: bool) -> bool {
@@ -101,7 +104,7 @@ pub fn admits_canonical_page(alone: bool, filled: bool, ascends: bool, all_valid
 }
 
 /// Whether a bound-seed page is well-formed within `max_keys`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (keys_len <= max_keys && bounds_non_empty && lies_between),
 ))]
 pub fn valid_seed_page(keys_len: usize, max_keys: usize, bounds_non_empty: bool, lies_between: bool) -> bool {
@@ -109,7 +112,7 @@ pub fn valid_seed_page(keys_len: usize, max_keys: usize, bounds_non_empty: bool,
 }
 
 /// Whether a fence lineage declaration matches the presence of fence writes in the submission.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (has_lineage == has_fence_writes),
 ))]
 pub fn fence_lineage_matches(has_lineage: bool, has_fence_writes: bool) -> bool {
@@ -117,7 +120,7 @@ pub fn fence_lineage_matches(has_lineage: bool, has_fence_writes: bool) -> bool 
 }
 
 /// Whether a submission contains only fence writes with no guards or alternative branch.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (guards_len == 0 && !has_alternative && ops_len > 0 && all_fence),
 ))]
 pub fn is_fence_only(
@@ -130,7 +133,7 @@ pub fn is_fence_only(
 }
 
 /// Saturating scheduling record estimate across guards, condition entries and operations.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out >= guards,
         out >= condition,
@@ -146,7 +149,7 @@ pub fn decision_record_total(guards: usize, condition: usize, ops: usize) -> usi
 }
 
 /// Maps a refusal site to the mutation branch it attributes a denial to, if any.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         site is Primary ==> out == Some(ArmKind::Primary),
         site is Alternative ==> out == Some(ArmKind::Alternative),
@@ -161,7 +164,7 @@ pub fn denial_branch(site: SiteKind) -> Option<ArmKind> {
 }
 
 /// Valid-time coverage of a whole-row delete based on whether the table tracks valid time.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         valid_time ==> out is FromCommit,
         !valid_time ==> out is All,
@@ -171,7 +174,7 @@ pub fn delete_coverage(valid_time: bool) -> DeleteCoverage {
 }
 
 /// Whether an actor identity is required for this submission.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (has_fence_lineage || adds_owner_counters),
 ))]
 pub fn requires_actor(has_fence_lineage: bool, adds_owner_counters: bool) -> bool {
@@ -179,7 +182,7 @@ pub fn requires_actor(has_fence_lineage: bool, adds_owner_counters: bool) -> boo
 }
 
 /// Whether a stage-expiry submission is alone and matches the perpetual retry key's stamp.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (alone && stamp_matches),
 ))]
 pub fn admits_stage_expiry(alone: bool, stamp_matches: bool) -> bool {

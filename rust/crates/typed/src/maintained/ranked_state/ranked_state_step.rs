@@ -4,12 +4,13 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// Decision on entering `MaintainedRankedState::step_page`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum PageGate {
     Poisoned,
     Restored,
@@ -19,6 +20,7 @@ pub enum PageGate {
 /// Decision after stepping all commit groups and measuring retained bytes.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum FingerprintVerdict {
     Quiet,
     Changed,
@@ -27,6 +29,7 @@ pub enum FingerprintVerdict {
 /// Decision when tightening `RankedSeedSession::max_bytes`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum TightenVerdict {
     Keep(u64),
     ClearAndRefuse(u64),
@@ -35,6 +38,7 @@ pub enum TightenVerdict {
 /// Clearness verdict for a row entering a maintained ranked operator.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ClearRowVerdict {
     Clear,
     ErasureInvalidated,
@@ -44,6 +48,7 @@ pub enum ClearRowVerdict {
 /// Action for the next row in a ranked seed page once `items_len` hits `target`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SeedItemAction {
     SetCutoffAndDone,
     Admit,
@@ -52,6 +57,7 @@ pub enum SeedItemAction {
 /// Continuation action at the end of a ranked seed page.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SeedContinuation {
     AlreadyDone,
     FetchNext,
@@ -61,6 +67,7 @@ pub enum SeedContinuation {
 /// Partner row capacity decision during partner seeding.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum PartnerCapacity {
     Admit,
     Degrade,
@@ -69,6 +76,7 @@ pub enum PartnerCapacity {
 /// Partner page continuation decision after ingesting a partner page.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum PartnerResume {
     Complete,
     Continue,
@@ -78,6 +86,7 @@ pub enum PartnerResume {
 /// Snapshot materialization mode for a joined ranked watch.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum JoinedSnapshotMode {
     Full,
     GuardLeftOnly,
@@ -86,6 +95,7 @@ pub enum JoinedSnapshotMode {
 /// Coarse join-key column category for compatibility checking.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum KeyColumnKind {
     Id,
     Utf8Id,
@@ -96,6 +106,7 @@ pub enum KeyColumnKind {
 /// Version check result for a single-index spatial operator.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum VersionGate {
     Ok,
     Poisoned,
@@ -103,7 +114,7 @@ pub enum VersionGate {
 }
 
 /// Gates `step_page` before touching any commit group: poisoned beats restore.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         poisoned ==> out is Poisoned,
         !poisoned && restored ==> out is Restored,
@@ -120,7 +131,7 @@ pub fn decide_page_gate(poisoned: bool, restored: bool) -> PageGate {
 }
 
 /// Whether the observable ranked answer changed after applying commit groups.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         (!any_changed || same_fingerprint) ==> out is Quiet,
         (any_changed && !same_fingerprint) ==> out is Changed,
@@ -134,7 +145,7 @@ pub fn decide_fingerprint_verdict(any_changed: bool, same_fingerprint: bool) -> 
 }
 
 /// Tightens a seed session's byte ceiling to `min(current_max, next_max)` and clears if retained exceeds it.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         ({
             let bound = if current_max <= next_max { current_max } else { next_max };
@@ -152,7 +163,7 @@ pub fn decide_tighten_ceiling(current_max: u64, next_max: u64, retained: u64) ->
 }
 
 /// Checks whether a row is clear for exact ranked maintenance: no erasure units, always-valid, no expiry.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         has_units ==> out is ErasureInvalidated,
         !has_units && (!is_always_valid || has_expiry) ==> out is IndexVersionChanged,
@@ -173,7 +184,7 @@ pub fn check_clear_row_verdict(
 }
 
 /// Whether another seed page may be fetched under `max_pages`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (pages_fetched < max_pages),
 ))]
 pub fn admits_seed_page(pages_fetched: usize, max_pages: usize) -> bool {
@@ -181,7 +192,7 @@ pub fn admits_seed_page(pages_fetched: usize, max_pages: usize) -> bool {
 }
 
 /// Whether the next item on a ranked seed page becomes the unseen cutoff or is admitted.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         current_len == target ==> out is SetCutoffAndDone,
         current_len != target ==> out is Admit,
@@ -195,7 +206,7 @@ pub fn seed_item_action(current_len: usize, target: usize) -> SeedItemAction {
 }
 
 /// Continuation decision after scanning a ranked seed page.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         done ==> out is AlreadyDone,
         !done && has_resume ==> out is FetchNext,
@@ -212,7 +223,7 @@ pub fn seed_continuation(done: bool, has_resume: bool) -> SeedContinuation {
 }
 
 /// Whether adding another partner row stays within total and per-key fanout bounds.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         (total_rows >= max_total || fanout >= max_fanout) ==> out is Degrade,
         (total_rows < max_total && fanout < max_fanout) ==> out is Admit,
@@ -231,7 +242,7 @@ pub fn partner_row_capacity(
 }
 
 /// Decision at the end of a partner seed page.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         !has_resume ==> out is Complete,
         has_resume && total_rows >= max_total ==> out is Degrade,
@@ -248,7 +259,7 @@ pub fn partner_resume_action(has_resume: bool, total_rows: usize, max_total: usi
 }
 
 /// Whether a partner spec carries the ordering and bounds required for bounded partner repair.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (order_len > 0 && all_ascending && !is_place_key
         && pair_limit > 0 && max_fanout > 0 && max_total > 0),
 ))]
@@ -269,7 +280,7 @@ pub fn partner_repair_supported(
 }
 
 /// Whether a fused spec's leg count and top-k limit are admissible.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (legs_len >= 2 && legs_len <= max_components && limit > 0 && limit <= max_limit),
 ))]
 pub fn fused_bounds_valid(
@@ -283,7 +294,7 @@ pub fn fused_bounds_valid(
 
 /// Whether a left/right join key column pair is structurally compatible.
 /// `Utf8Id` may only join against `Utf8Id` or a declared `Field`, never raw `Id` or `Place`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == !(
         (left is Utf8Id && (right is Id || right is Place))
         || ((left is Id || left is Place) && right is Utf8Id)
@@ -298,7 +309,7 @@ pub fn join_key_kinds_compatible(left: KeyColumnKind, right: KeyColumnKind) -> b
 }
 
 /// Whether a single left ranked leg is eligible for complete local partner seeding.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (exhausted && items_len <= limit),
 ))]
 pub fn single_leg_join_eligible(exhausted: bool, items_len: usize, limit: usize) -> bool {
@@ -306,7 +317,7 @@ pub fn single_leg_join_eligible(exhausted: bool, items_len: usize, limit: usize)
 }
 
 /// Chooses between full joined snapshot materialization and guard-only left snapshot.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         (partner_complete && left_complete && !left_truncated && has_output) ==> out is Full,
         !(partner_complete && left_complete && !left_truncated && has_output) ==> out is GuardLeftOnly,
@@ -325,7 +336,7 @@ pub fn joined_snapshot_mode(
 }
 
 /// Checks whether a single-index spatial operator passes version verification.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         poisoned ==> out is Poisoned,
         !poisoned && versions_len == 1 && matches_first ==> out is Ok,
@@ -342,7 +353,7 @@ pub fn check_spatial_version(poisoned: bool, versions_len: usize, matches_first:
 }
 
 /// Bounded row limit for the next partner seed page: `min((max_total - current) + 1, max_answer_rows)`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out <= max_answer_rows,
         max_answer_rows > 0 ==> out >= 1,
@@ -359,7 +370,7 @@ pub fn remaining_partner_page_limit(
 }
 
 /// Remaining rows needed to fill a ranked seed window, at least 1.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out >= 1,
         read_target > held_items ==> out as int == read_target as int - held_items as int,
@@ -370,7 +381,7 @@ pub fn remaining_window_rows(read_target: usize, held_items: usize) -> usize {
 }
 
 /// Whether a target `Decimal(target_prec, target_scale)` holds every value of `Decimal(held_prec, held_scale)`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (target_scale == held_scale && held_prec <= target_prec),
 ))]
 pub fn decimal_holds_all(
@@ -383,7 +394,7 @@ pub fn decimal_holds_all(
 }
 
 /// Whether a partner table description is eligible for exact joined maintenance.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (same_table && !valid_time && !expires && all_fields_present),
 ))]
 pub fn partner_describe_eligible(
@@ -396,7 +407,7 @@ pub fn partner_describe_eligible(
 }
 
 /// Whether a vector page response certifies exact unrouted scoring.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (!has_router && exact && requires_exact),
 ))]
 pub fn vector_served_exact(has_router: bool, exact: bool, requires_exact: bool) -> bool {
