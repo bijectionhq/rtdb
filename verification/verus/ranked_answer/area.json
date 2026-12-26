@@ -43,6 +43,13 @@
     "proof::layout::items_end": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
     "proof::layout::an_answer_ends": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
     "proof::layout::equal_bytes_show_equal_answers": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::put_origin": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::put_mode": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::put_text": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::put_fused": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::put_vector": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::put_spatial": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::put_pairs": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
     "proof::layout::put_answer": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
     "proof::layout::digest": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
     "proof::laws::equal_digests_show_equal_answers": "verification/verus/ranked_answer/laws.rs"
@@ -133,13 +140,64 @@
         }
       ]
     },
+    "origin_database_left_out": {
+      "defect": "The digest omits which database committed the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "find": "            database.put(to);",
+          "replace": "            let _ = database;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "function": "put_origin",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "origin_position_reset": {
+      "defect": "The digest resets every committed log position to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "find": "            position.put(to);",
+          "replace": "            to.word(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "function": "put_origin",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "corpus_modes_confused": {
+      "defect": "The digest uses the exact corpus tag for a published epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "find": "TextCorpusMode::PublishedEpoch => 1",
+          "replace": "TextCorpusMode::PublishedEpoch => 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "function": "put_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "statistics_left_out": {
       "defect": "The digest leaves the corpus statistics out.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-          "find": "    mode.put(to);\n    statistics.put(to);",
-          "replace": "    mode.put(to);"
+          "find": "    put_mode(to, mode);\n    statistics.put(to);",
+          "replace": "    put_mode(to, mode);"
         }
       ],
       "expect": [

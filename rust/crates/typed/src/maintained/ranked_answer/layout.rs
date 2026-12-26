@@ -690,27 +690,23 @@ impl<T: Part> Part for Vec<T> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-impl Part for AdapterOrigin {
-    fn put(&self, to: &mut Framing) {
-        match self {
-            AdapterOrigin::Committed { database, position } => {
-                to.tag(1);
-                database.put(to);
-                position.put(to);
-            }
-            AdapterOrigin::Staged => to.tag(2),
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + origin.code()))]
+fn put_origin(to: &mut Framing, origin: &AdapterOrigin) {
+    match origin {
+        AdapterOrigin::Committed { database, position } => {
+            to.tag(1);
+            database.put(to);
+            position.put(to);
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-        proof! { assert(to@ =~= old(to)@ + self.code()); }
+        AdapterOrigin::Staged => to.tag(2),
     }
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof! { assert(to@ =~= old(to)@ + origin.code()); }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-impl Part for TextCorpusMode {
-    fn put(&self, to: &mut Framing) {
-        to.tag(match self { TextCorpusMode::Exact => 0, TextCorpusMode::PublishedEpoch => 1 });
-    }
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + mode.code()))]
+fn put_mode(to: &mut Framing, mode: &TextCorpusMode) {
+    to.tag(match mode { TextCorpusMode::Exact => 0, TextCorpusMode::PublishedEpoch => 1 });
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
@@ -742,7 +738,7 @@ impl<R: Part> Part for RankedEntry<R> {
     fn put(&self, to: &mut Framing) {
         let RankedEntry { row, origin } = self;
         row.put(to);
-        origin.put(to);
+        put_origin(to, origin);
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(to@ =~= old(to)@ + self.code()); }
     }
@@ -770,7 +766,7 @@ fn put_text<R: Part>(
 ) {
     entries.put(to);
     truncated.put(to);
-    mode.put(to);
+    put_mode(to, mode);
     statistics.put(to);
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + (*entries, (*truncated, (*mode, *statistics))).code()); }
@@ -879,7 +875,23 @@ pub(crate) fn digest<R: Part>(domain: &[u8], answer: &RankedSnapshot<R>) -> Dige
 
 #[cfg(test)]
 mod tests {
-    use super::{AdapterOrigin, F64, RankedEntry, RankedSnapshot, digest};
+    use super::{AdapterOrigin, F64, RankedEntry, RankedSnapshot, TextCorpusMode, digest};
+
+    #[test]
+    fn text_digest_distinguishes_provenance_and_corpus_mode_without_statistics() {
+        let shown = |origin, mode| {
+            let entry = RankedEntry { row: 1u64, origin };
+            digest(b"text", &RankedSnapshot::Text {
+                entries: vec![(entry, F64(1.0))], truncated: false, mode, statistics: None,
+            })
+        };
+        let local = AdapterOrigin::Committed { database: None, position: 7 };
+        let exact = shown(local, TextCorpusMode::Exact);
+        assert_ne!(exact, shown(local, TextCorpusMode::PublishedEpoch));
+        assert_ne!(exact, shown(AdapterOrigin::Staged, TextCorpusMode::Exact));
+        assert_ne!(exact, shown(AdapterOrigin::Committed { database: None, position: 8 }, TextCorpusMode::Exact));
+        assert_ne!(exact, shown(AdapterOrigin::Committed { database: Some([0; 16]), position: 7 }, TextCorpusMode::Exact));
+    }
 
     #[test]
     fn score_digest_unifies_nan_payloads_but_distinguishes_signed_zero() {
