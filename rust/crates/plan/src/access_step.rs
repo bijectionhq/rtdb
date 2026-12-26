@@ -29,6 +29,7 @@ pub(crate) fn disjunction_fits(rows: usize) -> bool {
 
 /// A large row set can retain its place restriction even after it loses point precision.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Coverage<T> { Unbounded, Places, Rows(T) }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
