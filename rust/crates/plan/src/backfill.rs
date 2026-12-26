@@ -145,7 +145,8 @@ pub(crate) fn beneath_backfill(predicate: &Expr, expressions: &[NamedExpr]) -> O
 fn compares_with_constants(predicate: &Expr) -> bool {
     let operand = |expr: &Expr| match expr {
         Expr::Column { .. } => Operand::Column,
-        Expr::Literal(_) | Expr::Parameter { .. } => Operand::Constant,
+        Expr::Literal(_) => Operand::Literal,
+        Expr::Parameter { .. } => Operand::Parameter,
         _ => Operand::Computed,
     };
     match predicate {
@@ -153,7 +154,7 @@ fn compares_with_constants(predicate: &Expr) -> bool {
         Expr::Binary { op: BinaryOp::Eq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq, left, right } =>
             backfill_step::holds_constant(operand(left), operand(right)),
         Expr::In { expr, values, negated } => backfill_step::list_test(
-            operand(expr), *negated, values.iter().all(|value| matches!(operand(value), Operand::Constant)),
+            operand(expr), *negated, values.iter().all(|value| backfill_step::is_constant(operand(value))),
         ),
         _ => false,
     }
@@ -174,7 +175,7 @@ impl TableBinding {
             self.columns.insert(name.clone(), column.shown_type());
             self.backfilled.insert(name.clone(), column);
         }
-        if !backfills.is_empty() { self.columns.sort_unstable_keys(); }
+        if backfill_step::needs_order(backfills.len()) { self.columns.sort_unstable_keys(); }
         self
     }
 
@@ -423,6 +424,19 @@ mod tests {
         let RelationNode::Project { expressions, .. } = relation.node() else { panic!("{relation:?}") };
         let late = Expr::binary(BinaryOp::Eq, expressions[0].field.expression(), Expr::Literal(Value::I64(7)));
         assert!(matches!(beneath_backfill(&late, expressions), Some(Expr::Binary { op: BinaryOp::And, .. })));
+    }
+
+    #[test]
+    fn a_backfill_test_accepts_bound_parameters_but_never_another_column() {
+        let column = Expr::column(crate::ColumnId(1), INT);
+        let parameter = Expr::Parameter { index: 0, data_type: INT };
+        assert!(compares_with_constants(&Expr::binary(BinaryOp::Eq, parameter.clone(), column.clone())));
+        assert!(!compares_with_constants(&Expr::binary(BinaryOp::Eq, column.clone(), column.clone())));
+        let list = |value| Expr::In { expr: Box::new(column.clone()), values: vec![value], negated: false };
+        assert!(compares_with_constants(&list(parameter)));
+        assert!(!compares_with_constants(&list(column.clone())));
+        assert!(!backfill_step::needs_order(0));
+        assert!(backfill_step::needs_order(1));
     }
 
     #[test]

@@ -22,15 +22,24 @@ pub(crate) fn span_form(op: Junction, lower: bool) -> bool {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Operand { Column, Constant, Computed }
+pub(crate) enum Operand { Column, Literal, Parameter, Computed }
+
+/// Only literals and bound parameters stay fixed when the stored column is replaced.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (operand is Literal || operand is Parameter),
+))]
+pub(crate) fn is_constant(operand: Operand) -> bool {
+    matches!(operand, Operand::Literal | Operand::Parameter)
+}
 
 /// A test against a constant can be evaluated on either the stored or the substituted value.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> ((left is Column && right is Constant) || (right is Column && left is Constant)),
+    out <==> ((left is Column && (right is Literal || right is Parameter))
+        || (right is Column && (left is Literal || left is Parameter))),
 ))]
 pub(crate) fn holds_constant(left: Operand, right: Operand) -> bool {
-    matches!((left, right),
-        (Operand::Column, Operand::Constant) | (Operand::Constant, Operand::Column))
+    (matches!(left, Operand::Column) && is_constant(right))
+        || (matches!(right, Operand::Column) && is_constant(left))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -54,6 +63,14 @@ pub(crate) fn goes_beneath<T>(columns: usize, parts: Option<(T, T)>) -> Option<(
 ))]
 pub(crate) fn never_fails(positional: bool, backfill: bool) -> bool {
     positional || backfill
+}
+
+/// Even one backfill can insert a missing column before an existing key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> backfills > 0,
+))]
+pub(crate) fn needs_order(backfills: usize) -> bool {
+    backfills != 0
 }
 
 /// A reusable plan depends on the table identity, visible columns and both kinds of history.

@@ -4574,9 +4574,10 @@ rust/crates/plan/src/backfill.rs	tests_beneath	verus	keep	r-w4-query	TESTS-BENEA
 rust/crates/plan/src/backfill.rs	w19_c05_steps	verus	keep	r-w1-core	W19-C05: Pure decisions for backfilled columns, query arguments, host handles, place censuses, adapter refusals and disposal passes. (w19_c05_steps)	inferred	active
 rust/crates/plan/src/backfill.rs	w20_c03_steps	verus	keep	r-w1-core	W20-C03: Pure decisions for backfilled columns, lifecycle receipts, entity ids, dues of one database, query arguments and ranked replays. (w20_c03_steps)	inferred	active
 rust/crates/plan/src/backfill/backfill_step.rs	w19_c05_steps	verus	keep	r-w1-core	W19-C05: Pure decisions for backfilled columns, query arguments, host handles, place censuses, adapter refusals and disposal passes. (w19_c05_steps)	design	active
-rust/crates/plan/src/backfill/shown_step.rs	w20_c03_steps	verus	keep	r-w1-core	W20-C03: Pure decisions for backfilled columns, lifecycle receipts, entity ids, dues of one database, query arguments and ranked replays. (w20_c03_steps)	design	active
+rust/crates/plan/src/backfill/backfill_step.rs	w20_c03_steps	verus	keep	r-w4-query	Backfill predicate operands, comparison admission, plan reuse and column order (w20_c03_steps)	design	active
 rust/crates/plan/src/backfill_span.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
 rust/crates/plan/src/backfill_span.rs	w19_c05_steps	verus	keep	r-w4-query	Backfill visibility, drop reach and allocation accounting (w19_c05_steps)	design	active
+rust/crates/plan/src/backfill_span.rs	w20_c03_steps	verus	keep	r-w4-query	Backfill name and history allocation charges (w20_c03_steps)	design	active
 rust/crates/plan/src/bound_reach.rs	bound_reach	verus	keep	r-w4-query	RTDB.Query.Plan.Rule.sliceBelowProject: a page reads the first rows alone, and none are left out beneath a filter, BOUND-REACH-1	design	active
 rust/crates/plan/src/can_fail.rs	failure_step	verus	keep	r-w4-query	FAILURE-STEP-1: an operator that the planner passes fails for no row, and an AND or OR then has a truth value (failure_step)	design	active
 rust/crates/plan/src/can_fail.rs	test_stages	verus	keep	r-w4-query	A condition in stages holds each test once, and n tests that stand on their own are written at most n * n times (test_stages).	design	active
@@ -7059,6 +7060,7 @@ rust/crates/value/src/big_endian.rs	value_bytes	verus	keep	r-w1-core	VALUE-BYTES
 rust/crates/value/src/big_endian.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/big_endian.rs	view_overlay	verus	keep	r-w1-core	Overlay in the key of a page view (no Lean rule): an entry reads back as written, and accepted bytes are the ones that are written for what they hold (view_overlay)	design	active
 rust/crates/value/src/big_endian.rs	w19_c05_steps	verus	keep	r-w4-query	Backfill version bytes in written order (w19_c05_steps)	design	active
+rust/crates/value/src/big_endian.rs	w20_c03_steps	verus	keep	r-w4-query	Version bytes used by the backfill span module (w20_c03_steps)	design	active
 rust/crates/value/src/big_endian.rs	w20_c16_steps	verus	keep	r-w1-core	Ordered SQL atoms preserve key families, the signed scale and the full coefficient when projected into key fields	design	active
 rust/crates/value/src/big_endian.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-1..7: which form of a number MIN, MAX and a group's key show depends on the rows alone, in a query and in a live view (written_order)	design	active
 rust/crates/value/src/big_endian.rs	written_value	verus	keep	r-w1-core	WRITTEN-VALUE-1..3: the values that a live view holds have a lawful order, and a distinct count holds one entry for each group of values (written_value)	design	active
@@ -7951,6 +7953,7 @@ rust/crates/value/src/lex.rs	value_bytes	verus	keep	r-w1-core	VALUE-BYTES-1..5: 
 rust/crates/value/src/lex.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/lex.rs	view_overlay	verus	keep	r-w1-core	Overlay in the key of a page view (no Lean rule): an entry reads back as written, and accepted bytes are the ones that are written for what they hold (view_overlay)	design	active
 rust/crates/value/src/lex.rs	w19_c05_steps	verus	keep	r-w4-query	Backfill version comparisons preserve byte order (w19_c05_steps)	design	active
+rust/crates/value/src/lex.rs	w20_c03_steps	verus	keep	r-w4-query	Version comparison used by the backfill span module (w20_c03_steps)	design	active
 rust/crates/value/src/lex.rs	w20_c16_steps	verus	keep	r-w1-core	Ordered SQL atoms preserve key families, the signed scale and the full coefficient when projected into key fields	design	active
 rust/crates/value/src/lex.rs	walk_ranges	verus	keep	r-w4-query	WALK-RANGES-1: the pages over the rows of a table show each selected row once, in the order of the walk	design	active
 rust/crates/value/src/lex.rs	whole_walk	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	design	active

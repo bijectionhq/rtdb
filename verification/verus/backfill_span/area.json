@@ -40,8 +40,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/backfill_span.rs",
-          "find": "prior.saturating_add(name).saturating_add(128)",
-          "replace": "prior.saturating_add(name)"
+          "find": "named_bytes(prior, name, 128)",
+          "replace": "named_bytes(prior, name, 0)"
         }
       ],
       "expect": [

@@ -48906,7 +48906,9 @@
         "rtdb_plan::apply_shapes::marked": "rust/crates/plan/src/apply_shapes.rs",
         "rtdb_plan::backfill::backfill_step::goes_beneath": "rust/crates/plan/src/backfill/backfill_step.rs",
         "rtdb_plan::backfill::backfill_step::holds_constant": "rust/crates/plan/src/backfill/backfill_step.rs",
+        "rtdb_plan::backfill::backfill_step::is_constant": "rust/crates/plan/src/backfill/backfill_step.rs",
         "rtdb_plan::backfill::backfill_step::list_test": "rust/crates/plan/src/backfill/backfill_step.rs",
+        "rtdb_plan::backfill::backfill_step::needs_order": "rust/crates/plan/src/backfill/backfill_step.rs",
         "rtdb_plan::backfill::backfill_step::never_fails": "rust/crates/plan/src/backfill/backfill_step.rs",
         "rtdb_plan::backfill::backfill_step::reads_alike": "rust/crates/plan/src/backfill/backfill_step.rs",
         "rtdb_plan::backfill::backfill_step::span_form": "rust/crates/plan/src/backfill/backfill_step.rs",
@@ -48914,6 +48916,7 @@
         "rtdb_plan::backfill_span::column_bytes": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::may_lack_column": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::missing_means_backfill": "rust/crates/plan/src/backfill_span.rs",
+        "rtdb_plan::backfill_span::named_bytes": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::reachable_drop": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::retyped_bytes": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::the_lower_version_comes_first": "rust/crates/plan/src/backfill_span.rs",
@@ -49190,8 +49193,26 @@
         "backfill_compares_two_columns": {
           "function": "rtdb_plan::backfill::backfill_step::holds_constant",
           "file": "rust/crates/plan/src/backfill/backfill_step.rs",
-          "find": "(Operand::Column, Operand::Constant) |",
-          "replace": "(Operand::Column, _) |"
+          "find": "matches!(left, Operand::Column) && is_constant(right)",
+          "replace": "matches!(left, Operand::Column)"
+        },
+        "backfill_computed_operand_is_constant": {
+          "function": "rtdb_plan::backfill::backfill_step::is_constant",
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "matches!(operand, Operand::Literal | Operand::Parameter)",
+          "replace": "matches!(operand, Operand::Literal | Operand::Parameter | Operand::Computed)"
+        },
+        "backfill_name_is_free": {
+          "function": "rtdb_plan::backfill_span::named_bytes",
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "find": "prior.saturating_add(name).saturating_add(overhead)",
+          "replace": "prior.saturating_add(overhead)"
+        },
+        "backfill_one_key_stays_unsorted": {
+          "function": "rtdb_plan::backfill::backfill_step::needs_order",
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "backfills != 0",
+          "replace": "backfills > 1"
         },
         "backfill_disjoins_lower_bound": {
           "function": "rtdb_plan::backfill::backfill_step::span_form",
@@ -49622,8 +49643,8 @@
         "plan_skip_retyped_overhead": {
           "function": "rtdb_plan::backfill_span::retyped_bytes",
           "file": "rust/crates/plan/src/backfill_span.rs",
-          "find": "prior.saturating_add(name).saturating_add(128)",
-          "replace": "prior.saturating_add(name)"
+          "find": "named_bytes(prior, name, 128)",
+          "replace": "named_bytes(prior, name, 0)"
         },
         "plan_skip_stored_type": {
           "function": "rtdb_plan::backfill_span::column_bytes",

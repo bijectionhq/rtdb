@@ -1,5 +1,16 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+pub mod big_endian;
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
+#[path = "../../../rust/crates/plan/src/backfill_span.rs"]
+mod backfill_span;
+#[path = "../../../rust/crates/plan/src/backfill/backfill_step.rs"]
+mod backfill_step;
+
 #[path = "../../../rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs"]
 mod receipt_step;
 #[path = "../../../rust/crates/columnar/src/entity_id/id_step.rs"]

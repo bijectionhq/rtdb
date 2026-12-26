@@ -16,16 +16,18 @@
     "silent"
   ],
   "required_functions": {
-    "proof::shown_step::operand": "rust/crates/plan/src/backfill/shown_step.rs",
-    "proof::shown_step::compares_column": "rust/crates/plan/src/backfill/shown_step.rs",
-    "proof::shown_step::lists_constants": "rust/crates/plan/src/backfill/shown_step.rs",
-    "proof::shown_step::single_column": "rust/crates/plan/src/backfill/shown_step.rs",
-    "proof::shown_step::never_fails": "rust/crates/plan/src/backfill/shown_step.rs",
-    "proof::shown_step::reads_alike": "rust/crates/plan/src/backfill/shown_step.rs",
-    "proof::shown_step::needs_order": "rust/crates/plan/src/backfill/shown_step.rs",
-    "proof::shown_step::plus": "rust/crates/plan/src/backfill/shown_step.rs",
-    "proof::shown_step::with_retyped": "rust/crates/plan/src/backfill/shown_step.rs",
-    "proof::shown_step::with_column": "rust/crates/plan/src/backfill/shown_step.rs",
+    "proof::backfill_step::is_constant": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::holds_constant": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::list_test": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::goes_beneath": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::never_fails": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::reads_alike": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::needs_order": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_span::named_bytes": "rust/crates/plan/src/backfill_span.rs",
+    "proof::backfill_span::retyped_bytes": "rust/crates/plan/src/backfill_span.rs",
+    "proof::backfill_span::column_bytes": "rust/crates/plan/src/backfill_span.rs",
+    "proof::laws::one_element_membership_tests_the_same_operand_as_equality": "verification/verus/w20_c03_steps/laws.rs",
+    "proof::laws::a_current_column_retains_at_least_the_historical_charge": "verification/verus/w20_c03_steps/laws.rs",
     "proof::receipt_step::epoch_serves": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
     "proof::receipt_step::names_birth": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
     "proof::receipt_step::same_time": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
@@ -70,6 +72,31 @@
     "proof::laws::an_unheld_table_hides_no_version": "verification/verus/w20_c03_steps/laws.rs"
   },
   "controls": {
+    "backfill_computed_operand_is_constant": {
+      "defect": "A computed expression can substitute for a fixed literal or parameter.",
+      "mutate": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","find":"matches!(operand, Operand::Literal | Operand::Parameter)","replace":"matches!(operand, Operand::Literal | Operand::Parameter | Operand::Computed)"}],
+      "expect": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","function":"is_constant","category":"postcondition not satisfied"}]
+    },
+    "backfill_name_is_free": {
+      "defect": "The retained name is not charged for a column.",
+      "mutate": [{"file":"rust/crates/plan/src/backfill_span.rs","find":"prior.saturating_add(name).saturating_add(overhead)","replace":"prior.saturating_add(overhead)"}],
+      "expect": [{"file":"rust/crates/plan/src/backfill_span.rs","function":"named_bytes","category":"postcondition not satisfied"}]
+    },
+    "backfill_one_key_stays_unsorted": {
+      "defect": "One inserted column leaves the visible schema out of order.",
+      "mutate": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","find":"backfills != 0","replace":"backfills > 1"}],
+      "expect": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","function":"needs_order","category":"postcondition not satisfied"}]
+    },
+    "backfill_membership_drops_constant_check": {
+      "defect": "A one-element list can use a value that the equivalent equality rejects.",
+      "mutate": [{"file":"verification/verus/w20_c03_steps/laws.rs","find":"Operand::Column, false, constant)","replace":"Operand::Column, false, true)"}],
+      "expect": [{"file":"verification/verus/w20_c03_steps/laws.rs","function":"one_element_membership_tests_the_same_operand_as_equality","category":"assertion failed"}]
+    },
+    "backfill_current_loses_prior_charge": {
+      "defect": "The current column replaces charges for earlier columns.",
+      "mutate": [{"file":"verification/verus/w20_c03_steps/laws.rs","find":"column_bytes(prior, name, header, value, stored)","replace":"column_bytes(0, name, header, value, stored)"}],
+      "expect": [{"file":"verification/verus/w20_c03_steps/laws.rs","function":"a_current_column_retains_at_least_the_historical_charge","category":"assertion failed"}]
+    },
     "w20_c03_receipt_epoch_serves": {
       "defect": "Takes a birth of an epoch that the scope has not reached.",
       "mutate": [

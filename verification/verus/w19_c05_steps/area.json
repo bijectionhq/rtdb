@@ -96,7 +96,7 @@
     },
     "backfill_compares_two_columns": {
       "defect": "A second column is treated as a constant.",
-      "mutate": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "find": "(Operand::Column, Operand::Constant) |", "replace": "(Operand::Column, _) |"}],
+      "mutate": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "find": "matches!(left, Operand::Column) && is_constant(right)", "replace": "matches!(left, Operand::Column)"}],
       "expect": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "function": "holds_constant", "category": "postcondition not satisfied"}]
     },
     "backfill_pushes_negated_membership": {

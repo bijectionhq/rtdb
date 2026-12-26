@@ -1,12 +1,25 @@
 //! Composition laws for the decisions used by the six production callers.
 
 use vstd::prelude::*;
+use crate::{backfill_span, backfill_step, due_step, id_step, receipt_step, replay_step};
 
 verus! {
 
+fn one_element_membership_tests_the_same_operand_as_equality(value: backfill_step::Operand) {
+    let constant = backfill_step::is_constant(value);
+    let listed = backfill_step::list_test(backfill_step::Operand::Column, false, constant);
+    let equal = backfill_step::holds_constant(value, backfill_step::Operand::Column);
+    assert(listed == equal);
+}
 
-
-
+fn a_current_column_retains_at_least_the_historical_charge(
+    prior: usize, name: usize, header: usize, value: usize, stored: usize,
+) {
+    let historical = backfill_span::retyped_bytes(prior, name);
+    let current = backfill_span::column_bytes(prior, name, header, value, stored);
+    assert(current >= historical);
+    assert(current == usize::MAX || current == historical + 128 + header + value + stored);
+}
 
 /// No receipt proves version zero and another one with the same evidence.
 proof fn evidence_tells_zero_from_every_other_version(version: u64, sealed: bool, framed: bool)

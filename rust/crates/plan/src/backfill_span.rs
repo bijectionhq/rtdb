@@ -145,12 +145,20 @@ pub fn may_lack_column(dropped: Option<u64>, system: bool) -> bool {
     dropped.is_some() && !system
 }
 
+/// Both historical and current columns retain their name and a per-entry charge.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if prior + name + overhead <= usize::MAX { (prior + name + overhead) as usize } else { usize::MAX },
+))]
+pub(crate) fn named_bytes(prior: usize, name: usize, overhead: usize) -> usize {
+    prior.saturating_add(name).saturating_add(overhead)
+}
+
 /// Retained bytes after one name in the history of a dropped table.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if prior + name + 128 <= usize::MAX { (prior + name + 128) as usize } else { usize::MAX },
 ))]
 pub fn retyped_bytes(prior: usize, name: usize) -> usize {
-    prior.saturating_add(name).saturating_add(128)
+    named_bytes(prior, name, 128)
 }
 
 /// Each backfilled column owns its name, inline representation, value and stored type.
@@ -160,6 +168,6 @@ pub fn retyped_bytes(prior: usize, name: usize) -> usize {
     } else { usize::MAX },
 ))]
 pub fn column_bytes(prior: usize, name: usize, header: usize, value: usize, stored: usize) -> usize {
-    prior.saturating_add(name).saturating_add(header).saturating_add(256)
+    named_bytes(prior, name, 256).saturating_add(header)
         .saturating_add(value).saturating_add(stored)
 }
