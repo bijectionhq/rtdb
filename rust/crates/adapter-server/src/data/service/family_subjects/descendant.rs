@@ -13,7 +13,9 @@ use rtdb_typed::erase::binding::{BindingRef, BoundUnit, DescendantBindingProbe, 
 use rtdb_value::{coord::Version, error::UnsupportedKind, labels::{DecisionVisibility, WriteLabels}};
 
 use super::*;
-use super::member_step::{probe_basis, probe_results, probe_shape, read_probe_point, write_probe_point};
+use super::member_step::{
+    probe_basis, probe_results, probe_shape, read_live_point, read_probe_point, release_probe, write_probe_point,
+};
 use proto::binding_probe_result::{Live, State};
 
 struct MemberProbe {
@@ -174,10 +176,9 @@ impl DescendantBindingReader for MemberProbe {
         request.delegation = Some(delegation);
         let cancellation = self.admitted.cancellation();
         let page = self.service.read_descendant_probe(request, RequestOrigin::default(), None, cancellation).await.map_err(anomaly)?;
-        if page.delivery.cutoff().is_none_or(|cutoff| !cutoff.is_live()) {
-            return Err(anomaly(relay_read_deadline()));
-        }
-        decode(page.reply, bindings).map_err(anomaly)
+        let live = page.delivery.cutoff().map(|cutoff| cutoff.is_live());
+        let reply = release_probe(live, page.reply).ok_or_else(|| anomaly(relay_read_deadline()))?;
+        decode(reply, bindings).map_err(anomaly)
     }
 }
 
@@ -215,8 +216,8 @@ fn decode(
     results.into_iter().zip(bindings).map(|(result, binding)| {
         Ok(match result.state.ok_or_else(incomplete)? {
             State::Live(live) => {
-                let unit = BoundUnit::from_bytes(&live.unit).filter(|unit| *unit == binding.intent.unit());
-                let (unit, issued) = read_probe_point(unit, live.issued).ok_or_else(incomplete)?;
+                let unit = BoundUnit::from_bytes(&live.unit).map(|unit| (unit, unit.same(binding.intent.unit())));
+                let (unit, issued) = read_live_point(unit, live.issued).ok_or_else(incomplete)?;
                 DescendantBindingProbe::Live { unit, issued: Version(issued), basis: basis.clone() }
             }
             State::Freezing(_) => DescendantBindingProbe::Freezing,
@@ -294,6 +295,22 @@ mod tests {
         let refused = super::super::member_error(Anomaly::from_code(rtdb_log::errors::REPLICATION_DIFFERS, "Another policy"));
         assert_eq!(anomaly(refused).code, rtdb_log::errors::REPLICATION_DIFFERS);
         assert_eq!(anomaly(incomplete()).code, rtdb_writer::errors::INCOMPLETE);
+    }
+
+    #[test]
+    fn only_a_live_delivery_can_release_its_exact_dated_unit() {
+        let unit = BoundUnit::new_dated(1, 0, [5; 10]).unwrap();
+        let next = BoundUnit::new_dated(1, 1, [5; 10]).unwrap();
+        let binding = BindingRef {
+            place: vec![1], subject: [2; 32], intent: BindingIntent::Adopt { unit, descendant: DatabaseId([4; 16]) },
+        };
+        let probe = |unit| DescendantBindingProbe::Live { unit, issued: Version(u64::MAX), basis: BTreeMap::new() };
+        let reply = encode(vec![probe(unit)]).unwrap();
+        assert!(release_probe(None, reply.clone()).is_none());
+        assert!(release_probe(Some(false), reply.clone()).is_none());
+        let asked = std::slice::from_ref(&binding);
+        assert_eq!(decode(release_probe(Some(true), reply).unwrap(), asked).unwrap(), vec![probe(unit)]);
+        assert!(decode(encode(vec![probe(next)]).unwrap(), asked).is_err());
     }
 
     #[test]

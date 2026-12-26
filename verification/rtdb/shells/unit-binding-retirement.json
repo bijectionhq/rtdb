@@ -67,7 +67,7 @@
         "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"
       ],
       "require": {
-        "AD1 descendant Live requires the exact dated binding unit": "let unit = BoundUnit::from_bytes\\(&live\\.unit\\)\\.filter\\(\\|unit\\| \\*unit == binding\\.intent\\.unit\\(\\)\\);\\s*let \\(unit, issued\\) = read_probe_point\\(unit, live\\.issued\\)\\.ok_or_else\\(incomplete\\)\\?;\\s*DescendantBindingProbe::Live \\{ unit, issued: Version\\(issued\\), basis: basis\\.clone\\(\\) \\}"
+        "AD1 descendant Live requires the exact dated binding unit": "let results = probe_results\\(reply\\.bindings, bindings\\.len\\(\\)\\)\\.ok_or_else\\(incomplete\\)\\?;\\s*let mut basis = BTreeMap::new\\(\\);\\s*for mark in reply\\.basis \\{\\s*let \\(issuer, through\\) = read_probe_point\\(DatabaseId::from_slice\\(&mark\\.issuer\\), mark\\.through\\)\\.ok_or_else\\(incomplete\\)\\?;\\s*if !descendant_step::new_issuer\\(basis\\.insert\\(issuer, Version\\(through\\)\\)\\) \\{ return Err\\(incomplete\\(\\)\\); \\}\\s*\\}\\s*results\\.into_iter\\(\\)\\.zip\\(bindings\\)\\.map\\(\\|\\(result, binding\\)\\| \\{\\s*Ok\\(match result\\.state\\.ok_or_else\\(incomplete\\)\\? \\{\\s*State::Live\\(live\\) => \\{\\s*let unit = BoundUnit::from_bytes\\(&live\\.unit\\)\\.map\\(\\|unit\\| \\(unit, unit\\.same\\(binding\\.intent\\.unit\\(\\)\\)\\)\\);\\s*let \\(unit, issued\\) = read_live_point\\(unit, live\\.issued\\)\\.ok_or_else\\(incomplete\\)\\?;\\s*DescendantBindingProbe::Live \\{ unit, issued: Version\\(issued\\), basis: basis\\.clone\\(\\) \\}"
       }
     },
     {
@@ -109,7 +109,7 @@
         "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"
       ],
       "require": {
-        "AD2 a probe re-admits the member audience and write label before reading": "let digest = member_read::descendant_probe_digest\\(&request\\);\\s*let \\(member, authority\\) = self\\.asked_member\\(\\s*&request\\.delegation, &request\\.routed, client\\.as_ref\\(\\)\\.map\\(\\|\\(admitted, _\\)\\| \\*admitted\\), digest, Right::Write, None,\\s*\\)\\.await\\?;[\\s\\S]*?authorized_member\\(routing, member, authority, origin\\)\\.await\\?;[\\s\\S]*?if bindings\\.iter\\(\\)\\.any\\(\\|binding\\| \\{\\s*descendant_step::rejects_binding\\(\\s*binding\\.intent\\.descendant\\(\\)\\.map\\(\\|id\\| u128::from_be_bytes\\(id\\.0\\)\\),\\s*u128::from_be_bytes\\(member\\.0\\),\\s*!visibility\\.admits_write_label\\(&binding\\.place\\),\\s*\\)\\s*\\}\\)[\\s\\S]*?return Err\\(protected\\(\\)\\);[\\s\\S]*?database\\.descendant_binding_probe\\(\\s*source, &history, &grant, &visibility"
+        "AD2 a probe re-admits the member audience and write label before reading": "let writes = match capability\\.label_coverage\\(\\) \\{\\s*LabelCoverage::All => WriteLabels::All,\\s*LabelCoverage::Only\\(labels\\) => WriteLabels::Only\\(labels\\.write\\.clone\\(\\)\\),\\s*\\};\\s*capability\\.reader_scope\\(\\)\\.for_decision\\(\\)\\.with_write_labels\\(writes\\)[\\s\\S]*?let digest = member_read::descendant_probe_digest\\(&request\\);\\s*let \\(member, authority\\) = self\\.asked_member\\(\\s*&request\\.delegation, &request\\.routed, client\\.as_ref\\(\\)\\.map\\(\\|\\(admitted, _\\)\\| \\*admitted\\), digest, Right::Write, None,\\s*\\)\\.await\\?;[\\s\\S]*?authorized_member\\(routing, member, authority, origin\\)\\.await\\?;[\\s\\S]*?let visibility = write_visibility\\(authority\\.authority\\.capability\\(\\)\\);\\s*if bindings\\.iter\\(\\)\\.any\\(\\|binding\\| \\{\\s*descendant_step::rejects_binding\\(\\s*binding\\.intent\\.descendant\\(\\)\\.map\\(\\|id\\| u128::from_be_bytes\\(id\\.0\\)\\),\\s*u128::from_be_bytes\\(member\\.0\\),\\s*!visibility\\.admits_write_label\\(&binding\\.place\\),\\s*\\)\\s*\\}\\)[\\s\\S]*?return Err\\(protected\\(\\)\\);[\\s\\S]*?database\\.descendant_binding_probe\\(\\s*source, &history, &grant, &visibility"
       }
     },
     {
@@ -137,7 +137,7 @@
         "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"
       ],
       "require": {
-        "AD2 a descendant transport failure ends the only member probe attempt": "let cancellation = self\\.admitted\\.cancellation\\(\\);\\s*let page = self\\.service\\.read_descendant_probe\\(request, RequestOrigin::default\\(\\), None, cancellation\\)\\.await\\.map_err\\(anomaly\\)\\?;\\s*if page\\.delivery\\.cutoff\\(\\)\\.is_none_or"
+        "AD2 a descendant transport failure ends the only member probe attempt": "let cancellation = self\\.admitted\\.cancellation\\(\\);\\s*let page = self\\.service\\.read_descendant_probe\\(request, RequestOrigin::default\\(\\), None, cancellation\\)\\.await\\.map_err\\(anomaly\\)\\?;\\s*let live = page\\.delivery\\.cutoff\\(\\)\\.map\\(\\|cutoff\\| cutoff\\.is_live\\(\\)\\);\\s*let reply = release_probe\\(live, page\\.reply\\)\\.ok_or_else\\(\\|\\| anomaly\\(relay_read_deadline\\(\\)\\)\\)\\?;\\s*decode\\(reply, bindings\\)\\.map_err\\(anomaly\\)"
       }
     },
     {

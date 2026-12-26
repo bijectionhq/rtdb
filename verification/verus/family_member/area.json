@@ -44,6 +44,10 @@
     "proof::member_step::probe_basis": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::write_probe_point": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::read_probe_point": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::read_live_point": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::release_probe": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::laws::live_point_round_trip": "verification/verus/family_member/laws.rs",
+    "proof::laws::live_point_reencodes": "verification/verus/family_member/laws.rs",
     "proof::laws::point_round_trip": "verification/verus/family_member/laws.rs",
     "proof::laws::canonical_point": "verification/verus/family_member/laws.rs",
     "proof::laws::every_probe_answers": "verification/verus/family_member/laws.rs",
@@ -95,6 +99,16 @@
     "proof::member_step::phase_tag": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs"
   },
   "controls": {
+    "release_expired_probe": {
+      "defect": "A transport reply with an expired delivery cutoff exposes binding evidence.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"Some(true) => Some(reply),\n        None | Some(false) => None,","replace":"Some(_) => Some(reply),\n        None => None,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","function":"release_probe","category":"postcondition not satisfied"}]
+    },
+    "live_point_wrong_incarnation": {
+      "defect": "A different dated unit occupies the requested slot.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"Some((_, false)) | None => None,","replace":"Some((identity, false)) => read_probe_point(Some(identity), issued), None => None,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","function":"read_live_point","category":"postcondition not satisfied"}]
+    },
     "roster_forgets_retirements": {
       "defect": "Retired and live identities each receive the entire intake.",
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "live <= epoch - retired", "replace": "live <= epoch"}],

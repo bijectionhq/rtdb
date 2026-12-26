@@ -2,7 +2,7 @@ use vstd::prelude::*;
 
 use crate::member_step::{admits_client, admits_delegate, cursor_fits, reads_at, stands, work, ActorKey, ClientClaim, Seat};
 use crate::member_reply::{answers, completes, page_budget, routed, rows_left, Reply};
-use crate::member_step::{probe_basis, probe_results, probe_shape, read_probe_point, write_probe_point};
+use crate::member_step::{probe_basis, probe_results, probe_shape, read_live_point, read_probe_point, release_probe, write_probe_point};
 
 verus! {
 
@@ -154,6 +154,27 @@ pub(crate) fn canonical_point<T>(identity: Option<T>, field: Option<u64>) {
         assert(identity == Some(written.0) && field == written.1);
     } else {
         assert(identity is None || field is None);
+    }
+}
+
+/// M59 after parsing a dated unit. Only the exact requested incarnation reopens under a live grant.
+pub(crate) fn live_point_round_trip<T>(identity: T, version: u64, same: bool, live: Option<bool>) {
+    let (id, field) = write_probe_point(identity, version);
+    if let Some((sent, issued)) = release_probe(live, (id, field)) {
+        let opened = read_live_point(Some((sent, same)), issued);
+        assert(live == Some(true));
+        assert(opened == if same { Some((identity, version)) } else { None });
+    } else {
+        assert(live != Some(true));
+    }
+}
+
+pub(crate) fn live_point_reencodes<T>(unit: Option<(T, bool)>, field: Option<u64>) {
+    if let Some((id, at)) = read_live_point(unit, field) {
+        let written = write_probe_point(id, at);
+        assert(unit == Some((written.0, true)) && field == written.1);
+    } else {
+        assert(!(unit matches Some((_, true))) || field is None);
     }
 }
 

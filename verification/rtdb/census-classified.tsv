@@ -1829,8 +1829,11 @@ rust/crates/adapter-server/src/data/service/family_subjects/cursor.rs	decode	she
 rust/crates/adapter-server/src/data/service/family_subjects/cursor.rs	encode	shell	writes the write_phase prefix and write_header through the roster, derived header and coordinate codecs and optional protobuf position
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	anomaly	shell	Projects the transport and typed refusal into denied and failure and renders the selected anomaly.
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	check_write	shell	point_allowed binds the ordinal and member before rechecking the delegation, authority and write label.
+rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	decode	shell	Projects marks and ordered binding states through probe_results, read_probe_point, new_issuer, BoundUnit::same and read_live_point.
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	descendant_reader	shell	Collects routing, capability and grant metadata and carries the probe_expiry deadline.
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	encode	shell	maps the three probe states to protobuf and uses probe_basis and write_probe_point for the shared marks and issue versions
+rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	probe	shell	Seals the member delegation for a single RPC and passes the delivery cutoff and untouched reply to release_probe before decode.
+rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	write_visibility	shell	Projects the capability's exact write labels and reader scope into DecisionVisibility.
 rust/crates/adapter-server/src/data/service/fences.rs	enrollment_cursor	shell	Wraps both fixed-width identifiers from read_cursor in database IDs.
 rust/crates/adapter-server/src/data/service/fences.rs	enrollment_page	shell	Encodes the cut page and the enrollment key of its resume item.
 rust/crates/adapter-server/src/data/service/fences.rs	list_fence_enrollments	shell	Checks the page size and spends the directory release with the actor and enrollment page.

@@ -3704,9 +3704,11 @@
         "rtdb_adapter_server::data::service::family_subjects::member_step::probe_results": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::probe_shape": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::read_header": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::member_step::read_live_point": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::read_phase": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::read_probe_point": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::reads_at": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::member_step::release_probe": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::stands": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::work": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::write_header": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
@@ -4966,6 +4968,18 @@
           "file": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
           "find": "if policy { Failure::Replication }",
           "replace": "if policy && !forbidden { Failure::Replication }"
+        },
+        "probe_defaults_issue_version": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::member_step::read_live_point",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "read_probe_point(Some(identity), issued)",
+          "replace": "read_probe_point(Some(identity), Some(0))"
+        },
+        "probe_drops_cutoff": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::member_step::release_probe",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "None | Some(false) => None,",
+          "replace": "None => Some(reply), Some(false) => None,"
         },
         "probe_drops_zero": {
           "function": "rtdb_adapter_server::data::service::family_subjects::member_step::write_probe_point",
