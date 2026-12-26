@@ -37,6 +37,11 @@
     "proof::park_step::follows_install": "rust/crates/writer/src/pipeline/park_step.rs",
     "proof::park_step::holds_tail": "rust/crates/writer/src/pipeline/park_step.rs",
     "proof::park_step::is_undated": "rust/crates/writer/src/pipeline/park_step.rs",
+    "proof::record_protection_step::checked_opening": "rust/crates/writer/src/record_protection_step.rs",
+    "proof::record_protection_step::sealed_header": "rust/crates/writer/src/record_protection_step.rs",
+    "proof::laws::an_unclassified_error_survives_both_decisions": "verification/verus/w21_c01_steps/laws.rs",
+    "proof::laws::only_the_exact_verified_opening_is_available": "verification/verus/w21_c01_steps/laws.rs",
+    "proof::laws::sealing_preserves_both_parts_or_neither": "verification/verus/w21_c01_steps/laws.rs",
     "proof::record_protection_step::hex_digit": "rust/crates/writer/src/record_protection_step.rs",
     "proof::record_protection_step::hex_pair": "rust/crates/writer/src/record_protection_step.rs",
     "proof::record_protection_step::marker_fits": "rust/crates/writer/src/record_protection_step.rs",
@@ -53,6 +58,16 @@
     "proof::laws::the_text_of_a_byte_names_it": "verification/verus/w21_c01_steps/laws.rs"
   },
   "controls": {
+    "failed_check_becomes_mismatch": {
+      "defect": "A failed opening check is reported as a proven mismatch, a different condition at key release.",
+      "mutate": [{"file": "rust/crates/writer/src/record_protection_step.rs", "find": "Err(error) => Err(error),", "replace": "Err(error) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/writer/src/record_protection_step.rs", "function": "checked_opening", "category": "postcondition not satisfied"}]
+    },
+    "mismatched_header_retains_opening": {
+      "defect": "The caller receives the header and restore opening even when the sealed digest differs.",
+      "mutate": [{"file": "rust/crates/writer/src/record_protection_step.rs", "find": "    if encoded == sealed { Some(candidate) } else { None }", "replace": "    Some(candidate)"}],
+      "expect": [{"file": "rust/crates/writer/src/record_protection_step.rs", "function": "sealed_header", "category": "postcondition not satisfied"}]
+    },
     "w21_c01_columns_simple_of": {
       "defect": "Reads one string type as the other.",
       "mutate": [

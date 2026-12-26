@@ -65,9 +65,8 @@ impl DomainRecordKeys {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
         let opening = self.log_record_keys(database, founder).open_staged_fork_filter(birth_address(fork)?, &image.sealed_filter).await?;
         let Some(opening) = opening else { return Ok(None); };
-        if !opening.verifies(image.filter_digest.into())? {
-            return Err(rtdb_log::seal_pack::malformed());
-        }
+        let checked = opening.verifies(image.filter_digest.into());
+        let opening = record_protection_step::checked_opening(opening, checked)?.ok_or_else(rtdb_log::seal_pack::malformed)?;
         Ok(Some(opening))
     }
 
@@ -127,13 +126,12 @@ impl LogRecordProtection {
         let coordinates = opening.header.coordinates()?;
         let Some(payload) = self.keys.open(coordinates.address(at)?, &opening.header, commit, sealed).await? else { return Ok(None); };
         let (epoch, body) = rtdb_tx::log_entry::payload_body(payload.plaintext(), &opening.header, at)?;
-        if !rtdb_tx::log_entry::agrees_with_header(
+        let checked = rtdb_tx::log_entry::agrees_with_header(
             self.keys.database(), at.0, epoch, &body, &opening.header, purpose,
             || payload.fork_filter_salt(),
             |fields| payload.restore_digest(fields),
-        )? {
-            return Err(invalid_opening());
-        }
+        );
+        let (payload, body) = record_protection_step::checked_opening((payload, body), checked)?.ok_or_else(invalid_opening)?;
         let restored_opening = match &body {
             OpenedBody::Sections(sections) => rtdb_tx::log_entry::restored_control_fields(at, coordinates, sections)?
                 .map(|fields| payload.restored_opening(fields)).transpose()?,
@@ -197,9 +195,9 @@ impl RecordProtection for LogRecordProtection {
                 (encode(digest, restored.digest()?)?, Some(restored))
             }
         };
-        if header.digest() != digest {
-            return Err(rtdb_log::seal_pack::malformed());
-        }
+        let encoded = header.digest();
+        let (header, restore_opening) = record_protection_step::sealed_header((header, restore_opening), encoded, digest)
+            .ok_or_else(rtdb_log::seal_pack::malformed)?;
         let opening = FrameOpening { header, record_leaf: payload.leaf() };
         Ok((opening, sealed, restore_opening))
     }

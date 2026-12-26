@@ -5507,8 +5507,8 @@ rust/crates/writer/src/publication/directory.rs	rust/crates/writer	kernel+test	6
 rust/crates/writer/src/publication/directory_step.rs	rust/crates/writer	kernel	16	15	0	0	0	0	0	0	0	1	15	0	w12_aigabw_steps
 rust/crates/writer/src/publication/stock.rs	rust/crates/writer	kernel	1	1	0	0	0	0	0	0	0	0	1	0	retry_identity
 rust/crates/writer/src/reclaim.rs	rust/crates/writer	kernel+test	9	0	0	0	0	2	0	3	3	1	0	0	-
-rust/crates/writer/src/record_protection.rs	rust/crates/writer	kernel+test	23	0	0	1	0	9	0	9	4	0	0	0	-
-rust/crates/writer/src/record_protection_step.rs	rust/crates/writer	kernel+test	8	2	2	0	0	0	0	0	3	1	4	0	w21_c01_steps
+rust/crates/writer/src/record_protection.rs	rust/crates/writer	kernel+test	23	0	0	1	0	0	0	18	4	0	0	0	-
+rust/crates/writer/src/record_protection_step.rs	rust/crates/writer	kernel+test	12	3	3	0	0	0	0	0	5	1	6	0	w21_c01_steps
 rust/crates/writer/src/recovery.rs	rust/crates/writer	kernel+test	44	0	0	3	0	4	0	28	8	1	0	0	-
 rust/crates/writer/src/recovery/older_run.rs	rust/crates/writer	kernel	7	2	0	0	0	0	0	0	0	5	1	0	older_run
 rust/crates/writer/src/recovery/recovery_step.rs	rust/crates/writer	kernel	14	13	0	0	0	0	0	0	0	1	13	0	w14_c06_steps

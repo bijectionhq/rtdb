@@ -25,6 +25,14 @@ pub(super) enum Evidence<E> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: record_release = RTDB.Writer.RecordRelease.checkedOpening
+pub(super) open spec fn checked_opening_spec<T, E>(candidate: T, check: Result<bool, E>) -> Result<Option<T>, E> {
+    match check {
+        Err(reason) => Err(reason),
+        Ok(matches_header) => if matches_header { Ok(Some(candidate)) } else { Ok(None) },
+    }
+}
+
 // lean-link: record_release = RTDB.Writer.RecordRelease.placed
 pub(super) open spec fn placed(position: u64, version: u64, at: u64, stream: u32, addressed: u64) -> bool {
     position == at && version == addressed && stream == 0
@@ -47,6 +55,25 @@ pub open spec fn digit(value: int) -> int {
     if value < 10 { 48 + value } else { 87 + value }
 }
 
+}
+
+/// The caller maps a proven mismatch to its format-specific fault.
+/// An unresolved check propagates its original failure, even for an otherwise valid opening.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == checked_opening_spec(candidate, check)))]
+pub(super) fn checked_opening<T, E>(candidate: T, check: Result<bool, E>) -> Result<Option<T>, E> {
+    match check {
+        Ok(true) => Ok(Some(candidate)),
+        Ok(false) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Keep the encoded header and any restore opening together, only for the payload that was sealed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if encoded == sealed { Some(candidate) } else { None },
+))]
+pub(super) fn sealed_header<H>(candidate: H, encoded: [u8; 32], sealed: [u8; 32]) -> Option<H> {
+    if encoded == sealed { Some(candidate) } else { None }
 }
 
 /// A restore marker must agree with both the physical log position and the version on the Home stream.
@@ -86,6 +113,23 @@ pub(crate) fn hex_pair(byte: u8) -> (u8, u8) {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_check_neither_releases_the_opening_nor_reports_a_mismatch() {
+        let opened = (7, 9);
+        assert_eq!(checked_opening(opened, Err(41)), Err(41));
+        assert_eq!(checked_opening::<_, u8>(opened, Ok(false)), Ok(None));
+        assert_eq!(checked_opening::<_, u8>(opened, Ok(true)), Ok(Some(opened)));
+    }
+
+    #[test]
+    fn the_restore_opening_cannot_escape_a_mismatched_header() {
+        let candidate = (7, Some(11));
+        let mut encoded = [3; 32];
+        assert_eq!(sealed_header(candidate, encoded, [3; 32]), Some(candidate));
+        encoded[31] = 4;
+        assert_eq!(sealed_header(candidate, encoded, [3; 32]), None);
+    }
 
     #[test]
     fn a_restore_binds_both_coordinates_on_home() {

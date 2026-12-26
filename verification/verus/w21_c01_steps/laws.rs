@@ -6,6 +6,27 @@ use vstd::prelude::*;
 
 verus! {
 
+fn an_unclassified_error_survives_both_decisions<T, E>(candidate: T, error: E) {
+    let checked = record_protection_step::checked_opening(candidate, Err(error));
+    assert(checked == Err(error));
+    if let Err(why) = checked {
+        let decision = record_protection_step::may_puncture(Evidence::Unknown(why));
+        assert(decision == Err(error));
+    }
+}
+
+fn only_the_exact_verified_opening_is_available<T, E>(candidate: T, check: Result<bool, E>) {
+    let opened = record_protection_step::checked_opening(candidate, check);
+    assert(opened == Ok(Some(candidate)) <==> check == Ok(true));
+    assert(opened == Ok(None) <==> check == Ok(false));
+}
+
+fn sealing_preserves_both_parts_or_neither<H, R>(header: H, restored: Option<R>, encoded: [u8; 32], digest: [u8; 32]) {
+    let result = record_protection_step::sealed_header((header, restored), encoded, digest);
+    assert(result is Some <==> encoded == digest);
+    assert(result matches Some(pair) ==> pair == (header, restored));
+}
+
 /// Each restore marker accepted by two sealers names one position and one version, both on Home.
 pub fn one_marker_has_one_location(position: u64, version: u64, a: u64, b: u64, s: u32, t: u32, x: u64, y: u64)
 {

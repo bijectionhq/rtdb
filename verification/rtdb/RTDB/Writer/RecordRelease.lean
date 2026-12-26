@@ -7,6 +7,22 @@ Its signature alone cannot exempt it from puncture, and a failed read cannot est
 
 namespace RTDB.Writer.RecordRelease
 
+def checkedOpening {T E : Type} (candidate : T) : Except E Bool → Except E (Option T)
+  | .ok true => .ok (some candidate)
+  | .ok false => .ok none
+  | .error reason => .error reason
+
+theorem opening_iff {T E : Type} (candidate shown : T) (check : Except E Bool) :
+    checkedOpening candidate check = .ok (some shown) ↔ check = .ok true ∧ candidate = shown := by
+  cases check with
+  | error reason => simp [checkedOpening]
+  | ok agrees => cases agrees <;> simp [checkedOpening]
+
+theorem unresolved_is_not_disagreement {T E : Type} (candidate : T) (reason : E) :
+    checkedOpening candidate (.error reason) = .error reason ∧
+      checkedOpening candidate (.error reason) ≠ .ok none := by
+  simp [checkedOpening]
+
 def placed (position version slot stream addressed : Nat) : Prop :=
   position = slot ∧ version = addressed ∧ stream = 0
 

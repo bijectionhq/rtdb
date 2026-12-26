@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_failed_check_is_a_proven_disagreement",
+    "file": "rust/crates/writer/src/record_protection_step.rs",
+    "find": "Err(reason) => Err(reason),",
+    "replace": "Err(reason) => Ok(None),",
+    "theorem": "link_checked_opening_spec"
+  },
+  {
+    "name": "a_bad_header_releases_the_plaintext",
+    "file": "rust/crates/writer/src/record_protection_step.rs",
+    "find": "if matches_header { Ok(Some(candidate)) } else { Ok(None) }",
+    "replace": "Ok(Some(candidate))",
+    "theorem": "link_checked_opening_spec"
+  },
+  {
     "name": "a_marker_can_move_to_another_version",
     "file": "rust/crates/writer/src/record_protection_step.rs",
     "find": "position == at && version == addressed && stream == 0",

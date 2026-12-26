@@ -5,6 +5,13 @@ namespace RTDB.Link.record_release
 
 open RTDB.Writer
 
+theorem link_checked_opening_spec {T E : Type} [Nonempty T] [Nonempty E]
+    (candidate : T) (check : Except E Bool) :
+    checked_opening_spec candidate check = RecordRelease.checkedOpening candidate check := by
+  cases check with
+  | error reason => rfl
+  | ok agrees => cases agrees <;> rfl
+
 theorem link_placed (position version slot stream addressed : Nat) :
     placed position version slot stream addressed ↔
       RecordRelease.placed position version slot stream addressed := by
@@ -22,6 +29,9 @@ theorem link_release {E : Type} [Nonempty E] (evidence : Evidence E) :
     release evidence = RecordRelease.release (evidenceOf evidence) := by
   cases evidence <;> rfl
 
+#print axioms link_checked_opening_spec
+#print axioms RecordRelease.opening_iff
+#print axioms RecordRelease.unresolved_is_not_disagreement
 #print axioms link_placed
 #print axioms link_release
 

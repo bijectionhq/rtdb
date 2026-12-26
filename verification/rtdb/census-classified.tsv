@@ -37524,11 +37524,20 @@ rust/crates/writer/src/reclaim.rs	check_cold_object_reachability	shell	reach_wit
 rust/crates/writer/src/reclaim.rs	decide_cold_gc_removal	shell	decide_cold_object_removal decides
 rust/crates/writer/src/reclaim.rs	missing_cold_evidence_anomaly	shell	Formats missing reachability evidence in ROOT_MISSING after the reachability decision
 rust/crates/writer/src/record_protection.rs	birth_address	shell	passes the call on with its own arguments
+rust/crates/writer/src/record_protection.rs	fault	shell	Reports the committed position and segment database to the incident sink and log
+rust/crates/writer/src/record_protection.rs	open_fork_filter	shell	Opens the committed birth ciphertext at the registered base and extracts its fork filter
+rust/crates/writer/src/record_protection.rs	open_payload	shell	Decodes a decrypted payload, applies checked_opening to header agreement and propagates errors before restoring control fields
+rust/crates/writer/src/record_protection.rs	open_staged_fork_filter	shell	Applies checked_opening to the selected child filter under its own lineage and digest
+rust/crates/writer/src/record_protection.rs	puncture	shell	Maps decoded record kind and typed commitment fault into may_puncture before releasing the exact address
+rust/crates/writer/src/record_protection.rs	puncture_staged_filter	shell	Destroys the selected child lineage's staged birth filter at its birth address
+rust/crates/writer/src/record_protection.rs	seal	shell	Binds marker_fits and sealed_header to the same payload and leaf, returning the checked pair
+rust/crates/writer/src/record_protection.rs	seal_payload	shell	Submits the staged genesis filter or seals one fresh payload at the appender address
+rust/crates/writer/src/record_protection.rs	split_history	shell	Stores both signed votes and reports both before handling storage failure
 rust/crates/writer/src/record_protection.rs	hex	shell	record_protection_step::hex_pair writes each byte
 rust/crates/writer/src/record_protection.rs	invalid_opening	shell	Constructs PLAIN_COMMITMENT for a metadata mismatch detected by the caller
 rust/crates/writer/src/record_protection.rs	kept_vote	shell	copies the fields of a signed vote into the record that is kept
 rust/crates/writer/src/record_protection.rs	log_record_keys	shell	builds the value from its own arguments
-rust/crates/writer/src/record_protection.rs	open	shell	passes the call on with its own arguments; open callees: open_payload (this file)
+rust/crates/writer/src/record_protection.rs	open	shell	passes the call on with its own arguments
 rust/crates/writer/src/record_protection.rs	open_restore_opening	shell	gives the restore opening of the opened payload
 rust/crates/writer/src/record_protection.rs	protection	shell	builds the value from its own arguments
 rust/crates/writer/src/record_protection.rs	stage_fork_filter	shell	stages the filter at the birth address under the keys of the parent

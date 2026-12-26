@@ -10,6 +10,28 @@ from shell_tests.base import ShellCase
 
 
 class WriterShellTests(ShellCase):
+    def test_record_openings_and_split_evidence_are_bound_to_their_original_inputs(self):
+        seal = "the writer binds public frame metadata to the payload digest and leaf"
+        read = "the read adapter releases only plaintext that agrees with the header"
+        stage = "the staged child opening must verify against that child's filter digest"
+        destroy = "only the selected child lineage can destroy its staged birth filter"
+        split = "both signed votes are reported even when storing the split history fails"
+        for law, original, mutant in (
+            (seal, "sealed_header((header, restore_opening), encoded, digest)", "sealed_header((header, None), digest, digest)"),
+            (seal, "address.stream, address.version.0", "0, address.version.0"),
+            (read, "checked_opening((payload, body), checked)?", "checked_opening((payload, body), Ok(true))?"),
+            (read, "checked)?.ok_or_else(invalid_opening)?", "checked).ok().flatten().ok_or_else(invalid_opening)?"),
+            (read, "restored_control_fields(at, coordinates, sections)?", "restored_control_fields(at, coordinates, sections).ok().flatten()"),
+            (stage, "opening.verifies(image.filter_digest.into())", "Ok(true)"),
+            (stage, "checked_opening(opening, checked)?", "Some(opening)"),
+            (destroy, "StagedSelection { keys: self.log_record_keys(database, founder)", "StagedSelection { keys: self.log_record_keys(fork.parent, founder)"),
+            ("the write adapter seals a new payload once", "seal_fork_birth(address, filter, staged, plain)", "seal_fork_birth(address, filter, &[], plain)"),
+            ("a bad opening reports the segment database and committed position", "database(&segment.genesis.db)", "database(&[])"),
+            (split, "kept_vote(&found.other)", "kept_vote(&found.one)"),
+            (split, "other_signed = %record.votes[1].signed", "other_signed = %record.votes[0].signed"),
+        ):
+            self.check_rejected_replacements("frame-commitment", law, original, (mutant,))
+
     def test_revocation_observations_stay_with_their_cell_and_original_epoch(self):
         for original, mutants in (
             ("step::for_cell(observation.cell() == cell.as_str(), observation)", ("Some(observation)",)),

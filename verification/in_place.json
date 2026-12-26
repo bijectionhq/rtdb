@@ -111440,10 +111440,12 @@
         "rtdb_writer::publication::directory_step::retirement_limit_positive": "rust/crates/writer/src/publication/directory_step.rs",
         "rtdb_writer::publication::directory_step::retirement_primary_offset_valid": "rust/crates/writer/src/publication/directory_step.rs",
         "rtdb_writer::publication::stock::part_charge": "rust/crates/writer/src/publication/stock.rs",
+        "rtdb_writer::record_protection::record_protection_step::checked_opening": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::record_protection::record_protection_step::hex_digit": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::record_protection::record_protection_step::hex_pair": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::record_protection::record_protection_step::marker_fits": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::record_protection::record_protection_step::may_puncture": "rust/crates/writer/src/record_protection_step.rs",
+        "rtdb_writer::record_protection::record_protection_step::sealed_header": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::recovery::older_run::OlderRun::a_tail_has_no_gap": "rust/crates/writer/src/recovery/older_run.rs",
         "rtdb_writer::recovery::older_run::OlderRun::step": "rust/crates/writer/src/recovery/older_run.rs",
         "rtdb_writer::recovery::older_run::begin": "rust/crates/writer/src/recovery/older_run.rs",
@@ -113940,6 +113942,18 @@
           "file": "rust/crates/writer/src/pipeline/park_step.rs",
           "find": "    named && seat == writer\n",
           "replace": "    named\n"
+        },
+        "record_release_bad_opening_yields_plaintext": {
+          "function": "rtdb_writer::record_protection::record_protection_step::checked_opening",
+          "file": "rust/crates/writer/src/record_protection_step.rs",
+          "find": "Ok(false) => Ok(None),",
+          "replace": "Ok(false) => Ok(Some(candidate)),"
+        },
+        "record_release_seal_compares_only_first_byte": {
+          "function": "rtdb_writer::record_protection::record_protection_step::sealed_header",
+          "file": "rust/crates/writer/src/record_protection_step.rs",
+          "find": "    if encoded == sealed { Some(candidate) } else { None }",
+          "replace": "    if encoded[0] == sealed[0] { Some(candidate) } else { None }"
         },
         "record_release_off_home": {
           "function": "rtdb_writer::record_protection::record_protection_step::marker_fits",
