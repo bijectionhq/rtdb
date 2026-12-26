@@ -10,6 +10,45 @@ from shell_tests.base import ShellCase
 
 
 class WriterShellTests(ShellCase):
+    def test_writerless_boundary_binds_the_seat_checkpoint_and_erasure_ledgers(self):
+        for law, original, mutant in (
+            ("the seat continues the sealed end on the observed segment",
+             "step::is_seated(&stand.segment.genesis == hot,", "step::is_seated(true,"),
+            ("the boundary settles erasure before publishing under both masking floors",
+             "end).await?.0, hot.masking_base.0", "end).await?.0, 0"),
+            ("the boundary settles erasure before publishing under both masking floors",
+             "self.settle_sealed_erasure(log, &head.value, epoch).await?;", ""),
+            ("every boundary projection requires a ledger reading covering the owed notice",
+             "self.require_boundary_masked(read.mark())?;", ""),
+            ("every boundary projection requires a ledger reading covering the owed notice",
+             "!masked_through(owed.at().0,", "!masked_through(0,"),
+            ("boundary coverage arms erasure from the beginning of every ledger",
+             "self.erasure_work().masked_under(&LedgerMark::empty());", ""),
+            ("the reopened boundary checks the signed checkpoint against the database end and masking base",
+             "crate::recovery::check_boundary_image(log, hot, &image)?;", ""),
+            ("the reopened boundary checks the signed checkpoint against the database end and masking base",
+             "checkpoint_agrees(same_database,", "checkpoint_agrees(true,"),
+            ("the reopened boundary checks the signed checkpoint against the database end and masking base",
+             "checkpoint.through.0, end.0,", "end.0, end.0,"),
+            ("the reopened boundary checks the signed checkpoint against the database end and masking base",
+             "checkpoint.last_masking.0, hot.masking_base.0,", "checkpoint.last_masking.0, 0,"),
+            ("the reopened boundary checks the signed checkpoint against the database end and masking base",
+             "hot.masking_base.0, evident)", "hot.masking_base.0, true)"),
+            ("the boundary cut covers the sealed version and preserves the published reader floor",
+             "cut_covers(cut.basis.version().0, version.0,", "cut_covers(version.0, version.0,"),
+            ("the boundary cut covers the sealed version and preserves the published reader floor",
+             "read_floor().0, previous", "read_floor().0, None"),
+            ("masking folds nonempty pages of the sealed segment through its exact end",
+             "while next <= end", "while next < end"),
+            ("masking folds nonempty pages of the sealed segment through its exact end",
+             "if page.records.is_empty()", "if false"),
+            ("masking folds nonempty pages of the sealed segment through its exact end",
+             "page.segment == sealed.id", "true"),
+            ("masking folds nonempty pages of the sealed segment through its exact end",
+             "masking_fold(last, next, end,", "masking_fold(last, next, Lsn(u64::MAX),"),
+        ):
+            self.check_rejected_replacements("registered-retained-roots", law, original, (mutant,))
+
     def test_bound_walk_charges_every_key_and_removes_the_end_last(self):
         for law, original, mutant in (
             ("the sweep counts each key and resumes a full page on its own ledger",
