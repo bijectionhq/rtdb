@@ -2006,6 +2006,7 @@ rust/crates/adapter-server/src/verbs/directory.rs	scoped_cell	shell	takes the ce
 rust/crates/adapter-server/src/verbs/directory.rs	sealed_change_page	shell	change_page_stands, owner_page and change_page_proof decide
 rust/crates/adapter-server/src/verbs/directory.rs	sealed_read_page	shell	exact_cut and anchoring decide; the verifiers of the seal and of the birth follow
 rust/crates/adapter-server/src/verbs/directory.rs	taken_census	shell	head_stands, contents_stand and the checks of the cut decide
+rust/crates/adapter-server/src/verbs/directory.rs	totals_stand	shell	projects each of the four wire values and its moment into measurement
 rust/crates/analytical-client/src/admission.rs	position	shell	projects binary and timestamp values and arity into cursor_position
 rust/crates/analytical-client/src/admission.rs	primary_keyset_strictly_advances	shell	passes decoded cursor positions to advances and maps refusal to a protocol error
 rust/crates/analytical-client/src/admission.rs	resume	shell	translates binary and timestamp protobuf arms to typed values and reports unsupported arms

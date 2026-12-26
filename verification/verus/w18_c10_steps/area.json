@@ -34,6 +34,9 @@
     "proof::directory_step::head_numbers_stand": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::awake_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::parked_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::registered": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::measurement": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::counter_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::refusal_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::anchoring": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::place_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -102,6 +105,57 @@
     "proof::laws::a_node_that_writes_also_reads": "verification/verus/w18_c10_steps/laws.rs"
   },
   "controls": {
+    "zero_census_register": {
+      "defect": "A census register with version zero is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "    version != 0 && digest == 32",
+          "replace": "    digest == 32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "registered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "truncated_census_moment": {
+      "defect": "A short moment passes as a complete measurement.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "    present && moment == 16",
+          "replace": "    present && moment <= 16"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "measurement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "counter_shadows_group": {
+      "defect": "A group and a counter share their name.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "name != 0 && !also_group && measurement(present, moment)",
+          "replace": "name != 0 && measurement(present, moment)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "counter_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "refusal_states_head": {
       "defect": "A refused head also states evidence.",
       "mutate": [

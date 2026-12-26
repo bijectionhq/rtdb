@@ -262,23 +262,23 @@ fn require_census(valid: bool) -> Result<(), Status> {
     if valid { Ok(()) } else { Err(internal("invalid adapter logical census")) }
 }
 
-fn registered(version: u32, digest: &[u8]) -> bool { version != 0 && digest.len() == 32 }
-
 fn log_cut_stands(request: &proto::LogicalCensusQuery, cut: Option<&proto::LogCut>) -> bool {
     cut.is_none_or(|cut| cut.database_id == request.database_id && directory_step::log_cut_told(cut.log_position, cut.time_micros.is_some()))
 }
 
 fn totals_stand(totals: &proto::CensusTotals) -> bool {
-    let missing = [totals.live_keys.is_none(), totals.logical_key_bytes.is_none(), totals.logical_value_bytes.is_none(), totals.index_bytes.is_none()];
-    let moments = [&totals.live_keys_moment, &totals.logical_key_bytes_moment, &totals.logical_value_bytes_moment, &totals.index_bytes_moment];
-    directory_step::none_there(&missing) && moments.iter().all(|moment| moment.len() == 16)
+    directory_step::measurement(totals.live_keys.is_some(), totals.live_keys_moment.len())
+        && directory_step::measurement(totals.logical_key_bytes.is_some(), totals.logical_key_bytes_moment.len())
+        && directory_step::measurement(totals.logical_value_bytes.is_some(), totals.logical_value_bytes_moment.len())
+        && directory_step::measurement(totals.index_bytes.is_some(), totals.index_bytes_moment.len())
 }
 
 fn counters_stand(groups: &proto::logical_census::Groups) -> bool {
     groups.counters.iter().is_sorted_by(|before, after| before.name < after.name)
-        && groups.counters.iter().all(|counter| !counter.name.is_empty()
-            && counter.value.is_some() && counter.moment.len() == 16
-            && groups.groups.binary_search_by(|group| group.name.cmp(&counter.name)).is_err())
+        && groups.counters.iter().all(|counter| directory_step::counter_fits(
+            counter.name.len(), counter.value.is_some(), counter.moment.len(),
+            groups.groups.binary_search_by(|group| group.name.cmp(&counter.name)).is_ok(),
+        ))
 }
 
 fn groups_stand(groups: &proto::logical_census::Groups) -> bool {
@@ -307,7 +307,7 @@ fn suspension_stands(request: &proto::LogicalCensusQuery, held: &proto::Suspensi
 
 fn moved_head(request: &proto::LogicalCensusQuery, changed: &proto::logical_census_entry::HeadChanged) -> Result<(), Status> {
     require_census(directory_step::head_moved(request.expected_head_version, changed.current_head_version)
-        && registered(changed.register_version, &changed.register_digest))?;
+        && directory_step::registered(changed.register_version, changed.register_digest.len()))?;
     outcome_cut(changed.current_cut.as_ref(), &request.database_id)?;
     require_census(changed.current_cut.as_ref().is_some_and(valid_read_cut)
         && log_cut_stands(request, changed.current_log_cut.as_ref()))?;
@@ -323,7 +323,7 @@ fn early_census(request: &proto::LogicalCensusQuery, early: &proto::logical_cens
 
 fn taken_census(request: &proto::LogicalCensusQuery, census: &proto::LogicalCensus) -> Result<(), Status> {
     require_census(directory_step::head_stands(request.expected_head_version, census.head_version)
-        && registered(census.register_version, &census.register_digest))?;
+        && directory_step::registered(census.register_version, census.register_digest.len()))?;
     outcome_cut(census.cut.as_ref(), &request.database_id)?;
     require_census(census.cut.as_ref().is_some_and(valid_read_cut) && log_cut_stands(request, census.log_cut.as_ref())
         && contents_stand(request, census))

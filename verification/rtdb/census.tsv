@@ -260,8 +260,8 @@ rust/crates/adapter-server/src/verbs/acknowledge_step.rs	rust/crates/adapter-ser
 rust/crates/adapter-server/src/verbs/answer_step.rs	rust/crates/adapter-server	kernel+test	17	10	0	0	0	0	0	0	3	4	10	0	answer_fit
 rust/crates/adapter-server/src/verbs/change_step.rs	rust/crates/adapter-server	kernel+test	12	6	0	0	0	0	0	0	5	1	6	0	change_page_fit
 rust/crates/adapter-server/src/verbs/data.rs	rust/crates/adapter-server	kernel	11	0	0	0	0	6	0	5	0	0	0	0	-
-rust/crates/adapter-server/src/verbs/directory.rs	rust/crates/adapter-server	kernel	62	0	0	0	0	14	0	48	0	0	0	0	-
-rust/crates/adapter-server/src/verbs/directory/directory_step.rs	rust/crates/adapter-server	kernel+test	24	20	0	0	0	0	0	0	2	2	20	0	w18_c10_steps
+rust/crates/adapter-server/src/verbs/directory.rs	rust/crates/adapter-server	kernel	61	0	0	0	0	12	0	49	0	0	0	0	-
+rust/crates/adapter-server/src/verbs/directory/directory_step.rs	rust/crates/adapter-server	kernel+test	28	23	0	0	0	0	0	0	3	2	23	0	w18_c10_steps
 rust/crates/adapter-server/src/verbs/lifecycle.rs	rust/crates/adapter-server	kernel+test	43	0	0	0	0	12	0	0	31	0	0	0	-
 rust/crates/adapter-server/src/verbs/submitted.rs	rust/crates/adapter-server	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
 rust/crates/adapter-server/src/verbs/submitted_step.rs	rust/crates/adapter-server	kernel	4	1	0	0	0	0	0	0	0	3	1	0	submit_told

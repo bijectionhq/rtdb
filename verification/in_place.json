@@ -2273,6 +2273,9 @@
         "rtdb_adapter_server::verbs::directory::directory_step::none_there": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::parked_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::place_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_server::verbs::directory::directory_step::registered": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_server::verbs::directory::directory_step::measurement": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_server::verbs::directory::directory_step::counter_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::refusal_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::restore_told": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::within_window": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -2607,6 +2610,24 @@
           "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
           "find": "    if held < committed { Some(committed) } else { None }\n}",
           "replace": "    None\n}"
+        },
+        "zero_census_register": {
+          "function": "rtdb_adapter_server::verbs::directory::directory_step::registered",
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "    version != 0 && digest == 32",
+          "replace": "    digest == 32"
+        },
+        "truncated_census_moment": {
+          "function": "rtdb_adapter_server::verbs::directory::directory_step::measurement",
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "    present && moment == 16",
+          "replace": "    present && moment <= 16"
+        },
+        "counter_shadows_group": {
+          "function": "rtdb_adapter_server::verbs::directory::directory_step::counter_fits",
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "name != 0 && !also_group && measurement(present, moment)",
+          "replace": "name != 0 && measurement(present, moment)"
         },
         "refusal_states_head": {
           "function": "rtdb_adapter_server::verbs::directory::directory_step::refusal_fits",

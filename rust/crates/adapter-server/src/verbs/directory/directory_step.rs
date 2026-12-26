@@ -280,9 +280,47 @@ pub(super) fn refusal_fits(version: u64, stated: &[bool], told: bool) -> bool {
     version == 0 && none_there(stated) && told
 }
 
+/// A census and a moved head both identify the register by version and digest.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (version > 0 && digest == 32),
+))]
+pub(super) fn registered(version: u32, digest: usize) -> bool {
+    version != 0 && digest == 32
+}
+
+/// A zero measurement is still a value and has its own 128-bit moment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (present && moment == 16),
+))]
+pub(super) fn measurement(present: bool, moment: usize) -> bool {
+    present && moment == 16
+}
+
+/// A counter names a measurement outside the set of group names.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (name > 0 && present && moment == 16 && !also_group),
+))]
+pub(super) fn counter_fits(name: usize, present: bool, moment: usize, also_group: bool) -> bool {
+    name != 0 && !also_group && measurement(present, moment)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{bound_fits, footprint_fits};
+
+    #[test]
+    fn census_counters_need_distinct_names_and_complete_measurements() {
+        use super::{registered, counter_fits};
+        assert!(registered(1, 32));
+        assert!(!registered(0, 32));
+        assert!(!registered(1, 31));
+        assert!(counter_fits(1, true, 16, false));
+        assert!(!counter_fits(0, true, 16, false));
+        assert!(!counter_fits(1, true, 16, true));
+        assert!(!counter_fits(1, false, 16, false));
+        assert!(!counter_fits(1, true, 15, false));
+        assert!(!counter_fits(1, true, 17, false));
+    }
 
     #[test]
     fn head_evidence_belongs_to_its_version_and_database() {
