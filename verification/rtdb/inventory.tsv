@@ -3970,6 +3970,7 @@ rust/crates/log/src/unread/walk.rs	uncovered_walk	verus	keep	r-w1-core	Every ask
 rust/crates/log/src/version_ceiling.rs	ceiling_stride	verus	keep	r-w1-core	How far the version ceiling rises	design	active
 rust/crates/log/src/version_ceiling.rs	staged_over	verus	keep	r-w1-core	A publication is compared with the version of the head that it was staged over (staged_over)	design	active
 rust/crates/log/src/version_ceiling/stride.rs	ceiling_stride	verus	keep	r-w1-core	How far the version ceiling rises	design	active
+rust/crates/log/src/wall_gap.rs	witness_floor	verus	keep	r-w1-log-link	Clock error measured from the two wall samples bracketing a keeper round	inferred	active
 rust/crates/log/src/writer_seal.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover exact kept seal framing and storage cost	design	active
 rust/crates/log/src/writer_seal/codec.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover exact kept seal framing and storage cost	design	active
 rust/crates/maintenance/src/carry_step.rs	section_carry	verus	keep	r-w4-query	RTDB.Read.SectionHistory (carries, keepsEntry, a_carried_section_names_no_erased_version, a_carry_keeps_each_count)	design	active

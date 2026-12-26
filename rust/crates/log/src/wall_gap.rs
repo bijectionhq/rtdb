@@ -70,12 +70,8 @@ impl Beyond {
     }
 }
 
-/// The least error of the wall clock that explains one round, in microseconds.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct WallError {
-    pub behind_us: i64,
-    pub ahead_us: i64,
-}
+pub use witness_step::WallError;
+use witness_step::wall_error;
 
 impl WallGap {
     pub fn new(wall: Arc<dyn WallClock>) -> Self {
@@ -161,15 +157,6 @@ impl WallGap {
     }
 }
 
-/// The round ended at `earliest_end` or later, so a clock that reads less after it is behind. It began at `latest_begin`
-/// or earlier, so a clock that read more before it is ahead.
-fn wall_error(before: i64, after: i64, earliest_end: i64, latest_begin: i64) -> WallError {
-    WallError {
-        behind_us: earliest_end.saturating_sub(after).max(0),
-        ahead_us: before.saturating_sub(latest_begin).max(0),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,6 +232,8 @@ mod tests {
 
     #[test]
     fn only_a_gap_that_the_round_cannot_explain_is_told() {
+        assert_eq!(wall_error(i64::MAX, i64::MIN, i64::MAX, i64::MIN),
+            WallError { behind_us: i64::MAX, ahead_us: i64::MAX });
         assert_eq!(wall_error(100, 120, 90, 130), WallError { behind_us: 0, ahead_us: 0 });
         assert_eq!(wall_error(100, 120, 700, 740), WallError { behind_us: 580, ahead_us: 0 });
         assert_eq!(wall_error(900, 920, 700, 740), WallError { behind_us: 0, ahead_us: 160 });

@@ -18125,6 +18125,10 @@
         "rtdb_fold_core::temporal::repr::cell_step::Cell::around": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
         "rtdb_fold_core::temporal::repr::cell_step::Cell::meet": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
         "rtdb_fold_core::temporal::repr::cell_step::hides_older": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+        "rtdb_fold_core::temporal::repr::steps::adds_coverage": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+        "rtdb_fold_core::temporal::repr::steps::reserve_runs": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+        "rtdb_fold_core::temporal::repr::steps::runs_after_join": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+        "rtdb_fold_core::temporal::repr::steps::single_cell": "rust/crates/fold-core/src/temporal/repr/steps.rs",
         "rtdb_fold_core::temporal::repr::steps::retain_uncovered": "rust/crates/fold-core/src/temporal/repr/steps.rs",
         "rtdb_fold_core::temporal::row_ceiling::RowCeiling::begin": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
         "rtdb_fold_core::temporal::row_ceiling::RowCeiling::cells": "rust/crates/fold-core/src/temporal/row_ceiling.rs",
@@ -18218,6 +18222,30 @@
           "file": "rust/crates/fold-core/src/forget_rule.rs",
           "find": "    out\n}\n\n#[cfg(all(test",
           "replace": "    let _ = out;\n    before\n}\n\n#[cfg(all(test"
+        },
+        "a_non_applicable_version_hides_older_rows": {
+          "function": "rtdb_fold_core::temporal::repr::steps::adds_coverage",
+          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+          "find": "    applies && !(erase || empty)\n}",
+          "replace": "    !(erase || empty)\n}"
+        },
+        "a_first_run_needs_a_reservation": {
+          "function": "rtdb_fold_core::temporal::repr::steps::reserve_runs",
+          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+          "find": "    required > capacity.max(1)\n}",
+          "replace": "    required > capacity\n}"
+        },
+        "a_join_forgets_its_replacement_run": {
+          "function": "rtdb_fold_core::temporal::repr::steps::runs_after_join",
+          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+          "find": "    count - (place.1 - place.0) + 1\n}",
+          "replace": "    count - (place.1 - place.0)\n}"
+        },
+        "one_point_axis_is_enough": {
+          "function": "rtdb_fold_core::temporal::repr::steps::single_cell",
+          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+          "find": "    valid_point && system_point\n}",
+          "replace": "    valid_point || system_point\n}"
         },
         "a_kept_cell_reaches_into_the_span": {
           "function": "rtdb_fold_core::temporal::repr::steps::retain_uncovered",
@@ -23084,6 +23112,8 @@
         "rtdb_format::derived::names::names_kind": "rust/crates/format/src/derived/names.rs",
         "rtdb_format::derived::names::patched_by": "rust/crates/format/src/derived/names.rs",
         "rtdb_format::dod::directory::Entry::stands": "rust/crates/format/src/dod/directory.rs",
+        "rtdb_format::dod::directory::accepts_order": "rust/crates/format/src/dod/directory.rs",
+        "rtdb_format::dod::directory::covers_extent": "rust/crates/format/src/dod/directory.rs",
         "rtdb_format::dod::directory::holds": "rust/crates/format/src/dod/directory.rs",
         "rtdb_format::dod::directory::laid_out_length": "rust/crates/format/src/dod/directory.rs",
         "rtdb_format::dod::directory::one_more_entry": "rust/crates/format/src/dod/directory.rs",
@@ -24122,6 +24152,24 @@
           "file": "rust/crates/format/src/timeseries/row_masks.rs",
           "find": "    let taken = deltas.take_through(floor);\n",
           "replace": "    let taken = deltas.take_through(floor);\n    if taken.len() == 1 { return base; }\n"
+        },
+        "unordered_bounded_stream": {
+          "function": "rtdb_format::dod::directory::accepts_order",
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "ordered || outer.is_none()",
+          "replace": "ordered || outer.is_some()"
+        },
+        "extra_timestamp_byte": {
+          "function": "rtdb_format::dod::directory::covers_extent",
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "\n    remaining == 0 &&",
+          "replace": "\n    remaining <= 1 &&"
+        },
+        "wrong_timestamp_lower_bound": {
+          "function": "rtdb_format::dod::directory::covers_extent",
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "count == rows && first == low && high ==",
+          "replace": "count == rows && first >= low && high =="
         },
         "a_kind_may_begin_with_a_digit": {
           "function": "rtdb_format::derived::names::names_kind",
@@ -35184,6 +35232,8 @@
         "rtdb_log::signed_time::signed_time_step::wire_bounds": "rust/crates/log/src/signed_time/signed_time_step.rs",
         "rtdb_log::signed_time::witness_step::ahead": "rust/crates/log/src/signed_time/witness_step.rs",
         "rtdb_log::signed_time::witness_step::carried": "rust/crates/log/src/signed_time/witness_step.rs",
+        "rtdb_log::signed_time::witness_step::distance": "rust/crates/log/src/signed_time/witness_step.rs",
+        "rtdb_log::signed_time::witness_step::wall_error": "rust/crates/log/src/signed_time/witness_step.rs",
         "rtdb_log::signed_time::witness_step::enclosing": "rust/crates/log/src/signed_time/witness_step.rs",
         "rtdb_log::signed_time::witness_step::floor": "rust/crates/log/src/signed_time/witness_step.rs",
         "rtdb_log::signed_time::witness_step::in_reach": "rust/crates/log/src/signed_time/witness_step.rs",

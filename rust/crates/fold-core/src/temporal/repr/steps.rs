@@ -32,3 +32,36 @@ pub(crate) fn retain_uncovered(cell: (i64, i64), span: (i64, i64), point: i64) -
         (cell.0, cell.1.min(span.0))
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (applies && !erase && !empty),
+))]
+pub(super) fn adds_coverage(applies: bool, erase: bool, empty: bool) -> bool {
+    applies && !(erase || empty)
+}
+
+/// One new run replaces all the runs that meet it in the half-open join range.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires place.0 <= place.1 <= count, count < usize::MAX,
+    ensures
+        out as int == place.0 as int + 1 + (count as int - place.1 as int),
+        1 <= out <= count + 1,
+        out > count <==> place.0 == place.1,
+))]
+pub(super) fn runs_after_join(count: usize, place: (usize, usize)) -> usize {
+    count - (place.1 - place.0) + 1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (required > 1 && required > capacity),
+))]
+pub(super) fn reserve_runs(required: usize, capacity: usize) -> bool {
+    required > capacity.max(1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (valid_point && system_point),
+))]
+pub(super) fn single_cell(valid_point: bool, system_point: bool) -> bool {
+    valid_point && system_point
+}

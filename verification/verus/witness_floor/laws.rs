@@ -6,6 +6,15 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Any accurate wall bracketing the actual round reports no error, even with loose keeper bounds.
+pub fn an_accurate_wall_reports_no_gap(before: i64, after: i64, span: (i64, i64), began: i64, ended: i64)
+    -> (out: crate::witness_step::WallError)
+    requires before <= began, ended <= after, bounds(span, began as int, ended as int),
+    ensures out.behind_us == 0, out.ahead_us == 0,
+{
+    crate::witness_step::wall_error(before, after, span.0, span.1)
+}
+
 /// Over any run of quorums the lower end is at or above every instant that one of them read as its lower end, whatever
 /// order the lagging ones came in, and the span is never inverted.
 pub fn no_quorum_takes_an_instant_back(first: (i64, i64), rounds: &[(i64, i64)]) -> (out: (i64, i64))

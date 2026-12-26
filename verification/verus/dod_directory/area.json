@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::directory::accepts_order": "rust/crates/format/src/dod/directory.rs",
+    "proof::directory::covers_extent": "rust/crates/format/src/dod/directory.rs",
     "proof::directory::rows_at": "rust/crates/format/src/dod/directory.rs",
     "proof::directory::Entry::stands": "rust/crates/format/src/dod/directory.rs",
     "proof::directory::holds": "rust/crates/format/src/dod/directory.rs",
@@ -22,6 +24,57 @@
     "proof::laws::a_directory_has_one_stored_form": "verification/verus/dod_directory/laws.rs"
   },
   "controls": {
+    "unordered_bounded_stream": {
+      "defect": "An unordered stream can satisfy a bounded request.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "ordered || outer.is_none()",
+          "replace": "ordered || outer.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "function": "accepts_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extra_timestamp_byte": {
+      "defect": "A byte after the final timestamp page is ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "\n    remaining == 0 &&",
+          "replace": "\n    remaining <= 1 &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "function": "covers_extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_timestamp_lower_bound": {
+      "defect": "The first timestamp can differ from the enclosing block.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "count == rows && first == low && high ==",
+          "replace": "count == rows && first >= low && high =="
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "function": "covers_extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_stream_with_a_wrong_page_is_accepted": {
       "defect": "A stream with a page that doesn't stand is accepted.",
       "mutate": [

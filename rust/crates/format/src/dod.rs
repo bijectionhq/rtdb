@@ -45,7 +45,7 @@ impl DodBlock {
 pub(crate) fn scan(bytes: &[u8], outer: Option<(usize, i64, i64)>) -> Result<Vec<i64>> {
     let (count, input) = open(bytes, MAGIC)?;
     let (ordered, directory, mut input) = read_directory(input, count.div_ceil(ROWS)).map_err(misread)?;
-    if !ordered && outer.is_some() {
+    if !directory::accepts_order(ordered, outer) {
         return Err(misread(Misread::Order));
     }
     let length = input.len();
@@ -64,7 +64,7 @@ pub(crate) fn scan(bytes: &[u8], outer: Option<(usize, i64, i64)>) -> Result<Vec
         let page = read_page(&mut input, entry, n, ordered).map_err(misread_page)?;
         out.extend_from_slice(page.get(..n).ok_or_else(|| damaged("Timestamp extent or bounds mismatch"))?);
     }
-    if !input.is_empty() || outer.is_some_and(|v| v != (count, initial, last.unwrap_or(0))) {
+    if !directory::covers_extent(input.len(), outer, count, initial, last) {
         return Err(damaged("Timestamp extent or bounds mismatch"));
     }
     Ok(out)
@@ -126,6 +126,8 @@ mod tests {
             assert_eq!(DodBlock::decode(&bytes).unwrap(), ts);
             assert_eq!(scan(&bytes, Some((ts.len(), ts[0], ts[999]))).unwrap(), ts);
             assert!(scan(&bytes, Some((ts.len(), ts[0], ts[999] + 1))).is_err());
+            assert!(scan(&bytes, Some((ts.len(), ts[0] - 1, ts[999]))).is_err());
+            assert!(scan(&bytes, Some((ts.len() - 1, ts[0], ts[999]))).is_err());
         }
     }
 

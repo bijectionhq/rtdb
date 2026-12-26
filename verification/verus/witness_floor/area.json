@@ -2,12 +2,16 @@
   "summary": "The keeper time evidence of a writer's appends, joined one append at a time. The lower end of the raw readings never falls, so no lagging quorum takes back an instant that an earlier one read, and the span is never inverted (joined, no_quorum_takes_an_instant_back). The upper end of a widened witness covers its lower end and every reading of its round, moved later by the most its clock may be behind (raised, the_upper_end_covers_every_reading). A round that meets the floor an earlier round left reports the later of the two and raises its upper end to it, only under a policy that the earlier one covers (floor, enclosing), and what it reports is no tighter than the readings of both rounds show (a_met_round_is_no_tighter_than_its_evidence). No round gives a commit time that lies more than one limit past both the true time and this host's wall clock, and a wall that is right takes every true time after a pause that no clock counted (taken, reference, no_time_is_taken_far_past_the_true_one). This host's own clock proposes none past the limit, by the shortest wait since a round that is not old (in_reach, no_host_proposes_a_far_time). No wall clock ends a live turn more than the limit early or holds one past the instant that has passed for certain (vouched, no_wrong_wall_ends_a_live_turn), and one wrong keeper moves the offset of a host's clock no further than a right one shows, or than the usual second (shown, learned, one_keeper_moves_no_offset_far).",
   "caller_sources": [
     "rust/crates/log/src/signed_time.rs",
-    "rust/crates/log/src/time.rs"
+    "rust/crates/log/src/time.rs",
+    "rust/crates/log/src/wall_gap.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::witness_step::wall_error": "rust/crates/log/src/signed_time/witness_step.rs",
+    "proof::witness_step::distance": "rust/crates/log/src/signed_time/witness_step.rs",
+    "proof::laws::an_accurate_wall_reports_no_gap": "verification/verus/witness_floor/laws.rs",
     "proof::witness_step::ahead": "rust/crates/log/src/signed_time/witness_step.rs",
     "proof::witness_step::joined": "rust/crates/log/src/signed_time/witness_step.rs",
     "proof::witness_step::raised": "rust/crates/log/src/signed_time/witness_step.rs",
@@ -29,6 +33,40 @@
     "proof::laws::one_keeper_moves_no_offset_far": "verification/verus/witness_floor/laws.rs"
   },
   "controls": {
+    "measure_from_the_wrong_wall_sample": {
+      "defect": "The clock before the round is charged for time spent waiting for the answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "find": "behind_us: distance(earliest_end, after)",
+          "replace": "behind_us: distance(earliest_end, before)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "function": "wall_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_an_extreme_gap": {
+      "defect": "A gap beyond signed range disappears.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "find": "if gap > i64::MAX as i128 { i64::MAX }",
+          "replace": "if gap > i64::MAX as i128 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "function": "distance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_offset_is_as_large_as_it_can_be": {
       "defect": "The law learns the largest offset, whatever the keeper showed.",
       "mutate": [

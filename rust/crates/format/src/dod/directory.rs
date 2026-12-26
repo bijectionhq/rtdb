@@ -141,6 +141,26 @@ pub open spec fn share(count: int, index: int) -> int {
 
 }
 
+/// Only a stream read without enclosing block bounds can be unordered.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (ordered || outer is None)))]
+pub fn accepts_order(ordered: bool, outer: Option<(usize, i64, i64)>) -> bool {
+    ordered || outer.is_none()
+}
+
+/// All code bytes must be consumed. A bounded read also checks the directory against the block.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (remaining == 0 && match outer {
+        None => true,
+        Some(bounds) => bounds == (count, first, match last { None => 0i64, Some(end) => end }),
+    }),
+))]
+pub fn covers_extent(remaining: usize, outer: Option<(usize, i64, i64)>, count: usize, first: i64, last: Option<i64>) -> bool {
+    remaining == 0 && match outer {
+        None => true,
+        Some((rows, low, high)) => count == rows && first == low && high == match last { Some(end) => end, None => 0 },
+    }
+}
+
 /// Takes the next entry. `None` where fewer bytes are left than it needs.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(entry) ==> (*old(input))@ == entry_bytes(entry) + (*final(input))@

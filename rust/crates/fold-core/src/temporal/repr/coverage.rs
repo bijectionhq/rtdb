@@ -3,7 +3,9 @@ use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, TemporalBounds}, valid_coverage::ValidCoverage};
 
-use crate::temporal::{CalculatorState, basis::Basis, ceiling_size, shown_step::{Asked, each_uncovered}};
+use crate::temporal::{CalculatorState, basis::Basis, ceiling_size, shown_step::{Asked, each_uncovered}, temporal_step};
+
+use super::steps;
 
 /// At a fixed system-time cut, each eligible overwrite hides its entire valid-time interval.
 pub(crate) struct Coverage {
@@ -32,17 +34,11 @@ impl Coverage {
 
     /// Reserves room for `required` runs. The first run needs none.
     fn admit(&mut self, required: usize) -> Result<()> {
-        if required <= self.capacity.max(1) {
+        if !steps::reserve_runs(required, self.capacity) {
             return Ok(());
         }
-        let capacity = self
-            .capacity
-            .checked_mul(2)
-            .ok_or_else(ceiling_size)?
-            .max(required);
-        let bytes = capacity
-            .checked_mul(std::mem::size_of::<(i64, i64)>())
-            .and_then(|bytes| bytes.checked_add(256))
+        let capacity = temporal_step::grown_capacity(self.capacity, required).ok_or_else(ceiling_size)?;
+        let bytes = temporal_step::allocation_bytes(capacity, std::mem::size_of::<(i64, i64)>())
             .ok_or_else(ceiling_size)?;
         let reservation = self.memory.reserve(bytes)?;
         let mut room = Vec::new();
@@ -62,13 +58,13 @@ impl Coverage {
         let met = self.state.classify(header)?;
         if !met.same_entity { self.covered.clear(); }
         let valid = header.valid_time;
-        if !met.applies || header.op == EventOp::Erase || valid.is_empty() {
+        if !steps::adds_coverage(met.applies, header.op == EventOp::Erase, valid.is_empty()) {
             self.state.advance(header, met);
             return Ok(start);
         }
         let (lower, upper) = (valid.lower().0, valid.upper().0);
         let place = self.covered.joins(lower, upper);
-        self.admit(self.covered.count() - (place.1 - place.0) + 1)?;
+        self.admit(steps::runs_after_join(self.covered.count(), place))?;
         let result = each_uncovered(&self.covered, asked, start, step);
         self.covered.cover_at(lower, upper, place);
         self.state.advance(header, met);

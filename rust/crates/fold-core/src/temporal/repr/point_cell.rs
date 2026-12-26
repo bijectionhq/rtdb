@@ -17,7 +17,7 @@ pub struct PointCell {
 
 impl PointCell {
     pub fn new(bounds: TemporalBounds, clamp_valid_time: bool) -> Option<Self> {
-        (bounds.valid_time.is_point() && bounds.system_time.is_point()).then(|| Self {
+        super::steps::single_cell(bounds.valid_time.is_point(), bounds.system_time.is_point()).then(|| Self {
             bounds,
             clamp_valid_time,
             iid: None,

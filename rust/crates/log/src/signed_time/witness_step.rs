@@ -65,6 +65,11 @@ verus! {
         if at > local { at - local } else { 0 }
     }
 
+    pub open spec fn measured(at: int, local: int) -> int {
+        let gap = beyond(at, local);
+        if gap > i64::MAX { i64::MAX as int } else { gap }
+    }
+
     /// The offset that an accepted append shows: the least reading of its quorum in full, since a right clock read no less,
     /// and the greatest, which one wrong clock decides, up to `usual`.
     pub open spec fn offset_of(local: int, lo: int, hi: int, usual: int) -> int {
@@ -264,6 +269,37 @@ pub fn learned(local: i64, wall: i64, margin: u64, most: u64) -> Option<i64> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == beyond(at as int, local as int)))]
 fn ahead(at: i64, local: i64) -> i128 {
     if at > local { at as i128 - local as i128 } else { 0 }
+}
+
+/// The least error of the wall clock that explains one round, in microseconds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WallError {
+    pub behind_us: i64,
+    pub ahead_us: i64,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out >= 0,
+        out == if at as int - local as int > i64::MAX { i64::MAX as int }
+            else { beyond(at as int, local as int) },
+))]
+fn distance(at: i64, local: i64) -> i64 {
+    let gap = ahead(at, local);
+    if gap > i64::MAX as i128 { i64::MAX } else { gap as i64 }
+}
+
+/// A wall behind the earliest possible end or ahead of the latest possible start has a measurable error.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.behind_us == measured(earliest_end as int, after as int),
+        out.ahead_us == measured(before as int, latest_begin as int),
+))]
+pub fn wall_error(before: i64, after: i64, earliest_end: i64, latest_begin: i64) -> WallError {
+    WallError {
+        behind_us: distance(earliest_end, after),
+        ahead_us: distance(before, latest_begin),
+    }
 }
 
 #[cfg(test)]

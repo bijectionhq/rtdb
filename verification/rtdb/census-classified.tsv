@@ -8941,6 +8941,10 @@ rust/crates/fold-core/src/temporal/mod.rs	validate_basis_cap	shell	checks the wi
 rust/crates/fold-core/src/temporal/mod.rs	visibility	shell	projects resolved rows into rectangles
 rust/crates/fold-core/src/temporal/mod.rs	visit	shell	advances the row cursor and visits applicable cells before taking the event
 rust/crates/fold-core/src/temporal/mod.rs	visit_winners	shell	routes selected images through the active calculator
+rust/crates/fold-core/src/temporal/repr/coverage.rs	admit	shell	reserves and installs storage sized by reserve_runs, grown_capacity and allocation_bytes
+rust/crates/fold-core/src/temporal/repr/coverage.rs	visit	shell	advances calculator state and streams each_uncovered after adds_coverage and runs_after_join
+rust/crates/fold-core/src/temporal/repr/point_cell.rs	new	shell	initializes the resolver when single_cell admits both axes
+rust/crates/fold-core/src/temporal/repr/point_cell.rs	new_with_basis	shell	checks the cap and installs the supplied basis in a new resolver
 rust/crates/fold-persisted/src/catalog/decision.rs	from	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/catalog/pages.rs	absorbed_sketches	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	admitted	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
@@ -11825,6 +11829,8 @@ rust/crates/format/src/hll.rs	into_columns	shell	takes the bytes of each sketch
 rust/crates/format/src/hll.rs	invalid	shell	words a refusal
 rust/crates/format/src/hll.rs	new	shell	sketch_length decides which sizes there are; reserves nothing for a fold that begins
 rust/crates/format/src/hll.rs	put_leg	shell	finds the leg by its name
+rust/crates/format/src/float_xor.rs	decode	shell	converts read_values output to IEEE floats using from_bits and maps errors
+rust/crates/format/src/float_xor.rs	encode	shell	passes IEEE patterns from to_bits to write_values
 rust/crates/format/src/ipc/admission.rs	add_block	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/format/src/ipc/admission.rs	addressable	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/format/src/ipc/admission.rs	allocation_add	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
@@ -12329,6 +12335,7 @@ rust/crates/format/src/page_directory.rs	damaged	shell	translates the caller's f
 rust/crates/format/src/page_directory.rs	decode	shell	reserves the directory charge and delegates to decode_bytes
 rust/crates/format/src/page_directory.rs	decode_bytes	shell	reads the head and page sections and rejects trailing data
 rust/crates/format/src/page_directory.rs	decoder	shell	opens an independent frame decoder and validates page ranges
+rust/crates/format/src/page_directory.rs	encoded_page_count	shell	reads the Arrow block vector length from the validated directory head
 rust/crates/format/src/page_directory.rs	digest	shell	reads the requested directory property
 rust/crates/format/src/page_directory.rs	encode	shell	serializes the directory into a base64 string
 rust/crates/format/src/page_directory.rs	encoded_len	shell	combines checked section sizes and the optional lattice length
@@ -12501,6 +12508,9 @@ rust/crates/format/src/run_index.rs	unread	shell	names one error
 rust/crates/format/src/run_index.rs	validate_length	shell	refuses by prefix::fits
 rust/crates/format/src/run_index.rs	verify	shell	refuses a file of another length than its publication; a block is judged by run_index_step::whole_block and iid_block::in_order, and its digest is compared
 rust/crates/format/src/run_index.rs	verify_prefix	shell	refuses by run_index_step::prefix_matches
+rust/crates/format/src/series_pack.rs	open	shell	checks the SHA prefix of read_envelope output and converts the count to native width
+rust/crates/format/src/series_pack.rs	seal	shell	appends the CHECK-byte prefix from the SHA library to a framed stream
+rust/crates/format/src/series_pack.rs	unpacked	shell	renders the three code_frame refusal variants as damage anomalies
 rust/crates/format/src/statistics.rs	build_blooms	shell	buffers serialized bitmaps at checked list offsets
 rust/crates/format/src/statistics.rs	build_statistics	shell	assembles named flavour arrays into the summary struct
 rust/crates/format/src/statistics.rs	byte_cell	shell	borrows the raw bytes of an Arrow cell
