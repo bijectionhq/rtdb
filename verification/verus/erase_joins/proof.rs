@@ -87,6 +87,14 @@ fn a_walk_that_tells_knew_the_first_owed_root(owed: &[production::OwedRoot], at:
     if production::tells_later(owed, at) { assert(owed@[first].known); }
 }
 
+/// At or beyond any missed debt, the walk must prove this very root by name.
+fn a_missed_debt_requires_direct_evidence(owed: &[production::OwedRoot], newest: Option<u64>, held: bool, at: u64, Ghost(i): Ghost<int>)
+    requires 0 <= i < owed@.len(), owed@[i].at <= at, !owed@[i].known,
+{
+    let accepted = production::proves_birth(owed, newest, held, at);
+    assert(accepted == held);
+}
+
 fn an_unwalked_owner_proves_nothing(newest: Option<u64>, held: bool, at: u64) {
     let accepted = production::starts_clean(false, newest, held, at);
     assert(!accepted);

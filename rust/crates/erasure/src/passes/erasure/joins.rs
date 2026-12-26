@@ -112,6 +112,25 @@ pub(super) fn starts_clean(walked: bool, newest: Option<u64>, held: bool, at: u6
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: erase_review = RTDB.Erase.ForkScope.provesBirth
+pub(super) open spec fn proves_birth_spec(newest: Option<u64>, held: bool, at: u64, knew: bool) -> bool {
+    held || (knew && match newest { None => true, Some(top) => top < at })
+}
+
+}
+
+/// A walk proves the exact root by name, or a later root by position up to the first debt it missed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == proves_birth_spec(newest, held, at,
+        forall|i: int| 0 <= i < owed@.len() && (#[trigger] owed@[i]).at <= at ==> owed@[i].known),
+))]
+pub(super) fn proves_birth(owed: &[OwedRoot], newest: Option<u64>, held: bool, at: u64) -> bool {
+    starts_clean(held || tells_later(owed, at), newest, held, at)
+}
+
 /// The root a walk opened: the newest one its database could still read, and whether the database published it or was
 /// born on it. `resolved` tells that its image has resolved the erase.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -277,6 +296,16 @@ mod tests {
         assert!(tells_later(&owed, 11));
         assert!(!tells_later(&owed, 12));
         assert!(!tells_later(&owed, 20), "a later root names the files of the owed one");
+    }
+
+    #[test]
+    fn a_missed_debt_blocks_inference_but_does_not_cancel_direct_evidence() {
+        let owed = [OwedRoot { at: 9, known: false }, OwedRoot { at: 5, known: true }];
+        assert!(proves_birth(&owed, Some(7), false, 8));
+        assert!(!proves_birth(&owed, Some(7), false, 9));
+        assert!(!proves_birth(&owed, None, false, 10));
+        assert!(proves_birth(&owed, Some(9), true, 9));
+        assert!(!proves_birth(&[], Some(9), false, 9));
     }
 
     #[test]

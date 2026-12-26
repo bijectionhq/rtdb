@@ -19922,6 +19922,7 @@
         "rtdb_erasure::passes::erasure::joins::audit_judged": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::joins::collect": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::joins::pass_due": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "rtdb_erasure::passes::erasure::joins::proves_birth": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::joins::starts_clean": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::joins::tells_later": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::line_step::means_one_commit": "rust/crates/erasure/src/passes/erasure/line_step.rs",
@@ -20571,6 +20572,12 @@
           "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
           "find": "    if next <= end {\n        let gap = (next, end);",
           "replace": "    if next < end {\n        let gap = (next, end);"
+        },
+        "birth_ignores_an_unknown_debt": {
+          "function": "rtdb_erasure::passes::erasure::joins::proves_birth",
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "find": "starts_clean(held || tells_later(owed, at), newest, held, at)",
+          "replace": "starts_clean(true, newest, held, at)"
         },
         "purge_skips_unsettled_predecessor": {
           "function": "rtdb_erasure::passes::erasure::answers::retirement::home",

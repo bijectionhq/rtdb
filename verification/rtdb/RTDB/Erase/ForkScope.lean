@@ -83,6 +83,25 @@ was among those the walk proved, and the root's position. -/
 def startsClean (walked : Bool) (newest : Option Nat) (held : Bool) (at_ : Nat) : Bool :=
   walked && (held || match newest with | none => true | some newest => decide (newest < at_))
 
+/-- The owner walk reaches the root by name or by knowing every debt up through its position. -/
+def provesBirth (newest : Option Nat) (held : Bool) (at_ : Nat) (knew : Bool) : Bool :=
+  startsClean (held || knew) newest held at_
+
+/-- Even if another root at the same position was known, a missed debt rules out position alone.
+Direct evidence names the exact root, including its digest. -/
+theorem unseen_debt_requires_named_root {owed : List (Nat × Bool)} {newest : Option Nat}
+    {held knew : Bool} {at_ debt : Nat}
+    (scope : knew = true ↔ ∀ entry ∈ owed, entry.1 ≤ at_ → entry.2 = true)
+    (miss : (debt, false) ∈ owed) (below : debt ≤ at_) :
+    provesBirth newest held at_ knew = held := by
+  have unknown : knew ≠ true := by
+    intro allKnown
+    have impossible : false = true := scope.mp allKnown (debt, false) miss below
+    cases impossible
+  cases knew <;> cases held <;> simp_all [provesBirth, startsClean]
+
+#print axioms unseen_debt_requires_named_root
+
 /-- A passed audit can release an owed root it did not open only within the published prefix. -/
 def auditJudged (opened : Bool) (at_ : Nat) (newest : Option Nat) : Bool :=
   opened || match newest with | none => false | some top => decide (at_ ≤ top)

@@ -9218,28 +9218,17 @@ rust/crates/erasure/src/passes/erasure/swap.rs	settle_partial_swap	shell	thin or
 rust/crates/erasure/src/passes/erasure/swap.rs	successors_over	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	try_settle_partial_swap	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	verify_repair_target	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
-rust/crates/erasure/src/passes/erasure/walks.rs	answered	shell	reads the progress again and adds the pass that wrote
 rust/crates/erasure/src/passes/erasure/walks.rs	answers_for	shell	maps the two sets to their answers
-rust/crates/erasure/src/passes/erasure/walks.rs	clean	shell	joins::starts_clean and tells_later decide on each walk
-rust/crates/erasure/src/passes/erasure/walks.rs	judge	shell	proven decides on each birth; repeats until nothing more is proven
+rust/crates/erasure/src/passes/erasure/walks.rs	clean	shell	projects the exact held root and each debt of the same owner into joins::proves_birth
 rust/crates/erasure/src/passes/erasure/walks.rs	of	shell	Reads each birth source and passes the collected map and existing evidence to judge
-rust/crates/erasure/src/passes/erasure/walks.rs	of	shell	reads the birth of each database and judges them
-rust/crates/erasure/src/passes/erasure/walks.rs	owe_root	shell	walk_step::is_masked decides; records the debt before the root is published
-rust/crates/erasure/src/passes/erasure/walks.rs	proven	shell	clean decides on a named root; maps the other two births
 rust/crates/erasure/src/passes/erasure/walks.rs	record_joins	shell	Persists each previously judged clean join before inserting the same walk in memory
-rust/crates/erasure/src/passes/erasure/walks.rs	record_joins	shell	records each clean database as proven
 rust/crates/erasure/src/passes/erasure/walks.rs	record_judged	shell	joins::all_judged decides; writes what the audit judged
 rust/crates/erasure/src/passes/erasure/walks.rs	record_walk	shell	Writes the supplied walk fields as one progress record and returns the write result
-rust/crates/erasure/src/passes/erasure/walks.rs	record_walk	shell	writes one walk
-rust/crates/erasure/src/passes/erasure/walks.rs	record_walks	shell	walks each member that the pass reached and records what it proves
 rust/crates/erasure/src/passes/erasure/walks.rs	repeat_walks	shell	walk_step::stands_again decides; records the earlier walks again
-rust/crates/erasure/src/passes/erasure/walks.rs	resolves	shell	images::resolved decides; reads the staged rows
 rust/crates/erasure/src/passes/erasure/walks.rs	settled_root	shell	walk_step::is_settled decides; reads the place of a root
 rust/crates/erasure/src/passes/erasure/walks.rs	settled_roots	shell	reads the stored roots of a database
 rust/crates/erasure/src/passes/erasure/walks.rs	since	shell	reads the scope again and judges what joined it
 rust/crates/erasure/src/passes/erasure/walks.rs	source	shell	reads the birth of a database from its register
-rust/crates/erasure/src/passes/erasure/walks.rs	unwalked	shell	judges the databases without a walk
-rust/crates/erasure/src/passes/erasure/walks.rs	walk	shell	joins::collect and walk_step::opens_listed decide; opens the retained roots
 rust/crates/erasure/src/passes/owed_erase.rs	flagged	shell	Reads the named family and checks stored incident coverage
 rust/crates/erasure/src/passes/owed_erase.rs	holds_wait	shell	Reads family holds and dispatches the owed_erase_step wait action
 rust/crates/erasure/src/passes/owed_erase.rs	keeps_open	shell	raises the incident and words the refusal; open callees: raise (erasure/src/passes/erasure.rs)

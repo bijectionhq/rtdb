@@ -77,6 +77,13 @@
     "theorem": "link_retired_after"
   },
   {
+    "name": "newer_roots_ignore_missed_debts",
+    "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "find": "held || (knew && match newest { None => true, Some(top) => top < at })",
+    "replace": "held || (match newest { None => true, Some(top) => top < at })",
+    "theorem": "link_proves_birth_spec"
+  },
+  {
     "name": "starts_at_the_newest",
     "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
     "find": "Some(newest) => newest < at })),",

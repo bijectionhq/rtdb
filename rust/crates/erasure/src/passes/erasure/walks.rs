@@ -22,7 +22,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::Lsn, error::Result, timestamp::Timestamp, unit_digest::UnitDigest};
 use uuid::Uuid;
 
-use super::{audit::AuditedRoots, images, joins::{ListedRoot, OpenedRoot, OwedRoot, collect, starts_clean, tells_later}, plan::{ErasePlan, Erased, Member}};
+use super::{audit::AuditedRoots, images, joins::{ListedRoot, OpenedRoot, OwedRoot, collect, proves_birth}, plan::{ErasePlan, Erased, Member}};
 use crate::{ErasureStorage, passes::{collection::current_roots_unbounded, collector::Collector}, progress::{EraseEvidence, EraseProgress, EraseProgressRecords, Walk}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -64,7 +64,7 @@ fn clean(root: NamedRoot, walks: &BTreeMap<Uuid, BTreeSet<Walk>>, owed: &BTreeMa
         let held = walk.held.contains(&(root.at, root.digest));
         let owed: Vec<_> = owed.get(&root.owner).into_iter().flatten()
             .map(|root| OwedRoot { at: root.0, known: walk.knew.contains(root) }).collect();
-        starts_clean(held || tells_later(&owed, root.at), walk.newest, held, root.at)
+        proves_birth(&owed, walk.newest, held, root.at)
     })
 }
 

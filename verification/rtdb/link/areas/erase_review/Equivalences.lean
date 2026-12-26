@@ -44,6 +44,11 @@ theorem link_starts_clean (walked : Bool) (newest : Option Nat) (held : Bool) (a
     starts_clean walked newest held at_ ↔ ForkScope.startsClean walked newest held at_ = true := by
   cases walked <;> cases newest <;> cases held <;> simp [starts_clean, ForkScope.startsClean]
 
+theorem link_proves_birth_spec (newest : Option Nat) (held : Bool) (at_ : Nat) (knew : Bool) :
+    proves_birth_spec newest held at_ knew ↔ ForkScope.provesBirth newest held at_ knew = true := by
+  cases newest <;> cases held <;> cases knew <;>
+    simp [proves_birth_spec, ForkScope.provesBirth, ForkScope.startsClean]
+
 theorem link_pages (start upper : Option Int) :
     pages start upper ↔ Deadline.pages start upper = true := by
   cases start <;> cases upper <;> simp [pages, Deadline.pages]
@@ -101,6 +106,7 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db �
 #print axioms link_retired_after
 #print axioms link_audit_judged
 #print axioms link_starts_clean
+#print axioms link_proves_birth_spec
 #print axioms link_pages
 #print axioms link_next_stop
 #print axioms link_leave_open_spec

@@ -13,6 +13,8 @@
     "proof::retirement::retire": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
     "proof::retirement::complete": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
     "proof::only_a_checked_miss_survives": "verification/verus/erase_joins/proof.rs",
+    "proof::production::proves_birth": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::a_missed_debt_requires_direct_evidence": "verification/verus/erase_joins/proof.rs",
     "proof::production::starts_clean": "rust/crates/erasure/src/passes/erasure/joins.rs",
     "proof::production::all_judged": "rust/crates/erasure/src/passes/erasure/joins.rs",
     "proof::production::pass_due": "rust/crates/erasure/src/passes/erasure/joins.rs",
@@ -28,6 +30,22 @@
     "proof::an_unwalked_owner_proves_nothing": "verification/verus/erase_joins/proof.rs"
   },
   "controls": {
+    "a_later_birth_ignores_an_unknown_debt": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "find": "starts_clean(held || tells_later(owed, at), newest, held, at)",
+        "replace": "starts_clean(true, newest, held, at)"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/joins.rs", "function": "proves_birth", "category": "postcondition not satisfied"}]
+    },
+    "a_debt_cancels_the_walk_of_the_named_root": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "find": "starts_clean(held || tells_later(owed, at), newest, held, at)",
+        "replace": "starts_clean(tells_later(owed, at), newest, held, at)"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/joins.rs", "function": "proves_birth", "category": "postcondition not satisfied"}]
+    },
     "skip_a_predecessor_without_disposal": {
       "mutate": [{
         "file": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
