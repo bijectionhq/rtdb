@@ -53,6 +53,8 @@ mod anomaly;
 
 pub use anomaly::{absent_reason, anomaly_refusal, busy_refusal, reason_for_anomaly};
 
+pub mod verdict;
+
 use prost::Message;
 use rtdb_value::error::{Anomaly, Kind};
 use tonic::{Code, Status};

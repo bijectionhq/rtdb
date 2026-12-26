@@ -87,6 +87,8 @@ pub enum Installed {
 pub trait Recovery {
     type Error: From<io::Error>;
     fn engine(&mut self) -> &mut MemoryDatabase;
+    /// Check the end of the supplied image before a repair can extend it.
+    fn replayed(&mut self, _sequence: u64) -> Result<(), Self::Error> { Ok(()) }
     fn project(&mut self, before: Version, installed: Installed, host: &[u8]) -> Result<(), Self::Error>;
 }
 
@@ -250,6 +252,7 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
             target.project(before, installed, host)?;
             Ok(observed)
         })?;
+        target.replayed(sequence)?;
         let db = target.engine();
         let outstanding = db.checkpoint_erases();
         let retired = captured.into_iter().filter(|at| outstanding.contains_key(at)).collect();

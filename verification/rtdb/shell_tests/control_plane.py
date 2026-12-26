@@ -1584,6 +1584,17 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 
     def test_publication_keeps_fork_evidence_and_discard_bound_to_their_authority(self):
+        for law, original, mutants in (
+            ("the reservation binds the original fork retry key",
+             ".chain_update(self.retry_key)", (".chain_update([0; 32])",)),
+            ("the receipt names the requested child in the reservation pool",
+             "receipt.pool != self.pool", ("false",)),
+            ("the receipt and unborn fence match the ordered digests",
+             "receipt.reservation.as_ref() != expected.reservation", ("false",)),
+            ("an unborn retirement names the ordered home child feed and decision",
+             "fence.child.db != DbId(u128::from_be_bytes(child))", ("false",)),
+        ):
+            self.check_rejected_replacements("fork-discard-fence", law, original, mutants)
         self.check_rejected_replacements(
             "fork-discard-fence", "a discard runs only for the matching reservation feed key and source",
             "record.fork_source != Some(expected_source)", ("false",),

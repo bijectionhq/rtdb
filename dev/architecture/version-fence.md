@@ -23,7 +23,7 @@ The shell `format-tags` binds each reader below to its tag.
 
 | Object | Tag | Reader | On mismatch |
 | --- | --- | --- | --- |
-| Durable local family | `rtdb/typed-memory/durable-family/v1` | `typed-memory` `FamilyDirectory::open` | Invalid data before decryption |
+| Durable local family | `rtdb/typed-memory/durable-family/v2` | `typed-memory` `FamilyDirectory::open` | Invalid data before decryption |
 | Annex control record | `rtdb/annex-standing/v1`, `rtdb/annex-move/v1`, `rtdb/annex-terminal/v1`, `rtdb/annex-resume/v1` | `log` `annex_records::checked_control_body` | `Corrupted` |
 | Annex neutral record | `rtdb/annex-neutral/v1` | `log` `annex_records::open_annex` | malformed register |
 | Seal preparations | `rtdb/seal-preparations/v1` | `log` `annex_records::read_preparations` | malformed register |
@@ -83,7 +83,7 @@ A database's own position in that layout is never read or replaced, so each proc
 | Due queue, fired dues, row deadlines | the same envelope, one number for each value type | `cell-due`, `row-deadlines` |
 | Independent database checkpoint | `RTDBWAL3` | `typed-memory` `LocalDatabase::open` |
 | Memory snapshot | `RTDBTMEM` 13, `RTDBTFUL` 13 | `typed-memory` `snapshot.rs` |
-| Linked family image | `RTDBFAMS` 3 | `typed-memory` `Families::from_full_snapshot_bytes` |
+| Linked family image | `RTDBFAMS` 4 | `typed-memory` `Families::from_full_snapshot_bytes` |
 | Portable session | 1 | `session` `portable.rs` |
 | Local read cache | `RDC2` | `read-tiers` `disk_cache.rs` |
 | Aligned rows | `RTDBAF01` | `value` `aligned.rs` |

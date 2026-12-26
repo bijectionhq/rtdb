@@ -899,6 +899,20 @@ class ProtocolsShellTests(ShellCase):
             kind, (kind.replace("is_some_and", "is_none_or"), kind.replace("proto::SealKind::Exact", "proto::SealKind::Covering")),
         )
 
+    def test_historical_admission_rejects_self_named_cells_and_uncertified_writers(self):
+        self.check_rejected_replacements(
+            "seal-evidence", "structural segment decoding stays inside history",
+            "pub(super) fn decode(database:", ("pub fn decode(database:",),
+        )
+        law = "historical admission binds the supplied cell database and segment to a certified writer"
+        named = "cell.as_bytes(), &database, named.cell.as_str().as_bytes(), &named.db.0.to_be_bytes(),"
+        self.check_rejected_replacements(
+            "seal-evidence", law, named, (named.replace("cell.as_bytes()", "named.cell.as_str().as_bytes()"),),
+        )
+        self.check_rejected_replacements(
+            "seal-evidence", law, "|| crate::certificate::verify_writer(&writer.0, trust),", ("|| Ok(()),",),
+        )
+
     def test_an_inline_custody_seal_must_verify_and_hold_the_cut(self):
         guard = ("let (writer, verified) = verified_exact_seal(sealed)?;\n"
                  "    if !verified.holds(Lsn(at)) {")

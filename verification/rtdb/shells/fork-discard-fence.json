@@ -2,6 +2,24 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-api/src/evidence/fork_discard.rs"
+      ],
+      "require": {
+        "the reservation binds the original fork retry key": "\\.chain_update\\(self\\.child\\)\\s*\\.chain_update\\(self\\.feed_key\\)\\s*\\.chain_update\\(self\\.retry_key\\)",
+        "the receipt names the requested child in the reservation pool": "receipt\\.cell != self\\.cell \\|\\| receipt\\.pool != self\\.pool\\s*\\|\\| receipt\\.database_id\\.as_ref\\(\\) != self\\.child \\|\\| receipt\\.feed_key\\.as_ref\\(\\) != self\\.feed_key",
+        "the receipt and unborn fence match the ordered digests": "let expected = self\\.digests\\(\\);[\\s\\S]*?receipt\\.reservation\\.as_ref\\(\\) != expected\\.reservation \\|\\| receipt\\.decision\\.as_ref\\(\\) != expected\\.decision[\\s\\S]*?verify_unborn\\(bytes, self\\.cell, self\\.pool, self\\.child, key, expected\\.reservation, expected\\.decision\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/fence_evidence.rs"
+      ],
+      "require": {
+        "an unborn retirement names the ordered home child feed and decision": "fence\\.child\\.cell\\.as_str\\(\\) != cell\\s*\\|\\| fence\\.child\\.pool\\.name\\.as_str\\(\\) != pool\\s*\\|\\| fence\\.child\\.db != DbId\\(u128::from_be_bytes\\(child\\)\\)\\s*\\|\\| fence\\.feed_key\\.as_bytes\\(\\) != feed_key\\s*\\|\\| fence\\.reservation != reservation\\s*\\|\\| fence\\.decision != decision"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/lifecycle/acts/terminal.rs"
       ],
       "require": {

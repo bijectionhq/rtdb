@@ -2,6 +2,7 @@ path	item	status	reason
 rust/crates/adapter-api/src/client.rs	changes	shell	one call of the method after ready
 rust/crates/adapter-api/src/client.rs	family_scan	shell	one call of the method after ready
 rust/crates/adapter-api/src/client.rs	fmt	shell	formats only the wrapped tonic client
+rust/crates/adapter-api/src/client.rs	founder_bound	shell	Passes the founder request through Operator.Admin and checks the reply against that request.
 rust/crates/adapter-api/src/client.rs	max_decoding_message_size	shell	forwards the supplied reply size limit to tonic
 rust/crates/adapter-api/src/client.rs	max_encoding_message_size	shell	forwards the supplied request size limit to tonic
 rust/crates/adapter-api/src/client.rs	new	shell	wraps the transport in WholeAnswers before constructing the tonic client
@@ -179,6 +180,8 @@ rust/crates/adapter-api/src/evidence/floors.rs	verify	shell	seal_binds of the ve
 rust/crates/adapter-api/src/evidence/floors.rs	verify_raise	shell	seal_binds of the verified floors_step decides once the signature stands
 rust/crates/adapter-api/src/evidence/floors.rs	verify_retained	shell	seal_binds of the verified floors_step decides once the signature stands
 rust/crates/adapter-api/src/evidence/floors.rs	write_statement	shell	writes the four fields of a statement; statement_items of the verified floors_step counts them
+rust/crates/adapter-api/src/evidence/fork_discard.rs	digests	shell	Hashes the original reservation coordinates and retry key under the reservation and decision domains.
+rust/crates/adapter-api/src/evidence/fork_discard.rs	verify	shell	Checks the wire coordinates and both digests before delegating the unborn receipt to verify_unborn.
 rust/crates/adapter-api/src/evidence/member_read.rs	decode_cbor	shell	reads the scope and exact digest and checks the end of input
 rust/crates/adapter-api/src/evidence/member_read.rs	descendant_probe_digest	shell	hashes the domain and probe without the delegation
 rust/crates/adapter-api/src/evidence/member_read.rs	digest	shell	hashes the delegation after clearing the signature
@@ -284,7 +287,7 @@ rust/crates/adapter-api/src/evidence/reply.rs	inherited_cut	shell	inherited_cut_
 rust/crates/adapter-api/src/evidence/reply.rs	inherited_page	shell	inherited_page_frame and admit_writer decide
 rust/crates/adapter-api/src/evidence/reply.rs	keeper_quorum	shell	projects the checked keeper variant into proof_suffices with the strict requirement and maps rejection to Downgrade
 rust/crates/adapter-api/src/evidence/reply.rs	refused	shell	checks same_database and decodes the recorded class and evidence for decision
-rust/crates/adapter-api/src/evidence/reply.rs	unrecorded	shell	maps unsigned_header, unrecorded_refusal and is_fence_answer and projects the position only after same_database
+rust/crates/adapter-api/src/evidence/reply.rs	unrecorded	shell	maps unsigned_header, unrecorded_refusal, judged_by_writer and is_fence_answer and projects the position only after same_database
 rust/crates/adapter-api/src/evidence/request.rs	detached	shell	Stores its arguments with the requirement that CommitRequirement::for_reply gives.
 rust/crates/adapter-api/src/evidence/request.rs	of	shell	Hashes the encoded request under the label that domain gives its kind.
 rust/crates/adapter-api/src/evidence/request.rs	publish	shell	Takes the key that target_identity finds, the digest and the requirement out of one Publish request.
@@ -304,6 +307,9 @@ rust/crates/adapter-api/src/evidence/retired_wire.rs	malformed_reply	shell	maps 
 rust/crates/adapter-api/src/evidence/retired_wire.rs	new	shell	wraps a new Prost codec
 rust/crates/adapter-api/src/evidence/retired_wire.rs	schema	shell	looks up the message descriptor and maps absence to a tonic status
 rust/crates/adapter-api/src/evidence/retired_wire.rs	unread	shell	encodes the request or uncertain response selected by unread_effect_unknown
+rust/crates/adapter-api/src/founder.rs	decode	shell	Decodes the Control reply against the requested founder, level and revision.
+rust/crates/adapter-api/src/founder.rs	encode	shell	Encodes a typed founder operation with its original stamped key.
+rust/crates/adapter-api/src/founder.rs	founder	shell	Reads the requested founder in either operation.
 rust/crates/adapter-api/src/lib.rs	counted	shell	states what `entries` answers
 rust/crates/adapter-api/src/lib.rs	entries	shell	folds the length of each list by `with_list`
 rust/crates/adapter-api/src/lib.rs	from	shell	one variant for each variant of its argument, by its own name
@@ -347,6 +353,11 @@ rust/crates/adapter-api/src/status/anomaly.rs	unsupported	shell	names the featur
 rust/crates/adapter-api/src/status/anomaly.rs	wire_cut	shell	builds a cut
 rust/crates/adapter-api/src/status/anomaly.rs	wire_pool_need	shell	names each work on the wire
 rust/crates/adapter-api/src/status/anomaly.rs	wire_remedy	shell	copies the form that remedy_form gives
+rust/crates/adapter-api/src/status/verdict.rs	decides_the_fork	shell	Names the terminal fork reasons in the refusal body.
+rust/crates/adapter-api/src/status/verdict.rs	error_decides_the_fork	shell	Names the terminal fork reasons in typed status metadata.
+rust/crates/adapter-api/src/status/verdict.rs	judged_by_writer	shell	Classifies writer reasons and passes the unsigned envelope to step::judged.
+rust/crates/adapter-api/src/status/verdict.rs	key_is_closed	shell	Names the three metadata errors that end retry authority.
+rust/crates/adapter-api/src/status/verdict.rs	projection	shell	Projects the exchange-specific reason and wire fields through step::project.
 rust/crates/adapter-api/src/typed.rs	at_least	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	bound_group	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	bound_group_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
@@ -9361,6 +9372,7 @@ rust/crates/erasure/src/settlement/missing.rs	publish_settled	shell	Reads public
 rust/crates/erasure/src/settlement/missing.rs	record_unproven	shell	Passes the judged count to give_up and writes the entry and missing lines only on GivenUp. Returns Published or OwedSince unchanged. The purge-receipt shell pins the register and mark arguments.
 rust/crates/fold-persisted/src/persisted/read_set/keys.rs	group	shell	Projects a binary cell for LargestGroup and reports CONSTRAINT_KEY when group_part rejects it.
 rust/crates/fold-persisted/src/persisted/read_set/keys.rs	matches	shell	Applies lies_between, present or equals to the projected columns of each row-count request.
+rust/crates/history/src/fence_evidence.rs	verify_unborn	shell	Opens the canonical Logkeeper unborn fence and compares its identity and both commitments with the order.
 rust/crates/keys/src/database_keys.rs	answer	shell	dispatch selects the service read, create or authorized destruction, preserving the generation and any failure
 rust/crates/keys/src/database_keys.rs	create	shell	drives mint without a retirement capability and maps its typed refusal, preserving the failed service call
 rust/crates/keys/src/database_keys.rs	destroy_series	shell	passes the space of the grant to destroy_series_in for checking against this service and series
@@ -9398,6 +9410,11 @@ rust/crates/session/src/node_runtime/registry.rs	release	shell	released computes
 rust/crates/session/src/node_runtime/registry.rs	retire	shell	removes and closes only a live resource under the lock, retaining existing expiry notices
 rust/crates/session/src/node_runtime/registry.rs	sweep	shell	applies expire under the mutex and uses idle_limit_reached to drop elapsed notices
 rust/crates/session/src/node_runtime/registry.rs	take	shell	applies expire before transferring a live resource to the claimant and leaves an expiry notice in the map
+rust/crates/typed-memory/src/memory/family.rs	retired_count	shell	Counts the occupied retirement slots.
+rust/crates/typed-memory/src/memory/family.rs	retired_member	shell	Tests the presence of a retired root.
+rust/crates/typed-memory/src/memory/family.rs	retired_root	shell	Reads the lineage of a retired member.
+rust/crates/typed-memory/src/memory/family.rs	retired_unborn	shell	Looks up the reserved slot without a birth.
+rust/crates/typed-memory/src/memory/family/transition.rs	discard_fork	shell	Fences a vacant identity or ends a matching hidden member through drop_member under the same exclusive turn.
 rust/crates/value/src/claim.rs	encoded_len	shell	claim-reads checks that JSON writes into scratch storage complete before measuring the bytes
 rust/crates/value/src/claim.rs	fits_footprint	shell	claim-reads binds the serialized length or failure to footprint_fits
 rust/crates/value/src/claim.rs	oversized_or_invalid	shell	claim-reads checks that the adapter passes the two endpoints in order and measures the encoding only when the range allows it
@@ -17447,6 +17464,7 @@ rust/crates/history/src/writer_evidence.rs	authenticate_frame	shell	SHA-256 gene
 rust/crates/history/src/writer_evidence.rs	before_first_batch	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/history/src/writer_evidence.rs	cell	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/history/src/writer_evidence.rs	decode	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
+rust/crates/history/src/writer_evidence.rs	decode_history	shell	Binds the decoded segment to the requested cell and database with admit_segment and authenticates the original writer under certificate::verify_writer.
 rust/crates/history/src/writer_evidence.rs	feed_key	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/history/src/writer_evidence.rs	genesis	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/history/src/writer_evidence.rs	genesis_chain	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
@@ -17461,7 +17479,6 @@ rust/crates/history/src/writer_evidence.rs	signed_bytes	shell	SHA-256 genesis di
 rust/crates/history/src/writer_evidence.rs	starts_with	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/history/src/writer_evidence.rs	verify	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/history/src/writer_evidence.rs	verify_exact	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
-rust/crates/history/src/writer_evidence.rs	verify_writer	shell	certificate::verify_writer decides; open callees: verify_writer (history/src/certificate.rs)
 rust/crates/host/src/config/authentication.rs	authorize	shell	Checks typed installation principals for the requested administration action.
 rust/crates/host/src/config/authentication.rs	check_local_methods	shell	Applies local_method to the configured login rules.
 rust/crates/host/src/config/authentication.rs	configured_roles	shell	Parses the membership script and merges only disjoint database policies.

@@ -1,8 +1,28 @@
-//! Checkpoint evidence bound to a fence decision and, for a parked head, its root.
+//! A checkpoint bound to a fence decision or the retirement of an unborn database.
 
-use logkeeper_contract::{Checkpoint, CheckpointEvidence, DbId, Lsn, RootBasis};
+use logkeeper_contract::{Checkpoint, CheckpointEvidence, DbId, Lsn, RootBasis, UnbornFenceReceipt};
 
 use crate::certificate::Invalid;
+
+/// Open the exact head-slot receipt under the reservation that the caller ordered.
+/// The wire names the pool within the cell. The receipt carries its storage domain too.
+pub fn verify_unborn(
+    bytes: &[u8], cell: &str, pool: &str, child: [u8; 16], feed_key: &[u8],
+    reservation: [u8; 32], decision: [u8; 32],
+) -> Result<(), Invalid> {
+    let fence = UnbornFenceReceipt::decode(bytes).ok_or(Invalid::Malformed)?;
+    if fence.bytes() != bytes
+        || fence.child.cell.as_str() != cell
+        || fence.child.pool.name.as_str() != pool
+        || fence.child.db != DbId(u128::from_be_bytes(child))
+        || fence.feed_key.as_bytes() != feed_key
+        || fence.reservation != reservation
+        || fence.decision != decision
+    {
+        return Err(Invalid::Identity);
+    }
+    Ok(())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FenceClaim {
@@ -53,5 +73,36 @@ impl FencedCheckpoint {
 
     pub fn into_checkpoint(self) -> Checkpoint {
         self.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use logkeeper_contract::{CellId, DbRef, DomainId, FeedKey, PoolId, PoolName};
+
+    #[test]
+    fn unborn_retirement_requires_the_whole_original_reservation() {
+        let fence = UnbornFenceReceipt {
+            child: DbRef {
+                cell: CellId::new("cell").unwrap(),
+                pool: PoolId::new(DomainId::new("domain").unwrap(), PoolName::new("pool").unwrap()),
+                db: DbId(7),
+            },
+            feed_key: FeedKey::new(b"reserved".to_vec()).unwrap(),
+            reservation: [1; 32],
+            decision: [2; 32],
+        };
+        let bytes = fence.bytes();
+        let check = |cell: &str, pool: &str, child: u128, key: &[u8], reservation, decision| {
+            verify_unborn(&bytes, cell, pool, child.to_be_bytes(), key, reservation, decision)
+        };
+        assert!(check("cell", "pool", 7, b"reserved", [1; 32], [2; 32]).is_ok());
+        assert!(check("other", "pool", 7, b"reserved", [1; 32], [2; 32]).is_err());
+        assert!(check("cell", "other", 7, b"reserved", [1; 32], [2; 32]).is_err());
+        assert!(check("cell", "pool", 8, b"reserved", [1; 32], [2; 32]).is_err());
+        assert!(check("cell", "pool", 7, b"other", [1; 32], [2; 32]).is_err());
+        assert!(check("cell", "pool", 7, b"reserved", [9; 32], [2; 32]).is_err());
+        assert!(check("cell", "pool", 7, b"reserved", [1; 32], [9; 32]).is_err());
     }
 }

@@ -20,7 +20,7 @@ use super::{Families, Id, MemoryDatabase};
 use super::super::{purge::{Family, MemberHistory}, snapshot::{invalid, other_format}};
 
 const MAGIC: &[u8; 8] = b"RTDBFAMS";
-const FORMAT: u16 = 3;
+const FORMAT: u16 = 4;
 
 struct FamilyDigest;
 impl TokenPayload for FamilyDigest {
@@ -149,7 +149,7 @@ impl Families {
         let mut parents = BTreeMap::new();
         for (id, parent, active) in ledger.snapshot_parents() {
             if !image_step::image_origin(
-                active, self.root(id.0) == Some(root), self.retired.get(&id.0) == Some(&root),
+                active, self.root(id.0) == Some(root), self.retired_root(id.0) == Some(root),
                 parent.is_some(), id.0 == root,
             ) {
                 return Err(invalid());
@@ -163,7 +163,7 @@ impl Families {
     fn check_roster(&self, root: Id, parents: &Parents) -> Result<(), Anomaly> {
         let roster = self.roots.get(&root).ok_or_else(invalid)?;
         let missing_live = roster.values().any(|id| !parents.contains_key(id));
-        let missing_retired = self.retired.iter().any(|(id, origin)| *origin == root && !parents.contains_key(id));
+        let missing_retired = self.retired.iter().any(|(id, origin)| *origin == Some(root) && !parents.contains_key(id));
         if !image_step::roster_complete(missing_live, missing_retired) { return Err(invalid()); }
         Ok(())
     }

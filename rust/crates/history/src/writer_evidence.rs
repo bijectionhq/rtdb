@@ -65,6 +65,7 @@ pub(crate) fn segment_replication(genesis: &SegmentGenesis) -> Result<Replicatio
     }
 }
 
+/// A segment admitted under the caller's cell authority and database identity.
 pub struct WriterSegment(SegmentGenesis, Replication);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,7 +83,24 @@ pub enum BatchRelation {
 }
 
 impl WriterSegment {
-    pub fn decode(database: [u8; 16], segment: [u8; 16], bytes: &[u8]) -> Result<Self, Invalid> {
+    /// Authenticate a historical segment in the caller's cell and database.
+    /// The writer binding names the issuing pool. A later move changes where
+    /// to ask for a frame, but cannot change that signed binding. The caller
+    /// still checks the requested cut and any independently held birth or feed.
+    pub fn decode_history(
+        cell: &str, database: [u8; 16], segment: [u8; 16], bytes: &[u8], trust: &dyn crate::certificate::EvidenceVerifier,
+    ) -> Result<Self, Invalid> {
+        let writer = Self::decode(database, segment, bytes)?;
+        let named = &writer.0.db;
+        admit_segment(
+            cell.as_bytes(), &database, named.cell.as_str().as_bytes(), &named.db.0.to_be_bytes(),
+            Invalid::Identity, || crate::certificate::verify_writer(&writer.0, trust),
+        )?;
+        Ok(writer)
+    }
+
+    /// Check only shape and identity. Use [`Self::decode_history`] to authenticate the writer.
+    pub(super) fn decode(database: [u8; 16], segment: [u8; 16], bytes: &[u8]) -> Result<Self, Invalid> {
         let genesis = SegmentGenesis::decode(bytes).ok_or(Invalid::Malformed)?;
         let replication = segment_replication(&genesis)?;
         if !crate::frame_header::commitment::segment_identity_matches(
@@ -116,12 +134,6 @@ impl WriterSegment {
             matches!(self.0.predecessor, logkeeper_contract::Predecessor::Empty),
             self.first_position(),
         )
-    }
-
-    /// Checks that `trust` certified this segment's writer key at the time its genesis was issued.
-    /// The caller supplies the authority of the cell it asked. The genesis cannot name its own.
-    pub fn verify_writer(&self, trust: &dyn crate::certificate::EvidenceVerifier) -> Result<(), Invalid> {
-        crate::certificate::verify_writer(&self.0, trust)
     }
 
     pub fn verify(&self, bytes: &[u8]) -> Result<VerifiedBatch, Invalid> {

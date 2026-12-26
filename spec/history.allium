@@ -371,6 +371,9 @@
 -- Every authenticated frame's original signed span must end within the issuing genesis cutoff, even for an interior request.
 -- A compatible reseal can witness the same body but cannot recreate an earlier acknowledgement.
 -- An archive floor opens its signed Home anchor within the observed physical bound.
+-- Historical frames, restore caps and archive cursors authenticate the requested segment, database and cell.
+-- A move preserves the issuing writer's pool in its certified binding. The current pool only routes the read.
+-- A new restore marker still names the pool of the successor at issuance.
 -- Collection takes the physical position for archive retirement from that opening, while its receipt advances the logical version.
 -- Move adoption checks carried floor evidence against the observed database, floor version and moved log extent.
 -- Original receipt lookup checks the original Home frame at its nominated physical position against the receipt database and version.

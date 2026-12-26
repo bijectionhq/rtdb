@@ -101,6 +101,8 @@
 -- Only decisions at or below the confirmed receipt watermark can be removed.
 -- A key at or below that watermark cannot be admitted again, and an expiry refusal leaves prior use indeterminate.
 -- An admitted raise returns the outcome saved by its successful CAS even if the watermark overtakes the key before reply.
+-- The Operator.Admin founder client binds the reply to its requested founder, and a raise to its bound and unchanged or successor revision.
+-- The same cell and operator name retain the retry namespace across leaf renewal.
 -- An equal stale-work bound keeps the entry revision.
 -- An attempted decrease returns the typed StaleWorkBoundLowered outcome without changing the declaration or its revision.
 -- Each change advances the entry revision by exactly one.
@@ -2336,6 +2338,8 @@ rule AttachPublishesAReservedFork {
     -- A retired certified parent cut is refused before fork dispatch.
     -- The fork retry identity is a nonnegative big-endian Unix millisecond timestamp followed by a 24-byte nonce.
     -- DiscardFork takes the original order, and a Fork reply binds its signed child birth to the admitted parent cut and filter presence.
+    -- Both peers derive the discard reservation from the authenticated cell and reservation pool, child id, requested feed key and original fork retry key.
+    -- The reply must match this identity, reservation and decision. An unborn retirement must also name them, with the effective birth feed key.
     -- A DiscardFork that finds its fork ended by something else writes nothing. While the end is not finished it is refused as busy.
     -- Then it is refused BirthEndedUnborn or Gone with the cause where the birth record or the signed birth names the parent, the cut and the birth key of the order, and as a conflict where they name another fork.
     -- Where nothing names the fork any more it is refused ForkIdSpent, which is true of the id and says nothing of the fork. The end that disposal keeps holds the parent and a digest of the birth key and not the cut, so it alone never shows that the fork is the one.

@@ -1287,13 +1287,17 @@ Two rows say less than is proven.
 A write that found the queue closed, or whose response failed after its commit, is told as unknown.
 Its client asks for the key either way, and that answer is the exact one.
 
-Bijection's client reads the effect as it is told, except in four places of its crate `rtdb`.
-A change of what the table tells has to look at them.
+RTDB's [verdict rules](../../rust/crates/adapter-api/src/status/verdict.rs) interpret a refusal before Bijection maps it into its Store port.
+`ReplyVerifier::unrecorded` credits an unsigned writer judgment only for a head-judged reason and an unambiguous `NOT_APPLIED`.
+Ingress, an unread field, an open repeat and unknown reasons cannot supply that judgment.
+The caller can supply one of three independent facts to project a definite refusal of the current exchange.
+No projection changes the original evidence, overrides a recorded decision or resolves a reason about the key itself.
 
-- `settle_first_send` (`connection/verdict.rs`) takes an open refusal as not applied if `appended_nothing` is set and the client knows that the key was sent once. It relies on the first row, and leaves the reasons that speak of the key open.
-- `settle_refused_creator` (`connection/verdict.rs`) takes an open `Unauthorized`, `Forbidden` or `PoolClosed` of a Create as not applied. The reason says what stopped this call. Whether an earlier one made the database is asked separately.
-- `after_grant` (`connection/verdict/feed.rs`) takes an open refusal that ends a feed as not applied once the feed's cursor pin was granted. What may stand is the pin, which the reader holds.
-- `submit_mismatch` (`client/data_port/epochs.rs`) accepts an `EpochMismatch` of a Submit only with `NOT_APPLIED`. One with an open effect is an error of the protocol there, and not a conflict to try again.
+- `OnlySend` requires `appended_nothing` and the caller's knowledge that the key was sent once.
+- `Create` recognizes an open `Unauthorized`, `Forbidden` or `PoolClosed` that prevented this call. The caller separately asks whether an earlier attempt made the database.
+- `GrantedFeed` applies after the caller received the pin. The remaining stream only reads.
+
+Bijection’s `submit_mismatch` (`client/data_port/epochs.rs`) accepts an `EpochMismatch` of a Submit only with `NOT_APPLIED`. One with an open effect is an error of the protocol there, and not a conflict to try again.
 
 # Requirements of the serving process
 

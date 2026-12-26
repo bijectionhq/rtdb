@@ -265,7 +265,8 @@ impl<'a> ReplyVerifier<'a> {
             Wire::Refusal(refusal) => match step::unrecorded_refusal(
                 refusal.recorded_cut.is_some(), refusal.reason.is_some(), refusal.effect, refusal.appended_nothing,
             ) {
-                Refusal::NotApplied => Ok(UnrecordedAnswer::RtdbSaysNotApplied),
+                Refusal::NotApplied if crate::status::verdict::judged_by_writer(refusal) => Ok(UnrecordedAnswer::RtdbSaysNotApplied),
+                Refusal::NotApplied => Ok(UnrecordedAnswer::MayHaveApplied),
                 Refusal::NothingAppended => Ok(UnrecordedAnswer::RtdbSaysNothingAppended),
                 Refusal::MayHaveApplied => Ok(UnrecordedAnswer::MayHaveApplied),
                 Refusal::Malformed => Err(malformed()),

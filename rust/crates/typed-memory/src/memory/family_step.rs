@@ -56,7 +56,7 @@ pub(super) fn retirement_base(dropped: i64, hold: Option<i64>) -> i64 {
     }
 }
 
-/// A retired identity consumes the same birth slot as a live one.
+/// A retired member consumes the same birth slot as a live one. Unborn fences consume none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == ((retired as int) + (live as int) <= epoch),
 ))]
@@ -73,7 +73,7 @@ pub(super) open spec fn revision_step(prior: u64, epoch: u64, next: u64) -> bool
 }
 }
 
-/// Reopening a retired identity advances its root revision exactly as retiring it did.
+/// Reopening a retired member advances its root revision exactly as retiring it did.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Some) == (prior < epoch),
     out matches Some(next) ==> revision_step(prior, epoch, next),

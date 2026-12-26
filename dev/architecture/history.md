@@ -241,6 +241,10 @@ The register walks the fenced prefix and resolves a terminal's original Pending 
 The hiding digest is shared by the frame arms and is available without interpreting their clocks.
 Exact Applied opens its coordinator evidence through the installed cut verifier and carries the neutral owner into the adapter verdict.
 An Exact restorable floor carries the frame opening under the original batch seal.
+`WriterSegment::decode_history` authenticates the segment against the caller's cell, database and retained writer authority.
+The writer certification checks the pool in the original genesis even after a move.
+An archive cursor, a retained batch and a surviving restore cut can all predate the current placement.
+The marker produced by that restore belongs to the successor's pool at issuance.
 The floor reader seeks authenticated home versions through the physical positions of live frames and archived packs.
 The wire verifier authenticates the same opening, including its physical position, before comparing the floor version with a restore link.
 The seal archive takes a typed LSN for physical reads and resolves logical floor versions by authenticating their home frames.

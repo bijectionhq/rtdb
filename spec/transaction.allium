@@ -313,6 +313,10 @@
 -- A cancelled call, a call sent to a peer whose answer was lost and a publication the writer started to judge carry no such claim.
 -- The claim covers this exchange alone: a caller that knows it is the key's first send concludes the write did not happen.
 -- For every other caller only an exact retry by the authenticated principal settles it, and an unauthorized caller learns the same refusal for an applied key and a vacant one.
+-- The adapter credits an unsigned NOT_APPLIED only for a reason judged at the writer after key lookup.
+-- A recorded refusal needs its proof. Unknown reasons, unread fields and repeatable invalid requests give no writer judgment.
+-- An open refusal can explain one exchange after a sole send with no append, a barred Create or a granted feed pin.
+-- These projections leave the original evidence and any other attempt intact. A reason about the key itself stays open.
 -- A NOT_APPLIED refusal without a recorded cut speaks up to its decision only, because an earlier attempt still in flight may be ordered later.
 -- When every attempt was answered NOT_APPLIED, no later log holds the write, and the caller can repeat it under a new key (RTDB.System.NotTaken.key_stays_undecided, one_payment).
 -- Only a refusal recorded under the key closes it for a caller that has an unanswered attempt (RTDB.System.NotTaken.refused_stays_refused).

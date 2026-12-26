@@ -319,3 +319,42 @@ mod tests {
         }
     }
 }
+
+#[test]
+fn founder_client_speaks_controls_admin_contract() {
+    use std::num::NonZeroU64;
+    use rtdb_adapter_api::founder::FounderRequest;
+    use rtdb_cell::admin::{Reply, Request};
+    use uuid::Uuid;
+
+    let founder = Uuid::from_bytes([4; 16]);
+    let read = FounderRequest::ReadStaleWorkBound { founder };
+    let revision = NonZeroU64::MIN;
+    let retry_key = [9; 32];
+    let raise = FounderRequest::RaiseStaleWorkBound {
+        founder, expected_revision: revision, bound_micros: NonZeroU64::new(40).unwrap(), retry_key,
+    };
+    let request = |order: FounderRequest| serde_json::from_slice::<Request>(&order.encode().unwrap().json).unwrap();
+    assert_eq!(request(read), Request::ReadStaleWorkBound { founder: Db(founder) });
+    assert_eq!(request(raise), Request::RaiseStaleWorkBound {
+        founder: Db(founder), expected_revision: revision, bound_micros: 40, retry_key,
+    });
+    let answer = |id, rev, bound_micros| proto::AdminReply {
+        json: serde_json::to_vec(&Reply::StaleWorkBound {
+            founder: Db(id), revision: NonZeroU64::new(rev).unwrap(), bound_micros,
+        }).unwrap(),
+    };
+    assert_eq!(read.decode(answer(founder, 1, None)).unwrap().bound_micros, None);
+    assert!(read.decode(answer(Uuid::nil(), 1, None)).is_err());
+    for rev in [1, 2] {
+        assert_eq!(raise.decode(answer(founder, rev, Some(40))).unwrap().revision.get(), rev);
+    }
+    assert!(raise.decode(answer(founder, 3, Some(40))).is_err());
+    assert!(raise.decode(answer(founder, 2, Some(41))).is_err());
+    assert!(raise.decode(answer(founder, 2, None)).is_err());
+    for retry_key in [[0; 32], [255; 32]] {
+        assert!(FounderRequest::RaiseStaleWorkBound {
+            founder, expected_revision: revision, bound_micros: NonZeroU64::MIN, retry_key,
+        }.encode().is_err());
+    }
+}

@@ -494,6 +494,13 @@ where
     unary!(revoke_principal, operator_paths::REVOKE_PRINCIPAL, operator::RevokePrincipalRequest, operator::PrincipalRevoked);
     unary!(swap_fence_lineage, operator_paths::SWAP_FENCE_LINEAGE, operator::SwapFenceLineageRequest, data::SwapFenceLineageReply);
     unary!(admin, operator_paths::ADMIN, operator::AdminRequest, operator::AdminReply);
+
+    /// Read or raise a named founder's bound through the authenticated Control service.
+    pub async fn founder_bound(&mut self, order: crate::founder::FounderRequest) -> Result<crate::founder::FounderBound, Status> {
+        let reply = self.admin(order.encode()?).await?.into_inner();
+        order.decode(reply)
+    }
+
     unary!(move_database, operator_paths::MOVE, operator::MoveRequest, operator::Completed);
     unary!(drain, operator_paths::DRAIN, operator::DrainRequest, operator::Completed);
     unary!(finish_block, operator_paths::FINISH_BLOCK, operator::FinishBlockRequest, operator::FinishBlockReply);

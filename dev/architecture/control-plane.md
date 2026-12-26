@@ -62,6 +62,10 @@ If an effect may have crossed the framed connection, the desk can return the exa
 A redirect resolves its writer for that request and leaves the published rank intact.
 `rtdb-standing` owns `Standing`, its head-annex codec and the receipt key retained for Resume.
 The desk's admission module checks caller authority and request policy before reserving a receipt, rechecks the pool watermark before dispatch, and returns the recorded outcome when a retry races with a completed receipt.
+The [founder client](../../rust/crates/adapter-api/src/founder.rs) reads and raises the bound over `rtdb.operator.v1.Operator/Admin`.
+The authenticated operator's cell and name identify a retry through leaf renewal.
+The reply names the requested founder and a positive revision.
+A successful raise must return the requested bound at the expected revision or its immediate successor.
 The in-process founder raise first checks the Control caller and ownership of the retry key.
 The Control dispatcher creates the signed founder entry before sending Create to the owning pool.
 Genesis commissioning, operator creates and granted creates all use that dispatcher.
@@ -769,6 +773,9 @@ Its high 64 bits come from the name binding, and its low 64 bits are zero before
 The read confirms that the same name generation still binds the database before releasing the head and its writer epoch.
 A prepared fork holds its signed birth and reservation without a route.
 Fork and DiscardFork share a decoder for the reserved child, exact parent evidence, filter, feed key and retry key.
+Both peers use `rtdb_adapter_api::evidence::fork_discard::Order` to derive the reservation and discard decision from the authenticated cell, reservation pool, child, requested feed key and original fork retry key.
+On replay the reservation pool still names the order even if the parent moved.
+The verifier checks both digests and the named reservation in the reply and in any unborn retirement. For an ended head the caller also checks the end and any sealed birth against the requested cut.
 A discard keeps only whether the fork has a filter, never the filter or a digest of it: its record and the terminal envelope of the child outlive the fork, and no erase reaches them.
 So a discard with another filter than its fork's is not refused. The child, its parent, cut and feed key name the fork.
 Before the child seals its birth, discard checks the registered birth image against its head and opens the image's inherited version.

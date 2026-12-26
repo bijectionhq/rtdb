@@ -869,7 +869,7 @@ The submission, any intervening clock update and its effective collection cut an
 Use `register` for explicit pin and cursor operations, `fire` for deadline slots, `collect` for explicit collection and `answers` for recorded reads.
 Protect answer bodies and fused inputs like a snapshot.
 A changed register costs one bounded register image and includes end-of-commit acknowledgements.
-Full and materialized snapshots use version 12 and preserve live grants through their warning interval.
+Full and materialized snapshots use version 13 and preserve live grants through their warning interval.
 
 The blocking standalone checkpoint saves the full history and replaces the WAL only after the checkpoint name is durable.
 A host can collect to the effective floor and use a `MirrorDirectory` for a concurrent materialized checkpoint.
@@ -882,8 +882,13 @@ The hosted database shares the typed judge and retention semantics and uses its 
 
 ## Quiescent in-memory family images
 
-`Families::export_full_snapshot_bytes` uses `RTDBFAMS` 3 to capture the complete live directory, including sealed members, under the caller's exclusive access.
+`Families::export_full_snapshot_bytes` uses `RTDBFAMS` 4 to capture the complete live directory, including sealed members, under the caller's exclusive access.
 It writes the directory once, each root's full erasure ledger once, and each live member's full retained history once.
+The directory retains each retired identity permanently.
+A retired member names its lineage and contributes one birth and one root revision.
+An identity fenced before birth has no lineage, revision or erasure obligations.
+Both kinds prevent root registration, fork, restore and direct birth from reusing the identity.
+An integrating host records its replay decision in the same publication as the native fence from `Families::discard_fork`.
 An active descendant can keep its inherited row identity after the root retires because the image wraps the lineage subkey under the oldest surviving member's token key.
 The image includes a separate authenticator for every live database, each covering the entire directory and all member images.
 The owner protects the plaintext bytes and supplies the exact live token key map to `Families::from_full_snapshot_bytes`.
@@ -912,7 +917,7 @@ If the replacement settles new erases, RTDB stores their dates in a second authe
 A crash before the dates reach disk causes recovery to attach its own post-replacement witness.
 
 Hosts already holding an exclusive directory lock over their in-memory objects use `FamilyDirectory` with that lock held through publication.
-The published file begins with the tag `rtdb/typed-memory/durable-family/v1`.
+The published file begins with the tag `rtdb/typed-memory/durable-family/v2`.
 RTDB seals the complete family image and the exact host metadata together under the directory's external scope and storage secret.
 The standalone and hosted openings have separate key domains.
 The checkpoint includes an empty membership directory after the last retirement so retries and retired identities survive.

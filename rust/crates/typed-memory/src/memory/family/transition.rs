@@ -81,7 +81,46 @@ pub struct FamilyRestore {
     pub copy: Option<MemoryDatabase>,
 }
 
+/// Only an order naming the prepared child may supply its live engine.
+/// An order without a birth receipt can retire a vacant slot only.
+pub enum ForkReservation<'a> {
+    Unborn,
+    Hidden(&'a mut MemoryDatabase),
+    Attached,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Discard {
+    RetiredUnborn,
+    Ended,
+    AttachSelected,
+    Occupied,
+    Spent,
+}
+
 impl Families {
+    /// Decide a new discard under the exclusive family borrow. A replay is
+    /// answered by the installed decision, which replaces the old fork receipt.
+    pub fn discard_fork(&mut self, id: Id, reservation: ForkReservation<'_>) -> Result<Discard, Anomaly> {
+        if id == [0; 16] { return Err(invalid("Missing reserved child identity")); }
+        match reservation {
+            ForkReservation::Unborn if self.fresh(id) => {
+                self.retired.insert(id, None);
+                Ok(Discard::RetiredUnborn)
+            }
+            ForkReservation::Unborn if self.retired_unborn(id) => Ok(Discard::Spent),
+            ForkReservation::Unborn => Ok(Discard::Occupied),
+            ForkReservation::Attached => Ok(Discard::AttachSelected),
+            ForkReservation::Hidden(child) => {
+                if child.id != id || self.root(id) == Some(id) {
+                    return Err(invalid("Expected the reserved fork child for discard"));
+                }
+                self.drop_member(child)?;
+                Ok(Discard::Ended)
+            }
+        }
+    }
+
     pub(super) fn check_member(&self, db: &MemoryDatabase) -> Result<(), Anomaly> {
         db.require_live()?;
         if !transition_step::holds_head(self.head_at(db.id, self.epoch), db.head) {

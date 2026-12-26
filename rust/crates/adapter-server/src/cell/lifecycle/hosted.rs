@@ -30,7 +30,6 @@ use rtdb_trust::{capability::Coverage, trust_roots::AdmittedCapability};
 use rtdb_wire::admin::v1 as admin;
 use rtdb_value::coord::{TerminalCut, Version};
 use rtdb_value::error::{Anomaly, ConflictKind, ForbiddenKind, Kind, NotFoundKind, OutcomeEffect, Result};
-use sha2::{Digest, Sha256};
 
 use rtdb_adapter_api::carried::{self, RestoredForm};
 use super::{Done, ForkedChild, Ordered, Request, custody_seal, hosted_step, reads::{LifecycleReads, reaches_born}};
@@ -595,7 +594,7 @@ impl LifecycleApi {
                 let now = self.now_millis();
                 let key = req.retry_key.discard_receipt_key(caller.principal());
                 let (parent, cut) = (req.parent, req.cut);
-                let order = fork_discard_order(self.desk.cell(), &self.pool, child, &req.feed_key, &req.retry_key.wire_bytes());
+                let order = fork_discard_order(self.desk.cell(), &self.pool, child, &req.feed_key, req.retry_key.wire_bytes());
                 let target = ForkDiscardTarget {
                     parent: req.parent,
                     cut: req.cut,
@@ -1187,24 +1186,12 @@ fn render_terminal_sealed(db: Db, evidence: &TerminalSealEvidenceRecord) -> Resu
     })
 }
 
-fn fork_discard_order(cell: &Cell, pool: &Pool, child: Db, feed_key: &[u8], retry_key: &[u8]) -> ForkDiscard {
-    let reservation: [u8; 32] = Sha256::new()
-        .chain_update(b"rtdb/fork-reservation/v1\0")
-        .chain_update(cell.as_str().as_bytes())
-        .chain_update([0])
-        .chain_update(pool.as_str().as_bytes())
-        .chain_update([0])
-        .chain_update(child.0.as_bytes())
-        .chain_update(feed_key)
-        .chain_update(retry_key)
-        .finalize()
-        .into();
-    let decision: [u8; 32] = Sha256::new()
-        .chain_update(b"rtdb/fork-discard/v1\0")
-        .chain_update(reservation)
-        .finalize()
-        .into();
-    ForkDiscard { reservation, decision }
+fn fork_discard_order(cell: &Cell, pool: &Pool, child: Db, feed_key: &[u8], retry_key: [u8; 32]) -> ForkDiscard {
+    let order = rtdb_adapter_api::evidence::fork_discard::Order {
+        cell: cell.as_str(), pool: pool.as_str(), child: *child.0.as_bytes(), feed_key, retry_key,
+    };
+    let digests = order.digests();
+    ForkDiscard { reservation: digests.reservation, decision: digests.decision }
 }
 
 fn terminal_split(children: &[(Db, [u8; 32])], source: Option<TerminalSource>) -> proto::TerminalSplit {

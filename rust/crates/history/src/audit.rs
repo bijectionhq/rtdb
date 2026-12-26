@@ -819,6 +819,24 @@ mod tests {
     }
 
     #[test]
+    fn historical_admission_requires_the_requested_identity_and_a_certified_writer() {
+        use crate::writer_evidence::WriterSegment;
+
+        let genesis = make_sealed_frame(test_db(), CUT, [0x77; 32], b"cut-record").genesis;
+        let segment = genesis.id().0.to_be_bytes();
+        let bytes = genesis.bytes();
+        let admit = |cell: &str, db, id| WriterSegment::decode_history(cell, db, id, &bytes, &Cell);
+        assert_eq!(admit(scope().cell, test_db(), segment).unwrap().pool(), "test-pool");
+        assert_eq!(admit("foreign", test_db(), segment).err(), Some(Invalid::Identity));
+        assert_eq!(admit(scope().cell, [9; 16], segment).err(), Some(Invalid::Identity));
+        assert_eq!(admit(scope().cell, test_db(), [0; 16]).err(), Some(Invalid::Identity));
+
+        let forged = signed_frame(2, 1, test_db(), CUT, [0x77; 32], b"cut-record").genesis;
+        let id = forged.id().0.to_be_bytes();
+        assert_eq!(WriterSegment::decode_history(scope().cell, test_db(), id, &forged.bytes(), &Cell).err(), Some(Invalid::Writer));
+    }
+
+    #[test]
     fn a_segment_of_another_replication_policy_is_not_told_as_invalid() {
         let mut frame = make_sealed_frame(test_db(), CUT, [0x77; 32], b"cut-record");
         assert_eq!(frame.verify_writer(&Cell), Ok(()));

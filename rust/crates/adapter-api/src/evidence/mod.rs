@@ -17,6 +17,7 @@ pub mod database_end;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod database_end_step;
 pub mod floors;
+pub mod fork_discard;
 #[path = "../../../wire/limit.rs"]
 pub mod limit;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

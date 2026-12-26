@@ -43,6 +43,7 @@ rtdb-trust.workspace = true
 rtdb-typed.workspace = true
 rtdb-value.workspace = true
 rtdb-wire = { workspace = true, features = ["grpc"] }
+serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tonic = "=0.14.5"

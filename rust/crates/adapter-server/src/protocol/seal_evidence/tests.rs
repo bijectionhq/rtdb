@@ -257,11 +257,12 @@ fn a_cut_inside_a_batch_has_the_exact_seal_of_that_batch_and_a_malformed_span_is
     assert!(exact.holds(Lsn(5)), "a receipt for a cut at 5 verifies with its genesis alone");
 
     let evidence = seal_evidence(&segment, Some(batch.seal()), proto::SealKind::Exact);
-    let shared = WriterSegment::decode(7u128.to_be_bytes(), segment.id().0.to_be_bytes(), &evidence.genesis).unwrap();
+    let admit = |db: u128| WriterSegment::decode_history("cell", db.to_be_bytes(), segment.id().0.to_be_bytes(), &evidence.genesis, &identities);
+    let shared = admit(7).unwrap();
     assert!(shared.verify_exact(5, &evidence.seal).unwrap().commits_through(5));
     assert!(shared.verify_exact(3, &evidence.seal).is_err());
     assert!(shared.verify_exact(8, &evidence.seal).is_err());
-    assert!(WriterSegment::decode(8u128.to_be_bytes(), segment.id().0.to_be_bytes(), &evidence.genesis).is_err());
+    assert!(admit(8).is_err());
 
     assert!(VerifiedSeal::verify(&segment, &seal(&writer, &segment, 3, 3, start, start, 3)).is_ok(), "a beacon before the first batch is empty");
     assert_eq!(VerifiedSeal::verify(&segment, &seal(&writer, &segment, 5, 5, start, start, 5)), Err(SealVerificationError::BadSpan), "an empty batch past the first");
@@ -657,7 +658,10 @@ fn an_answer_without_a_record_is_named_as_rtdbs_word_and_a_stripped_record_is_no
     let fences = proto::Applied { cut: Some(cut.clone()), fences: vec![Default::default()], ..Default::default() };
     let validated = proto::Validated { cut: Some(cut.clone()), took_alternative: Some(true) };
     for (outcome, expected) in [
-        (Outcome::Refusal(refusal(Effect::NotApplied, false)), UnrecordedAnswer::RtdbSaysNotApplied),
+        (Outcome::Refusal(proto::Refusal {
+            reason: Some(Reason::AssertFailed(Default::default())), ..refusal(Effect::NotApplied, false)
+        }), UnrecordedAnswer::RtdbSaysNotApplied),
+        (Outcome::Refusal(refusal(Effect::NotApplied, false)), UnrecordedAnswer::MayHaveApplied),
         (Outcome::Refusal(refusal(Effect::MayHaveApplied, true)), UnrecordedAnswer::RtdbSaysNothingAppended),
         (Outcome::Refusal(refusal(Effect::MayHaveApplied, false)), UnrecordedAnswer::MayHaveApplied),
         (Outcome::Validated(validated.clone()), UnrecordedAnswer::RtdbSaysValidatedAt { position: 5, took_alternative: true }),

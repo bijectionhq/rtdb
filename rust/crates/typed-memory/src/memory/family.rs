@@ -30,14 +30,16 @@ pub mod transaction;
 
 type Id = [u8; 16];
 type Heads = VecDeque<(u64, u64)>;
-type Snapshot = (u64, BTreeMap<Id, Id>, Vec<(Id, Id, u64, Vec<Id>, Heads)>);
+type Snapshot = (u64, Vec<(Id, Option<Id>)>, Vec<(Id, Id, u64, Vec<Id>, Heads)>);
 
 #[derive(Clone, Default)]
 pub struct Families {
     epoch: u64,
     members: BTreeMap<Id, Member>,
     roots: BTreeMap<Id, BTreeMap<u64, Id>>,
-    retired: BTreeMap<Id, Id>,
+    // Every retired identity is permanently fenced. Only a born member
+    // names a lineage and consumes a birth epoch and a root revision.
+    retired: BTreeMap<Id, Option<Id>>,
     revisions: BTreeMap<Id, u64>,
 }
 
@@ -77,9 +79,17 @@ impl Families {
 
     pub fn birth(&self, id: Id) -> Option<u64> { Some(self.members.get(&id)?.born) }
 
-    fn fresh(&self, id: Id) -> bool {
+    pub fn fresh(&self, id: Id) -> bool {
         family_step::fresh_member(self.members.contains_key(&id), self.retired.contains_key(&id))
     }
+
+    pub fn retired_unborn(&self, id: Id) -> bool { self.retired.get(&id) == Some(&None) }
+
+    pub fn retired_count(&self) -> usize { self.retired.len() }
+
+    pub fn retired_member(&self, id: Id) -> bool { self.retired_root(id).is_some() }
+
+    fn retired_root(&self, id: Id) -> Option<Id> { *self.retired.get(&id)? }
 
     pub fn descends_from(&self, id: Id, ancestor: Id) -> bool {
         self.members.get(&id).is_some_and(|member| member.ancestors.contains(&ancestor))
@@ -129,7 +139,7 @@ impl Families {
         let revision = self.revisions.entry(slot.get().root).or_default();
         let Some(next) = family_step::next_revision(*revision, self.epoch) else { return false };
         let member = slot.remove();
-        self.retired.insert(id, member.root);
+        self.retired.insert(id, Some(member.root));
         *revision = next;
         if let Some(roster) = self.roots.get_mut(&member.root) {
             roster.remove(&member.born);
@@ -187,7 +197,8 @@ impl Families {
 
     /// Single-image capture, including parents that retired before their descendants.
     pub fn snapshot(&self) -> Result<Vec<u8>, Anomaly> {
-        let image: Snapshot = (self.epoch, self.retired.clone(), self.members.iter().map(|(&id, member)| {
+        let retired = self.retired.iter().map(|(&id, &root)| (id, root)).collect();
+        let image: Snapshot = (self.epoch, retired, self.members.iter().map(|(&id, member)| {
             (id, member.root, member.born, member.ancestors.iter().copied().collect(), member.heads.clone())
         }).collect());
         bincode::serialize(&image).map_err(|_| invalid("Cannot encode family membership"))
@@ -197,9 +208,14 @@ impl Families {
         let bad = || invalid("Invalid family membership image");
         let (epoch, retired, members): Snapshot = bincode::DefaultOptions::new().with_fixint_encoding()
             .with_limit(bytes.len() as u64).deserialize(bytes).map_err(|_| bad())?;
-        if !family_step::roster_fits(retired.len() as u64, members.len() as u64, epoch) { return Err(bad()); }
-        let mut index = Self { epoch, retired, ..Self::default() };
-        for root in index.retired.values() {
+        let born = retired.iter().filter(|(_, root)| root.is_some()).count();
+        if !family_step::roster_fits(born as u64, members.len() as u64, epoch) { return Err(bad()); }
+        let mut index = Self { epoch, ..Self::default() };
+        for (id, root) in retired {
+            if (root.is_none() && id == [0; 16]) || index.retired.insert(id, root).is_some() { return Err(bad()); }
+        }
+        for root in index.retired.values().flatten() {
+            if index.retired_unborn(*root) { return Err(bad()); }
             let revision = index.revisions.entry(*root).or_default();
             *revision = family_step::next_revision(*revision, epoch).ok_or_else(bad)?;
         }
@@ -220,7 +236,7 @@ impl Families {
         }
         for member in index.members.values() {
             if member.ancestors.iter().any(|id| {
-                !index.members.contains_key(id) && index.retired.get(id) != Some(&member.root)
+                !index.members.contains_key(id) && index.retired_root(*id) != Some(member.root)
             }) { return Err(bad()); }
             if member.ancestors.iter().filter_map(|id| index.members.get(id)).any(|parent| {
                 !family_step::live_ancestor(
@@ -522,7 +538,7 @@ mod tests {
     fn reopened_heads_stay_in_their_birth_window_and_descendants_inherit_the_path() {
         let (root, parent, child) = ([1; 16], [2; 16], [3; 16]);
         let reopen = |born, at, ancestors| {
-            let image: Snapshot = (5, BTreeMap::new(), vec![
+            let image: Snapshot = (5, vec![], vec![
                 (root, root, 1, vec![], Heads::from([(1, 0)])),
                 (parent, root, 3, vec![root], Heads::from([(3, 1)])),
                 (child, root, born, ancestors, Heads::from([(at, 2)])),
@@ -541,6 +557,52 @@ mod tests {
     }
 
     #[test]
+    fn retiring_an_unborn_slot_blocks_every_birth_without_creating_a_lineage() {
+        use super::transition::{Discard, ForkReservation};
+
+        let (root, child) = ([1; 16], [2; 16]);
+        let mut directory = Families::default();
+        assert_eq!(directory.discard_fork(child, ForkReservation::Unborn).unwrap(), Discard::RetiredUnborn);
+        assert!(directory.is_empty());
+        assert_eq!(directory.epoch(), 0);
+        let mut directory = Families::reopen(&directory.snapshot().unwrap()).unwrap();
+        assert!(directory.retired_unborn(child));
+        assert!(directory.begin().unwrap().birth(child, None, 0).is_err());
+        assert!(directory.register_root(&MemoryDatabase::create(child, [7; 32])).is_err());
+        let mut parent = MemoryDatabase::create(root, [8; 32]);
+        directory.register_root(&parent).unwrap();
+        let copy = || KeptCopy { id: child, token_key: [7; 32] };
+        let cut = parent.family_cut();
+        assert!(directory.fork(&parent, 0, copy(), ForkShare::Branch(None)).is_err());
+        assert!(directory.restore(&mut parent, cut, Some(copy())).is_err());
+        assert!(directory.begin().unwrap().birth(child, Some(root), 0).is_err());
+        assert_eq!(directory.epoch(), 1);
+        assert_eq!(parent.family_cut(), cut);
+        assert!(directory.discard_fork(root, ForkReservation::Hidden(&mut parent)).is_err());
+        assert_eq!(directory.discard_fork(root, ForkReservation::Unborn).unwrap(), Discard::Occupied);
+        assert_eq!(directory.discard_fork(child, ForkReservation::Unborn).unwrap(), Discard::Spent);
+        let mut image: Snapshot = bincode::deserialize(&directory.snapshot().unwrap()).unwrap();
+        image.1.push((child, None));
+        assert!(Families::reopen(&bincode::serialize(&image).unwrap()).is_err());
+        image.1.pop();
+        image.1.push((root, None));
+        assert!(Families::reopen(&bincode::serialize(&image).unwrap()).is_err());
+        let branch = [3; 16];
+        let mut hidden = directory.fork(
+            &parent, 0, KeptCopy { id: branch, token_key: [9; 32] }, ForkShare::Branch(None),
+        ).unwrap();
+        assert_eq!(directory.discard_fork(branch, ForkReservation::Attached).unwrap(), Discard::AttachSelected);
+        assert_eq!(directory.discard_fork(branch, ForkReservation::Hidden(&mut hidden)).unwrap(), Discard::Ended);
+        let bytes = directory.export_full_snapshot_bytes([&parent]).unwrap();
+        let (mut opened, _) = Families::from_full_snapshot_bytes(&BTreeMap::from([(root, [8; 32])]), &bytes).unwrap();
+        assert!(opened.retired_member(branch));
+        assert!(opened.retire(root));
+        let opened = Families::reopen(&opened.snapshot().unwrap()).unwrap();
+        assert!(opened.retired_member(root));
+        assert!(opened.retired_unborn(child));
+    }
+
+    #[test]
     fn a_retirement_spends_one_birth_and_preserves_its_revision_on_reopen() {
         let (root, child) = ([1; 16], [2; 16]);
         let mut directory = Families::default();
@@ -556,7 +618,7 @@ mod tests {
         assert!(opened.retire(child));
         assert_eq!(opened.revisions.get(&root), Some(&2));
         assert_eq!(opened.epoch(), 2);
-        let bad: Snapshot = (1, opened.retired.clone(), vec![]);
+        let bad: Snapshot = (1, opened.retired.into_iter().collect(), vec![]);
         assert!(Families::reopen(&bincode::serialize(&bad).unwrap()).is_err());
     }
 
