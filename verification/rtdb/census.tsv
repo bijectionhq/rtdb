@@ -807,8 +807,8 @@ rust/crates/cell/src/lifecycle/equivocation.rs	rust/crates/cell	kernel	3	0	0	2	0
 rust/crates/cell/src/lifecycle/fork_list_step.rs	rust/crates/cell	kernel	3	1	0	0	0	0	0	0	0	2	1	0	fork_list_step;suspension_scope
 rust/crates/cell/src/lifecycle/incident.rs	rust/crates/cell	kernel+test	16	0	0	1	0	0	0	5	10	0	0	0	-
 rust/crates/cell/src/lifecycle/incident/incident_step.rs	rust/crates/cell	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w24_c07_steps
-rust/crates/cell/src/lifecycle/key_answer.rs	rust/crates/cell	kernel	4	1	0	0	0	0	0	0	0	3	1	0	key_answer
-rust/crates/cell/src/lifecycle/key_holder.rs	rust/crates/cell	kernel+test	15	0	0	1	0	4	0	0	9	1	0	0	-
+rust/crates/cell/src/lifecycle/key_answer.rs	rust/crates/cell	kernel	7	0	3	0	0	0	0	0	0	4	3	0	-
+rust/crates/cell/src/lifecycle/key_holder.rs	rust/crates/cell	kernel+test	16	0	0	1	0	0	0	4	10	1	0	0	-
 rust/crates/cell/src/lifecycle/ledger_loss.rs	rust/crates/cell	kernel	5	0	0	1	0	4	0	0	0	0	0	0	-
 rust/crates/cell/src/lifecycle/move_fence.rs	rust/crates/cell	kernel	14	0	0	0	0	0	0	14	0	0	0	0	-
 rust/crates/cell/src/lifecycle/move_fence_step.rs	rust/crates/cell	kernel+test	13	9	0	0	0	0	0	0	3	1	9	0	w24_c08_steps

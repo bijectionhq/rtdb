@@ -5705,6 +5705,10 @@ rust/crates/cell/src/lifecycle/desk/reads.rs	other_answer	shell	constructs READ_
 rust/crates/cell/src/lifecycle/desk/refused.rs	from	shell	converts unqualified anomalies and uncertain attempts into open refusals
 rust/crates/cell/src/lifecycle/desk/refused.rs	unrecorded	shell	maps the attempt effect to key evidence through unrecorded
 rust/crates/cell/src/lifecycle/desk/refused.rs	without_pool_database	shell	redacts the anomaly while concealed preserves key evidence
+rust/crates/cell/src/lifecycle/key_holder.rs	key_holder	shell	checks the admitted chain, tenant member and revocation before constructing an owner and rejects a capability passed as an account
+rust/crates/cell/src/lifecycle/key_holder.rs	of	shell	constructs a stable selector through from_member and copies only an admitted chain for a capability, or the exact local or OIDC account
+rust/crates/cell/src/lifecycle/key_holder.rs	require_covered	shell	passes covers_database on the binding database and feed to may_bind and maps refusal to birth_not_admitted
+rust/crates/cell/src/lifecycle/key_holder.rs	told_birth	shell	passes the grant and binding to inquiry and performs last_pool only on its request, mapping Unknown to unknown_birth
 rust/crates/cell/src/lifecycle/move_fence.rs	codec	shell	formats the supplied error as CODEC
 rust/crates/cell/src/lifecycle/move_fence.rs	encode	shell	writes the record as JSON
 rust/crates/cell/src/lifecycle/move_fence.rs	id	shell	asks move_id about its database and authority; open callees: move_id (this file)

@@ -10236,6 +10236,8 @@
         "rtdb_cell::lifecycle::drop_park_step::after_failed_park": "rust/crates/cell/src/lifecycle/drop_park_step.rs",
         "rtdb_cell::lifecycle::drop_park_step::ordered_scope": "rust/crates/cell/src/lifecycle/drop_park_step.rs",
         "rtdb_cell::lifecycle::fork_list_step::growth": "rust/crates/cell/src/lifecycle/fork_list_step.rs",
+        "rtdb_cell::lifecycle::key_answer::may_bind": "rust/crates/cell/src/lifecycle/key_answer.rs",
+        "rtdb_cell::lifecycle::key_answer::inquiry": "rust/crates/cell/src/lifecycle/key_answer.rs",
         "rtdb_cell::lifecycle::key_answer::key_answer": "rust/crates/cell/src/lifecycle/key_answer.rs",
         "rtdb_cell::lifecycle::node_heads::node_heads_step::is_about": "rust/crates/cell/src/lifecycle/node_heads_step.rs",
         "rtdb_cell::lifecycle::node_heads::node_heads_step::never_signed": "rust/crates/cell/src/lifecycle/node_heads_step.rs",
@@ -10756,6 +10758,24 @@
           "file": "rust/crates/cell/src/residency/held_step.rs",
           "find": "(Self::Checking, AskingNews::Stale) => Self::Releasing,",
           "replace": "(Self::Checking, AskingNews::Stale) => Self::Accepted,"
+        },
+        "chain_can_bind_another_feed": {
+          "function": "rtdb_cell::lifecycle::key_answer::may_bind",
+          "file": "rust/crates/cell/src/lifecycle/key_answer.rs",
+          "find": "!matches!(coverage, Some(false))",
+          "replace": "!matches!(coverage, Some(true))"
+        },
+        "stated_asks_no_pool": {
+          "function": "rtdb_cell::lifecycle::key_answer::inquiry",
+          "file": "rust/crates/cell/src/lifecycle/key_answer.rs",
+          "find": "(KeyAsker::Stated, Some(bound)) => Inquiry::LastPool(bound),",
+          "replace": "(KeyAsker::Stated, Some(_)) => Inquiry::Answer(KeyAnswer::Told),"
+        },
+        "proved_needs_pool": {
+          "function": "rtdb_cell::lifecycle::key_answer::inquiry",
+          "file": "rust/crates/cell/src/lifecycle/key_answer.rs",
+          "find": "(KeyAsker::Proved, Some(_)) => Inquiry::Answer(key_answer(asker, BindingRead::Bound { here: false })),",
+          "replace": "(KeyAsker::Proved, Some(bound)) => Inquiry::LastPool(bound),"
         },
         "a_stated_caller_opens_every_pool": {
           "function": "rtdb_cell::lifecycle::key_answer::key_answer",

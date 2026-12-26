@@ -6,7 +6,11 @@ use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_value::{error::Result, retry_identity::BoundedIdentity};
 use serde::{Deserialize, Serialize};
 
-use super::{desk::LifecycleDesk, key_answer::{BindingRead, KeyAnswer, KeyAsker, key_answer}, placed_caller::ChainJudge};
+use super::{
+    desk::LifecycleDesk,
+    key_answer::{BindingRead, Inquiry, KeyAnswer, KeyAsker, inquiry, key_answer, may_bind},
+    placed_caller::ChainJudge,
+};
 
 /// The caller whose key a node asks about. The chain is no signature over the question: a node that has served a caller can
 /// ask about the caller's keys, and bind them, until the leaf of the chain expires.
@@ -22,12 +26,11 @@ pub enum KeyCaller {
 impl KeyCaller {
     /// `None` where `member` is no stable actor of `realm`, or a key that shows no chain.
     pub fn of(realm: &CellName, member: TenantMember<'_>, capability: Option<&AdmittedCapability>) -> Option<Self> {
-        match (TenantSelector::from_member(realm, member)?, capability) {
-            (TenantSelector::CapabilityKey { .. }, Some(capability)) => Some(Self::Member {
-                subject_key: capability.subject_key(), signed_chain: capability.signed_chain().to_vec(),
+        match TenantSelector::from_member(realm, member)? {
+            TenantSelector::CapabilityKey { .. } => capability.map(|grant| Self::Member {
+                subject_key: grant.subject_key(), signed_chain: grant.signed_chain().to_vec(),
             }),
-            (TenantSelector::CapabilityKey { .. }, None) => None,
-            (account, _) => Some(Self::Account(account)),
+            account @ (TenantSelector::Local { .. } | TenantSelector::Oidc { .. }) => Some(Self::Account(account)),
         }
     }
 }
@@ -44,9 +47,9 @@ impl KeyHolder {
 
     /// Refuses to bind the key to a database that the chain does not cover.
     pub(crate) fn require_covered(&self, birth: &ReceiptBirth) -> Result<()> {
-        let covered = self.grant.as_ref()
-            .is_none_or(|grant| grant.covers_database(birth.database().0.into_bytes(), birth.feed_key()));
-        if covered { Ok(()) } else { Err(birth_not_admitted()) }
+        let coverage = self.grant.as_ref()
+            .map(|grant| grant.covers_database(birth.database().0.into_bytes(), birth.feed_key()));
+        if may_bind(coverage) { Ok(()) } else { Err(birth_not_admitted()) }
     }
 }
 
@@ -62,21 +65,21 @@ impl LifecycleDesk {
                 Ok(KeyHolder { owner: ReceiptBirthOwner::new(actor, key), grant: Some(grant) })
             }
             KeyCaller::Account(TenantSelector::CapabilityKey { .. }) => Err(birth_not_admitted()),
-            KeyCaller::Account(account) => Ok(KeyHolder { owner: ReceiptBirthOwner::new(account, key), grant: None }),
+            KeyCaller::Account(account @ (TenantSelector::Local { .. } | TenantSelector::Oidc { .. })) =>
+                Ok(KeyHolder { owner: ReceiptBirthOwner::new(account, key), grant: None }),
         }
     }
 
     /// The binding that a node of `pool` is told. One that it may not hear of answers like one that cannot be established.
     pub(crate) async fn told_birth(&self, holder: &KeyHolder, pool: &Pool, birth: Option<ReceiptBirth>) -> Result<Option<ReceiptBirth>> {
-        let asker = if holder.grant.is_some() { KeyAsker::Proved } else { KeyAsker::Stated };
-        let binding = match &birth {
-            None => BindingRead::Absent,
-            // The pool decides nothing for the holder of a chain, so it is not looked up.
-            Some(birth) => BindingRead::Bound {
-                here: asker == KeyAsker::Stated && self.records().last_pool(self.cell(), birth.database()).await?.as_ref() == Some(pool),
-            },
+        let answer = match inquiry(holder.grant.is_some(), birth.as_ref()) {
+            Inquiry::Answer(answer) => answer,
+            Inquiry::LastPool(bound) => {
+                let here = self.records().last_pool(self.cell(), bound.database()).await?.as_ref() == Some(pool);
+                key_answer(KeyAsker::Stated, BindingRead::Bound { here })
+            }
         };
-        match key_answer(asker, binding) {
+        match answer {
             KeyAnswer::Unbound | KeyAnswer::Told => Ok(birth),
             KeyAnswer::Unknown => Err(unknown_birth()),
         }
@@ -133,6 +136,15 @@ mod tests {
         desk.records().bind_receipt_birth(desk.cell(), holder.owner().clone(), birth.clone(), pool, Timestamp(0)).await.unwrap()
     }
 
+    #[test]
+    fn only_a_stated_bound_key_needs_a_pool_read() {
+        for proved in [true, false] {
+            assert!(matches!(inquiry(proved, None::<u8>), Inquiry::Answer(KeyAnswer::Unbound)));
+        }
+        assert!(matches!(inquiry(true, Some(7)), Inquiry::Answer(KeyAnswer::Told)));
+        assert!(matches!(inquiry(false, Some(7)), Inquiry::LastPool(7)));
+    }
+
     #[tokio::test]
     async fn a_node_opens_and_binds_the_key_of_a_member_only_with_a_live_chain_of_that_member() {
         let fixture = Fixture::new().await;
@@ -181,6 +193,10 @@ mod tests {
         let birth = born(&fixture, 1, &here, access).await;
         assert_eq!(ask(&fixture, &elsewhere, caller()).await.unwrap(), None);
         let holder = fixture.desk.key_holder(caller(), key(), fixture.judge_of(&here)).await.unwrap();
+        assert!(holder.require_covered(&birth).is_ok());
+        let realm = fixture.realm();
+        let claimed = TenantMember::CapabilityKey { cell: &realm, key_digest: HOLDER };
+        assert_eq!(KeyCaller::of(&realm, claimed, None), None);
         bind(&fixture, &holder, &here, &birth).await;
         assert_eq!(ask(&fixture, &here, caller()).await.unwrap(), Some(birth));
         let hidden = ask(&fixture, &elsewhere, caller()).await.unwrap_err();

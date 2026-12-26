@@ -2,6 +2,17 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/key_holder.rs"
+      ],
+      "require": {
+        "a capability selector sends the subject and chain of the admitted grant": "match TenantSelector::from_member\\(realm, member\\)\\? \\{\\s*TenantSelector::CapabilityKey \\{ \\.\\. \\} => capability\\.map\\(\\|grant\\| Self::Member \\{\\s*subject_key: grant\\.subject_key\\(\\), signed_chain: grant\\.signed_chain\\(\\)\\.to_vec\\(\\),\\s*\\}\\),\\s*account @ \\(TenantSelector::Local \\{ \\.\\. \\} \\| TenantSelector::Oidc \\{ \\.\\. \\}\\) => Some\\(Self::Account\\(account\\)\\),",
+        "an admitted member owns only the unrevoked key derived from that chain": "KeyCaller::Member \\{ subject_key, signed_chain \\} => \\{\\s*let grant = judge\\.admit\\(&signed_chain, subject_key\\)\\.await\\?;\\s*let member = grant\\.tenant_member_key\\(\\)\\.ok_or_else\\(birth_not_admitted\\)\\?;\\s*let actor = TenantSelector::CapabilityKey \\{ cell: CellName::try_from\\(self\\.cell\\(\\)\\.as_str\\(\\)\\.to_owned\\(\\)\\)\\?, key_digest: member \\};\\s*self\\.require_unrevoked\\(&grant, &actor, member, judge\\.wall\\)\\.await\\?;\\s*Ok\\(KeyHolder \\{ owner: ReceiptBirthOwner::new\\(actor, key\\), grant: Some\\(grant\\) \\}\\)\\s*\\}\\s*KeyCaller::Account\\(TenantSelector::CapabilityKey \\{ \\.\\. \\}\\) => Err\\(birth_not_admitted\\(\\)\\),\\s*KeyCaller::Account\\(account @ \\(TenantSelector::Local \\{ \\.\\. \\} \\| TenantSelector::Oidc \\{ \\.\\. \\}\\)\\) =>\\s*Ok\\(KeyHolder \\{ owner: ReceiptBirthOwner::new\\(account, key\\), grant: None \\}\\)",
+        "a binding uses coverage of the proposed birth and feed": "let coverage = self\\.grant\\.as_ref\\(\\)\\s*\\.map\\(\\|grant\\| grant\\.covers_database\\(birth\\.database\\(\\)\\.0\\.into_bytes\\(\\), birth\\.feed_key\\(\\)\\)\\);\\s*if may_bind\\(coverage\\) \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(birth_not_admitted\\(\\)\\) \\}",
+        "only an inquiry for the stored birth can read its last pool and hidden answers stay unknown": "let answer = match inquiry\\(holder\\.grant\\.is_some\\(\\), birth\\.as_ref\\(\\)\\) \\{\\s*Inquiry::Answer\\(answer\\) => answer,\\s*Inquiry::LastPool\\(bound\\) => \\{\\s*let here = self\\.records\\(\\)\\.last_pool\\(self\\.cell\\(\\), bound\\.database\\(\\)\\)\\.await\\?\\.as_ref\\(\\) == Some\\(pool\\);\\s*key_answer\\(KeyAsker::Stated, BindingRead::Bound \\{ here \\}\\)\\s*\\}\\s*\\};\\s*match answer \\{\\s*KeyAnswer::Unbound \\| KeyAnswer::Told => Ok\\(birth\\),\\s*KeyAnswer::Unknown => Err\\(unknown_birth\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/*/src/**/*.rs"
       ],
       "exclude": [

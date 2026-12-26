@@ -9,6 +9,27 @@ from shell_tests.base import ShellCase
 
 
 class TrustShellTests(ShellCase):
+    def test_retry_key_authority(self):
+        for law, original, mutant in (
+            ("a capability selector sends the subject and chain of the admitted grant",
+             "signed_chain: grant.signed_chain().to_vec()", "signed_chain: Vec::new()"),
+            ("an admitted member owns only the unrevoked key derived from that chain",
+             "key_digest: member", "key_digest: subject_key"),
+            ("an admitted member owns only the unrevoked key derived from that chain",
+             "self.require_unrevoked(&grant, &actor, member, judge.wall).await?;", ""),
+            ("an admitted member owns only the unrevoked key derived from that chain",
+             "KeyCaller::Account(TenantSelector::CapabilityKey { .. }) => Err(birth_not_admitted()),", ""),
+            ("a binding uses coverage of the proposed birth and feed",
+             "if may_bind(coverage)", "if may_bind(None)"),
+            ("only an inquiry for the stored birth can read its last pool and hidden answers stay unknown",
+             "holder.grant.is_some()", "true"),
+            ("only an inquiry for the stored birth can read its last pool and hidden answers stay unknown",
+             "key_answer(KeyAsker::Stated,", "key_answer(KeyAsker::Proved,"),
+            ("only an inquiry for the stored birth can read its last pool and hidden answers stay unknown",
+             "KeyAnswer::Unknown => Err(unknown_birth())", "KeyAnswer::Unknown => Ok(None)"),
+        ):
+            self.check_rejected_replacements("authz-receipt-birth", law, original, (mutant,))
+
     def test_oidc_validity_mutants(self):
         for law, original, mutants in (
             ("OIDC validates a nonempty audience before discovery",

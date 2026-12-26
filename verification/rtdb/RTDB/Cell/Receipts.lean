@@ -18,6 +18,24 @@ modelled sequentially: one admission reads and writes the pool's records with no
 
 namespace RTDB.Cell.Receipts
 
+/-- Which observations a node needs, and what it can learn about a bound retry key. -/
+def readsPool (proved bound : Bool) : Prop :=
+  proved = false ∧ bound = true
+
+def mayTell (proved here : Bool) : Prop :=
+  here = true ∨ proved = true
+
+def mayBind (coverage : Option Bool) : Prop :=
+  coverage ≠ some false
+
+theorem hiding_a_binding_requires_its_pool (proved here : Bool) (hidden : ¬ mayTell proved here) :
+    readsPool proved true ∧ here = false := by
+  cases proved <;> cases here <;> simp_all [mayTell, readsPool]
+
+theorem disclosure_does_not_grant_binding (here : Bool) :
+    mayTell true here ∧ ¬ mayBind (some false) := by
+  simp [mayTell, mayBind]
+
 structure Receipt (Out : Type) where
   fingerprint : Nat
   outcome : Option Out

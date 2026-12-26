@@ -1,0 +1,23 @@
+[
+  {
+    "name": "the_chain_only_opens_local_keys",
+    "file": "rust/crates/cell/src/lifecycle/key_answer.rs",
+    "find": "proved || here",
+    "replace": "here",
+    "theorem": "link_discloses"
+  },
+  {
+    "name": "proved_callers_also_require_pool_reads",
+    "file": "rust/crates/cell/src/lifecycle/key_answer.rs",
+    "find": "bound && !proved",
+    "replace": "bound",
+    "theorem": "link_reads_pool"
+  },
+  {
+    "name": "a_chain_ignores_coverage",
+    "file": "rust/crates/cell/src/lifecycle/key_answer.rs",
+    "find": "Some(covered) => covered,",
+    "replace": "Some(covered) => true,",
+    "theorem": "link_grant_permits"
+  }
+]

@@ -10,7 +10,11 @@
     "proof::key_answer::key_answer": "rust/crates/cell/src/lifecycle/key_answer.rs",
     "proof::laws::a_used_key_is_never_unused": "verification/verus/key_answer/laws.rs",
     "proof::laws::a_stated_caller_opens_only_the_nodes_pool": "verification/verus/key_answer/laws.rs",
-    "proof::laws::a_proved_caller_is_told": "verification/verus/key_answer/laws.rs"
+    "proof::laws::a_proved_caller_is_told": "verification/verus/key_answer/laws.rs",
+    "proof::key_answer::may_bind": "rust/crates/cell/src/lifecycle/key_answer.rs",
+    "proof::key_answer::inquiry": "rust/crates/cell/src/lifecycle/key_answer.rs",
+    "proof::laws::a_remote_binding_is_hidden_only_from_a_stated_caller": "verification/verus/key_answer/laws.rs",
+    "proof::laws::no_chain_can_bind_outside_its_coverage": "verification/verus/key_answer/laws.rs"
   },
   "controls": {
     "a_stated_caller_opens_every_pool": {
@@ -43,6 +47,57 @@
         {
           "file": "rust/crates/cell/src/lifecycle/key_answer.rs",
           "function": "key_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chain_can_bind_another_feed": {
+      "defect": "A binding outside the admitted coverage can be installed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/key_answer.rs",
+          "find": "!matches!(coverage, Some(false))",
+          "replace": "!matches!(coverage, Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/key_answer.rs",
+          "function": "may_bind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stated_asks_no_pool": {
+      "defect": "A stated caller can skip looking up the pool of the bound database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/key_answer.rs",
+          "find": "(KeyAsker::Stated, Some(bound)) => Inquiry::LastPool(bound),",
+          "replace": "(KeyAsker::Stated, Some(_)) => Inquiry::Answer(KeyAnswer::Told),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/key_answer.rs",
+          "function": "inquiry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "proved_needs_pool": {
+      "defect": "Disclosing a binding to the chain holder depends on an unnecessary pool read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/key_answer.rs",
+          "find": "(KeyAsker::Proved, Some(_)) => Inquiry::Answer(key_answer(asker, BindingRead::Bound { here: false })),",
+          "replace": "(KeyAsker::Proved, Some(bound)) => Inquiry::LastPool(bound),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/key_answer.rs",
+          "function": "inquiry",
           "category": "postcondition not satisfied"
         }
       ]
