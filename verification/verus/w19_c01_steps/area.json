@@ -52,6 +52,40 @@
     "proof::laws::an_entry_without_pages_is_never_read": "verification/verus/w19_c01_steps/laws.rs"
   },
   "controls": {
+    "export_starts_only_at_the_witness": {
+      "defect": "A multi-record suffix is skipped up to the tenure witness.",
+      "mutate": [
+        {
+          "file": "verification/verus/w19_c01_steps/laws.rs",
+          "find": "let first = crate::export_step::scan_from(root, cut);",
+          "replace": "let first = cut;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w19_c01_steps/laws.rs",
+          "function": "an_export_reads_every_record_above_its_root",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "second_certificate_uses_the_first_writer": {
+      "defect": "A second request with a different epoch is judged against the first writer.",
+      "mutate": [
+        {
+          "file": "verification/verus/w19_c01_steps/laws.rs",
+          "find": "reached.0, reached.1, epoch, other, later, replacement",
+          "replace": "reached.0, reached.1, epoch, other, later, writer"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w19_c01_steps/laws.rs",
+          "function": "a_history_ends_at_one_cut",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "image_export_deadlines_from": {
       "defect": "Retained slots with no store are exported as empty.",
       "mutate": [

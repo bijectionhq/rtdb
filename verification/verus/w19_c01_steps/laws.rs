@@ -26,6 +26,31 @@ fn placement_section_round_trip(count: usize, bytes: usize)
     assert(wrote == read);
 }
 
+/// The inclusive read covers every suffix position and always includes the epoch witness.
+fn an_export_reads_every_record_above_its_root(root: u64, cut: u64, at: u64) {
+    let first = crate::export_step::scan_from(root, cut);
+    let part = crate::image_cut::contribution(root, at, cut);
+    assert(first <= cut);
+    assert((first <= at && at <= cut) <==> (at == cut || (root < at && at <= cut)));
+    assert(at <= cut && part.suffix ==> first <= at);
+    assert(part.epoch ==> first <= at && at <= cut);
+    assert(root >= cut ==> first == cut);
+}
+
+/// One exported history can certify only one position, time and writer, including when its suffix is empty.
+fn a_history_ends_at_one_cut(
+    base: (u64, i64), last: Option<(u64, i64)>, epoch: Option<u64>,
+    cut: u64, time: i64, writer: u64, other: u64, later: i64, replacement: u64,
+) {
+    let reached = crate::export_step::reaches(base, last);
+    let one = crate::image_cut::certify(reached.0, reached.1, epoch, cut, time, writer);
+    let two = crate::image_cut::certify(reached.0, reached.1, epoch, other, later, replacement);
+    assert((one is Exact && two is Exact) ==> (cut == other && time == later && writer == replacement));
+    assert(one is Exact && last is None ==> (cut, time) == base);
+    assert(one is Exact && last is Some ==> last == Some((cut, time)));
+    assert(epoch is None ==> (one is Gap && two is Gap));
+}
+
 /// The inclusive replay always sees the tenure record, including at the greatest root position.
 /// A record below the cut cannot supply that tenure even if its epoch matches the request.
 fn the_barrier_gets_its_epoch_only_at_the_cut(root: u64, cut: u64, record: u64, epoch: u64, time: i64)
@@ -62,9 +87,4 @@ proof fn a_later_cut_precedes_no_more_files(holds_rows: bool, flushed: Option<u6
     ensures !cut_step::behind(holds_rows, flushed, later),
 {
 }
-
-
-
-
-
 }
