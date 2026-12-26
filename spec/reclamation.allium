@@ -1339,6 +1339,9 @@ entity DisposalSettled {
     -- A checked disposal admission persists the final log position before collection can sweep its roots.
     -- An unnamed loss or missing final head holds disposal.
     -- Before releasing the last reference, persist whole-log evidence from a clean regional listing or an exact settled chain ending at the checked terminal identity.
+    -- A terminal key listing carries every earlier page's work into the next page.
+    -- Only a reconciled last page followed by a fresh empty pending-key reading permits a clean verdict.
+    -- After finding work, require another complete listing without work before using the listing as evidence.
     -- An unanchored journal tile alone cannot exclude another final empty segment.
     -- A terminal head with no local segments or a checked unborn fence witnesses an empty tile.
     -- A refused drop's withdrawn extent cannot tile the log or be resumed.

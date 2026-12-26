@@ -1,5 +1,40 @@
 [
   {
+    "name": "a_whole_log_receipt_hides_a_waiting_key",
+    "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+    "find": "ensures out == (!recorded || !empty)",
+    "replace": "ensures out == (!recorded)",
+    "theorem": "link_needs_sweep"
+  },
+  {
+    "name": "a_missing_lease_read_clears_the_log",
+    "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+    "find": "else if waiting != Some(false) { Swept::Again }",
+    "replace": "else if waiting == Some(true) { Swept::Again }",
+    "theorem": "link_after_page_spec"
+  },
+  {
+    "name": "a_continuation_drops_the_prefix_work",
+    "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+    "find": "Swept::Next { saw_work: prior || work }",
+    "replace": "Swept::Next { saw_work: work }",
+    "theorem": "link_after_page_spec"
+  },
+  {
+    "name": "an_incomplete_last_page_asks_for_settlement",
+    "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+    "find": "ensures out == (complete && !more)",
+    "replace": "ensures out == (!more)",
+    "theorem": "link_check_leases"
+  },
+  {
+    "name": "the_confirmation_ignores_its_successor",
+    "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+    "find": "ensures out == (complete && !more && !saw_work)",
+    "replace": "ensures out == (complete && !saw_work)",
+    "theorem": "link_clean"
+  },
+  {
     "name": "a_send_after_a_withdrawal_reuses_its_generation",
     "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "find": "Some(SegmentRetirementState::First((last + 1) as u128))",

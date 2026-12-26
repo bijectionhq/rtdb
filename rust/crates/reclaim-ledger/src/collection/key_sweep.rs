@@ -10,10 +10,11 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: segment_drop_journal
 pub(super) enum Swept {
     /// A key of this page is not settled, so the same page is read again.
     Wait,
-    Next,
+    Next { saw_work: bool },
     /// A key that no listing shows waits for its confirmation. The sweep begins again.
     Again,
     /// The whole log is one page that had work. It is listed once more now.
@@ -219,24 +220,58 @@ pub(super) fn unconfirmed<K: Copy, F: Fn(K) -> u128 + Copy>(
     out
 }
 
-/// `saw_work` counts every page of this sweep, and `first` says that this page is the whole of it. `waiting` says that a key
-/// waits for its confirmation.
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: segment_drop_journal = RTDB.Reclaim.SegmentDropJournal.sweep
+pub(super) open spec fn after_page_spec(
+    complete: bool, more: bool, waiting: Option<bool>, prior: bool, work: bool, first: bool,
+) -> Swept {
+    if !complete { Swept::Wait }
+    else if more { Swept::Next { saw_work: prior || work } }
+    else if waiting != Some(false) { Swept::Again }
+    else if !prior && !work { Swept::Clean }
+    else if first { Swept::Verify }
+    else { Swept::Restart }
+}
+}
+
+/// A pending key requires another listing even with a whole-log receipt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!recorded || !empty)))]
+// lean-link: segment_drop_journal = RTDB.Reclaim.SegmentDropJournal.needsSweep
+pub(super) fn needs_sweep(recorded: bool, empty: bool) -> bool {
+    !(recorded && empty)
+}
+
+/// Read the lease row only after reconciliation reaches the end of the listing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (complete && !more)))]
+// lean-link: segment_drop_journal = RTDB.Reclaim.SegmentDropJournal.finalPage
+pub(super) fn check_leases(complete: bool, more: bool) -> bool {
+    !more && complete
+}
+
+/// Only an observed empty lease row permits a verdict. Every continuation carries
+/// the work of the entire prefix, even when this page found none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == after_page_spec(complete, more, waiting, prior, work, first),
         out is Wait <==> !complete,
         out is Next <==> complete && more,
-        out is Clean <==> complete && !more && !waiting && !saw_work,
-        out is Verify ==> !waiting && first,
-        out is Again <==> complete && !more && waiting,
+        out matches Swept::Next { saw_work } ==> saw_work == (prior || work),
+        out is Clean <==> complete && !more && waiting == Some(false) && !prior && !work,
+        out is Verify <==> complete && !more && waiting == Some(false) && (prior || work) && first,
+        out is Restart <==> complete && !more && waiting == Some(false) && (prior || work) && !first,
+        out is Again <==> complete && !more && waiting != Some(false),
 ))]
-pub(super) fn after_page(complete: bool, more: bool, waiting: bool, saw_work: bool, first: bool) -> Swept {
+pub(super) fn after_page(complete: bool, more: bool, waiting: Option<bool>, prior: bool, work: bool, first: bool) -> Swept {
     if !complete { return Swept::Wait; }
-    if more { return Swept::Next; }
-    if waiting { return Swept::Again; }
+    let saw_work = prior || work;
+    if more { return Swept::Next { saw_work }; }
+    if !matches!(waiting, Some(false)) { return Swept::Again; }
     if !saw_work { return Swept::Clean; }
     if first { Swept::Verify } else { Swept::Restart }
 }
 
 /// Whether the one page of a log that was listed again shows that it has no key left.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> complete && !more && !saw_work))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (complete && !more && !saw_work)))]
+// lean-link: segment_drop_journal = RTDB.Reclaim.SegmentDropJournal.confirmation
 pub(super) fn clean(complete: bool, more: bool, saw_work: bool) -> bool { complete && !more && !saw_work }

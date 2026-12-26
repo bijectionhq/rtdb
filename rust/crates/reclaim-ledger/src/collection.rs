@@ -1975,7 +1975,8 @@ impl<'a> CollectionRecords<'a> {
         }
         // A numeric end cannot distinguish an omitted last empty segment.
         let whole = self.log_keys_retired(log.database()).await?;
-        if whole.is_none() && drop_step::may_settle_from_journal(true, self.retired_key_leases(log.database()).await?.pending_segments.is_empty()) {
+        let pending_empty = self.retired_key_leases(log.database()).await?.pending_segments.is_empty();
+        if drop_step::may_settle_from_journal(whole.is_none(), pending_empty) {
             let rows = self.segment_retirements(log.database()).await?;
             let outside = self.owes_outside_journal(log.database(), &rows).await?;
             let tiled = terminal.and_then(|last| ended_log_deadline(end, last, &rows, None));
@@ -1987,7 +1988,7 @@ impl<'a> CollectionRecords<'a> {
                 return Ok(());
             }
         }
-        if whole.is_none() || !self.retired_key_leases(log.database()).await?.pending_segments.is_empty() {
+        if key_sweep::needs_sweep(whole.is_some(), pending_empty) {
             let scope = KeySweepScope::Terminal { end };
             let observed = self.key_sweep_cursor(log.database()).await?;
             let tag = observed.as_ref().map(|(_, tag)| tag);
@@ -2013,15 +2014,17 @@ impl<'a> CollectionRecords<'a> {
                 }
             };
             self.recover_segment_leases(log).await?;
-            let ends = page.reconciliation_complete && page.next_after.is_none();
-            let waiting = ends && !self.retired_key_leases(log.database()).await?.pending_segments.is_empty();
-            let saw_work = prior_work || page.saw_work;
+            let waiting = if key_sweep::check_leases(page.reconciliation_complete, page.next_after.is_some()) {
+                Some(!self.retired_key_leases(log.database()).await?.pending_segments.is_empty())
+            } else {
+                None
+            };
             let cursor = |after, saw_work| KeySweepCursor { format: COLLECTION_FORMAT, scope, after, saw_work };
             let clean = match key_sweep::after_page(
-                page.reconciliation_complete, page.next_after.is_some(), waiting, saw_work, after.is_none(),
+                page.reconciliation_complete, page.next_after.is_some(), waiting, prior_work, page.saw_work, after.is_none(),
             ) {
                 Swept::Wait => return Ok(()),
-                Swept::Next => {
+                Swept::Next { saw_work } => {
                     let next = page.next_after.map(|id| Uuid::from_u128(id.0));
                     return self.save_key_sweep_cursor(log.database(), tag, cursor(next, saw_work)).await;
                 }
@@ -5371,6 +5374,28 @@ mod tests {
             (rival_s2, row(10, 15, false, SegmentRetirementState::Pending).1),
         ];
         assert!(!journal_tiles_predecessor_prefix(&overlapping, s2, 10, 15));
+    }
+
+    #[test]
+    fn a_terminal_listing_needs_the_entire_prefix_and_a_final_lease_read() {
+        use key_sweep::{after_page, check_leases, clean, needs_sweep};
+        assert!(needs_sweep(true, false));
+        assert!(needs_sweep(false, true));
+        assert!(!needs_sweep(true, true));
+        assert!(!check_leases(false, false));
+        assert!(!check_leases(true, true));
+        assert!(check_leases(true, false));
+        assert_eq!(after_page(false, false, None, false, false, true), Swept::Wait);
+        let Swept::Next { saw_work } = after_page(true, true, None, false, true, true) else { panic!() };
+        assert_eq!(after_page(true, true, None, saw_work, false, false), Swept::Next { saw_work: true });
+        assert_eq!(after_page(true, false, Some(false), saw_work, false, false), Swept::Restart);
+        for waiting in [None, Some(true)] {
+            assert_eq!(after_page(true, false, waiting, false, false, true), Swept::Again);
+        }
+        assert_eq!(after_page(true, false, Some(false), false, true, true), Swept::Verify);
+        assert!(!clean(true, true, false));
+        assert!(!clean(true, false, true));
+        assert_eq!(after_page(true, false, Some(false), false, false, false), Swept::Clean);
     }
 
     #[test]

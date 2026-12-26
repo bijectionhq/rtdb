@@ -80622,8 +80622,10 @@
         "rtdb_reclaim_ledger::collection::key_sweep::add": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
         "rtdb_reclaim_ledger::collection::key_sweep::after_page": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
         "rtdb_reclaim_ledger::collection::key_sweep::below": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+        "rtdb_reclaim_ledger::collection::key_sweep::check_leases": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
         "rtdb_reclaim_ledger::collection::key_sweep::clean": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
         "rtdb_reclaim_ledger::collection::key_sweep::listed": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+        "rtdb_reclaim_ledger::collection::key_sweep::needs_sweep": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
         "rtdb_reclaim_ledger::collection::key_sweep::rotated": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
         "rtdb_reclaim_ledger::collection::key_sweep::unconfirmed": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
         "rtdb_reclaim_ledger::collection::late_claim::failure": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
@@ -80808,6 +80810,30 @@
           "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
           "find": "{ trim_cut::held(self.checkpoint, opened) }",
           "replace": "{ let _ = (self, opened); None }"
+        },
+        "a_recorded_log_skips_a_new_lease": {
+          "function": "rtdb_reclaim_ledger::collection::key_sweep::needs_sweep",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "find": "!(recorded && empty)",
+          "replace": "!recorded"
+        },
+        "a_key_listing_forgets_prior_work": {
+          "function": "rtdb_reclaim_ledger::collection::key_sweep::after_page",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "find": "let saw_work = prior || work;",
+          "replace": "let saw_work = work;"
+        },
+        "a_terminal_listing_skips_the_lease_read": {
+          "function": "rtdb_reclaim_ledger::collection::key_sweep::check_leases",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "find": "    !more && complete\n",
+          "replace": "    more && complete\n"
+        },
+        "a_terminal_confirmation_ignores_a_successor": {
+          "function": "rtdb_reclaim_ledger::collection::key_sweep::clean",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "find": "{ complete && !more && !saw_work }",
+          "replace": "{ complete && !saw_work }"
         },
         "a_failed_read_forgets_the_earlier_creates": {
           "function": "rtdb_reclaim_ledger::collection::create_doubt::CreateDoubt::unknown_on_read_error",

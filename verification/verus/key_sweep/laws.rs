@@ -1,6 +1,6 @@
 //! No key of a log is called gone that nobody saw gone.
 
-use super::key_sweep::{Swept, add, after_page, below, clean, lists, result_of, rotated, total, unconfirmed};
+use super::key_sweep::{Swept, add, after_page, below, check_leases, clean, lists, result_of, rotated, total, unconfirmed};
 use vstd::prelude::*;
 
 verus! {
@@ -23,10 +23,11 @@ fn a_clean_log_was_listed_whole(pages: &[Page], again: &Page, waiting: bool) -> 
             !saw_work ==> forall|i: int| 0 <= i < at ==> (#[trigger] pages@[i]).complete && !pages@[i].saw_work,
         decreases pages@.len() - at,
     {
-        saw_work = saw_work || pages[at].saw_work;
-        match after_page(pages[at].complete, at + 1 < pages.len(), waiting, saw_work, pages.len() == 1) {
+        let more = at + 1 < pages.len();
+        let reading = if check_leases(pages[at].complete, more) { Some(waiting) } else { None };
+        match after_page(pages[at].complete, more, reading, saw_work, pages[at].saw_work, at == 0) {
             Swept::Wait | Swept::Again | Swept::Restart => return false,
-            Swept::Next => {}
+            Swept::Next { saw_work: carried } => { saw_work = carried; }
             Swept::Verify => return clean(again.complete, false, again.saw_work),
             Swept::Clean => return true,
         }

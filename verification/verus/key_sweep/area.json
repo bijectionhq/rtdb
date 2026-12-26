@@ -17,6 +17,8 @@
     "proof::key_sweep::rotated": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
     "proof::key_sweep::unconfirmed": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
     "proof::key_sweep::after_page": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+    "proof::key_sweep::check_leases": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+    "proof::key_sweep::needs_sweep": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
     "proof::key_sweep::clean": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
     "proof::laws::a_clean_log_was_listed_whole": "verification/verus/key_sweep/laws.rs",
     "proof::laws::a_waiting_key_is_not_forgotten": "verification/verus/key_sweep/laws.rs",
@@ -109,12 +111,38 @@
         }
       ]
     },
+    "a_recorded_log_skips_a_new_lease": {
+      "defect": "A previously recorded terminal log hides a new key obligation.",
+      "mutate": [{
+        "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+        "find": "!(recorded && empty)",
+        "replace": "!recorded"
+      }],
+      "expect": [{
+        "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+        "function": "needs_sweep",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_continuation_can_supply_the_last_read": {
+      "defect": "A page with a successor is used to request the final lease observation.",
+      "mutate": [{
+        "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+        "find": "    !more && complete\n",
+        "replace": "    complete\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+        "function": "check_leases",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_waiting_key_does_not_stop_the_proof": {
       "defect": "A log is called clean while a key waits that no listing shows.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
-          "find": "    if waiting { return Swept::Again; }\n",
+          "find": "    if !matches!(waiting, Some(false)) { return Swept::Again; }\n",
           "replace": "    let _ = waiting;\n"
         }
       ],
@@ -165,8 +193,8 @@
       "mutate": [
         {
           "file": "verification/verus/key_sweep/laws.rs",
-          "find": "saw_work = saw_work || pages[at].saw_work;",
-          "replace": "saw_work = pages[at].saw_work;"
+          "find": "more, reading, saw_work, pages[at].saw_work, at == 0",
+          "replace": "more, reading, false, pages[at].saw_work, at == 0"
         }
       ],
       "expect": [

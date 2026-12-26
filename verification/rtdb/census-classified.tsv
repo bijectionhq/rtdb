@@ -25896,7 +25896,8 @@ rust/crates/reclaim-ledger/src/collection.rs	require_unit_objects	shell	thin col
 rust/crates/reclaim-ledger/src/collection.rs	reserve_objects	shell	thin collection shell; object_names::reserve decides
 rust/crates/reclaim-ledger/src/collection.rs	retire_below_lost	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	retire_disposed_payloads	shell	thin async I/O shell over verified collection steps
-rust/crates/reclaim-ledger/src/collection.rs	retire_lost_segments	shell	passes the call to retire_local_segments; open callees: retire_local_segments (this file)
+rust/crates/reclaim-ledger/src/collection.rs	retire_local_segments	shell	Transfers keeper debt before journalling each checked extent and drives journal_settles_log and key_sweep with fresh lease readings. The restorable-floor and shard-disposal shells pin oldest-first I/O, cursor scope and the post-listing deadline.
+rust/crates/reclaim-ledger/src/collection.rs	retire_lost_segments	shell	Passes the checked loss to retire_local_segments.
 rust/crates/reclaim-ledger/src/collection.rs	retire_terminal_segments	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	retired_key_leases	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	retired_keys	shell	thin collection projection or adapter over verified steps

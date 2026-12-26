@@ -343,4 +343,44 @@ theorem readmission_strict {generation next : Nat} {edit : Edit D}
   have := (readmission_advances h).2
   omega
 
+/-- The alternate evidence for an ended log is a complete listing of its segment keys. -/
+inductive Sweep where
+  | wait
+  | carry (sawWork : Bool)
+  | again
+  | verify
+  | restart
+  | clean
+
+def needsSweep (recorded empty : Bool) : Prop := ¬ (recorded = true ∧ empty = true)
+
+def finalPage (complete more : Bool) : Prop := complete = true ∧ more = false
+
+def confirmation (complete more work : Bool) : Prop := finalPage complete more ∧ work = false
+
+def sweep (complete more : Bool) (waiting : Option Bool) (prior work first : Bool) : Sweep :=
+  if complete then
+    if more then .carry (prior || work)
+    else match waiting with
+      | some false =>
+        if prior || work then (if first then .verify else .restart) else .clean
+      | _ => .again
+  else .wait
+
+theorem clean_iff (complete more : Bool) (waiting : Option Bool) (prior work first : Bool) :
+    sweep complete more waiting prior work first = .clean ↔
+      confirmation complete more work ∧ waiting = some false ∧ prior = false := by
+  cases complete <;> cases more <;> simp [sweep, confirmation, finalPage]
+  rcases waiting with _ | (_ | _) <;> cases prior <;> cases work <;> cases first <;> simp
+
+theorem dirty_prefix_survives (waiting : Option Bool) (work first : Bool) :
+    sweep true true waiting true work first = .carry true ∧
+      sweep true false waiting true work first ≠ .clean := by
+  constructor
+  · simp [sweep]
+  · simp [clean_iff]
+
+#print axioms clean_iff
+#print axioms dirty_prefix_survives
+
 end RTDB.Reclaim.SegmentDropJournal

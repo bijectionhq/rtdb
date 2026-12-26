@@ -60,6 +60,45 @@ theorem link_next {D : Type} [Nonempty D] (span : SegmentExtent) (row : Option (
   | none => rcases edit with _ | (_ | _) | _ | _ | _ <;> rfl
   | some state => exact link_edit_phase span state edit fun g same => held g (congrArg some same)
 
+def sweepOf : Swept → SegmentDropJournal.Sweep
+  | .Wait => .wait
+  | .Next work => .carry work
+  | .Again => .again
+  | .Verify => .verify
+  | .Restart => .restart
+  | .Clean => .clean
+
+theorem link_after_page_spec (complete more : Bool) (waiting : Option Bool) (prior work first : Bool) :
+    sweepOf (after_page_spec complete more waiting prior work first) =
+      SegmentDropJournal.sweep complete more waiting prior work first := by
+  cases complete with
+  | false => simp [after_page_spec, SegmentDropJournal.sweep, sweepOf]
+  | true =>
+    cases more with
+    | true => cases prior <;> cases work <;> simp [after_page_spec, SegmentDropJournal.sweep, sweepOf]
+    | false =>
+      rcases waiting with _ | (_ | _) <;> cases prior <;> cases work <;> cases first <;>
+        simp [after_page_spec, SegmentDropJournal.sweep, sweepOf]
+
+theorem link_needs_sweep (recorded empty : Bool) :
+    needs_sweep recorded empty ↔ SegmentDropJournal.needsSweep recorded empty := by
+  cases recorded <;> cases empty <;> simp [needs_sweep, SegmentDropJournal.needsSweep]
+
+theorem link_check_leases (complete more : Bool) :
+    check_leases complete more ↔ SegmentDropJournal.finalPage complete more := by
+  cases complete <;> cases more <;> simp [check_leases, SegmentDropJournal.finalPage]
+
+theorem link_clean (complete more work : Bool) :
+    clean complete more work ↔ SegmentDropJournal.confirmation complete more work := by
+  cases complete <;> cases more <;> cases work <;>
+    simp [clean, SegmentDropJournal.confirmation, SegmentDropJournal.finalPage]
+
+#print axioms link_after_page_spec
+#print axioms link_needs_sweep
+#print axioms link_check_leases
+#print axioms link_clean
+#print axioms SegmentDropJournal.clean_iff
+#print axioms SegmentDropJournal.dirty_prefix_survives
 #print axioms link_edit_phase
 #print axioms link_next
 
