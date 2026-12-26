@@ -158,6 +158,57 @@ pub fn arrow_collections_admitted(
     track || notices_empty || !observes_execution
 }
 
+/// The only additional observation that can change the binding decision.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum ColumnCheck {
+    None,
+    Collection,
+    Tracked,
+    Logical,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Tracked) <==> (kind is Scalar && track),
+        (out is Logical) <==> (kind is Scalar && !track),
+        (out is Collection) <==> (admit_collections && (
+            kind is Struct
+            || (kind is List && !plain_float)
+            || (kind is FixedSizeList && !(plain_float && width_positive))
+        )),
+))]
+pub fn column_check(
+    kind: ArrowFieldKind,
+    track: bool,
+    admit_collections: bool,
+    plain_float: bool,
+    width_positive: bool,
+) -> ColumnCheck {
+    let needs_collection = match kind {
+        ArrowFieldKind::Scalar => return if track { ColumnCheck::Tracked } else { ColumnCheck::Logical },
+        ArrowFieldKind::List => !plain_float,
+        ArrowFieldKind::FixedSizeList => !(plain_float && width_positive),
+        ArrowFieldKind::Struct => true,
+        ArrowFieldKind::UnsupportedUnionOrRun => return ColumnCheck::None,
+    };
+    if admit_collections && needs_collection { ColumnCheck::Collection } else { ColumnCheck::None }
+}
+
+#[cfg(test)]
+#[test]
+fn arrow_checks_only_the_fact_that_can_change_binding() {
+    use ArrowFieldKind::{FixedSizeList, List, Scalar, Struct, UnsupportedUnionOrRun};
+    assert_eq!(column_check(FixedSizeList, false, true, true, false), ColumnCheck::Collection);
+    assert_eq!(column_check(FixedSizeList, false, true, true, true), ColumnCheck::None);
+    assert_eq!(column_check(List, true, true, true, false), ColumnCheck::None);
+    assert_eq!(column_check(Struct, true, false, false, false), ColumnCheck::None);
+    assert_eq!(column_check(UnsupportedUnionOrRun, true, true, false, false), ColumnCheck::None);
+    assert_eq!(column_check(Scalar, true, false, false, false), ColumnCheck::Tracked);
+    assert_eq!(column_check(Scalar, false, true, false, false), ColumnCheck::Logical);
+}
+
 /// Decides whether one Arrow parameter column is directly bindable under `can_bind_arrow`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

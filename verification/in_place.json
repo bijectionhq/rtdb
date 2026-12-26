@@ -44399,6 +44399,7 @@
         "rtdb_session::statement_read::statement_read_step::autocommit_idle": "rust/crates/session/src/statement_read/statement_read_step.rs",
         "rtdb_session::statement_read::statement_read_step::binds_arrow_field_plain": "rust/crates/session/src/statement_read/statement_read_step.rs",
         "rtdb_session::statement_read::statement_read_step::byte_run_column_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
+        "rtdb_session::statement_read::statement_read_step::column_check": "rust/crates/session/src/statement_read/statement_read_step.rs",
         "rtdb_session::statement_read::statement_read_step::copy_query_admitted": "rust/crates/session/src/statement_read/statement_read_step.rs",
         "rtdb_session::statement_read::statement_read_step::exact_cut_route": "rust/crates/session/src/statement_read/statement_read_step.rs",
         "rtdb_session::statement_read::statement_read_step::plain_collection_leaf_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
@@ -44868,6 +44869,12 @@
           "file": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
           "find": "    has_floor && same_database\n}",
           "replace": "    has_floor\n}"
+        },
+        "w12_sr_zero_width_float_list_skips_validation": {
+          "function": "rtdb_session::statement_read::statement_read_step::column_check",
+          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "find": "ArrowFieldKind::FixedSizeList => !(plain_float && width_positive),",
+          "replace": "ArrowFieldKind::FixedSizeList => !plain_float,"
         },
         "w12_sr_arrow_column_admits_union": {
           "function": "rtdb_session::statement_read::statement_read_step::arrow_column_bindable",

@@ -17,6 +17,24 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Reading only the selected fact gives the same answer as reading all three.
+fn selective_arrow_binding_matches_full_binding(
+    kind: statement_read_step::ArrowFieldKind, track: bool, admit: bool, plain: bool,
+    positive: bool, collection: bool, tracked: bool, logical: bool,
+) {
+    let check = statement_read_step::column_check(kind, track, admit, plain, positive);
+    let full = statement_read_step::arrow_column_bindable(
+        kind, track, admit, plain, positive, collection, tracked, logical,
+    );
+    let selective = statement_read_step::arrow_column_bindable(
+        kind, track, admit, plain, positive,
+        matches!(check, statement_read_step::ColumnCheck::Collection) && collection,
+        matches!(check, statement_read_step::ColumnCheck::Tracked) && tracked,
+        matches!(check, statement_read_step::ColumnCheck::Logical) && logical,
+    );
+    assert(selective == full);
+}
+
 /// Statement-read decisions refuse DML and excess parameter hints on COPY queries,
 /// reject foreign exact cuts, forbid union/run columns in direct Arrow binding,
 /// and enforce metadata/nullability/scalar rules on tracked and collection fields.

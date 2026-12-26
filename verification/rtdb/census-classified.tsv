@@ -21465,7 +21465,6 @@ rust/crates/session/src/statement_read.rs	limited	shell	wraps the answer of Quer
 rust/crates/session/src/statement_read.rs	logical_is_scalar_or_null	shell	thin orchestration/IO shell delegating pure decisions to statement_read_step and verified kernels
 rust/crates/session/src/statement_read.rs	materialize	shell	passes the work to the inner materialize and wraps its delivery
 rust/crates/session/src/statement_read.rs	memory	shell	gives back what it holds
-rust/crates/session/src/statement_read.rs	needs_collection_check	shell	thin orchestration/IO shell delegating pure decisions to statement_read_step and verified kernels
 rust/crates/session/src/statement_read.rs	next_batch	shell	passes the call on with its own arguments
 rust/crates/session/src/statement_read.rs	observed_row0_types	shell	thin orchestration/IO shell delegating pure decisions to statement_read_step and verified kernels
 rust/crates/session/src/statement_read.rs	open_arrow_kinds	shell	thin orchestration/IO shell delegating pure decisions to statement_read_step and verified kernels

@@ -26,6 +26,7 @@
     "proof::statement_read_step::arrow_batch_has_columns": "rust/crates/session/src/statement_read/statement_read_step.rs",
     "proof::statement_read_step::binds_arrow_field_plain": "rust/crates/session/src/statement_read/statement_read_step.rs",
     "proof::statement_read_step::arrow_collections_admitted": "rust/crates/session/src/statement_read/statement_read_step.rs",
+    "proof::statement_read_step::column_check": "rust/crates/session/src/statement_read/statement_read_step.rs",
     "proof::statement_read_step::arrow_column_bindable": "rust/crates/session/src/statement_read/statement_read_step.rs",
     "proof::statement_read_step::tracked_byte_arg_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
     "proof::statement_read_step::plain_scalar_runs_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
@@ -136,6 +137,7 @@
     "proof::swap_step::repair_target_terminal": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
     "proof::swap_step::swap_admission_from_before": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
     "proof::swap_step::sketch_object_eligible": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+    "proof::laws::selective_arrow_binding_matches_full_binding": "verification/verus/w12_csde_steps/laws.rs",
     "proof::laws::statement_read_step_invariants_hold": "verification/verus/w12_csde_steps/laws.rs",
     "proof::laws::attached_connection_step_invariants_hold": "verification/verus/w12_csde_steps/laws.rs",
     "proof::laws::cache_step_invariants_hold": "verification/verus/w12_csde_steps/laws.rs",
@@ -147,6 +149,23 @@
     "proof::laws::swap_step_invariants_hold": "verification/verus/w12_csde_steps/laws.rs"
   },
   "controls": {
+    "a_zero_width_float_list_skips_validation": {
+      "defect": "The fixed-size float fast path skips collection validation even when the width is zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "find": "ArrowFieldKind::FixedSizeList => !(plain_float && width_positive),",
+          "replace": "ArrowFieldKind::FixedSizeList => !plain_float,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "function": "column_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w12_sr_copy_query_admits_dml": {
       "defect": "Admits DML queries in COPY TO.",
       "mutate": [

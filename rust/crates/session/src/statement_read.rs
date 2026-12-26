@@ -629,24 +629,6 @@ fn classify_arrow_field(field: &Field) -> (statement_read_step::ArrowFieldKind, 
     }
 }
 
-fn needs_collection_check(
-    kind: statement_read_step::ArrowFieldKind,
-    admit_collections: bool,
-    is_plain_float: bool,
-    width_pos: bool,
-) -> bool {
-    use statement_read_step::ArrowFieldKind;
-    if !admit_collections {
-        return false;
-    }
-    match kind {
-        ArrowFieldKind::List => !is_plain_float,
-        ArrowFieldKind::FixedSizeList => !(is_plain_float && width_pos),
-        ArrowFieldKind::Struct => true,
-        ArrowFieldKind::UnsupportedUnionOrRun | ArrowFieldKind::Scalar => false,
-    }
-}
-
 fn can_bind_arrow_column(
     field: &Field,
     array: &ArrayRef,
@@ -656,11 +638,12 @@ fn can_bind_arrow_column(
     memory: &Arc<MemoryBudget>,
 ) -> bool {
     let (kind, is_plain_float, width_pos) = classify_arrow_field(field);
-    let check_col = needs_collection_check(kind, admit_collections, is_plain_float, width_pos);
-    let collection_ok = check_col && compatible_collection(ArrowCell { field, array: array.as_ref(), row: 0 }, logical, memory);
-    let is_scalar = matches!(kind, statement_read_step::ArrowFieldKind::Scalar);
-    let tracked_ok = is_scalar && track && tracked_scalar(field);
-    let scalar_ok = is_scalar && !track && logical_is_scalar_or_null(logical);
+    use statement_read_step::ColumnCheck;
+    let check = statement_read_step::column_check(kind, track, admit_collections, is_plain_float, width_pos);
+    let collection_ok = matches!(check, ColumnCheck::Collection)
+        && compatible_collection(ArrowCell { field, array: array.as_ref(), row: 0 }, logical, memory);
+    let tracked_ok = matches!(check, ColumnCheck::Tracked) && tracked_scalar(field);
+    let scalar_ok = matches!(check, ColumnCheck::Logical) && logical_is_scalar_or_null(logical);
     statement_read_step::arrow_column_bindable(
         kind, track, admit_collections, is_plain_float, width_pos, collection_ok, tracked_ok, scalar_ok,
     )
