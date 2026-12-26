@@ -1,4 +1,7 @@
 -- allium: 3
+-- A head identifies the floor. A signed home anchor binds its version and any committed time, even across a pool move.
+-- A restore record matches that frame digest. Its physical position or the predecessor end of a branch birth must lie within the source log.
+-- Only an independently confirmed loss birth may stand for a loss successor at its start, in the same cell, pool and database.
 -- A verified fence binds the canonical sealed checkpoint to the requested database, position, chain and cell.
 -- The supplied epoch must match RTDB's nonzero decision epoch. Only the keeper quorum authenticates the position and chain.
 -- A commit proof may carry at most 64 later seals across the path to the votes and the links within the votes.

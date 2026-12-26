@@ -121,6 +121,12 @@ For a declared-loss successor of an unflushed fork, it records the lost fork's s
 
 ## Recovery and restore
 
+The passive [historical cut verifier](../../rust/crates/history/src/historical_cut.rs) admits floors and restore caps against one cell and database.
+The head supplies floor authority and any reading absent from a signed frame.
+A historical segment keeps its original pool after a move.
+The physical source bound applies to the log position, separately from the version and committed time.
+A branch birth cannot establish a declared loss. That case requires the independent regional observation bound to its replacement pool.
+
 A hot RootPublish names the frozen image and a later RootCovered names that exact record after erase work ran or was armed.
 RootHistory folds those positions and preserves first coverage on re-publication.
 The certified RootRef contains a checkpoint through the image cut, including the last publication reference for coverage crossing the cut.
