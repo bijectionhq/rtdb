@@ -16,6 +16,8 @@
   ],
   "required_functions": {
     "proof::list_node::list": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+    "proof::list_node::ListNode::span_len": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+    "proof::list_node::ListNode::child_at": "rust/crates/query-operators/src/keys/batch/list_node.rs",
     "proof::list_node::ListNode::count": "rust/crates/query-operators/src/keys/batch/list_node.rs",
     "proof::list_node::ListNode::member": "rust/crates/query-operators/src/keys/batch/list_node.rs",
     "proof::laws::decoded_child": "verification/verus/flat_key/laws.rs",
@@ -60,11 +62,11 @@
       ]
     },
     "count_defect": {
-      "defect": "Every list reports no children.",
+      "defect": "Report no members to the tree walk even for a nonempty slice.",
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
-          "find": "{ *end - *start }",
+          "find": "{ self.span_len() }",
           "replace": "{ 0 }"
         }
       ],
@@ -76,7 +78,41 @@
         }
       ]
     },
+    "span_len_defect": {
+      "defect": "Every list reports no children.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "find": "{ *end - *start }",
+          "replace": "{ 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "function": "span_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "member_defect": {
+      "defect": "Forward every member request to position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "find": "self.child_at(at)",
+          "replace": "self.child_at(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "function": "member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "child_at_defect": {
       "defect": "Read the first cell for every member.",
       "mutate": [
         {
@@ -88,7 +124,7 @@
       "expect": [
         {
           "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
-          "function": "member",
+          "function": "child_at",
           "category": "postcondition not satisfied"
         }
       ]

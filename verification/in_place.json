@@ -74301,8 +74301,10 @@
         "rtdb_query_operators::join_spill::replay_stats::ReplayStats::start_build_partition": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
         "rtdb_query_operators::key_kind::of_column": "rust/crates/query-operators/src/key_kind.rs",
         "rtdb_query_operators::key_kind::of_type": "rust/crates/query-operators/src/key_kind.rs",
+        "rtdb_query_operators::keys::batch::list_node::ListNode::child_at": "rust/crates/query-operators/src/keys/batch/list_node.rs",
         "rtdb_query_operators::keys::batch::list_node::ListNode::count": "rust/crates/query-operators/src/keys/batch/list_node.rs",
         "rtdb_query_operators::keys::batch::list_node::ListNode::member": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+        "rtdb_query_operators::keys::batch::list_node::ListNode::span_len": "rust/crates/query-operators/src/keys/batch/list_node.rs",
         "rtdb_query_operators::keys::batch::list_node::list": "rust/crates/query-operators/src/keys/batch/list_node.rs",
         "rtdb_query_operators::keys::equality::equality_step::combine_cell_hash": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
         "rtdb_query_operators::keys::equality::equality_step::is_first": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
@@ -75189,6 +75191,12 @@
         "flat_key_count": {
           "function": "rtdb_query_operators::keys::batch::list_node::ListNode::count",
           "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "find": "{ self.span_len() }",
+          "replace": "{ 0 }"
+        },
+        "flat_key_span_len": {
+          "function": "rtdb_query_operators::keys::batch::list_node::ListNode::span_len",
+          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
           "find": "{ *end - *start }",
           "replace": "{ 0 }"
         },
@@ -75200,6 +75208,12 @@
         },
         "flat_key_member": {
           "function": "rtdb_query_operators::keys::batch::list_node::ListNode::member",
+          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "find": "self.child_at(at)",
+          "replace": "self.child_at(0)"
+        },
+        "flat_key_child_at": {
+          "function": "rtdb_query_operators::keys::batch::list_node::ListNode::child_at",
           "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
           "find": "Self::Cell(*reader, *start + at)",
           "replace": "Self::Cell(*reader, *start)"

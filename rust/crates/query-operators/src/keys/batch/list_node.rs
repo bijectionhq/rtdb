@@ -48,22 +48,46 @@ pub fn list<'a, T>(reader: &'a T, start: usize, end: usize) -> ListNode<'a, T> {
     ListNode::List(reader, start, end)
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<T> Node for ListNode<'_, T> {
-    fn count(&self) -> usize {
+impl<'a, T> ListNode<'a, T> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.tree().members.len(),
+        match *self {
+            Self::List(_, start, end) => if start < end { out + start == end } else { out == 0 },
+            Self::Cell(..) => out == 0,
+        },
+    ))]
+    fn span_len(&self) -> usize {
         match self {
             Self::List(_, start, end) => if *start < *end { *end - *start } else { 0 },
             Self::Cell(..) => 0,
         }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires at < self.tree().members.len(),
+        ensures
+            out.tree() == self.tree().members[at as int],
+            out.tree().members.len() == 0,
+            match *self {
+                Self::List(reader, start, end) => start + at < end
+                    && out == Self::Cell(reader, (start + at) as usize),
+                Self::Cell(..) => false,
+            },
+    ))]
     #[allow(clippy::unreachable, reason = "The Node contract excludes a child of a leaf.")]
-    fn member(&self, at: usize) -> Self {
+    fn child_at(&self, at: usize) -> Self {
         match self {
             Self::List(reader, start, _) => Self::Cell(*reader, *start + at),
             Self::Cell(..) => unreachable!(),
         }
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<T> Node for ListNode<'_, T> {
+    fn count(&self) -> usize { self.span_len() }
+
+    fn member(&self, at: usize) -> Self { self.child_at(at) }
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -82,5 +106,10 @@ mod tests {
                 if std::ptr::eq(source, &reader) && row == 7 + at));
         }
         assert_eq!(list(&reader, usize::MAX, usize::MAX).count(), 0);
+        assert_eq!(list(&reader, usize::MAX, 0).count(), 0);
+        let last = list(&reader, usize::MAX - 2, usize::MAX);
+        assert_eq!(last.count(), 2);
+        assert!(matches!(last.member(1), ListNode::Cell(source, row)
+            if std::ptr::eq(source, &reader) && row == usize::MAX - 1));
     }
 }
