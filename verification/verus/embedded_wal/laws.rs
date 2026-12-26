@@ -3,6 +3,34 @@ use vstd::prelude::*;
 
 verus! {
 
+/// An already stopped writer may finish a refusal-only turn without regaining authority to answer.
+fn local_reply_after_turn<F: wal::Medium>(input: wal::Log<F>, clock: Option<Vec<u8>>)
+    requires input.wf(),
+{
+    let mut log = input;
+    let before = log.stopped();
+    let finish = log.finish_turn(&clock);
+    let stopped = log.stopped();
+    let ready = crate::local_step::may_answer(Some(stopped));
+    assert(ready == (!before && finish is Ok));
+    assert(ready ==> clock is None && log.answered());
+}
+
+/// A possible rename and a live local reader together require a settled mirror.
+fn local_reply_after_switch<F: wal::Medium>(input: wal::Log<F>, phase: crate::checkpoint_step::Publication,
+    previous: u64, captured: u64)
+    requires input.wf(),
+{
+    let mut log = input;
+    let mirrored = log.mirrored();
+    let switch = crate::checkpoint_step::switches(phase);
+    let published = log.complete_publication(phase, previous, captured, Vec::<u64>::new());
+    let stopped = log.stopped();
+    let ready = crate::local_step::may_answer(Some(stopped));
+    assert(switch && ready ==> mirrored && phase is Settled);
+    assert(switch && ready ==> (published matches Some((at, _)) && at == captured));
+}
+
 /// Every attempted write fences a second attempt, even before encoding succeeds.
 fn family_retry_needs_reopen(current: u64, stopped: bool) {
     let mut fence = stopped;

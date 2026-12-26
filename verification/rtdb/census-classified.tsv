@@ -30275,6 +30275,7 @@ rust/crates/typed-memory/src/durable/local.rs	checkpoint	shell	hands the databas
 rust/crates/typed-memory/src/durable/local.rs	clear_staging	shell	local_step::staging_is_free judges the removal of a staged file
 rust/crates/typed-memory/src/durable/local.rs	create	shell	makes the directory, its lock, its empty journal and its first checkpoint in that order
 rust/crates/typed-memory/src/durable/local.rs	enroll_cursor	shell	forwards cursor enrollment through LocalDatabase::register
+rust/crates/typed-memory/src/durable/local.rs	erase_status	shell	Checks ready and dispatches to the journal for a durable handle or to the database for memory alone.
 rust/crates/typed-memory/src/durable/local.rs	fire_due_deadlines	shell	folds the witness and fires through the journal, or on the database in memory
 rust/crates/typed-memory/src/durable/local.rs	memory	shell	constructs a MemoryDatabase without a directory writer
 rust/crates/typed-memory/src/durable/local.rs	open	shell	Acquires the existing lock and passes the independently restored checkpoint and measured file to SingleWriter::recover.
@@ -30283,6 +30284,7 @@ rust/crates/typed-memory/src/durable/local.rs	order	shell	hands the prepared req
 rust/crates/typed-memory/src/durable/local.rs	pin_feed	shell	forwards feed identity, terms and time through register
 rust/crates/typed-memory/src/durable/local.rs	position	shell	seeks to the requested file offset and discards the returned position
 rust/crates/typed-memory/src/durable/local.rs	private_file	shell	opens a new private read-write file using platform permissions
+rust/crates/typed-memory/src/durable/local.rs	publish	shell	Forwards the prepared order to the journal or in-memory publisher and projects its submitted ordinals, propagating missing slots and epoch errors.
 rust/crates/typed-memory/src/durable/local.rs	read	shell	forwards the read with default options
 rust/crates/typed-memory/src/durable/local.rs	read_with_options	shell	reads the database and journals the answers of a read that succeeded; open callees: answers (typed-memory/src/durable/writer.rs)
 rust/crates/typed-memory/src/durable/local.rs	ready	shell	maps the WAL stopped verdict to the reopen error

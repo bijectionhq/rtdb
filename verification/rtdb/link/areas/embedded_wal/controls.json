@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_stopped_file_can_answer",
+    "file": "rust/crates/typed-memory/src/durable/local_step.rs",
+    "find": "stopped != Some(true)",
+    "replace": "stopped != Some(false)",
+    "theorem": "link_certain"
+  },
+  {
     "name": "wait_at_exact_opening",
     "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "find": "Some(start) => start <= stamp",

@@ -56,6 +56,22 @@ theorem continued_after_switch (phase : Publication) (mirrored : Bool) :
       (switches phase ∧ ¬ mustStop phase mirrored ↔ phase = .settled ∧ mirrored = true) := by
   cases phase <;> cases mirrored <;> simp [switches, mustStop, mayInstall]
 
+/-- An in-memory handle has no journal.
+A directory-backed handle can serve only while its journal is live. -/
+def canServe (stopped : Option Bool) : Prop :=
+  stopped = none ∨ stopped = some false
+
+theorem serve_after_turn (prior failed : Bool) :
+    canServe (some (prior || failed)) ↔ prior = false ∧ failed = false := by
+  cases prior <;> cases failed <;> simp [canServe]
+
+theorem served_after_switch {phase : Publication} {mirrored stopped : Bool}
+    (switched : switches phase) (fenced : mustStop phase mirrored → stopped = true)
+    (served : canServe (some stopped)) : phase = .settled ∧ mirrored = true := by
+  apply (continued_after_switch phase mirrored).2.mp
+  refine ⟨switched, fun stop => ?_⟩
+  simp [canServe, fenced stop] at served
+
 /-- The newly covered frames form exactly the captured suffix of a settled publication. -/
 theorem newly_covered (phase : Publication) (previous captured number : Nat) :
     covered number (publishedCheckpoint phase previous captured) ∧ ¬ covered number previous ↔

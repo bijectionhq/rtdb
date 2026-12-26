@@ -98053,6 +98053,12 @@
           "find": "Some(stopped) => !stopped,",
           "replace": "Some(_) => true,"
         },
+        "a_refusal_only_turn_clears_the_stop": {
+          "function": "rtdb_typed_memory::durable::wal::Log::end_group",
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "if self.failed && !self.grouping {\n            return Ok(Ended(()));",
+          "replace": "if self.failed && !self.grouping {\n            self.failed = false;\n            return Ok(Ended(()));"
+        },
         "w22_c04_local_staging_is_free": {
           "function": "rtdb_typed_memory::durable::local::local_step::staging_is_free",
           "file": "rust/crates/typed-memory/src/durable/local_step.rs",

@@ -571,6 +571,7 @@ mod tests {
         db.writer.as_mut().unwrap().journal.simulate_sync(1, true);
         assert!(db.witness_time(Timestamp(10)).is_err());
         assert!(db.snapshot().is_err());
+        assert!(db.erase_status(&[0; 16]).is_err());
         assert!(db.witness_time(Timestamp(11)).is_err());
         assert!(db.checkpoint().is_err());
         drop(db);

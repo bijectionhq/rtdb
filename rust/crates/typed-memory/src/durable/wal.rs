@@ -275,6 +275,7 @@ impl<F: Medium> Log<F> {
                 && final(self).grouped() == old(self).grouped(),
             *clock is None ==> !final(self).grouped(),
             out is Err ==> final(self).has_stopped(),
+            out is Ok ==> final(self).has_stopped() == old(self).has_stopped(),
             out is Ok ==> *clock is None && final(self).accepted() == old(self).accepted()
                 && final(self).decisions() == old(self).decisions()
                 && final(self).has_mirror() == old(self).has_mirror()
@@ -304,6 +305,7 @@ impl<F: Medium> Log<F> {
             out is Ok ==> final(self).accepted() == old(self).accepted()
                 && final(self).decisions() == old(self).decisions()
                 && (final(self).answered() || old(self).has_stopped() && !old(self).grouped()),
+            out is Ok ==> final(self).has_stopped() == old(self).has_stopped(),
             out is Err ==> final(self).has_stopped(),
     ))]
     fn end_group(&mut self) -> Result<Ended, Stop<F::Error>> {
@@ -326,6 +328,7 @@ impl<F: Medium> Log<F> {
             out is Ok ==> final(self).answered()
                 && final(self).accepted() == old(self).accepted()
                 && final(self).decisions() == old(self).decisions(),
+            out is Ok ==> final(self).has_stopped() == old(self).has_stopped(),
             out is Err ==> final(self).has_stopped(),
     ))]
     fn flush(&mut self) -> Result<(), Stop<F::Error>> {
@@ -480,6 +483,8 @@ fn publication_chooses_the_recovery_file_and_the_checkpoint_together() {
         assert_eq!(log.stopped(), checkpoint.is_none());
         assert!(!log.mirrored());
         assert_eq!(log.complete_publication(Publication::Settled, 7, 9, vec![8]), None);
+        assert!(log.stopped());
+        assert!(log.finish_turn(&None).is_ok());
         assert!(log.stopped());
     }
 }

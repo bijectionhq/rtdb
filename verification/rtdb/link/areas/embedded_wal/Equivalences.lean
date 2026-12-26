@@ -5,6 +5,20 @@ namespace RTDB.Link.embedded_wal
 
 open RTDB.Recovery
 
+theorem link_certain (stopped : Option Bool) :
+    certain stopped ↔ EmbeddedWal.canServe stopped := by
+  cases stopped with
+  | none => simp [certain, EmbeddedWal.canServe]
+  | some failed => cases failed <;> simp [certain, EmbeddedWal.canServe]
+
+theorem local_reply_after_turn (prior failed : Bool) :
+    certain (some (prior || failed)) ↔ prior = false ∧ failed = false := by
+  rw [link_certain, EmbeddedWal.serve_after_turn]
+
+#print axioms link_certain
+#print axioms local_reply_after_turn
+#print axioms EmbeddedWal.served_after_switch
+
 theorem link_window_admits (stamp : Int) (opens : Option Int) :
     window_admits stamp opens ↔ EmbeddedWal.windowAdmits stamp opens := by
   cases opens <;> simp [window_admits, EmbeddedWal.windowAdmits]
@@ -79,6 +93,14 @@ theorem link_switches (phase : Publication) :
 theorem link_must_stop (phase : Publication) (mirrored : Bool) :
     must_stop phase mirrored ↔ EmbeddedWal.mustStop (publicationOf phase) mirrored := by
   cases phase <;> cases mirrored <;> simp [must_stop, EmbeddedWal.mustStop, publicationOf]
+
+theorem local_reply_after_switch {phase : Publication} {mirrored stopped : Bool}
+    (switched : switches phase) (fenced : must_stop phase mirrored → stopped = true)
+    (served : certain (some stopped)) : publicationOf phase = .settled ∧ mirrored = true := by
+  exact EmbeddedWal.served_after_switch ((link_switches phase).mp switched)
+    (fun stop => fenced ((link_must_stop phase mirrored).mpr stop)) ((link_certain _).mp served)
+
+#print axioms local_reply_after_switch
 
 theorem link_published_checkpoint (phase : Publication) (previous captured : Nat) :
     published_checkpoint phase previous captured =

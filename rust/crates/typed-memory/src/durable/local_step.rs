@@ -15,6 +15,7 @@ verus! {
 pub open spec fn owner_alone(mode: u32) -> bool { mode % 64 == 0 }
 
 /// No writer, or one whose last write is known to stand.
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.canServe
 pub open spec fn certain(stopped: Option<bool>) -> bool { stopped != Some(true) }
 
 }
