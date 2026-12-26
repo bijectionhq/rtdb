@@ -9,7 +9,7 @@ use rtdb_value::{
 use crate::{
     AggregateExpr, ApplyKind, BinaryOp, ColumnId, Expr, Field, JoinBuildReason, JoinKind, JoinPlanEvidence, LiteralArrowPages, MaterializedBinding, NamedExpr,
     OrdinalityScope, Relation, RelationNode, Scan, ScanAccess, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
-    WindowFunction, number_bound::{Compared, first_rows}, sorted_prefix::{Key, sorted_by},
+    WindowFunction, number_bound::{Compared, partition_limit}, sorted_prefix::{Key, sorted_by},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -182,8 +182,7 @@ impl WindowRowNumberLimit {
             (Expr::Literal(Value::I64(bound)), Expr::Column { id, .. }) => (false, *id, *bound),
             _ => return None,
         };
-        if id != field.id || partition_by.is_empty() { return None; }
-        let count = usize::try_from(first_rows(test, number_first, bound)?).ok()?;
+        let count = partition_limit(id.0, field.id.0, partition_by.len(), test, number_first, bound)?;
         let input = window.children().first()?;
         let order = WindowNumericOrder::bind(input.schema(), order_by)?;
         replayable(input).then_some(Self { count, order })

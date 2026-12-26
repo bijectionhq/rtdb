@@ -57,9 +57,39 @@ pub fn first_rows(test: Compared, number_first: bool, bound: i64) -> Option<u64>
     }
 }
 
+/// Only a predicate on the numbered column of a partitioned window can bound its heap.
+/// A prefix fits exactly when the test excludes the first number beyond the machine's capacity.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (tested == numbered && keys > 0 && is_upper(test, number_first)
+            && keeps(test, number_first, bound as int, 1)
+            && !keeps(test, number_first, bound as int, usize::MAX + 1)),
+        out matches Some(count) ==> 0 < count,
+        out matches Some(count) ==> forall|number: int| #[trigger] keeps(test, number_first, bound as int, number) == (number <= count),
+))]
+pub fn partition_limit(
+    tested: u32, numbered: u32, keys: usize, test: Compared, number_first: bool, bound: i64,
+) -> Option<usize> {
+    if tested != numbered || keys == 0 {
+        return None;
+    }
+    match first_rows(test, number_first, bound) {
+        Some(n) => if n as u128 <= usize::MAX as u128 { Some(n as usize) } else { None },
+        None => None,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_partitioned_number_can_bound_the_heap() {
+        assert_eq!(partition_limit(7, 8, 1, Compared::Less, true, 6), None);
+        assert_eq!(partition_limit(7, 7, 0, Compared::Less, true, 6), None);
+        assert_eq!(partition_limit(7, 7, 1, Compared::Greater, false, 6), Some(5));
+        assert_eq!(partition_limit(7, 7, 2, Compared::LessOrEqual, true, i64::MAX), usize::try_from(i64::MAX).ok());
+    }
 
     #[test]
     fn a_test_keeps_the_first_rows_that_it_is_true_for() {

@@ -3010,7 +3010,7 @@ rust/crates/plan/src/key_sides.rs	rust/crates/plan	kernel	3	2	0	0	0	0	0	0	0	1	2	
 rust/crates/plan/src/lookup_replay.rs	rust/crates/plan	kernel	1	1	0	0	0	0	0	0	0	0	1	0	shared_plans
 rust/crates/plan/src/names_once.rs	rust/crates/plan	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	names_once
 rust/crates/plan/src/node_walk.rs	rust/crates/plan	kernel+test	3	1	0	0	0	0	0	0	2	0	1	0	node_walk
-rust/crates/plan/src/number_bound.rs	rust/crates/plan	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	number_bound
+rust/crates/plan/src/number_bound.rs	rust/crates/plan	kernel+test	5	2	0	0	0	0	0	0	2	1	2	0	number_bound
 rust/crates/plan/src/one_page.rs	rust/crates/plan	kernel+test	3	0	1	0	0	0	0	0	2	0	1	0	-
 rust/crates/plan/src/optimize.rs	rust/crates/plan	kernel+test	123	0	0	4	0	0	2	59	58	0	0	0	-
 rust/crates/plan/src/optimize_step.rs	rust/crates/plan	kernel	19	18	0	0	0	0	0	0	0	1	18	0	w13_c01_steps

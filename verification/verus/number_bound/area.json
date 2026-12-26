@@ -1,5 +1,5 @@
 {
-  "summary": "A test on ROW_NUMBER() that keeps the small numbers keeps so many first rows of each partition, and any other test gives no bound. That the column is the row number and that the window can run its input again is read.",
+  "summary": "A test on ROW_NUMBER() that keeps the small numbers keeps so many first rows of each partition, and any other test gives no bound. The planner checks column identity, partition keys and capacity. Reading the physical shape and replayability stays with the caller.",
   "caller_sources": [
     "rust/crates/plan/src/physical.rs"
   ],
@@ -7,10 +7,45 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::number_bound::partition_limit": "rust/crates/plan/src/number_bound.rs",
     "proof::number_bound::first_rows": "rust/crates/plan/src/number_bound.rs",
     "proof::laws::the_first_rows_are_the_kept_ones": "verification/verus/number_bound/laws.rs"
   },
   "controls": {
+    "another_column_bounds_the_partition": {
+      "defect": "A test on a payload column limits the number of rows selected per partition.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/number_bound.rs",
+          "find": "if tested != numbered || keys == 0",
+          "replace": "if keys == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/number_bound.rs",
+          "function": "partition_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_global_window_uses_partition_selection": {
+      "defect": "A window without partition keys enters the partitioned strategy.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/number_bound.rs",
+          "find": "if tested != numbered || keys == 0",
+          "replace": "if tested != numbered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/number_bound.rs",
+          "function": "partition_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_strict_test_keeps_one_more": {
       "defect": "`rn < 5` keeps the fifth row.",
       "mutate": [
