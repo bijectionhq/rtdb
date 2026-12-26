@@ -1,4 +1,4 @@
-//! Canonical erasure parts, receipt framing and router admission.
+//! Canonical erasure parts and receipt framing.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -49,13 +49,6 @@ pub(crate) fn resolution_suffix(part: Option<u64>) -> usize {
 ))]
 pub(crate) fn held_fields(part: u64, removes: bool) -> (Option<u64>, Option<bool>) {
     (Some(part), Some(removes))
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (taint || retire),
-))]
-pub(crate) fn router_erases(taint: bool, retire: bool) -> bool {
-    taint || retire
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

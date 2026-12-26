@@ -308,6 +308,31 @@ theorem a_suspension_admits_exactly_the_erasure_kind (requested : Kind) :
 
 theorem a_serving_database_admits_every_kind (requested : Kind) : admits .serving requested = true := rfl
 
+/-- Router maintenance uses the same change for admission and for the retry key. -/
+inductive RouterChange where
+  | stage | activate | taint | retire
+  deriving DecidableEq
+
+def routerTag : RouterChange → UInt8
+  | .stage => 0
+  | .activate => 1
+  | .taint => 2
+  | .retire => 3
+
+def routerKind : RouterChange → Kind
+  | .stage | .activate => .write
+  | .taint | .retire => .erasure
+
+theorem suspended_router_tags (change : RouterChange) :
+    admits .suspended (routerKind change) = true ↔ routerTag change = 2 ∨ routerTag change = 3 := by
+  cases change <;> decide
+
+theorem a_router_retry_preserves_admission (first retry : RouterChange)
+    (same : routerTag first = routerTag retry) :
+    routerKind first = routerKind retry := by
+  revert same
+  cases first <;> cases retry <;> decide
+
 /-- `WriteView`'s admission of a transaction, at the kind its own decoded operations make it. -/
 def admitsTransact (state : Admission) (t : Transact) : Bool := admits state (transactKind t)
 

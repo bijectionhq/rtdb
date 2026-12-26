@@ -54,7 +54,6 @@
     "proof::request_step::append": "rust/crates/tx/src/request_step.rs",
     "proof::request_step::resolution_suffix": "rust/crates/tx/src/request_step.rs",
     "proof::request_step::held_fields": "rust/crates/tx/src/request_step.rs",
-    "proof::request_step::router_erases": "rust/crates/tx/src/request_step.rs",
     "proof::request_step::receipt_domain": "rust/crates/tx/src/request_step.rs",
     "proof::request_step::fingerprint_domain": "rust/crates/tx/src/request_step.rs",
     "proof::request_step::key_prefix": "rust/crates/tx/src/request_step.rs",
@@ -723,23 +722,6 @@
         {
           "file": "rust/crates/tx/src/request_step.rs",
           "function": "held_fields",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c13_request_router_erases": {
-      "defect": "Misclassifies retirement as a write.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/request_step.rs",
-          "find": "    taint || retire\n",
-          "replace": "    taint\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/request_step.rs",
-          "function": "router_erases",
           "category": "postcondition not satisfied"
         }
       ]

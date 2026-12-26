@@ -95,6 +95,8 @@ impl RouterCommit {
         }
     }
 
+    pub(crate) fn erases(&self) -> bool { routers_step::router_erases(self.kind()) }
+
     pub fn retry(&self) -> Result<TxKey> {
         let mut digest = Sha256::new_with_prefix(b"rtdb/router-generation/request/v1\0");
         digest.update(self.basis.to_bytes());

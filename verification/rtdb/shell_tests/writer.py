@@ -4385,6 +4385,37 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
 
+    def test_suspension_reads_the_same_router_change_as_the_retry_tag(self):
+        law = "router retries and erase admission read the same change"
+        for original, replacement in (
+            ("RouterChange::Activate { .. } => ChangeKind::Activate,", "RouterChange::Activate { .. } => ChangeKind::Taint,"),
+            ("RouterChange::Retire { .. } => ChangeKind::Retire,", "RouterChange::Retire { .. } => ChangeKind::Stage,"),
+            ("routers_step::router_erases(self.kind())", "routers_step::router_erases(ChangeKind::Retire)"),
+            ("routers_step::request_tag(self.kind())", "routers_step::request_tag(ChangeKind::Activate)"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (replacement,))
+        law = "only resolution held copies and erasing router changes have the kernel erasure kind"
+        for original, replacement in (
+            ("Self::Write(_) => RequestKind::Write,", "Self::Write(_) => RequestKind::Erasure,"),
+            ("Self::Resolve(_) | Self::HeldCopies(_) => RequestKind::Erasure,", "Self::Resolve(_) | Self::HeldCopies(_) => RequestKind::Write,"),
+            ("if router.erases() => RequestKind::Erasure", "if !router.erases() => RequestKind::Erasure"),
+            ("Self::RouterCalibration(_) => RequestKind::Write", "Self::RouterCalibration(_) => RequestKind::Erasure"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (replacement,))
+
+    def test_suspension_keeps_the_kind_of_every_recorded_effect(self):
+        law = "the append guard checks the exact recorded effect kind"
+        for kind in ("Put", "Delete", "DeletePlaced", "Erase", "EraseIid", "EraseVersions", "FamilyErase",
+                     "RowsOwed", "CountGroup", "CensusIndex", "FoldExpired", "Place", "HeldCopies",
+                     "BindingPremise", "LineageAttach"):
+            substitute = "Erase" if kind != "Erase" else "Put"
+            self.check_rejected_replacements(
+                "suspension", law, f"=> EffectKind::{kind},", (f"=> EffectKind::{substitute},",),
+            )
+        self.check_rejected_replacements(
+            "suspension", law, "self.kind().commits_beyond_erasure()", ("false",),
+        )
+
     def test_suspension_checks_bound_calls_but_allows_erases_and_tallies(self):
         for law, original, replacement in (
             ("reads check the writer scope after capturing each chunk",

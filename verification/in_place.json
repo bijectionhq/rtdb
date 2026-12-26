@@ -90474,7 +90474,6 @@
         "rtdb_tx::request::request_step::receipt_domain": "rust/crates/tx/src/request_step.rs",
         "rtdb_tx::request::request_step::resolution_part": "rust/crates/tx/src/request_step.rs",
         "rtdb_tx::request::request_step::resolution_suffix": "rust/crates/tx/src/request_step.rs",
-        "rtdb_tx::request::request_step::router_erases": "rust/crates/tx/src/request_step.rs",
         "rtdb_tx::resolution::resolution_step::argument_header": "rust/crates/tx/src/resolution_step.rs",
         "rtdb_tx::resolution::resolution_step::binding_fields": "rust/crates/tx/src/resolution_step.rs",
         "rtdb_tx::resolution::resolution_step::delete_fields": "rust/crates/tx/src/resolution_step.rs",
@@ -91061,6 +91060,7 @@
         "rtdb_tx::typed::routers::routers_step::offers_router": "rust/crates/tx/src/typed/routers/routers_step.rs",
         "rtdb_tx::typed::routers::routers_step::record_dated": "rust/crates/tx/src/typed/routers/routers_step.rs",
         "rtdb_tx::typed::routers::routers_step::request_tag": "rust/crates/tx/src/typed/routers/routers_step.rs",
+        "rtdb_tx::typed::routers::routers_step::router_erases": "rust/crates/tx/src/typed/routers/routers_step.rs",
         "rtdb_tx::typed::routers::routers_step::restore_marker": "rust/crates/tx/src/typed/routers/routers_step.rs",
         "rtdb_tx::typed::routers::routers_step::transition_at": "rust/crates/tx/src/typed/routers/routers_step.rs",
         "rtdb_tx::typed::routers::routers_step::units_framed": "rust/crates/tx/src/typed/routers/routers_step.rs",
@@ -93985,10 +93985,16 @@
           "replace": "    8\n"
         },
         "w21_c13_request_router_erases": {
-          "function": "rtdb_tx::request::request_step::router_erases",
-          "file": "rust/crates/tx/src/request_step.rs",
-          "find": "    taint || retire\n",
-          "replace": "    taint\n"
+          "function": "rtdb_tx::typed::routers::routers_step::router_erases",
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "find": "ChangeKind::Taint | ChangeKind::Retire => true,",
+          "replace": "ChangeKind::Taint => true, ChangeKind::Retire => false,"
+        },
+        "grant_misclassifies_router_activation_as_erasure": {
+          "function": "rtdb_tx::typed::routers::routers_step::router_erases",
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "find": "ChangeKind::Stage | ChangeKind::Activate => false,",
+          "replace": "ChangeKind::Stage => false, ChangeKind::Activate => true,"
         },
         "w22_c10_placer_key_fits": {
           "function": "rtdb_tx::typed::placer::placer_step::key_fits",

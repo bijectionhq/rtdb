@@ -29857,23 +29857,23 @@ rust/crates/tx/src/record_effect.rs	bound_subject	shell	names_subject of the ver
 rust/crates/tx/src/record_effect.rs	bound_unit	shell	reads the unit and compares the units of the row with it
 rust/crates/tx/src/record_effect.rs	changed_row	shell	names the row that each effect changes, by its storage key
 rust/crates/tx/src/record_effect.rs	closed_by	shell	gathers the closed units of each ledger change
-rust/crates/tx/src/record_effect.rs	commits_beyond_erasure	shell	asks the kind of the effect; open callees: kind (this file), commits_beyond_erasure (tx/src/log_entry.rs)
+rust/crates/tx/src/record_effect.rs	commits_beyond_erasure	shell	Forwards the recorded kind to EffectKind::commits_beyond_erasure in record_effect/kind.rs.
 rust/crates/tx/src/record_effect.rs	descendant_length	shell	gives the length of the descendant that a row states
 rust/crates/tx/src/record_effect.rs	epoch_entry	shell	epoch_entry of the verified kind and is_keyed of the verified effect_step decide; names the row of each effect
 rust/crates/tx/src/record_effect.rs	gates_erasure	shell	gates of the verified effect_step decides
 rust/crates/tx/src/record_effect.rs	held_tables	shell	gathers the tables of the held copies
-rust/crates/tx/src/record_effect.rs	is_erase	shell	asks the kind of the effect; open callees: kind (this file)
+rust/crates/tx/src/record_effect.rs	is_erase	shell	Forwards the recorded kind to EffectKind::erases in record_effect/kind.rs.
 rust/crates/tx/src/record_effect.rs	is_live_binding_put	shell	is_lasting, is_same and is_keyed_live of the verified effect_step decide
-rust/crates/tx/src/record_effect.rs	is_tally	shell	asks the kind of the effect; open callees: kind (this file)
+rust/crates/tx/src/record_effect.rs	is_tally	shell	Forwards the recorded kind to EffectKind::is_tally in record_effect/kind.rs.
 rust/crates/tx/src/record_effect.rs	key_bytes	shell	gives the storage key of an id
 rust/crates/tx/src/record_effect.rs	ledger_change	shell	ledger_part of the verified kind decides; gathers what each part carries
 rust/crates/tx/src/record_effect.rs	marks_a_closure	shell	is_marker_table decides over the table of a put
 rust/crates/tx/src/record_effect.rs	placed_id	shell	place_fits and is_same of the verified effect_step decide; splits the key
 rust/crates/tx/src/record_effect.rs	records_erasure	shell	is_erase or marks_a_closure
-rust/crates/tx/src/record_effect.rs	row_change	shell	asks the kind of the effect; open callees: kind (this file)
+rust/crates/tx/src/record_effect.rs	row_change	shell	Forwards the recorded kind to EffectKind::row_change in record_effect/kind.rs.
 rust/crates/tx/src/record_effect.rs	row_key	shell	names the row of each effect
 rust/crates/tx/src/record_effect.rs	same_image	shell	compares each cell with the one of its name; Value::is_same decides over a cell
-rust/crates/tx/src/record_effect.rs	stages_row	shell	asks the kind of the effect; open callees: kind (this file)
+rust/crates/tx/src/record_effect.rs	stages_row	shell	Forwards the recorded kind to EffectKind::stages_row in record_effect/kind.rs.
 rust/crates/tx/src/record_effect.rs	structural_change	shell	epoch_entry of the verified kind and shows of the verified effect_step decide; records each effect once
 rust/crates/tx/src/record_effect.rs	writes_held_copies	shell	names the one step that writes copies ahead
 rust/crates/tx/src/record_effect.rs	written_bucket	shell	gives the bucket of a cell that a put writes
@@ -31089,7 +31089,7 @@ rust/crates/tx/src/typed/routers.rs	generation_bounds	shell	names the key range 
 rust/crates/tx/src/typed/routers.rs	generation_cells	shell	encodes a lifecycle row
 rust/crates/tx/src/typed/routers.rs	generation_transition	shell	asks transition_at
 rust/crates/tx/src/typed/routers.rs	hides	shell	asks whether the mask holds the section of a model
-rust/crates/tx/src/typed/routers.rs	kind	shell	names the kind of a change for the kernel
+rust/crates/tx/src/typed/routers.rs	kind	shell	Projects the four router change variants for both retry and admission, bound by suspension.json.
 rust/crates/tx/src/typed/routers.rs	model_id	shell	reads the id of a model row
 rust/crates/tx/src/typed/routers.rs	phase_named	shell	reads the name of a phase
 rust/crates/tx/src/typed/routers.rs	retry	shell	digests the request behind the tag that request_tag gives
@@ -39040,6 +39040,8 @@ rust/crates/tx/src/index_settlement.rs	require_countable	shell	Propagates unrela
 rust/crates/tx/src/index_settlement.rs	require_counts_fit	shell	Encodes updates when rows wait and names the measured index only in the TooLarge case
 rust/crates/tx/src/index_settlement.rs	require_definitions_countable	shell	Gathers each newly begun SQL or typed text index with its own record room and sends its reads to require_countable
 rust/crates/tx/src/log_entry.rs	hold_writes	shell	Projects each mask into hold_mask and gathers family units separately from written units. The hold-gate-per-unit law pins the fold and the unbound fence result.
+rust/crates/tx/src/record_effect.rs	kind	shell	Projects each recorded effect to its own EffectKind before applying the append guard, bound by suspension.json.
+rust/crates/tx/src/request.rs	kind	shell	Maps the six kernel families to admission kinds and reads router_erases through RouterCommit::erases, bound by suspension.json.
 rust/crates/tx/src/text_erase.rs	erased_epoch_place	shell	opens the binary key of an erase effect on a typed table and copies its place
 rust/crates/tx/src/text_erase.rs	erased_row	shell	projects the table, id and iid of the three erase effects
 rust/crates/tx/src/text_erase.rs	localities	shell	reads the places of a row from its key, its placement or the identity directory
@@ -39064,6 +39066,7 @@ rust/crates/tx/src/typed/cells/columnar.rs	vector	shell	Converts the vector_layo
 rust/crates/tx/src/typed/cells/common.rs	decimal_value	shell	Converts the scale by checked u8 conversion, then dispatches the reconstructed value to ColumnType::admits
 rust/crates/tx/src/typed/cells/common.rs	invalid	shell	Constructs the typed STORED_ROW anomaly from the supplied message
 rust/crates/tx/src/typed/cells/common.rs	type_mismatch	shell	Formats the declared type for the stored-row anomaly
+rust/crates/tx/src/typed/routers.rs	erases	shell	Passes the same change kind to router_erases as the retry tag reads, bound by suspension.json.
 rust/crates/typed/src/pending.rs	admits_coordinate	shell	Projects KeyHashRange::contains into the optional coordinate verdict consumed by admits_place.
 rust/crates/typed/src/pending.rs	admits_home	shell	Passes the requested owner and HOME_OWNER to admits_owner.
 rust/crates/typed/src/pending.rs	classify	shell	Projects the position of a present cut exactly once and delegates the cut and evidence flags to open_cut.

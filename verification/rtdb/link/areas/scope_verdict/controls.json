@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_router_activation_is_erasure",
+    "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+    "find": "kind is Taint || kind is Retire",
+    "replace": "kind is Activate || kind is Taint || kind is Retire",
+    "theorem": "link_router_erases_spec"
+  },
+  {
+    "name": "a_router_activation_reuses_a_taint_tag",
+    "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+    "find": "open spec fn tag(kind: ChangeKind) -> u8 {\n    match kind {\n        ChangeKind::Stage => 0,\n        ChangeKind::Activate => 1,",
+    "replace": "open spec fn tag(kind: ChangeKind) -> u8 {\n    match kind {\n        ChangeKind::Stage => 0,\n        ChangeKind::Activate => 2,",
+    "theorem": "link_tag"
+  },
+  {
     "name": "a_foreign_pool_enters",
     "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
     "find": "match named_pool { Some(same) => same, None => true }",

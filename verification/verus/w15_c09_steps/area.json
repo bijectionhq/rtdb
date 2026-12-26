@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/typed-memory/src/memory/snapshot.rs",
     "rust/crates/tx/src/typed/routers.rs",
+    "rust/crates/tx/src/request.rs",
     "rust/crates/typed/src/query/vector.rs",
     "rust/crates/value/src/error.rs",
     "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs",
@@ -44,6 +45,8 @@
     "proof::snapshot_step::event_form": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
     "proof::routers_step::carried_bytes": "rust/crates/tx/src/typed/routers/routers_step.rs",
     "proof::routers_step::request_tag": "rust/crates/tx/src/typed/routers/routers_step.rs",
+    "proof::routers_step::router_erases": "rust/crates/tx/src/typed/routers/routers_step.rs",
+    "proof::laws::suspension_follows_the_router_tag": "verification/verus/w15_c09_steps/laws.rs",
     "proof::routers_step::restore_marker": "rust/crates/tx/src/typed/routers/routers_step.rs",
     "proof::routers_step::transition_at": "rust/crates/tx/src/typed/routers/routers_step.rs",
     "proof::routers_step::activation_of": "rust/crates/tx/src/typed/routers/routers_step.rs",
@@ -449,6 +452,36 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w21_c13_request_router_erases": {
+      "defect": "Misclassifies retirement as a write.",
+      "mutate": [{
+        "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+        "find": "ChangeKind::Taint | ChangeKind::Retire => true,",
+        "replace": "ChangeKind::Taint => true, ChangeKind::Retire => false,"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+        "function": "router_erases",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "activation_passes_the_suspension": {
+      "defect": "Both the implementation and its contract would let an activation through a suspension.",
+      "mutate": [{
+        "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+        "find": "ChangeKind::Stage | ChangeKind::Activate => false,",
+        "replace": "ChangeKind::Stage => false, ChangeKind::Activate => true,"
+      }, {
+        "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+        "find": "kind is Taint || kind is Retire",
+        "replace": "kind is Activate || kind is Taint || kind is Retire"
+      }],
+      "expect": [{
+        "file": "verification/verus/w15_c09_steps/laws.rs",
+        "function": "suspension_follows_the_router_tag",
+        "category": "postcondition not satisfied"
+      }]
     },
     "w15_c09_routers_step_request_tag": {
       "defect": "Gives a retirement the tag of a taint.",

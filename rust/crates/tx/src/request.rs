@@ -165,10 +165,7 @@ impl Request {
             Self::Write(_) => RequestKind::Write,
             Self::Publication(_) => RequestKind::Publication,
             Self::Resolve(_) | Self::HeldCopies(_) => RequestKind::Erasure,
-            Self::Router(router) if request_step::router_erases(
-                matches!(router.change, crate::typed::routers::RouterChange::Taint { .. }),
-                matches!(router.change, crate::typed::routers::RouterChange::Retire { .. }),
-            ) => RequestKind::Erasure,
+            Self::Router(router) if router.erases() => RequestKind::Erasure,
             Self::Router(_) | Self::RouterCalibration(_) => RequestKind::Write,
         }
     }

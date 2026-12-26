@@ -74,6 +74,13 @@ proof fn a_later_cut_keeps_an_event(at: u64, cut: u64, later: u64, last: Option<
 {
 }
 
+/// The request retry tag identifies precisely the router changes admitted under suspension.
+fn suspension_follows_the_router_tag(kind: routers_step::ChangeKind) -> (out: (u8, bool))
+    ensures out.1 <==> (out.0 == 2 || out.0 == 3),
+{
+    (routers_step::request_tag(kind), routers_step::router_erases(kind))
+}
+
 /// Requests of two kinds never share a retry key by their tag.
 proof fn a_tag_names_one_kind(one: routers_step::ChangeKind, other: routers_step::ChangeKind)
     ensures

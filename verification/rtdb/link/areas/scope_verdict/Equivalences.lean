@@ -17,6 +17,25 @@ theorem link_clears (suspended : Bool) (kind : SuspensionKind.Kind) :
     clears suspended (decide (kind = .erasure)) ↔ SuspensionKind.admits (admissionOf suspended) kind = true := by
   cases suspended <;> cases kind <;> simp [clears, admissionOf, SuspensionKind.admits]
 
+def changeOf : SuspensionKind.RouterChange → ChangeKind
+  | .stage => .Stage
+  | .activate => .Activate
+  | .taint => .Taint
+  | .retire => .Retire
+
+theorem link_tag (change : SuspensionKind.RouterChange) :
+    tag (changeOf change) = SuspensionKind.routerTag change := by
+  cases change <;> rfl
+
+theorem link_router_erases_spec (change : SuspensionKind.RouterChange) :
+    router_erases_spec (changeOf change) ↔ SuspensionKind.routerKind change = .erasure := by
+  cases change <;> simp [changeOf, router_erases_spec, SuspensionKind.routerKind]
+
+theorem suspended_router_admission (change : SuspensionKind.RouterChange) :
+    router_erases_spec (changeOf change) ↔ tag (changeOf change) = 2 ∨ tag (changeOf change) = 3 := by
+  rw [link_router_erases_spec, link_tag, ← SuspensionKind.suspended_router_tags,
+    SuspensionKind.a_suspension_admits_exactly_the_erasure_kind]
+
 /-- `granted_kind` refuses what the grant does not cover and otherwise answers the transaction's own kind. -/
 theorem link_covered (t : SuspensionKind.Transact) (native erases : Bool) :
     covered (SuspensionKind.usesErasure t native) erases ↔
@@ -83,6 +102,10 @@ theorem link_reads_all (read ending : Nat) :
 #print axioms link_needs_scan
 #print axioms link_reads_all
 #print axioms link_clears
+#print axioms link_tag
+#print axioms link_router_erases_spec
+#print axioms suspended_router_admission
+#print axioms SuspensionKind.a_router_retry_preserves_admission
 #print axioms link_covered
 #print axioms link_judged
 

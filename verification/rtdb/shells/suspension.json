@@ -202,6 +202,30 @@
     },
     {
       "paths": [
+        "rust/crates/tx/src/typed/routers.rs"
+      ],
+      "require": {
+        "router retries and erase admission read the same change": "fn kind\\(&self\\) -> ChangeKind \\{\\s*match &self\\.change \\{\\s*RouterChange::Stage \\{ \\.\\. \\} => ChangeKind::Stage,\\s*RouterChange::Activate \\{ \\.\\. \\} => ChangeKind::Activate,\\s*RouterChange::Taint \\{ \\.\\. \\} => ChangeKind::Taint,\\s*RouterChange::Retire \\{ \\.\\. \\} => ChangeKind::Retire,\\s*\\}\\s*\\}\\s*pub\\(crate\\) fn erases\\(&self\\) -> bool \\{ routers_step::router_erases\\(self\\.kind\\(\\)\\) \\}\\s*pub fn retry\\(&self\\) -> Result<TxKey> \\{\\s*let mut digest = Sha256::new_with_prefix\\([^;]+;\\s*digest\\.update\\(self\\.basis\\.to_bytes\\(\\)\\);\\s*digest\\.update\\(\\[routers_step::request_tag\\(self\\.kind\\(\\)\\)\\]\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/request.rs"
+      ],
+      "require": {
+        "only resolution held copies and erasing router changes have the kernel erasure kind": "pub fn kind\\(&self\\) -> RequestKind \\{\\s*match self \\{\\s*Self::Write\\(_\\) => RequestKind::Write,\\s*Self::Publication\\(_\\) => RequestKind::Publication,\\s*Self::Resolve\\(_\\) \\| Self::HeldCopies\\(_\\) => RequestKind::Erasure,\\s*Self::Router\\(router\\) if router\\.erases\\(\\) => RequestKind::Erasure,\\s*Self::Router\\(_\\) \\| Self::RouterCalibration\\(_\\) => RequestKind::Write,\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/record_effect.rs"
+      ],
+      "require": {
+        "the append guard checks the exact recorded effect kind": "pub\\(crate\\) fn kind\\(&self\\) -> EffectKind \\{\\s*match self \\{\\s*Self::Put \\{ \\.\\. \\} => EffectKind::Put,\\s*Self::Delete \\{ \\.\\. \\} => EffectKind::Delete,\\s*Self::DeletePlaced \\{ \\.\\. \\} => EffectKind::DeletePlaced,\\s*Self::Erase \\{ \\.\\. \\} => EffectKind::Erase,\\s*Self::EraseIid \\{ \\.\\. \\} => EffectKind::EraseIid,\\s*Self::EraseVersions \\{ \\.\\. \\} => EffectKind::EraseVersions,\\s*Self::FamilyErase \\{ \\.\\. \\} => EffectKind::FamilyErase,\\s*Self::RowsOwed \\{ \\.\\. \\} => EffectKind::RowsOwed,\\s*Self::CountGroup \\{ \\.\\. \\} => EffectKind::CountGroup,\\s*Self::CensusIndex \\{ \\.\\. \\} => EffectKind::CensusIndex,\\s*Self::FoldExpired \\{ \\.\\. \\} => EffectKind::FoldExpired,\\s*Self::Place \\{ \\.\\. \\} => EffectKind::Place,\\s*Self::HeldCopies \\{ \\.\\. \\} => EffectKind::HeldCopies,\\s*Self::BindingPremise \\{ \\.\\. \\} => EffectKind::BindingPremise,\\s*Self::LineageAttach\\(_\\) => EffectKind::LineageAttach,\\s*\\}\\s*\\}[\\s\\S]*?pub\\(crate\\) fn commits_beyond_erasure\\(&self\\) -> bool \\{ self\\.kind\\(\\)\\.commits_beyond_erasure\\(\\) \\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/admission.rs"
       ],
       "require": {

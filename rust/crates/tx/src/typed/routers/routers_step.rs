@@ -10,6 +10,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: scope_verdict
 pub(super) enum ChangeKind {
     Stage,
     Activate,
@@ -31,6 +32,7 @@ pub(super) enum Phase {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: scope_verdict = RTDB.Writer.SuspensionKind.routerTag
 pub(super) open spec fn tag(kind: ChangeKind) -> u8 {
     match kind {
         ChangeKind::Stage => 0,
@@ -38,6 +40,11 @@ pub(super) open spec fn tag(kind: ChangeKind) -> u8 {
         ChangeKind::Taint => 2,
         ChangeKind::Retire => 3,
     }
+}
+
+// lean-link: scope_verdict = RTDB.Writer.SuspensionKind.routerKind
+pub(super) open spec fn router_erases_spec(kind: ChangeKind) -> bool {
+    kind is Taint || kind is Retire
 }
 
 /// The version at which a phase began to move readers. No reader follows a staged router.
@@ -78,6 +85,28 @@ pub(super) fn request_tag(kind: ChangeKind) -> u8 {
         ChangeKind::Activate => 1,
         ChangeKind::Taint => 2,
         ChangeKind::Retire => 3,
+    }
+}
+
+/// Only changes that withdraw a model can proceed under an erasure-only seat.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == router_erases_spec(kind)))]
+pub(super) fn router_erases(kind: ChangeKind) -> bool {
+    match kind {
+        ChangeKind::Stage | ChangeKind::Activate => false,
+        ChangeKind::Taint | ChangeKind::Retire => true,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn only_the_two_model_withdrawal_tags_can_pass_a_suspension() {
+    for (kind, tag, admits) in [
+        (ChangeKind::Stage, 0, false),
+        (ChangeKind::Activate, 1, false),
+        (ChangeKind::Taint, 2, true),
+        (ChangeKind::Retire, 3, true),
+    ] {
+        assert_eq!((request_tag(kind), router_erases(kind)), (tag, admits));
     }
 }
 
