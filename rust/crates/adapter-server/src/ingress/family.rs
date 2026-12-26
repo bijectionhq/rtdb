@@ -124,15 +124,12 @@ impl RoutedIngress {
                                 .map_err(|_| unavailable())?;
                         }
                         Some(Step::Finished(finished)) => {
-                            let reply = finished.reply.ok_or_else(unavailable)?;
+                            let (reply, witness) = ingress_step::finished_scan(finished.reply, finished.relay_witness)
+                                .ok_or_else(unavailable)?;
+                            let witness = self.fence_family_answer(&channel.peer, &fence, from_wire_witness(&witness)?, &anchor)?;
                             let mut response =
                                 Response::new(Box::pin(stream::iter([Ok(reply)])) as Replies);
-                            if let Some(witness) = &finished.relay_witness {
-                                let witness = self.fence_family_answer(&channel.peer, &fence, from_wire_witness(witness)?, &anchor)?;
-                                set_witness(response.metadata_mut(), &witness, report_deadline)?;
-                            } else {
-                                return Err(unavailable());
-                            }
+                            set_witness(response.metadata_mut(), &witness, report_deadline)?;
                             return Ok(response);
                         }
                         None => return Err(unavailable()),

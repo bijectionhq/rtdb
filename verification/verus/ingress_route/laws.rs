@@ -1,9 +1,32 @@
 use vstd::prelude::*;
 
 use crate::ingress_step::{authorizing_pool, key_claim, handed_on, needs_witness, writer_read_verb, KeyClaim, WriterRead};
+use crate::ingress_step::{slot_action, Slot};
 use crate::table::{is_mutating, is_repeatable, work, Verb};
 
 verus! {
+
+/// A full cache shares the in-flight dial and its live connection, then demands eviction on closure.
+fn closed_slots_cannot_reuse_a_handshake(key: u64, limit: usize) {
+    let pending = slot_action(Some((key, None)), limit, limit);
+    let live = slot_action(Some((key, Some(false))), limit, limit);
+    let closed = slot_action(Some((key, Some(true))), limit, limit);
+    assert(pending == Slot::Reuse(key) && live == pending);
+    assert(closed is EvictOldest);
+}
+
+/// An admitted end is a single witnessed response with the very witness that the origin returned.
+fn family_end_is_witnessed(reply: Option<u64>, witness: Option<u64>) {
+    let finished = crate::ingress_step::finished_scan(reply, witness);
+    if let Some((page, proof_value)) = finished {
+        let verdict = crate::ingress_step::answer(Some(proof_value), false, true, false);
+        assert(reply == Some(page));
+        assert(verdict == crate::ingress_step::Answer::Check(proof_value));
+        assert(witness == Some(proof_value));
+    } else {
+        assert(reply is None || witness is None);
+    }
+}
 
 /// Every remote scan step would also pass the client member check on the receiving exchange.
 pub(crate) fn remote_steps_are_client_exchanges(same_pool: bool, delegated: bool, route: Option<bool>) {

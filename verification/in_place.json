@@ -1872,6 +1872,8 @@
         "rtdb_adapter_server::protocol::status::effect::replay_knowledge": "rust/crates/adapter-server/src/protocol/status/effect.rs",
         "rtdb_adapter_server::protocol::status::effect::order_settled": "rust/crates/adapter-server/src/protocol/status/effect.rs",
         "rtdb_adapter_server::protocol::status::effect::order_unappended": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+        "rtdb_adapter_server::protocol::verb::ingress_step::slot_action": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+        "rtdb_adapter_server::protocol::verb::ingress_step::finished_scan": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::admin::account_state_step::ordered": "rust/crates/adapter-server/src/admin/account_state_step.rs",
         "rtdb_adapter_server::admin::cell_operator::order_step::names_cell": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
         "rtdb_adapter_server::admin::cell_operator::order_step::names_expiry": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
@@ -2429,6 +2431,18 @@
           "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
           "find": "matches!(known, OrderKnowledge::ThisOne) && may_have_applied",
           "replace": "may_have_applied"
+        },
+        "closed_channel_reused": {
+          "function": "rtdb_adapter_server::protocol::verb::ingress_step::slot_action",
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "Some((entry, None | Some(false))) => Slot::Reuse(entry),\n        None | Some((_, Some(true))) =>",
+          "replace": "Some((entry, None | Some(true))) => Slot::Reuse(entry),\n        None | Some((_, Some(false))) =>"
+        },
+        "drop_complete_family_reply": {
+          "function": "rtdb_adapter_server::protocol::verb::ingress_step::finished_scan",
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "(Some(reply), Some(witness)) => Some((reply, witness)),",
+          "replace": "(Some(reply), Some(witness)) => None,"
         },
         "a_capability_of_another_pool_reads_the_feed": {
           "function": "rtdb_adapter_server::cell::heads::route::reach_step::pool_reach",

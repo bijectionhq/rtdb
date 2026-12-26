@@ -313,18 +313,25 @@ impl RoutedIngress {
     }
 
     fn slot(&self, upstream: &Upstream) -> Arc<OnceCell<PoolChannel>> {
+        use ingress_step::Slot;
         let mut channels = self.channels.lock();
         let touched = self.effects.monotonic().now();
-        if let Some(entry) = channels.get_mut(upstream)
-            && entry.channel.get().is_none_or(|connection| !connection.closed.is_cancelled())
-        {
-            entry.touched = touched;
-            return entry.channel.clone();
-        }
-        if channels.len() >= MAX_CHANNELS
-            && let Some(oldest) = channels.iter().min_by_key(|(_, entry)| entry.touched).map(|(key, _)| key.clone())
-        {
-            channels.remove(&oldest);
+        let used = channels.len();
+        let existing = channels.get_mut(upstream).map(|entry| {
+            let closed = entry.channel.get().map(|connection| connection.closed.is_cancelled());
+            (entry, closed)
+        });
+        match ingress_step::slot_action(existing, used, MAX_CHANNELS) {
+            Slot::Reuse(entry) => {
+                entry.touched = touched;
+                return entry.channel.clone();
+            }
+            Slot::EvictOldest => {
+                if let Some(oldest) = channels.iter().min_by_key(|(_, entry)| entry.touched).map(|(key, _)| key.clone()) {
+                    channels.remove(&oldest);
+                }
+            }
+            Slot::Install => {}
         }
         let channel = Arc::new(OnceCell::new());
         channels.insert(upstream.clone(), CachedChannel { channel: channel.clone(), touched });

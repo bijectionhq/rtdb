@@ -9,6 +9,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::ingress_step::slot_action": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+    "proof::ingress_step::finished_scan": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+    "proof::laws::closed_slots_cannot_reuse_a_handshake": "verification/verus/ingress_route/laws.rs",
+    "proof::laws::family_end_is_witnessed": "verification/verus/ingress_route/laws.rs",
     "proof::ingress_step::answer": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
     "proof::laws::a_writer_body_requires_a_unique_witness": "verification/verus/ingress_route/laws.rs",
     "proof::ingress_step::authorizing_pool": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
@@ -33,6 +37,40 @@
     "proof::ingress_step::forward": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs"
   },
   "controls": {
+    "closed_channel_reused": {
+      "defect": "A closed channel lends the next dial its earlier handshake.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "Some((entry, None | Some(false))) => Slot::Reuse(entry),\n        None | Some((_, Some(true))) =>",
+          "replace": "Some((entry, None | Some(true))) => Slot::Reuse(entry),\n        None | Some((_, Some(false))) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "function": "slot_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_complete_family_reply": {
+      "defect": "The origin sends both fields but the ingress loses the witnessed response.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "(Some(reply), Some(witness)) => Some((reply, witness)),",
+          "replace": "(Some(reply), Some(witness)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "function": "finished_scan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_duplicate_witness_passes": {
       "defect": "The pool supplies two conflicting witnesses.",
       "mutate": [
