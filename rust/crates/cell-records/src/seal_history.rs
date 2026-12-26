@@ -248,7 +248,7 @@ impl SealHistory {
         let Some((segment, segment_end)) = log.segment_holding(next).await.map_err(log_error)?.into_segment_or_loss()? else {
             return Ok(Vec::new());
         };
-        let seals = match log.segments.seals_after(&segment, after, max).await {
+        let seals = match log.segments.seals_after(&segment, after, segment.genesis.last_allowed, max).await {
             Ok(seals) => seals,
             Err(refusal) => match log.classify_segment_read_refusal::<Vec<BatchSeal>>(&segment, next, segment_end, refusal)
                 .await

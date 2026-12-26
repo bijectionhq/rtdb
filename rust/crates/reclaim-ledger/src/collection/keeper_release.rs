@@ -225,8 +225,19 @@ impl CollectionRecords<'_> {
         log.retire_remaining_keys(ended).await
     }
 
-    /// Does the same for the listed `segment` of a live log, whose key a sweep is about to delete.
-    pub async fn take_over_listed(&self, log: &DatabaseLog, segment: SegmentId) -> Result<()> {
+    /// A listing names no keeper. Copy the installed members into the ledger before sending a deletion.
+    /// Keep any empty genesis until the pending lease sees both regions retire the key.
+    pub async fn owe_listed(&self, log: &DatabaseLog, segment: SegmentId) -> Result<()> {
+        if let Some(kept) = log.installed_keepers().await.map_err(rtdb_log::log_error)?
+            .into_iter().find(|kept| kept.segment == segment)
+        {
+            self.owe_keeper_release(kept).await?;
+        }
+        Ok(())
+    }
+
+    /// Hand over the exact entry after a regional receipt, including a receipt recovered on retry.
+    pub(super) async fn take_over_listed(&self, log: &DatabaseLog, segment: SegmentId) -> Result<()> {
         log.hand_over_installed(Some(segment), |kept| self.owe_keeper_release(kept)).await
     }
 

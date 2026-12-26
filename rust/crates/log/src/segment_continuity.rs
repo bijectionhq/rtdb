@@ -1,5 +1,5 @@
 use logkeeper_contract::{
-    BatchSeal, CheckpointEvidence, EvidenceVerifier, Lsn, Predecessor, SegmentGenesis,
+    BatchSeal, CheckpointEvidence, EvidenceVerifier, KeptGenesisError, Lsn, Predecessor, SegmentGenesis,
 };
 use rtdb_history::writer_evidence::{BatchEnd, SealVerificationError, VerifiedSeal};
 
@@ -73,47 +73,26 @@ impl SegmentContinuation for SegmentGenesis {
         };
         let (last, chain) = carried_end(carried, self.base.0)?;
         let end = BatchEnd { segment: prior_id, last: Lsn(last), chain };
-        let replication = verifier.map_or(logkeeper_contract::Replication::Standard, |verifier| verifier.now().replication());
-        // One log has one policy, so a predecessor of another one than its successor is damage.
-        if replication.refuse_other(&self.members).is_err() { return Err(OtherReplication); }
-        // The header alone omits the checkpoint carried by a wake or handover.
-        // A bare terminal or split fence cannot supply either reference.
-        if !prior.well_formed_with_replication(replication) || !self.well_formed_with_replication(replication) {
-            return Err(MalformedGenesis);
-        }
-
         let verifier = verifier.ok_or(Unfenced)?;
-        if !prior.verify_kept_writer_binding(verifier) || !self.verify_kept_writer_binding(verifier) {
+        let replication = verifier.now().replication();
+        if replication.refuse_other(&self.members).is_err() { return Err(OtherReplication); }
+        if !prior.well_formed_with_replication(replication) || !prior.verify_kept_writer_binding(verifier) {
             return Err(MalformedGenesis);
         }
-        match &self.predecessor {
-            Predecessor::Segment { fence, checkpoint, .. } => {
-                let reached = match final_seal {
-                    Some(seal) => VerifiedSeal::verify(prior, seal)?.end(),
-                    None => BatchEnd::genesis(prior),
-                };
-                if !carried::final_end(reached == end, final_seal.map(|seal| seal.last.0), prior.base.0) {
-                    return Err(WrongEnd);
-                }
-                if fence.check_for(prior_id, prior.predecessor_end(), &prior.members, verifier).ok()
-                    != Some((end.last, end.chain, true))
-                {
-                    return Err(Unfenced);
-                }
-                if let Some(checkpoint) = checkpoint
-                    && checkpoint.verify_evidence(verifier).is_err()
-                {
-                    return Err(BadCheckpoint);
-                }
-            }
-            Predecessor::Checkpoint(checkpoint) => {
-                if !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. })
-                    || checkpoint.verify_evidence(verifier).is_err()
-                {
-                    return Err(Unfenced);
-                }
-            }
-            _ => return Err(OtherPredecessor),
+        // Only Logkeeper authenticates the carried predecessor. A writer commit
+        // alone can certify a cut, but cannot end the prior segment.
+        self.verify_kept(verifier).map_err(|why| match why {
+            KeptGenesisError::Malformed => MalformedGenesis,
+            KeptGenesisError::BadSpan => BadSpan,
+            KeptGenesisError::BadSignature => BadSignature,
+            KeptGenesisError::WrongEnd => WrongEnd,
+            KeptGenesisError::Unfenced => Unfenced,
+            KeptGenesisError::BadCheckpoint => BadCheckpoint,
+        })?;
+        if let Predecessor::Checkpoint(checkpoint) = &self.predecessor
+            && !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. })
+        {
+            return Err(Unfenced);
         }
         if let Some(held) = held {
             let held_end = VerifiedSeal::verify(prior, held)?.end();

@@ -149,16 +149,10 @@ pub(crate) fn hot_genesis_matches(same_db: bool, same_segment: bool, same_writer
     same_db && same_segment && same_writer
 }
 
-/// Whether a segment genesis is well-formed and lies within the verifier's cell and pool scope.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (well_formed && same_cell && same_pool)))]
-pub(crate) fn genesis_scope_valid(well_formed: bool, same_cell: bool, same_pool: bool) -> bool {
-    well_formed && same_cell && same_pool
-}
-
-/// Whether a segment predecessor's fence, optional seal and optional checkpoint all verify.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (fenced && seal_ok && checkpoint_ok)))]
-pub(crate) fn segment_predecessor_continues(fenced: bool, seal_ok: bool, checkpoint_ok: bool) -> bool {
-    fenced && seal_ok && checkpoint_ok
+/// Whether a segment genesis is authenticated and lies within the verifier's cell and pool scope.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (authenticated && same_cell && same_pool)))]
+pub(crate) fn genesis_scope_valid(authenticated: bool, same_cell: bool, same_pool: bool) -> bool {
+    authenticated && same_cell && same_pool
 }
 
 /// Whether a split end preserves every field of the preceding cold image.

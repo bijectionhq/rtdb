@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "src/log/reads.rs"
+      ],
+      "require": {
+        "committed seal pages and certification respect the caller's ceiling": "law::require\\(through <= ceiling, Miss::Member\\(Kind::Unavailable\\)\\)\\?;[\\s\\S]*?self\\.read_seal_page\\(segment, member, window\\.from, window\\.through, window\\.limit, seals\\)[\\s\\S]*?self\\.certify\\(proof, segment, member, &run, window\\.through\\)[\\s\\S]*?pub async fn seals_after\\([\\s\\S]*?let committed = bound\\.through\\(\\)\\.min\\(through\\);[\\s\\S]*?let window = Window \\{ from, through: committed, limit: logkeeper_proto::MAX_RECORDS \\};\\s+self\\.certified_seals\\(bound, segment, member, window, max\\)"
+      }
+    },
+    {
+      "paths": [
         "contract/src/roles.rs"
       ],
       "require": {

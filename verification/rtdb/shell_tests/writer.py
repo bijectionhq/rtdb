@@ -280,6 +280,9 @@ class WriterShellTests(ShellCase):
             ("restorable-floor", "a quorum request accepts only checked live or retained votes even after a writer commit",
              "if path.len() > limit { continue; }", ("",)),
             ("restorable-floor", "votes use the original segment and only its required archive prefix",
+             "log.segments.seals_after(segment, after, through, limit)",
+             ("log.segments.seals_after(segment, after, segment.genesis.last_allowed, limit)",)),
+            ("restorable-floor", "votes use the original segment and only its required archive prefix",
              "self.archive_seals(after, through, limit, refused)",
              ("self.archive_seals(after, self.database.require_prefix()?.head, limit, refused)",)),
             ("restorable-floor", "votes use the original segment and only its required archive prefix",
@@ -2404,6 +2407,11 @@ class WriterShellTests(ShellCase):
             shell, "the journal admits and prepares fresh live drops before recording the sender (SHARD-v2 R1)",
             "prepare().await.map_err(DropCoveredError::Evidence)?;", ("", "let _ = prepare().await;"))
         self.check_rejected_replacements(
+            shell, journal, "self.owe_keeper_release(segment.into()).await.map_err(DropCoveredError::Evidence)?;", ("",))
+        self.check_rejected_replacements(
+            shell, "only a stored row takes over a recorded segment",
+            ".into_iter().find(|kept| kept.segment == segment)", (".into_iter().next()",))
+        self.check_rejected_replacements(
             shell, journal, "self.edit_segment_drop(log.database(), id, DropEdit::Send(extent, request))",
             ("self.edit_segment_drop(log.database(), id, DropEdit::Observe(extent))",))
         self.check_rejected_replacements(
@@ -2431,7 +2439,7 @@ class WriterShellTests(ShellCase):
              "log.hand_over_installed(None, |kept| self.owe_keeper_release(kept)).await",
              "log.hand_over_installed(None, |_| std::future::ready(Ok(()))).await"),
             ("a listed key of a live log is owed to its keepers before it goes",
-             "ledger.take_over_listed(log, id).await?;", ""),
+             "ledger.owe_listed(log, id).await?;", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

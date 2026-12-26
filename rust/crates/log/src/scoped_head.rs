@@ -2310,6 +2310,9 @@ impl ScopedHeadRegisters {
                 (None, None) => Replaced::nothing(key),
                 _ => return Err(malformed()),
             };
+            if let Some((current, ..)) = before.as_ref() {
+                self.keep_empty_predecessor(&current.head, &next.head).await?;
+            }
             let birth = if rolls.is_some() { birth } else { birth.after_seal(&next.head, epoch) };
             if let Some((pending, ..)) = private {
                 if resumed { return Err(malformed()); }

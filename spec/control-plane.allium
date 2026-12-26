@@ -3746,6 +3746,9 @@ rule PoolFeedLosslessRepairOrReset {
 
 rule FeedSubscriptionReadsAgainOnAdvance {
     -- PoolWatch and a streaming Watch pool feed admit the same typed selection and starting position.
+    -- Even without a previous observation, the feed requires Logkeeper to authenticate each retained genesis.
+    -- A roll carries the prior writer's final packet or the empty initial chain, a fence at the same end and chain, and verified evidence for any handover.
+    -- The feed also checks its pool and compares the certified end with any predecessor and seal it already holds.
     -- The evidence route checks the current cell and selection against that position under the feed grant.
     -- A database subscription keeps the applied feed cursor for both its next read and its keeper wait.
     -- A database subscription without a sampled feed position starts at the feed's tail, so it then asks for the committed end in a round sent after that sample.

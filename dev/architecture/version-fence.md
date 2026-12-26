@@ -27,7 +27,7 @@ The shell `format-tags` binds each reader below to its tag.
 | Annex control record | `rtdb/annex-standing/v1`, `rtdb/annex-move/v1`, `rtdb/annex-terminal/v1`, `rtdb/annex-resume/v1` | `log` `annex_records::checked_control_body` | `Corrupted` |
 | Annex neutral record | `rtdb/annex-neutral/v1` | `log` `annex_records::open_annex` | malformed register |
 | Seal preparations | `rtdb/seal-preparations/v1` | `log` `annex_records::read_preparations` | malformed register |
-| Installed keepers | `rtdb/installed-keepers/v1` | `log` `installed_keepers::read_installed_keepers` | malformed register |
+| Installed keepers | `rtdb/installed-keepers/v2` | `log` `installed_keepers::read_installed_keepers` | malformed register |
 | Object admission register | `rtdb/object-admission/v1` | `unit-store` `Admission::read` | `ConflictingObject`. A pass does not read a register of the settled size, so a later version whose tag has the same length must give no other state a body of one byte |
 | Held-answer fence | `rtdb/witness-fence/v1` | `unit-store` `WitnessFence::decode` | `CorruptUnit` |
 | Erase entry and its pages | `rtdb/erase-entry/v1`, `rtdb/erase-page/v1` | `erase-ledger` `decode_entry`, `open_page` | `ERASE_LEDGER` |

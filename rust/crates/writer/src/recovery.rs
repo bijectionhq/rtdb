@@ -309,28 +309,28 @@ pub(crate) fn check_boundary_image(
     check_fenced_image(log, genesis, image)
 }
 
-/// At an exact segment boundary, authenticate the carried fence even if
-/// the root covers the tail. A nonempty predecessor owns its end record.
+/// Authenticate the carried evidence even if the image covers the tail.
+/// At an exact boundary a nonempty predecessor owns its end record.
 /// An empty roll preserves the previous position, with a new base chain
 /// belonging only to the empty segment. A retained earlier checkpoint or
 /// birth image keeps its own chain in that case.
 fn check_fenced_image(
     log: &DatabaseLog, genesis: &logkeeper_contract::SegmentGenesis, image: &ColdImage,
 ) -> Result<()> {
-    let Predecessor::Segment { id, base, end, chain, members, fence, seal, .. } = &genesis.predecessor else {
+    if genesis.verify_kept(log.verifier.as_ref()).is_err() {
+        return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, rtdb_log::unverified("The covered predecessor failed verification")));
+    }
+    let Predecessor::Segment { id, base, end, chain, members, seal, .. } = &genesis.predecessor else {
         return Ok(());
     };
     if *end != image.through { return Ok(()); }
-    let verifier = log.verifier.as_ref();
     let invalid = || Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH,
         "The root image disagrees with the fenced predecessor");
     let fenced = BatchEnd { segment: *id, last: *end, chain: *chain };
     let root = image.basis.checkpoint().map(|cp| {
         (BatchEnd { segment: cp.genesis().id(), last: cp.through, chain: cp.chain }, cp)
     });
-    if !fenced.covers_image(*base, root.map(|(cut, _)| cut))
-        || fence.admits_for(*id, Lsn(base.0 - 1), members, *end, chain, verifier).is_err()
-    {
+    if !fenced.covers_image(*base, root.map(|(cut, _)| cut)) {
         return Err(invalid());
     }
     // At a nonempty end the checkpoint supplies an independent segment
@@ -712,6 +712,11 @@ mod tests {
         let mut swapped = successor.clone();
         swapped.id = prior.id;
         assert_eq!(walk_for_read(&log, store.as_ref(), &swapped).await.unwrap_err().code, crate::errors::PREDECESSOR_UNSIGNED);
+
+        let mut forged = successor.genesis.clone();
+        let Predecessor::Segment { seal: Some(tip), .. } = &mut forged.predecessor else { unreachable!() };
+        tip.signature.0[0] ^= 1;
+        assert_eq!(check_boundary_image(&log, &forged, &birth).unwrap_err().code, crate::errors::PREDECESSOR_UNSIGNED);
 
         let mut genesis = successor.genesis;
         let Predecessor::Segment { fence, end, chain, .. } = &mut genesis.predecessor else { unreachable!() };

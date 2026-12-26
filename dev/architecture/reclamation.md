@@ -172,7 +172,7 @@ Root collection grants keys through the ranking of the [root retention model](..
   An ended database leaves the same rows and is not forgotten before they are gone.
   The members come from the segment's genesis, or from the `installed-keepers` object that the head register writes before each head swap that installs a segment (`log/src/scoped_head/installed_keepers.rs`).
   The second source covers a segment that is found only by listing its key, because no keeper described a newer one.
-  It costs one conditional write for each wake and roll, sent beside the head read.
+  The register records each installation beside the head read. When the old Hot segment is empty, the register also retains its full genesis before replacing the head.
   Logkeeper `TrimRound.query_reaches` characterizes the final round's minimum for a nonempty membership, after the finite position check and before the genesis base check.
   `keeper/src/core/read.rs` (`read_durable_with_overlay`) refuses an absent slot.
   In `dispatch_gap` the two voters at fifteen suffice for deferred success, but the missing third reply prevents any send.
@@ -568,12 +568,17 @@ Ordinary retirement stores puncture seals in the candidate revision before delet
 Republishing that identity joins the new inputs without erasing the retry evidence.
 A stale collector cannot acknowledge a changed revision because completion uses the observed object tag.
 
-A parked segment, or an older segment that a later one replaced, can lose every keeper. The archive then describes it (`SegmentDescriptions`), because the pack at its base holds the whole genesis.
+A parked segment, or an older segment that a later one replaced, can lose every keeper.
+For a nonempty segment, `SegmentDescriptions` reads the whole genesis from the archive pack at its base.
+An empty roll has no pack. The scoped head register retains its genesis in `installed-keepers` under the exact segment id, so consecutive rolls at one position remain distinguishable.
+The journal records the duty to release keeper bytes before deletion. It keeps the empty genesis available across uncertain outcomes until key retirement is confirmed.
 This needs the proof that no keeper stores the segment (`DatabaseLog::probe_stored_nowhere`): each keeper signs that it stores nothing of it, or an operator recorded its store with `rtdb destroyed-keeper-store`. A keeper that is only silent keeps the segment, its key and every later segment.
 During a pass, RTDB shares complete `UnheldSegment` proofs across checkpoint confirmation, drop admission, key deletion and pre-barrier retirement.
 Logkeeper asks for the missing segment by id and range, checks its place in the chain, and rechecks admission at deletion.
 For example, retiring S1 under S3 can require the archived genesis of S2 even when S1 itself is readable.
 The pass keeps neither failed lookups nor key observations in the proof cache.
+A missing pack or an incomplete set of statements leaves the original keeper refusal in force.
+A failed archive or operator-record read reports its own error. The journal retries temporary outages and surfaces access denials and damaged evidence.
 The drop destroys the segment's own key. The keys of its records stay in their keyrings, because a puncture needs the ciphertext that only the keepers held.
 No erase relies on those keys, because each stored copy of a record's ciphertext is either sealed under the segment's key too or loses its record key here:
 

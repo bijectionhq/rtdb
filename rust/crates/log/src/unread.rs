@@ -457,22 +457,35 @@ impl DatabaseLog {
         }
     }
 
+    /// Empty segments have no archive pack. A stored genesis only identifies the members to ask.
+    pub async fn probe_empty_segment(
+        &self, id: SegmentId, base: Lsn, end: Lsn, destroyed: &dyn DestroyedStores,
+    ) -> ReadResult<Option<UnheldSegment>> {
+        if end.next() != Some(base) { return Err(Refusal::InvalidBasis); }
+        let Some(heads) = &self.scoped_heads else { return Ok(None) };
+        let Some(genesis) = heads.empty_genesis(&self.db, id).await? else { return Ok(None) };
+        if genesis.base != base { return Err(Refusal::Corrupted); }
+        self.probe_stored_nowhere(id, end, genesis, destroyed).await
+    }
+
     /// Certify a stored genesis for a predecessor walk. Each final signed reply and
     /// each operator statement comes from the same inspection of the named stores.
     pub async fn probe_stored_nowhere(
         &self, id: SegmentId, end: Lsn, genesis: SegmentGenesis, destroyed: &dyn DestroyedStores,
-    ) -> Result<Option<UnheldSegment>> {
+    ) -> ReadResult<Option<UnheldSegment>> {
         let segment = SegmentRef::new(genesis);
-        if segment.id != id || !segment.db().same_database(&self.db) { return Err(log_error(Refusal::InvalidBasis)); }
-        if !segment.genesis.verify_kept_writer_binding(self.verifier.as_ref()) { return Err(log_error(Refusal::Corrupted)); }
+        if segment.id != id || !segment.db().same_database(&self.db) { return Err(Refusal::InvalidBasis); }
+        self.verifier.now().replication().refuse_other(segment.members())?;
+        segment.genesis.verify_kept(self.verifier.as_ref()).map_err(|_| Refusal::Corrupted)?;
         let named = Named {
             db: segment.db(), id, members: segment.members(), issued_by_ms: segment.genesis.issued_ms(),
             base: segment.genesis.base, end,
         };
         match self.store_evidence(&named, named.base.0, destroyed).await {
             Ok(evidence) => Ok(evidence.prove(segment.genesis, self.verifier.now())),
+            Err(Stop::Undecided(UndecidedSegment { waits: UndecidedOn::OtherPool { .. }, .. })) => Err(Refusal::NotInScope),
             Err(Stop::Undecided(_)) => Ok(None),
-            Err(Stop::Failed(error)) => Err(error),
+            Err(Stop::Failed(error)) => Err(crate::refusal::evidence_read_error(error)),
         }
     }
 

@@ -626,7 +626,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     for at in 1..=2 {
         writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
     }
-    let old = fixture.log.seals_after(&first, Lsn(0), 2).await.unwrap();
+    let old = fixture.log.seals_after(&first, Lsn(0), first.genesis.last_allowed, 2).await.unwrap();
     let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&db_address, hot.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let second = hot.value.segment().unwrap();
     let writer = writer.unwrap();
@@ -3175,7 +3175,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     for at in 1_u64..=3 {
         writer.append(Lsn(at), vec![evidence_record(segment.id, &at.to_be_bytes())], AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
     }
-    let seals = fixture.log.seals_after(&segment, Lsn(0), 3).await.unwrap();
+    let seals = fixture.log.seals_after(&segment, Lsn(0), segment.genesis.last_allowed, 3).await.unwrap();
     writer.roll(segment.id, None).await.unwrap();
     let successor = writer.segment();
     assert_eq!(successor.genesis.base, Lsn(4));
@@ -3194,7 +3194,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
         b"restore payload",
     );
     writer.append(Lsn(5), vec![restore_record], AppendKind::Other, verifier).await.unwrap();
-    let restore_seals = fixture.log.seals_after(&successor, Lsn(3), 2).await.unwrap();
+    let restore_seals = fixture.log.seals_after(&successor, Lsn(3), successor.genesis.last_allowed, 2).await.unwrap();
     let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
     let route = fixture.heads.clone().bind(reader(&["orders"]).await, None);
     let id = query(db).database_id;

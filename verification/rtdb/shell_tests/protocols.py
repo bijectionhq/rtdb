@@ -1121,7 +1121,7 @@ class ProtocolsShellTests(ShellCase):
             ("recovery with a covering image authenticates the successor and its predecessor",
              "!fenced.covers_image(*base, root.map(|(cut, _)| cut))", "false"),
             ("recovery with a covering image authenticates the successor and its predecessor",
-             "members, *end, chain, verifier", "members, *base, chain, verifier"),
+             "genesis.verify_kept(log.verifier.as_ref()).is_err()", "false"),
             ("recovery with a covering image authenticates the successor and its predecessor",
              "prior.base != *base || &prior.members != members", "prior.base != *base"),
             ("recovery with a covering image authenticates the successor and its predecessor",
@@ -1153,27 +1153,31 @@ class ProtocolsShellTests(ShellCase):
              "Some(pending) => pending.base(&current.db).ok_or_else(malformed)?.0,", "Some(_) => current,"),
             ("a seal is written over exactly the object its quarantine check judged",
              "self.release(object, seal, &next, resumed || prepared.is_some()).await?", "Replaced::unsealed(object)"),
+            ("a seal is written over exactly the object its quarantine check judged",
+             "self.keep_empty_predecessor(&current.head, &next.head).await?;", ""),
             ("the write is conditioned on the tag of the object that was judged",
              "Condition::Matches(object.tag.clone())", "Condition::Absent"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
-    def test_roll_cannot_accept_an_unverified_or_differently_bound_final_seal(self):
-        verify = "Some(seal) => VerifiedSeal::verify(prior, seal)?.end(),"
-        matches = "if !carried::final_end(reached == end, final_seal.map(|seal| seal.last.0), prior.base.0) {"
-        self.check_rejected_replacements(
-            "seal-evidence", "a roll must match the verified predecessor end and its chain digest",
-            verify, ("Some(seal) => BatchEnd { segment: prior_id, last: seal.last, chain: seal.chain },",),
-        )
-        self.check_rejected_replacements(
-            "seal-evidence", "a roll must match the verified predecessor end and its chain digest",
-            matches, (matches.replace("reached == end", "reached.last == end.last"), matches.replace("prior.base.0", "0"),),
-        )
+    def test_retained_genesis_checks_reach_logkeeper_even_without_a_previous_head(self):
+        for law, original, replacement in (
+            ("hot and terminal database heads require authenticated retained geneses",
+             "genesis.verify_kept(verifier).map_err(|_| Refusal::Corrupted)?;", ""),
+            ("the first hot feed observation must authenticate its genesis",
+             "return self.verify_genesis(genesis);", "return Ok(());"),
+            ("the feed authenticates its scoped genesis through Logkeeper",
+             "genesis.verify_kept(self.log.verifier.as_ref()).is_ok()", "true"),
+            ("the prior writer authenticates under the retained trust policy",
+             " || !prior.verify_kept_writer_binding(verifier)", ""),
+            ("a roll delegates its retained evidence to Logkeeper and propagates refusal",
+             "self.verify_kept(verifier).map_err(|why| match why {", "Ok(()).map_err(|why| match why {"),
+        ):
+            self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
     def test_roll_and_park_require_their_own_authenticated_continuity_evidence(self):
-        quorum = "!= Some((end.last, end.chain, true))"
         held = "final_seal.is_none_or(|seal| seal.reseals(held))"
-        checkpoint = "if !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. })"
+        checkpoint = "&& !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. })"
         for law, original, replacements in (
             ("a recovered fence uses the consistent segment and its own append limit", "crate::same_policy(verifier, segment.members())?;", ("",)),
             ("a recovered fence uses the consistent segment and its own append limit", "if !segment.genesis.well_formed_with_replication(verifier.now().replication())",
@@ -1192,18 +1196,9 @@ class ProtocolsShellTests(ShellCase):
              ("names_prior: *id == prior_id,",)),
             ("a roll must start immediately after the certified end", "carried_end(carried, self.base.0)?",
              ("carried_end(carried, end_of(&carried) + 1)?",)),
-            ("a roll requires an authenticated quorum for the same end and chain", quorum,
-             (".map(|(last, chain, _)| (last, chain)) != Some((end.last, end.chain))",
-              ".map(|(last, _, quorum)| (last, quorum)) != Some((end.last, true))")),
             ("continuity succeeds only after matching the held evidence", held, ("true",)),
             ("checkpoint continuation names the held predecessor header", "checkpoint.genesis() == &prior_header && ", ("",)),
-            ("a parked continuation requires verified sealed evidence and its masking mark",
-             "!self.well_formed_with_replication(replication)", ("!self.header().well_formed_with_replication(replication)",)),
-            ("a parked continuation requires verified sealed evidence and its masking mark",
-             "&& checkpoint.verify_evidence(verifier).is_err()", ("&& false",)),
-            ("a parked continuation requires verified sealed evidence and its masking mark", checkpoint, ("if false",)),
-            ("a parked continuation requires verified sealed evidence and its masking mark",
-             "|| checkpoint.verify_evidence(verifier).is_err()\n                {", ("{",)),
+            ("a parked continuation requires verified sealed evidence and its masking mark", checkpoint, ("&& false",)),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, replacements)
 
@@ -1325,6 +1320,12 @@ class ProtocolsShellTests(ShellCase):
             ("the archive answers a range in physical coordinates",
              "first_unarchived(&self, range: SegmentRange) -> Result<Option<Lsn>>",
              "first_unarchived(&self, range: SegmentRange) -> Result<Option<u64>>"),
+            ("archive reads carry the requested end to seal authentication before reading openings",
+             "next, through, max - result.len(), SealedFrames::open", "next, range.last, max - result.len(), SealedFrames::open"),
+            ("archive reads carry the requested end to seal authentication before reading openings",
+             "range.segment, at, through, max, self.replication", "range.segment, at, range.last, max, self.replication"),
+            ("seal validation stops at the batch covering the requested end",
+             "BatchSeal::from_bytes(bytes).last >= through", "BatchSeal::from_bytes(bytes).last >= header.last"),
             ("archive paging carries physical endpoints",
              "mut after: Lsn, through: Lsn", "mut after: Lsn, through: u64"),
             ("the pack header and decoder take frame LSNs separately from object byte ranges",

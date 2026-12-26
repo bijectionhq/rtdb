@@ -1501,10 +1501,10 @@ impl DatabaseLog {
             unheld, self.verifier.as_ref(),
         ).await {
             Ok(covered) => covered,
-            Err(refused @ (Refusal::Corrupted | Refusal::DamagedHead { .. } | Refusal::OtherReplication { .. })) =>
-                return Err(crate::log_error(refused)),
             // A moved head or a needed segment authorizes nothing in this pass.
-            Err(_) => return Ok(None),
+            Err(Refusal::Needed { .. } | Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed
+                | Refusal::InvalidBasis | Refusal::HeadMoved { .. }) => return Ok(None),
+            Err(refused) => return Err(crate::log_error(refused)),
         };
         Ok(Some(PreBarrierAuthorization {
             database: self.database(),
@@ -2939,7 +2939,8 @@ impl DatabaseLog {
         resolve_history_holding(self.segments.as_ref(), &self.db, head, at).await
     }
 
-    /// Checks a head of this database as read ([`Head::check_basis`]), each checkpoint's evidence under the verifier.
+    /// Checks a head of this database as read ([`Head::check_basis`]), including
+    /// the retained predecessor of a hot or final segment, even on a first read.
     /// The head carries its own root bytes, which the basis names by digest, so nothing is fetched.
     pub fn check_head(&self, head: &Head) -> ReadResult<()> {
         let verifier = self.verifier.as_ref();
@@ -2948,8 +2949,9 @@ impl DatabaseLog {
             Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => Some(last.as_ref()),
             _ => None,
         };
-        if genesis.is_some_and(|genesis| !genesis.verify_kept_writer_binding(verifier)) {
-            return Err(Refusal::Corrupted);
+        if let Some(genesis) = genesis {
+            verifier.now().replication().refuse_other(&genesis.members)?;
+            genesis.verify_kept(verifier).map_err(|_| Refusal::Corrupted)?;
         }
         head.check_basis(&self.db, verifier)
     }

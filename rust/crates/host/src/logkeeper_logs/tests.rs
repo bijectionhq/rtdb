@@ -535,7 +535,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
 }
 
 #[tokio::test]
-async fn pool_feed_refuses_a_roll_with_a_different_predecessor_roster() {
+async fn pool_feed_authenticates_the_predecessor_roster_and_tip() {
     use rtdb_pool_feed::{IncompleteHistory, PoolFeedVerifier};
     use logkeeper_contract::Predecessor;
 
@@ -550,7 +550,7 @@ async fn pool_feed_refuses_a_roll_with_a_different_predecessor_roster() {
     let db = log.database(uuid::Uuid::from_u128(1));
     let created = db.heads.birth(&db.db, logkeeper_contract::Birth::empty(db.db.db, Bytes::from_static(b"empty"))).await.unwrap();
     let (previous, _prior_writer) = wake_as(&db, created.version).await;
-    let (next, _successor_writer) = wake_as(&db, previous.version).await;
+    let (next, successor_writer) = wake_as(&db, previous.version).await;
     assert!(verifier.links_head(Some(previous.value.clone()), None, &next.value, false).unwrap());
 
     let mut genesis = next.value.segment().unwrap().genesis;
@@ -558,6 +558,16 @@ async fn pool_feed_refuses_a_roll_with_a_different_predecessor_roster() {
     members[0].zone = logkeeper_contract::Zone::new("euw1-az9").unwrap();
     assert!(matches!(verifier.links_head(Some(previous.value), None, &Head::hot(genesis), false),
         Err(IncompleteHistory)));
+
+    // The first observation on a detached feed may already be a roll.
+    successor_writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"a"), [0; 32])]).unwrap().await.unwrap();
+    let (third, _) = wake_as(&db, next.version).await;
+    let mut genesis = third.value.segment().unwrap().genesis;
+    assert_eq!(verifier.verify_genesis(&genesis), Ok(()));
+    let Predecessor::Segment { seal: Some(tip), .. } = &mut genesis.predecessor else { unreachable!() };
+    tip.signature.0[0] ^= 1;
+    assert_eq!(verifier.verify_genesis(&genesis), Err(Refusal::Corrupted));
+    assert_eq!(db.check_head(&Head::hot(genesis)), Err(Refusal::Corrupted));
 }
 
 #[tokio::test]

@@ -2098,8 +2098,8 @@ impl logkeeper_contract::SegmentReads for ConcurrentHeadRead {
     fn latest_seal<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::BatchSeal>>> {
         self.inner.latest_seal(segment)
     }
-    fn seals_after<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, after: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Vec<logkeeper_contract::BatchSeal>>> {
-        self.inner.seals_after(segment, after, max)
+    fn seals_after<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, after: logkeeper_contract::Lsn, through: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Vec<logkeeper_contract::BatchSeal>>> {
+        self.inner.seals_after(segment, after, through, max)
     }
     fn seal_holding<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, at: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::BatchSeal>> {
         Box::pin(async move {
@@ -2190,8 +2190,8 @@ impl logkeeper_contract::SegmentReads for ScriptedFenceRound {
     fn latest_seal<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::BatchSeal>>> {
         self.inner.latest_seal(segment)
     }
-    fn seals_after<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, after: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Vec<logkeeper_contract::BatchSeal>>> {
-        self.inner.seals_after(segment, after, max)
+    fn seals_after<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, after: logkeeper_contract::Lsn, through: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Vec<logkeeper_contract::BatchSeal>>> {
+        self.inner.seals_after(segment, after, through, max)
     }
     fn seal_holding<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, at: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::BatchSeal>> {
         self.inner.seal_holding(segment, at)

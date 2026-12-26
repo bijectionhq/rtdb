@@ -54,6 +54,7 @@
       ],
       "require": {
         "the archive answers a range in physical coordinates": "pub async fn first_unarchived\\(&self, range: SegmentRange\\) -> Result<Option<Lsn>>",
+        "archive reads carry the requested end to seal authentication before reading openings": "self\\.page\\(range, &self\\.key\\(range\\)\\?, next, through, max - result\\.len\\(\\), SealedFrames::open\\)[\\s\\S]*?self\\.read_page\\(range, key, at, through, max, open\\)[\\s\\S]*?extent\\.end = extent\\.end\\.min\\(header\\.seals_at\\(index, through, 1\\)\\?\\.end\\);[\\s\\S]*?seal_pack::evidence\\(&header, genesis, &bytes, self\\.database, range\\.segment, at, through, max, self\\.replication\\)\\?;[\\s\\S]*?header\\.opening_offsets\\(first, last\\)",
         "archive paging carries physical endpoints": "pub async fn seals_after\\(&self, mut after: Lsn, through: Lsn, max: usize\\) -> Result<Vec<SealedFrames>>"
       }
     },
@@ -62,6 +63,7 @@
         "rust/crates/log/src/seal_pack.rs"
       ],
       "require": {
+        "seal validation stops at the batch covering the requested end": "let \\(candidates, _\\) = suffix\\.split_at\\(max\\.min\\(suffix\\.len\\(\\)\\)\\);[\\s\\S]*?let count = if through < header\\.last \\{\\s+candidates\\.iter\\(\\)\\.position\\(\\|bytes\\| BatchSeal::from_bytes\\(bytes\\)\\.last >= through\\)\\s+\\.map_or\\(candidates\\.len\\(\\), \\|index\\| index \\+ 1\\)\\s+\\} else \\{\\s+candidates\\.len\\(\\)\\s+\\};\\s+let \\(offered, _\\) = candidates\\.split_at\\(count\\);\\s+window\\.collect\\(offered,",
         "the pack header and decoder take frame LSNs separately from object byte ranges": "pub fn decode\\(bytes: &\\[u8\\], length: u64, first: Lsn, last: Lsn\\)[\\s\\S]*?fn opening_offsets\\(&self, first: Lsn, last: Lsn\\) -> Result<Range<u64>>[\\s\\S]*?fn opening_ranges\\(&self, first: Lsn, last: Lsn, offsets: &\\[u8\\]\\)[\\s\\S]*?fn seals_at\\(&self, index: &\\[u8\\], position: Lsn, max: usize\\) -> Result<Range<u64>>[\\s\\S]*?pub fn evidence\\(\\s*header: &Header, genesis: &\\[u8\\], seals: &\\[u8\\], database: uuid::Uuid, segment: u128, position: Lsn,"
       }
     },

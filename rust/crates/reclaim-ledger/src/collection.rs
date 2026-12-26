@@ -1588,6 +1588,7 @@ impl<'a> CollectionRecords<'a> {
         &self, log: &DatabaseLog, extent: SegmentExtent, acknowledgement: RegionalSegmentDrop,
     ) -> Result<()> {
         let segment = log.retire_segment_recovery(acknowledgement, Lsn(extent.base), Lsn(extent.end)).await?;
+        if extent.base > extent.end { self.take_over_listed(log, segment).await?; }
         let until = log.segment_key_lease_deadline().await?;
         self.edit_segment_drop(log.database(), Uuid::from_u128(segment.0), DropEdit::Settle(extent, until)).await?
             .map(drop).ok_or_else(malformed_retirement)
@@ -1696,7 +1697,12 @@ impl<'a> CollectionRecords<'a> {
             // A key that is gone says nothing of the keepers: one that missed the drop, or every keeper when the segment
             // belongs to another pool, still stores the bytes.
             Act::Owe => {
-                self.take_over_segment(log, segment.into()).await.map_err(DropCoveredError::Evidence)?;
+                // Keep an empty genesis through readmission, lost replies and reconciliation.
+                if extent.base > extent.end {
+                    self.owe_keeper_release(segment.into()).await.map_err(DropCoveredError::Evidence)?;
+                } else {
+                    self.take_over_segment(log, segment.into()).await.map_err(DropCoveredError::Evidence)?;
+                }
                 Told::Owed
             }
             Act::Drop => match log.drop_covered_segment(segment, Lsn(extent.end), basis, unheld).await {
@@ -2302,6 +2308,9 @@ impl<'a> CollectionRecords<'a> {
             .chain(in_flight.filter_map(futures::future::ready))
             .ready_chunks(rtdb_log::MAX_KEY_DISCOVERY_PAGE);
         while let Some(batch) = batches.next().await {
+            for id in &batch {
+                self.take_over_listed(log, SegmentId(id.as_u128())).await?;
+            }
             let lease_deadline = log.segment_key_lease_deadline().await?;
             self.update_key_leases(database, |next| {
                 next.pending_segments = key_sweep::unconfirmed(&next.pending_segments, &batch, |id| id.as_u128());
@@ -4813,7 +4822,7 @@ mod tests {
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::BatchSeal>>> {
             unimplemented!("clock-only witness test harness")
         }
-        fn seals_after<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: logkeeper_contract::Lsn, _: usize)
+        fn seals_after<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: logkeeper_contract::Lsn, _: logkeeper_contract::Lsn, _: usize)
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Vec<logkeeper_contract::BatchSeal>>> {
             unimplemented!("clock-only witness test harness")
         }

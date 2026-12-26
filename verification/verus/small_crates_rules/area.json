@@ -57,7 +57,6 @@
     "proof::feed_step::head_binding_matches": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::feed_step::hot_genesis_matches": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::feed_step::genesis_scope_valid": "rust/crates/pool-feed/src/feed_step.rs",
-    "proof::feed_step::segment_predecessor_continues": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::feed_step::cold_split_matches": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::feed_step::cold_root_predecessor_matches": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::feed_step::non_hot_seal_is_duplicate": "rust/crates/pool-feed/src/feed_step.rs",
@@ -789,31 +788,14 @@
       "mutate": [
         {
           "file": "rust/crates/pool-feed/src/feed_step.rs",
-          "find": "    well_formed && same_cell && same_pool\n}",
-          "replace": "    well_formed && same_pool\n}"
+          "find": "    authenticated && same_cell && same_pool\n}",
+          "replace": "    authenticated && same_pool\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/pool-feed/src/feed_step.rs",
           "function": "genesis_scope_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "segment_predecessor_ignores_fence": {
-      "defect": "Segment predecessor check ignores fence verification.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/feed_step.rs",
-          "find": "    fenced && seal_ok && checkpoint_ok\n}",
-          "replace": "    seal_ok && checkpoint_ok\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/feed_step.rs",
-          "function": "segment_predecessor_continues",
           "category": "postcondition not satisfied"
         }
       ]

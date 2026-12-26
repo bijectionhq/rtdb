@@ -528,6 +528,8 @@ Only the first two results can establish a new decision.
 `ReplyVerifier` preserves the strength in the verified reply so a caller can require `keeper_quorum()`.
 For `require_keeper_quorum`, the writer considers the live stand's latest acknowledgement and then the segment's stored votes.
 The path through intervening writer commits and the links inside the votes together use at most 64 later seals of that segment.
+For quorum proofs, the requested batch end bounds keeper reads, certification and archive validation within each pack.
+A keeper that needs later records to certify the prefix leaves it to another member or the archive.
 Votes for the exact batch need no links leading to it.
 Logkeeper checks the votes against that segment and chain, and the reply verifier repeats the check using the caller's trust anchors.
 All seals and direct edits advance one version from an open head.
@@ -766,7 +768,10 @@ The same extent partition selects the objects to tombstone on retirement.
 [Keeper release](../../rust/crates/log/src/database_scope/keeper_release.rs) uses the same read-only API to ask whether a store holds a segment.
 Logkeeper checks fresh signatures, store identity and the time after which an absence is final.
 RTDB retains the signed answer from that inspection and supplies the recorded destruction of each eligible missing store.
-Logkeeper checks the complete set against the archived genesis before issuing an `UnheldSegment`.
+Logkeeper checks the complete set against the stored genesis before issuing an `UnheldSegment`.
+For an empty predecessor, the scoped register retains the genesis by segment id because no frame pack exists.
+Logkeeper's `SegmentGenesis::verify_kept` verifies the writer binding and the carried evidence, including the predecessor's fence and signed tip or empty chain.
+The pool feed and recovery use this same decision. RTDB compares the independently observed predecessor, feed and any held seal.
 The issuance time comes from Logkeeper's genesis or the exact predecessor header retained by its successor.
 A refusal or unverified reply, including a malformed response, counts as an answer and leaves the duty open.
 An authenticated replacement can identify its own store only.

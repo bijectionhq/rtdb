@@ -120,6 +120,25 @@ pub fn read_elsewhere(error: &Anomaly) -> bool {
     error.code.is_one_of(&[FRAME_EXTENSION_UNSUPPORTED, crate::errors::REPLICATION_DIFFERS])
 }
 
+/// A failed read of an archived genesis or a destruction record. Absence is
+/// reported by the reader as Ok(None). An error must never certify absence.
+pub fn evidence_read_error(error: Anomaly) -> Refusal {
+    if let Some(denial) = register_denial(&error, ObjectOperation::Get) {
+        return crate::scoped_head::read_error(denial);
+    }
+    if read_elsewhere(&error) { return unread_evidence(error); }
+    match error.category() {
+        AnomalyCategory::Forbidden => Refusal::NotInScope,
+        AnomalyCategory::Busy | AnomalyCategory::Conflict => Refusal::Busy,
+        AnomalyCategory::Unsupported => Refusal::FormatUnsupported,
+        AnomalyCategory::Unavailable | AnomalyCategory::Interrupted | AnomalyCategory::NotFound => Refusal::Unreachable,
+        AnomalyCategory::Incorrect | AnomalyCategory::Fault => match unopened(&error) {
+            Word::NotKnown => Refusal::Unreachable,
+            _ => Refusal::Corrupted,
+        },
+    }
+}
+
 /// The refusal of evidence on a head that did not decode or verify. Sound evidence that this node can't judge is never told
 /// as damaged.
 pub(crate) fn unread_evidence(error: Anomaly) -> Refusal {
@@ -369,6 +388,21 @@ mod tests {
 
     use super::*;
     use crate::segment_log::SegmentLogError;
+
+    #[test]
+    fn a_failed_evidence_read_keeps_the_reason_for_refusal() {
+        use rtdb_blob::error::{CORRUPT_UNIT, READ_QUEUE_FULL, REMOTE, TASK};
+
+        let denied = Refusal::StorageDenied { operation: ObjectOperation::Get, object: "archive/segment".to_owned() };
+        assert_eq!(evidence_read_error(log_error(denied.clone())), denied);
+        assert_eq!(evidence_read_error(crate::seal_pack::malformed()), Refusal::Corrupted);
+        for (code, expected) in [(CORRUPT_UNIT, Refusal::Corrupted), (READ_QUEUE_FULL, Refusal::Busy),
+            (REMOTE, Refusal::Unreachable), (TASK, Refusal::Unreachable)] {
+            assert_eq!(evidence_read_error(Anomaly::from_code(code, "reading evidence")), expected);
+        }
+        let unsupported = evidence_read_error(rtdb_history::frame_header::extension_unsupported());
+        assert_eq!(log_error(unsupported).code, FRAME_EXTENSION_UNSUPPORTED);
+    }
 
     #[test]
     fn evidence_that_needs_an_extension_is_not_told_as_damaged() {

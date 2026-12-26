@@ -562,7 +562,7 @@ impl ResidualSweep {
             &self.auth,
             |id| register_segment_for_collection(ledger, db, id, barrier.base, drop_limit, async move {
                 // A listing names no keeper, so the members recorded at the installation become the row's.
-                ledger.take_over_listed(log, id).await?;
+                ledger.owe_listed(log, id).await?;
                 let reporter = database.options.due_reporter.as_ref().ok_or_else(|| {
                     Anomaly::from_code(crate::errors::FLUSH, "Segment retirement has no collection reporter")
                 })?;
@@ -2768,11 +2768,12 @@ impl SweepPort<'_> {
                 self.described = match described {
                     Ok(described) => described,
                     Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => None,
-                    Err(error) => {
+                    Err(error @ (Refusal::Unreachable | Refusal::Busy | Refusal::KeyUnavailable)) => {
                         tracing::warn!(database = %log.database(), segment = %span.segment, code = %rtdb_log::log_error(error).code.name,
-                            "The description of an older segment could not be read; the segment stays, and a later pass asks again");
+                            "The segment description is unavailable. A later pass will retry it");
                         return Ok(Told::Described(Description::Unread));
                     }
+                    Err(error) => return Err(DropCoveredError::Evidence(rtdb_log::log_error(error))),
                 };
                 let own = self.described.as_ref().is_some_and(|described| {
                     describes(span, described.id.0, described.db().same_database(&log.db), described.genesis.base.0)

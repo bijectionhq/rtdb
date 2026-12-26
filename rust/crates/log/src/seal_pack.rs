@@ -184,10 +184,11 @@ pub fn same_batches(kept: &[u8], offered: &[u8], first: Lsn, last: Lsn) -> Resul
     Ok(kept.get(..kept_end).ok_or_else(malformed)? == offered.get(..offered_end).ok_or_else(malformed)?)
 }
 
-/// Verifies a window starting at the seal that contains `position`.
+/// Verify from the batch holding `position` through the one holding `through`, up to `max` batches.
+/// The sparse index can include later seal words. Only the requested packets may supply frame openings.
 pub fn evidence(
-    header: &Header, genesis: &[u8], seals: &[u8], database: uuid::Uuid, segment: u128, position: Lsn, max: usize,
-    replication: Replication,
+    header: &Header, genesis: &[u8], seals: &[u8], database: uuid::Uuid, segment: u128, position: Lsn,
+    through: Lsn, max: usize, replication: Replication,
 ) -> Result<Vec<WriterSeal>> {
     let genesis = SegmentGenesis::decode(genesis).ok_or_else(malformed)?;
     replication.refuse_other(&genesis.members).map_err(crate::log_error)?;
@@ -197,9 +198,19 @@ pub fn evidence(
     {
         return Err(malformed());
     }
+    if through < position { return Err(malformed()); }
     let suffix = seals_from(seals, position)?;
     let window = Window { before: Lsn(header.first.0 - 1), at: position, through: header.last };
-    let (offered, _) = suffix.split_at(max.min(suffix.len()));
+    let (candidates, _) = suffix.split_at(max.min(suffix.len()));
+    // A history cut may be inside the last requested batch. Its declared end is
+    // only a stopping point until collect authenticates it and checks the join.
+    let count = if through < header.last {
+        candidates.iter().position(|bytes| BatchSeal::from_bytes(bytes).last >= through)
+            .map_or(candidates.len(), |index| index + 1)
+    } else {
+        candidates.len()
+    };
+    let (offered, _) = candidates.split_at(count);
     window.collect(offered, |bytes| {
         VerifiedSeal::verify(&genesis, &BatchSeal::decode(bytes)?).ok()
     }, |verified| {
@@ -211,9 +222,11 @@ pub fn evidence(
 fn seals_from(seals: &[u8], position: Lsn) -> Result<&[[u8; BATCH_SEAL_BYTES]]> {
     let (batches, rest) = seals.as_chunks::<BATCH_SEAL_BYTES>();
     if !rest.is_empty() { return Err(malformed()); }
-    let first = batches.partition_point(|batch| {
-        seal_pack_step::ends_before(BatchSeal::decode(batch).map(|seal| seal.last.0), position.0)
-    });
+    // Scan the bounded index block in order. A malformed later word must
+    // never redirect a binary search away from an earlier requested batch.
+    let first = batches.iter().take_while(|batch| {
+        seal_pack_step::ends_before(BatchSeal::decode(*batch).map(|seal| seal.last.0), position.0)
+    }).count();
     seal_pack_step::owner_at(first, batches.len()).and_then(|at| batches.get(at..)).ok_or_else(malformed)
 }
 
@@ -468,13 +481,15 @@ pub(crate) mod tests {
         let mut unknown = bytes.to_vec();
         unknown[HEADER_BYTES as usize - 1] = 2;
         assert!(Header::decode(&unknown, length, Lsn(1), Lsn(2)).is_err());
-        let page = |seals: &[BatchSeal], at, max| {
+        let bounded = |seals: &[BatchSeal], at, through, max| {
             let mut encoded = Vec::new();
             for batch in seals { batch.put(&mut encoded); }
             evidence(&decoded_header, &genesis.bytes(), &encoded, crate::log_address::database(&genesis.db),
-                genesis.id().0, Lsn(at), max, Replication::Standard)
+                genesis.id().0, Lsn(at), Lsn(through), max, Replication::Standard)
         };
+        let page = |seals: &[BatchSeal], at, max| bounded(seals, at, 2, max);
         let pair = [first_seal, second_seal];
+        assert!(page(&[first_seal, second_seal, second_seal], 1, 3).is_err());
         let opened = page(&pair, 1, 2).unwrap();
         assert_eq!(opened.iter().map(|w| w.seal.unwrap()).collect::<Vec<_>>(), pair);
         assert_eq!(page(&pair, 2, 1).unwrap()[0].seal, Some(second_seal));
@@ -488,6 +503,9 @@ pub(crate) mod tests {
             let seals = [first_seal, second];
             assert!(encode(&genesis, &seals, &[birth_opening.clone(), untimed_opening.clone()], Replication::Standard).is_err());
             assert!(page(&seals, 1, 2).is_err());
+            let earlier = bounded(&seals, 1, 1, 2).unwrap();
+            assert_eq!(earlier.len(), 1);
+            assert_eq!(earlier[0].seal, Some(first_seal));
             assert_eq!(page(&seals, 1, 1).unwrap()[0].seal, Some(first_seal));
         }
         let offsets_range = decoded_header.opening_offsets(Lsn(1), Lsn(2)).unwrap();

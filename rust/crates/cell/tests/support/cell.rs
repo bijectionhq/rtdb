@@ -566,8 +566,8 @@ impl SegmentReads for Hooked {
     fn plain_batch_sealed<'a>(&'a self, segment: &'a SegmentRef, sealed: &'a logkeeper_contract::NamedCheckpoint, at: Lsn) -> BoxFuture<'a, ReadResult<logkeeper_contract::PlainBatch>> {
         SegmentReads::plain_batch_sealed(&*self.inner, segment, sealed, at)
     }
-    fn seals_after<'a>(&'a self, segment: &'a SegmentRef, after: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Vec<BatchSeal>>> {
-        SegmentReads::seals_after(&*self.inner, segment, after, max)
+    fn seals_after<'a>(&'a self, segment: &'a SegmentRef, after: Lsn, through: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Vec<BatchSeal>>> {
+        SegmentReads::seals_after(&*self.inner, segment, after, through, max)
     }
     fn seal_holding<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> BoxFuture<'a, ReadResult<BatchSeal>> {
         SegmentReads::seal_holding(&*self.inner, segment, at)

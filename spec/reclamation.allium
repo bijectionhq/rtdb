@@ -317,7 +317,10 @@ entity SegmentRetirement {
     -- A missing segment description supplies no coverage or settlement.
     -- The Logkeeper drop must admit the exact segment in the call that starts its live key deletion.
     -- Checkpoint confirmation, drop preparation, deletion and pre-barrier key retirement can cross the same missing predecessor.
-    -- Each such step requires the archived genesis named by the chain and Logkeeper evidence for every store in that genesis.
+    -- Each such step requires the stored genesis named by the chain and Logkeeper evidence for every store in that genesis.
+    -- Before a scoped head replaces an empty segment, the installed-keepers entry retains its full genesis by id.
+    -- Empty segments have no pack and can share a base. The keeper duty is recorded before deletion and the genesis remains through readmission.
+    -- An absent copy or incomplete set of statements supplies no proof. A failed read reports its refusal, including permission and integrity errors.
     -- A pass may reuse a complete absence proof. It must observe key state afresh.
     -- A retry sends the same Logkeeper operation for the exact segment under a trim basis decided again for that attempt.
     -- The row names no checkpoint, so a retry goes out under the root registered now and never waits for the one it was first sent under.

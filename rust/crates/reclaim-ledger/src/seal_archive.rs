@@ -235,7 +235,7 @@ impl<'a> Archive<'a> {
         if !seal_pack::same_batches(&kept, offered, range.first, range.last)? { return Err(seal_pack::malformed()); }
         let archive = Archive::new(sealing, self.domain, self.database, self.replication);
         let batches = (range.last.0 - range.first.0).saturating_add(1) as usize;
-        let verified = archive.read_page(range, &key, range.first, batches, SealedFrames::open).await?;
+        let verified = archive.read_page(range, &key, range.first, range.last, batches, SealedFrames::open).await?;
         if verified.last().and_then(|page| page.witness().seal.as_ref()).is_none_or(|seal| seal.last != range.last) {
             return Err(seal_pack::malformed());
         }
@@ -299,7 +299,7 @@ impl<'a> Archive<'a> {
         let key = self.key(range)?;
         let mut at = range.last;
         while step::search_in_pack(at.0, range.first.0) {
-            let Some(mut page) = self.page(range, &key, at, 1, SealedFrames::open).await? else { return Ok(None); };
+            let Some(mut page) = self.page(range, &key, at, at, 1, SealedFrames::open).await? else { return Ok(None); };
             let batch = page.pop().ok_or_else(seal_pack::malformed)?;
             if let Some(time) = last_committed(batch.frames().iter().map(|frame| &frame.opening.header))? { return Ok(Some(time)); }
             let before = batch.witness().seal.as_ref().ok_or_else(seal_pack::malformed)?.previous_last;
@@ -346,7 +346,7 @@ impl<'a> Archive<'a> {
         let (manifest, _) = self.manifest().await?;
         let Some(pack) = manifest.packs.first().filter(|pack| pack.birth) else { return Ok(None); };
         let range = pack.range;
-        let Some(mut page) = self.page(range, &self.key(range)?, range.first, 1, SealedFrames::open).await? else { return Ok(None); };
+        let Some(mut page) = self.page(range, &self.key(range)?, range.first, range.first, 1, SealedFrames::open).await? else { return Ok(None); };
         let (witness, mut frames) = page.pop().ok_or_else(seal_pack::malformed)?.into_parts();
         let frame = frames.pop().filter(|frame| frames.is_empty() && frame.opening.header.is_genesis())
             .ok_or_else(seal_pack::malformed)?;
@@ -384,7 +384,7 @@ impl<'a> Archive<'a> {
     }
 
     async fn cut_in(&self, range: SegmentRange, key: &ObjectKey, at: Lsn) -> Result<Option<SealedFrame>> {
-        let Some(mut page) = self.page(range, key, at, 1, |seal, frames, replication| {
+        let Some(mut page) = self.page(range, key, at, at, 1, |seal, frames, replication| {
             SealedFrame::from_pack(seal, frames, at, replication)
         }).await? else { return Ok(None); };
         page.pop().ok_or_else(seal_pack::malformed).map(Some)
@@ -399,7 +399,7 @@ impl<'a> Archive<'a> {
             let range = pack.range;
             let next = after.next().ok_or_else(seal_pack::malformed)?;
             if range.first > next || result.len() >= max { break; }
-            let Some(seals) = self.page(range, &self.key(range)?, next, max - result.len(), SealedFrames::open).await? else { break; };
+            let Some(seals) = self.page(range, &self.key(range)?, next, through, max - result.len(), SealedFrames::open).await? else { break; };
             for seal in seals {
                 let batch = seal.witness().seal.as_ref().ok_or_else(seal_pack::malformed)?;
                 after = batch.last;
@@ -411,17 +411,17 @@ impl<'a> Archive<'a> {
     }
 
     async fn page<T>(
-        &self, range: SegmentRange, key: &ObjectKey, at: Lsn, max: usize,
+        &self, range: SegmentRange, key: &ObjectKey, at: Lsn, through: Lsn, max: usize,
         open: impl Fn(WriterSeal, Vec<rtdb_history::frame_header::FrameOpening>, Replication) -> Result<T>,
     ) -> Result<Option<Vec<T>>> {
-        match self.read_page(range, key, at, max, open).await {
+        match self.read_page(range, key, at, through, max, open).await {
             Err(error) if error.is(&rtdb_blob::error::MISSING_OBJECT.kind) => Ok(None),
             result => result.map(Some),
         }
     }
 
     async fn read_page<T>(
-        &self, range: SegmentRange, key: &ObjectKey, at: Lsn, max: usize,
+        &self, range: SegmentRange, key: &ObjectKey, at: Lsn, through: Lsn, max: usize,
         open: impl Fn(WriterSeal, Vec<rtdb_history::frame_header::FrameOpening>, Replication) -> Result<T>,
     ) -> Result<Vec<T>> {
         let reader = self.store.unit_reader(key).await?;
@@ -430,8 +430,13 @@ impl<'a> Archive<'a> {
         let (table, genesis_len) = header.prefix();
         let base = reader.read(table).await?;
         let (genesis, index) = base.split_at_checked(genesis_len).ok_or_else(seal_pack::malformed)?;
-        let bytes = reader.read(header.seals_at(index, at, max)?).await?;
-        let seals = seal_pack::evidence(&header, genesis, &bytes, self.database, range.segment, at, max, self.replication)?;
+        let mut extent = header.seals_at(index, at, max)?;
+        if through < range.last && max > 1 {
+            // The sparse index bounds the last possible packet. Its signed end selects the exact one below.
+            extent.end = extent.end.min(header.seals_at(index, through, 1)?.end);
+        }
+        let bytes = reader.read(extent).await?;
+        let seals = seal_pack::evidence(&header, genesis, &bytes, self.database, range.segment, at, through, max, self.replication)?;
         let bounds = |seal: &WriterSeal| seal.seal.as_ref()
             .and_then(|batch| Some((batch.previous_last.next()?, batch.last))).ok_or_else(seal_pack::malformed);
         let Some(first) = seals.first().map(bounds).transpose()?.map(|(first, _)| first) else { return Ok(Vec::new()); };

@@ -471,7 +471,11 @@ By default the writer returns the first proof that reaches the record, consultin
 A fresh decision without a proof fails with `SUBMIT_UNSEALED`, while a signed replay can still return `SignedOnly`.
 With `require_keeper_quorum` the writer skips those writer-only proofs and looks directly for live or stored keeper votes, even on a replay.
 Both sources share the same chain of up to 64 later seals, counting the links inside the selected votes.
-The original frame identifies the segment. If its keepers cannot supply a page, the writer asks the archive only through the requested vote.
+The original frame identifies the segment.
+The writer sends both the remaining seal count and the voted batch's last position to Logkeeper.
+A keeper that needs a longer chain to certify its page cannot answer this request.
+If the keepers cannot supply a page, the writer asks the archive through the same position.
+The sparse pack index narrows the byte range, then the reader stops at the voted batch before checking any later seal or loading any later frame opening.
 A replacement head or a missing pack beyond that vote cannot prevent this lookup.
 A page may end before the requested vote, so the writer resumes after its last seal and requests only the remaining budget.
 It never crosses into another genesis to complete the path.

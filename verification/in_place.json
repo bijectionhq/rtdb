@@ -53086,7 +53086,6 @@
         "rtdb_log::seat_step::send_failure_mark": "rust/crates/log/src/seat_step.rs",
         "rtdb_log::seat_step::send_precheck": "rust/crates/log/src/seat_step.rs",
         "rtdb_log::segment_continuity::carried::carried_end": "rust/crates/log/src/segment_continuity/carried.rs",
-        "rtdb_log::segment_continuity::carried::final_end": "rust/crates/log/src/segment_continuity/carried.rs",
         "rtdb_log::segment_continuity::carried::held_agrees": "rust/crates/log/src/segment_continuity/carried.rs",
         "rtdb_log::segment_continuity::carried::same_stream": "rust/crates/log/src/segment_continuity/carried.rs",
         "rtdb_log::segment_continuity::cold_install::same_plan": "rust/crates/log/src/segment_continuity/cold_install.rs",
@@ -53748,12 +53747,6 @@
           "file": "rust/crates/log/src/segment_continuity/carried.rs",
           "find": "    if held_last < end {\n        Err(ContinuityRefusal::HeldBehind)",
           "replace": "    if false && held_last < end {\n        Err(ContinuityRefusal::HeldBehind)"
-        },
-        "segment_continuity_loose_final_end": {
-          "function": "rtdb_log::segment_continuity::carried::final_end",
-          "file": "rust/crates/log/src/segment_continuity/carried.rs",
-          "find": "Some(last) => last >= base,",
-          "replace": "Some(_) => true,"
         },
         "segment_continuity_loose_same_stream": {
           "function": "rtdb_log::segment_continuity::carried::same_stream",
@@ -59313,7 +59306,6 @@
         "rtdb_pool_feed::feed_step::hot_genesis_matches": "rust/crates/pool-feed/src/feed_step.rs",
         "rtdb_pool_feed::feed_step::non_hot_seal_is_duplicate": "rust/crates/pool-feed/src/feed_step.rs",
         "rtdb_pool_feed::feed_step::page_disposition": "rust/crates/pool-feed/src/feed_step.rs",
-        "rtdb_pool_feed::feed_step::segment_predecessor_continues": "rust/crates/pool-feed/src/feed_step.rs",
         "rtdb_pool_feed::feed_step::successor_entry_valid": "rust/crates/pool-feed/src/feed_step.rs",
         "rtdb_pool_feed::feed_step::successors_header_valid": "rust/crates/pool-feed/src/feed_step.rs",
         "rtdb_pool_feed::feed_step::time_at_page_exact": "rust/crates/pool-feed/src/feed_step.rs",

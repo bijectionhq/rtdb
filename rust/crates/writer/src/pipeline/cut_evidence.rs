@@ -459,7 +459,7 @@ impl WriteView<'_> {
         if !segment.db().same_database(&log.db) { return Err(invalid_evidence()); }
         let distance = usize::try_from(through.0.saturating_sub(after.0)).unwrap_or(usize::MAX);
         let limit = max.min(distance);
-        let refused = match log.segments.seals_after(segment, after, limit).await {
+        let refused = match log.segments.seals_after(segment, after, through, limit).await {
             Ok(seals) if !seals.is_empty() => return Ok(seals),
             Ok(_) => None,
             Err(refusal) => {
@@ -498,7 +498,7 @@ impl WriteView<'_> {
     /// from the archive once that segment is gone.
     async fn seals_past(&self, after: Lsn, max: usize) -> Result<Vec<WriterSeal>> {
         let refused = match self.cut_segment(next(after)?).await? {
-            Some((log, segment, _)) => match log.segments.seals_after(&segment, after, max).await {
+            Some((log, segment, _)) => match log.segments.seals_after(&segment, after, segment.genesis.last_allowed, max).await {
                 Ok(seals) if !seals.is_empty() => return Ok(seals.into_iter()
                     .map(|seal| WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }).collect()),
                 Ok(_) => None,
@@ -1413,7 +1413,7 @@ async fn pack_seals(
     let mut walk = SealWalk::begin(first, target, through).ok_or_else(invalid_evidence)?;
     let mut seals = Vec::new();
     while let Some(ask) = walk.asks() {
-        let mut page = log.segments.seals_after(segment, Lsn(ask.after.0), ask.most as usize).await.map_err(log_error)?;
+        let mut page = log.segments.seals_after(segment, Lsn(ask.after.0), segment.genesis.last_allowed, ask.most as usize).await.map_err(log_error)?;
         if page.is_empty() {
             page.push(log.segments.seal_holding(segment, Lsn(ask.at.0)).await.map_err(log_error)?);
         }

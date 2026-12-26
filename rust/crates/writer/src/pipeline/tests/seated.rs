@@ -8491,11 +8491,47 @@ async fn a_replaced_segment_without_keepers_is_described_by_the_archive() {
     let unknown = of(&rtdb_log::unread::NoneDestroyed);
     let silent = unknown.recorded(&log, replaced.id, base, end, &unknown.source(&log)).await;
     assert!(!matches!(silent, Ok(Some(_))), "a silent keeper can still store it: {silent:?}");
+    assert!(unknown.unheld(&log, replaced.id, base, end).await.unwrap().is_none());
+
+    // An unreadable destruction record must not look like a missing statement.
+    struct Denied;
+    impl rtdb_log::unread::DestroyedStores for Denied {
+        fn statement<'a>(&'a self, _: &'a logkeeper_contract::Member)
+            -> BoxFuture<'a, rtdb_value::error::Result<Option<String>>>
+        {
+            Box::pin(async { Err(rtdb_log::storage_denied(logkeeper_contract::ObjectOperation::Get, "loss".into())) })
+        }
+        fn answered(&self, _: &logkeeper_contract::Member, _: &str) {}
+    }
+    let denied = of(&Denied);
+    assert_eq!(denied.recorded(&log, replaced.id, base, end, &denied.source(&log)).await.unwrap_err(),
+        Refusal::StorageDenied { operation: logkeeper_contract::ObjectOperation::Get, object: "loss".into() });
+
+    // A fresh pass must read the real pack and surface damaged evidence.
+    let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
+        units.as_ref(), "test", DATABASE, log.verifier.now().replication(),
+    );
+    let packs = archive.packs_through(base).await.unwrap();
+    let pack = packs.last().unwrap();
+    assert_eq!(pack.segment, replaced.id.0);
+    let key = archive.retired(pack.last.next().unwrap()).await.unwrap().pop().unwrap();
+    cell.plant(&key, bytes::Bytes::from_static(b"damaged")).await;
+    let fresh = lost.source(&log);
+    assert_eq!(lost.recorded(&log, replaced.id, base, end, &fresh).await.unwrap_err(), Refusal::Corrupted);
 }
 
 /// Unrun. A drop of S1 from S3 has to cross S2. An archive copy of S2 alone cannot stand in for its keepers.
 #[tokio::test]
 async fn dropping_a_covered_segment_walks_past_a_lost_successor_only_after_its_stores_are_accounted_for() {
+    drop_below_lost_successor(false).await;
+}
+
+#[tokio::test]
+async fn an_empty_roll_without_a_pack_survives_a_failed_drop_until_its_own_key_retires() {
+    drop_below_lost_successor(true).await;
+}
+
+async fn drop_below_lost_successor(empty: bool) {
     use rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint;
     use rtdb_log::{SegmentKeyState, segment_log::DropDisposition};
     use rtdb_reclaim_ledger::{collection::CollectionRecords, segment_description::SegmentDescriptions};
@@ -8514,19 +8550,29 @@ async fn dropping_a_covered_segment_walks_past_a_lost_successor_only_after_its_s
     }
 
     let cell = Cell::new();
-    let (log, first, _) = restorable(&cell).await;
+    let (inner, registers) = cell.logs.scoped_handle(1);
+    let faults = Arc::new(FaultLog::new(inner.as_ref().clone()));
+    let log = cell.logs.pool_log(Arc::clone(&faults)).with_scoped_heads(registers).database(DATABASE);
+    let (log, first, _) = restorable_on(&cell, log).await;
     let s1 = segment(&log).await;
     drop(first);
-    let mut second = failover_without_cut(&cell, &log).await;
-    second.apply_transaction(&put(3, 3, "on S2")).await.unwrap();
+    if empty {
+        drop(seal_hot(&log, log.head().await.unwrap().version).await);
+    } else {
+        let mut second = failover_without_cut(&cell, &log).await;
+        second.apply_transaction(&put(3, 3, "on S2")).await.unwrap();
+    }
     let s2 = segment(&log).await;
-    drop(second);
     let mut third = failover_without_cut(&cell, &log).await;
     third.apply_transaction(&put(4, 4, "on S3")).await.unwrap();
     let s3 = segment(&log).await;
     assert!(matches!(&s2.genesis.predecessor, logkeeper_contract::Predecessor::Segment { id, .. } if *id == s1.id));
     assert!(matches!(&s3.genesis.predecessor, logkeeper_contract::Predecessor::Segment { id, .. } if *id == s2.id));
     let (end1, end2) = (s2.genesis.predecessor_end(), s3.genesis.predecessor_end());
+    assert_eq!(s2.genesis.base > end2, empty);
+    if empty {
+        assert!(log.probe_empty_segment(s2.id, s2.genesis.base, end2, &EveryStoreDestroyed).await.unwrap().is_none());
+    }
 
     // Publish a covering checkpoint on S3 without automatically dropping the two predecessors.
     let epoch = third.authority().unwrap();
@@ -8565,6 +8611,25 @@ async fn dropping_a_covered_segment_walks_past_a_lost_successor_only_after_its_s
     assert_eq!(lost.recorded(&log, s2.id, s2.genesis.base, end2, &source).await.unwrap(), Some(s2.clone()));
     assert!(log.segment_key_state(&log.db, s1.id).await.is_tombstoned());
     assert_eq!(log.segment_key_state(&log.db, s2.id).await, SegmentKeyState::Live);
+    assert_eq!(log.segment_key_state(&log.db, s3.id).await, SegmentKeyState::Live);
+    if !empty { return; }
+
+    faults.inject(LogCall::DropSegment, WriteError::unknown(UnknownCause::Keepers));
+    let refused = records.drop_journalled_segment(
+        &log, &s2, end2, &basis, roots.as_ref(), &source, || archived(&cell, &log, &s2, end2),
+    ).await;
+    assert!(matches!(refused, Err(rtdb_log::segment_log::DropCoveredError::Log(_))));
+    assert_eq!(faults.pending(LogCall::DropSegment), 0);
+    assert_eq!(log.segment_key_state(&log.db, s2.id).await, SegmentKeyState::Live);
+    let retry = lost.source(&log);
+    let reopened = lost.recorded(&log, s2.id, s2.genesis.base, end2, &retry).await.unwrap().unwrap();
+    assert_eq!(reopened, s2);
+    let result = records.drop_journalled_segment(
+        &log, &reopened, end2, &basis, roots.as_ref(), &retry, || archived(&cell, &log, &s2, end2),
+    ).await;
+    assert!(matches!(result, Ok(DropDisposition::Dropped)));
+    assert!(log.segment_key_state(&log.db, s2.id).await.is_tombstoned());
+    assert!(log.probe_empty_segment(s2.id, s2.genesis.base, end2, &EveryStoreDestroyed).await.unwrap().is_none());
     assert_eq!(log.segment_key_state(&log.db, s3.id).await, SegmentKeyState::Live);
 }
 

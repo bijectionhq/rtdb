@@ -281,6 +281,13 @@ fn segment_continuity_accepts_an_empty_fenced_predecessor() {
     };
     roll.next = logkeeper_testkit::bind_writer(roll.next);
     assert_eq!(roll.next.continuation_of(&roll.prior, None, Some(&roll.identities)), Ok(end));
+
+    // An authenticated empty beacon is not a packet closing a roll.
+    let beacon = BatchSeal::sign_batch(&roll.writer, end.segment, end.last, end.last,
+        end.chain, end.chain, [4; 32], end.last);
+    let Predecessor::Segment { seal, .. } = &mut roll.next.predecessor else { unreachable!() };
+    *seal = Some(beacon);
+    assert_eq!(roll.next.continuation_of(&roll.prior, None, Some(&roll.identities)), Err(ContinuityRefusal::MalformedGenesis));
 }
 
 #[test]
@@ -328,12 +335,4 @@ fn cold_install_matches_every_planned_coordinate() {
     assert!(!matches_cold_install(&genesis, Lsn(1), Lsn(0), &empty, Lsn(0)));
     assert!(!matches_cold_install(&genesis, Lsn(1), last, &roll.next.predecessor, Lsn(0)));
     assert!(!matches_cold_install(&genesis, Lsn(1), last, &empty, Lsn(1)));
-}
-
-#[test]
-fn only_an_unsealed_genesis_can_precede_the_segment_base() {
-    assert!(super::carried::final_end(true, None, 1));
-    assert!(!super::carried::final_end(true, Some(0), 1));
-    assert!(super::carried::final_end(true, Some(1), 1));
-    assert!(!super::carried::final_end(false, None, 1));
 }

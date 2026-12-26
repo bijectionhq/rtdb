@@ -1261,7 +1261,7 @@ impl PoolFeedVerifier {
                 if !feed_step::hot_genesis_matches(genesis.db == *address, genesis.id() == *segment, genesis.writer == *writer) {
                     return Err(Refusal::Corrupted);
                 }
-                self.verify_genesis(genesis)?;
+                return self.verify_genesis(genesis);
             }
             Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } =>
                 self.log.verifier.now().replication().refuse_other(&last.members)?,
@@ -1273,7 +1273,10 @@ impl PoolFeedVerifier {
         })
     }
 
-    fn check_genesis_policy_and_scope(&self, genesis: &SegmentGenesis) -> ReadResult<()> {
+    /// Refuses a segment that does not verify as `Corrupted`, and one of another replication policy as
+    /// [`Refusal::OtherReplication`]. What the segment names below it is of the same log, so only the parent of a fork can be of
+    /// another policy there.
+    pub fn verify_genesis(&self, genesis: &SegmentGenesis) -> ReadResult<()> {
         let policy = self.log.verifier.now().replication();
         policy.refuse_other(&genesis.members)?;
         if let Predecessor::Root {
@@ -1282,43 +1285,14 @@ impl PoolFeedVerifier {
         {
             policy.refuse_other(&parent.genesis().members)?;
         }
-        let verifier = self.log.verifier.as_ref();
         if !feed_step::genesis_scope_valid(
-            genesis.well_formed_with_replication(verifier.now().replication()),
+            genesis.verify_kept(self.log.verifier.as_ref()).is_ok(),
             genesis.db.cell == self.log.scope.cell,
             genesis.db.pool == self.log.scope.pool,
         ) {
             return Err(Refusal::Corrupted);
         }
         Ok(())
-    }
-
-    /// Refuses a segment that does not verify as `Corrupted`, and one of another replication policy as
-    /// [`Refusal::OtherReplication`]. What the segment names below it is of the same log, so only the parent of a fork can be of
-    /// another policy there.
-    pub fn verify_genesis(&self, genesis: &SegmentGenesis) -> ReadResult<()> {
-        self.check_genesis_policy_and_scope(genesis)?;
-        let verifier = self.log.verifier.as_ref();
-        if !genesis.verify_kept_writer_binding(verifier) {
-            return Err(Refusal::Corrupted);
-        }
-        let continues = match &genesis.predecessor {
-            Predecessor::Empty => true,
-            Predecessor::Checkpoint(checkpoint) => checkpoint.verify_evidence(verifier).is_ok(),
-            Predecessor::Root { through, chain, basis, .. } => {
-                basis.check(&genesis.db, *through, chain, genesis.masking_base, None, verifier).is_ok()
-            }
-            Predecessor::Segment { id, base, members, end, chain, seal, fence, checkpoint, header: _ } => {
-                let fenced = base.0.checked_sub(1).map(|before| fence.check_for(*id, Lsn(before), members, verifier));
-                let checkpoint_ok = checkpoint.as_ref().map(|checkpoint| checkpoint.verify_evidence(verifier).is_ok());
-                feed_step::segment_predecessor_continues(
-                    fenced_end_matches(fenced, *end, *chain),
-                    seal_matches_end(seal.as_ref().map(|seal| (seal.last, seal.chain)), *end, *chain),
-                    option_true(checkpoint_ok),
-                )
-            }
-        };
-        if continues { Ok(()) } else { Err(Refusal::Corrupted) }
     }
 
     fn links_cold_split(previous: &logkeeper_contract::ColdImage, next: &Head) -> std::result::Result<(), IncompleteHistory> {
@@ -1449,7 +1423,7 @@ impl PoolFeedVerifier {
         let log = self.log.database(rtdb_log::log_address::database(&genesis.db));
         let segment = SegmentRef::new(genesis.as_ref().clone());
         loop {
-            let page = match log.segments.seals_after(&segment, end.last, 64).await {
+            let page = match log.segments.seals_after(&segment, end.last, segment.genesis.last_allowed, 64).await {
                 Ok(page) if !page.is_empty() => page,
                 Ok(_) | Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::Lapsed) => return Ok(SealStep::Wait),
                 Err(error) => return Err(error),
@@ -1536,28 +1510,6 @@ impl PoolFeedVerifier {
             }
         }
         Ok(if floor == before { WatchTime::NoBatch } else { WatchTime::Missing })
-    }
-}
-
-fn fenced_end_matches<E>(
-    fenced: Option<std::result::Result<(Lsn, [u8; 32], bool), E>>,
-    end: Lsn,
-    chain: [u8; 32],
-) -> bool {
-    matches!(fenced, Some(Ok(found)) if found == (end, chain, true))
-}
-
-fn seal_matches_end(seal: Option<(Lsn, [u8; 32])>, end: Lsn, chain: [u8; 32]) -> bool {
-    match seal {
-        Some((last, seal_chain)) => last == end && seal_chain == chain,
-        None => true,
-    }
-}
-
-fn option_true(value: Option<bool>) -> bool {
-    match value {
-        Some(ok) => ok,
-        None => true,
     }
 }
 

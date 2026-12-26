@@ -215,6 +215,15 @@ class LogkeeperShellTests(ShellCase):
              "id, members, verifier.now().replication(), Lsn(0), Lsn(u64::MAX), &chain_base(id),"),
             ("a certificate checks its quorum against the requested end and chain",
              "predecessor_end, end, &chain_base(id),", "predecessor_end, Lsn(u64::MAX), &chain_base(id),"),
+            ("a retained roll authenticates the exact tip under the retained writer key and cutoff",
+             "header.base, header.last_allowed, *id, &header.segment_key, *end, chain, seal.as_ref(),",
+             "header.base, Lsn(u64::MAX), *id, &header.segment_key, *end, chain, seal.as_ref(),"),
+            ("a retained roll authenticates the exact tip under the retained writer key and cutoff",
+             "chain_base, crate::sign::verify_signature,", "chain_base, |_, _, _, _| true,"),
+            ("the retained fence certifies that tip and the handover verifies separately",
+             "Some((*end, chain)), &check_kept(verifier),", "None, &check_kept(verifier),"),
+            ("the retained fence certifies that tip and the handover verifies separately",
+             "handover.verify_evidence(verifier).map_err(|_| BadCheckpoint)?;", ""),
             ("a full fence uses the segment identity, cutoff, genesis roster and its own chain seed",
              "request, SegmentGenesis::id, chain_base,", "request, |_| segment.id, chain_base,"),
             ("a full fence uses the segment identity, cutoff, genesis roster and its own chain seed",
@@ -911,6 +920,18 @@ class LogkeeperShellTests(ShellCase):
             self.check_rejected_replacements(
                 "logkeeper-log-calls", f"{trait} has these calls and no other", original, ("    fn rewrite(&self);\n" + original,),
                 source=self.logkeeper, manifest=LOGKEEPER_LOG_CALLS,
+            )
+
+    def test_keeper_seal_pages_stop_at_the_asked_batch(self):
+        if self.logkeeper is None:
+            self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
+        for original, changed in (
+            ("let committed = bound.through().min(through);", "let committed = bound.through();"),
+            ("law::require(through <= ceiling, Miss::Member(Kind::Unavailable))?;", ""),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-log-calls", "committed seal pages and certification respect the caller's ceiling",
+                original, (changed,), source=self.logkeeper, manifest=LOGKEEPER_LOG_CALLS,
             )
 
     def test_the_chain_decides_which_unheld_segment_to_use(self):

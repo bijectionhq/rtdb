@@ -1370,6 +1370,9 @@ The feed classifies ended heads for lifecycle notifications and carries the keep
 Cell lifecycle replay reads and verifies the selected terminal evidence record.
 Cell.FeedPosition passes a decoded pool and interval selection to the feed and returns the same intervals in request order after checking feed authority.
 Unary PoolWatch and streaming Watch use the same decoded pool, selected intervals, starting position and database evidence.
+Even on the first observation, Logkeeper authenticates the retained genesis and its predecessor evidence.
+For a roll this includes the prior writer's final packet or the empty segment's initial chain, the fence at that exact end and any checkpoint.
+The feed checks the address and selection and compares the result with any head and seal it already holds.
 A keeper `NotInScope` from routes, tail discovery, a feed read, replay, a replay cursor lookup or a held wait is a final permission denial.
 The subscriber ends immediately and the adapter uses the existing `rtdb.data.v1.Refusal.forbidden` response.
 Expiry repair requires the replay vector for a nonzero floor and propagates a refusal of that lookup.

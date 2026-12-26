@@ -1,9 +1,9 @@
 //! What describes a segment that no keeper describes any more.
 //!
-//! A drop needs the genesis of its segment, and only the segment's keepers return it. Every pack of the segment in the
-//! archive holds the same genesis, and the id of the segment is the digest of its header, so a copy needs no other witness. A
-//! copy counts only once every keeper of the segment is proven to store nothing of it: until then a keeper can describe it,
-//! and the records that it returns name the keys that the drop punctures.
+//! A drop needs the genesis of its segment. Every archive pack carries it. An empty segment has no pack, so
+//! the scoped head saves its genesis when it rolls or parks. The segment id binds that exact header. A copy
+//! counts only once every keeper is proven to store nothing of the segment. Until then a keeper can describe
+//! it, and the records it returns name the keys that the drop punctures.
 
 use std::{collections::BTreeMap, sync::Mutex};
 
@@ -30,21 +30,21 @@ impl SegmentDescriptions<'_> {
         struct Pass<'a> {
             descriptions: SegmentDescriptions<'a>,
             log: &'a DatabaseLog,
-            proofs: Mutex<BTreeMap<u128, UnheldSegment>>,
+            proofs: Mutex<BTreeMap<(u128, u64), UnheldSegment>>,
         }
 
         impl UnheldSource for Pass<'_> {
             fn lookup<'a>(&'a self, id: SegmentId, base: Lsn, end: Lsn) -> BoxFuture<'a, ReadResult<Option<UnheldSegment>>> {
                 Box::pin(async move {
-                    if base > end { return Ok(None); }
-                    let cached = self.proofs.lock().map_err(|_| Refusal::Corrupted)?.get(&id.0).cloned();
+                    let key = (id.0, end.0);
+                    let cached = self.proofs.lock().map_err(|_| Refusal::Corrupted)?.get(&key).cloned();
                     if let Some(proof) = cached {
                         if proof.segment().genesis.base != base { return Err(Refusal::Corrupted); }
                         return Ok(Some(proof));
                     }
                     let proof = self.descriptions.unheld(self.log, id, base, end).await?;
                     if let Some(unheld) = &proof {
-                        self.proofs.lock().map_err(|_| Refusal::Corrupted)?.insert(id.0, unheld.clone());
+                        self.proofs.lock().map_err(|_| Refusal::Corrupted)?.insert(key, unheld.clone());
                     }
                     Ok(proof)
                 })
@@ -131,18 +131,13 @@ impl SegmentDescriptions<'_> {
     pub async fn unheld(
         &self, log: &DatabaseLog, id: SegmentId, base: Lsn, end: Lsn,
     ) -> ReadResult<Option<UnheldSegment>> {
-        let described = async {
-            let archive = Archive::new(self.store, self.domain, log.database(), log.verifier.now().replication());
-            let Some(frame) = archive.cut(base).await? else { return Ok(None); };
-            // An empty segment has no pack, and the one found there belongs to another.
-            if frame.witness.genesis.id() != id { return Ok(None); }
-            if frame.witness.genesis.base != base { return Ok(None); }
-            log.probe_stored_nowhere(id, end, frame.witness.genesis, self.destroyed).await
-        }.await;
-        Ok(described.unwrap_or_else(|error: rtdb_value::error::Anomaly| {
-            tracing::warn!(database = %log.database(), segment = %id.0, code = %error.code.name,
-                "The archive could not describe a segment without keepers");
-            None
-        }))
+        if base > end {
+            return log.probe_empty_segment(id, base, end, self.destroyed).await;
+        }
+        let archive = Archive::new(self.store, self.domain, log.database(), log.verifier.now().replication());
+        let Some(frame) = archive.cut(base).await.map_err(rtdb_log::refusal::evidence_read_error)? else { return Ok(None); };
+        if frame.witness.genesis.id() != id { return Ok(None); }
+        if frame.witness.genesis.base != base { return Err(Refusal::Corrupted); }
+        log.probe_stored_nowhere(id, end, frame.witness.genesis, self.destroyed).await
     }
 }

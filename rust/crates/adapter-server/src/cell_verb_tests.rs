@@ -420,7 +420,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         b"first restore plaintext",
     );
     writer.send(Lsn(5), vec![first_record]).unwrap().await.unwrap();
-    let seals = fixture.log.seals_after(&segment, Lsn(0), 5).await.unwrap();
+    let seals = fixture.log.seals_after(&segment, Lsn(0), segment.genesis.last_allowed, 5).await.unwrap();
     let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
     let principal = reader(&["orders"]).await;
     let route = fixture.heads.clone().bind(principal.clone(), None);
@@ -500,7 +500,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         b"second restore plaintext",
     );
     writer.send(Lsn(7), vec![second_record]).unwrap().await.unwrap();
-    let more = fixture.log.seals_after(&segment, Lsn(5), 2).await.unwrap();
+    let more = fixture.log.seals_after(&segment, Lsn(5), segment.genesis.last_allowed, 2).await.unwrap();
     let second_restore = sealed_restore_from_singleton(&segment.genesis, more[1], second_frame, second_opening);
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &second_restore).await.unwrap();
 
@@ -589,7 +589,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     );
     writer.send(Lsn(7), vec![second_record]).unwrap().await.unwrap();
 
-    let seals = fixture.log.seals_after(&segment, Lsn(0), 7).await.unwrap();
+    let seals = fixture.log.seals_after(&segment, Lsn(0), segment.genesis.last_allowed, 7).await.unwrap();
     let first_sealed = sealed_restore_from_singleton(&segment.genesis, seals[3], first_frame, first_opening);
     let second_sealed = sealed_restore_from_singleton(&segment.genesis, seals[6], second_frame, second_opening);
     rtdb_reclaim_ledger::receipt_seals::record_restore_opening(
@@ -813,7 +813,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     };
     let (second_record, second_frame, second_opening) = restored_evidence_record(writer.segment().id, second_fields, [0xd2; 32], b"second");
     writer.send(Lsn(7), vec![second_record]).unwrap().await.unwrap();
-    let seals = fixture.log.seals_after(&segment, Lsn(0), 7).await.unwrap();
+    let seals = fixture.log.seals_after(&segment, Lsn(0), segment.genesis.last_allowed, 7).await.unwrap();
     let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
     for sealed in [
         sealed_restore_from_singleton(&segment.genesis, seals[3], first_frame, first_opening),

@@ -125,15 +125,3 @@ pub(crate) fn carried_end<C: Copy>(carried: Carried<C>, base: u64) -> Result<(u6
 pub(crate) fn same_stream(same_database: bool, same_feed: bool) -> bool {
     same_database && same_feed
 }
-
-/// An empty predecessor ends at genesis. A carried seal must belong to the segment itself.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (same_end && match sealed_last { Some(last) => base <= last, None => true }),
-))]
-pub(crate) fn final_end(same_end: bool, sealed_last: Option<u64>, base: u64) -> bool {
-    if !same_end { return false; }
-    match sealed_last {
-        Some(last) => last >= base,
-        None => true,
-    }
-}

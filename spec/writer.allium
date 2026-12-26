@@ -81,7 +81,10 @@
 -- A request for keeper votes bypasses writer-only proof search and requires verified votes even if the seal itself reaches the recorded cut.
 -- When the seals linking the original batch to newer votes are unavailable, retained votes for that exact batch can still prove it independently.
 -- Both vote sources share a walk of at most 64 later seals in the same genesis, counting the links inside the selected votes.
--- A quorum read uses the original segment and stops at the requested vote. Missing keeper pages can come from the archive without resolving the current head.
+-- A quorum read uses the original segment and stops at the requested vote.
+-- The voted batch end bounds keeper reads and certification, even if a single batch spans several positions.
+-- Missing keeper pages can come from the archive without resolving the current head.
+-- In a shared pack the archive authenticates seals and opens frames only through the voted batch.
 -- A short nonempty page resumes at the last seal until the required vote is reached or the budget or available chain ends.
 -- Stored votes reached by earlier pages remain usable when a later page is unavailable.
 -- If neither source can prove the batch without the missing links, the read error stands.
