@@ -15110,6 +15110,7 @@ rust/crates/format/src/hll.rs	into_columns	shell	takes the bytes of each sketch
 rust/crates/format/src/hll.rs	invalid	shell	words a refusal
 rust/crates/format/src/hll.rs	new	shell	sketch_length decides which sizes there are; reserves nothing for a fold that begins
 rust/crates/format/src/hll.rs	put_leg	shell	finds the leg by its name
+rust/crates/format/src/iid_prefix.rs	matching_iid_rows	shell	Enumerates probes and pairs their indices with the rows returned by iid_block::rows_of, which also advances the cursor.
 rust/crates/format/src/ipc.rs	block_root	shell	Passes the range selected by block_header to Arrow's message parser.
 rust/crates/format/src/ipc.rs	buffer_of	shell	Borrows one supplied Arrow buffer index and reports a missing buffer.
 rust/crates/format/src/ipc.rs	child_of	shell	Borrows one supplied Arrow child index and reports a missing child.

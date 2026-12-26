@@ -174,11 +174,8 @@ impl HistoryPage {
         let ids = ids(&self.iids);
         let fences = ids.first().zip(ids.last()).map(|(first, last)| Iid(*first)..=Iid(*last));
         let mut from = 0;
-        fences.into_iter().flat_map(move |fences| keys.range(fences)).flat_map(move |key| {
-            let (start, end) = rows_of(ids, from, &key.0);
-            from = end;
-            start..end
-        })
+        fences.into_iter().flat_map(move |fences| keys.range(fences))
+            .flat_map(move |key| rows_of(ids, &mut from, &key.0))
     }
 
     /// The event's complete entity key, recorded where its table keeps one.

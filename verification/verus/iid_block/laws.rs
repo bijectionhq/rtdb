@@ -140,23 +140,24 @@ fn a_batch_read_finds_every_row(keys: &[[u8; 16]], probes: &[Iid])
             forall|r: int, k: int| 0 <= r < cursor && j <= k < probes@.len() ==> lex::before(#[trigger] keys@[r]@, (#[trigger] probes@[k]).0@),
         decreases probes@.len() - j,
     {
-        let (start, end) = rows_of(keys, cursor, &probes[j].0);
+        let from = cursor;
+        let rows = rows_of(keys, &mut cursor, &probes[j].0);
+        let (start, end) = (rows.start, rows.end);
         proof {
             let wanted = probes@[j as int].0@;
             assert forall|r: int| 0 <= r < keys@.len() && #[trigger] keys@[r]@ == wanted implies start <= r < end by {
                 lex::order(wanted, wanted);
-                if r < cursor { assert(lex::before(keys@[r]@, probes@[j as int].0@)); }
+                if r < from { assert(lex::before(keys@[r]@, probes@[j as int].0@)); }
             }
             assert forall|r: int, k: int| 0 <= r < end && j + 1 <= k < probes@.len()
                 implies lex::before(#[trigger] keys@[r]@, (#[trigger] probes@[k]).0@) by {
                 if start <= r {
                     assert(keys@[r]@ == wanted);
-                } else if cursor <= r {
+                } else if from <= r {
                     lex::transitive(keys@[r]@, wanted, probes@[k].0@);
                 }
             }
         }
-        cursor = end;
         j += 1;
     }
 }

@@ -258,18 +258,21 @@ fn seek(keys: &[[u8; 16]], from: usize, key: &[u8; 16]) -> usize {
     at
 }
 
-/// Where the rows of `key` begin and end, looked for from row `from` on. Every row before `from` has a lesser key.
+/// The rows of `key` from the cursor on, advancing past all of them even across a gap.
+/// Strictly increasing probes leave only lesser keys behind the cursor.
 ///
 /// The steps double until one reaches the key, and a bisection of the last step ends the search.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires ascending(keys@), from <= keys@.len(),
+    requires ascending(keys@), *old(cursor) <= keys@.len(),
     ensures
-        from <= out.0 <= out.1 <= keys@.len(),
-        forall|i: int| from <= i < out.0 ==> lex::before(#[trigger] keys@[i]@, key@),
-        forall|i: int| out.0 <= i < out.1 ==> #[trigger] keys@[i]@ == key@,
-        forall|i: int| out.1 <= i < keys@.len() ==> lex::before(key@, #[trigger] keys@[i]@),
+        *old(cursor) <= out.start <= out.end <= keys@.len(),
+        *final(cursor) == out.end,
+        forall|i: int| *old(cursor) <= i < out.start ==> lex::before(#[trigger] keys@[i]@, key@),
+        forall|i: int| out.start <= i < out.end ==> #[trigger] keys@[i]@ == key@,
+        forall|i: int| out.end <= i < keys@.len() ==> lex::before(key@, #[trigger] keys@[i]@),
 ))]
-pub(crate) fn rows_of(keys: &[[u8; 16]], from: usize, key: &[u8; 16]) -> (usize, usize) {
+pub(crate) fn rows_of(keys: &[[u8; 16]], cursor: &mut usize, key: &[u8; 16]) -> std::ops::Range<usize> {
+    let from = *cursor;
     let mut low = from;
     let mut step = 1usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -327,7 +330,8 @@ pub(crate) fn rows_of(keys: &[[u8; 16]], from: usize, key: &[u8; 16]) -> (usize,
             lex::leads(key@, keys@[end as int]@, keys@[i]@);
         }
     }
-    (start, end)
+    *cursor = end;
+    start..end
 }
 
 /// [`seek`] in a selection.
@@ -599,7 +603,12 @@ mod tests {
             for repeated in [1, 3] {
                 let keys: Vec<_> = (0..8u8).filter(|n| mask >> n & 1 == 1).flat_map(|n| vec![key(2 * n + 1); repeated]).collect();
                 assert!(in_order(&keys));
+                let mut cursor = 0;
                 for lower in 0..18 {
+                    let start = keys.partition_point(|held| *held < key(lower));
+                    let end = keys.partition_point(|held| *held <= key(lower));
+                    assert_eq!(rows_of(&keys, &mut cursor, &key(lower)), start..end);
+                    assert_eq!(cursor, end);
                     assert_eq!(contains(&keys, &key(lower)), keys.contains(&key(lower)));
                     for upper in 0..18 {
                         let within = keys.iter().any(|held| *held >= key(lower) && *held <= key(upper));

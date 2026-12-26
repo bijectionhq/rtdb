@@ -226,8 +226,25 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/iid_block.rs",
-          "find": "    (start, end)\n}",
-          "replace": "    (start, start)\n}"
+          "find": "    *cursor = end;\n    start..end\n}",
+          "replace": "    *cursor = start;\n    start..start\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "rows_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resume_at_first_matching_row": {
+      "defect": "The next probe searches again from the first matching row instead of advancing past the whole version run.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "*cursor = end;",
+          "replace": "*cursor = start;"
         }
       ],
       "expect": [

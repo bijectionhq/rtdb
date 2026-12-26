@@ -9,8 +9,6 @@ pub fn matching_iid_rows<'a>(
 ) -> impl Iterator<Item = (usize, usize)> + 'a {
     let mut cursor = 0;
     probes.iter().enumerate().flat_map(move |(index, target)| {
-        let (start, end) = rows_of(keys, cursor, &target.0);
-        cursor = end;
-        (start..end).map(move |row| (index, row))
+        rows_of(keys, &mut cursor, &target.0).map(move |row| (index, row))
     })
 }
