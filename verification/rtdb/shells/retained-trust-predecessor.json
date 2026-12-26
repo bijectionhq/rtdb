@@ -82,7 +82,7 @@
         "rust/crates/reclaim-ledger/src/collection/register.rs"
       ],
       "require": {
-        "enumerating publications attaches each covered entry to its own seal": "(?s)pub struct PublishedRoot<'a>\\(&'a RegisteredEntry\\);.*?pub fn published_objects\\(&self\\) -> impl Iterator<Item = PublishedRoot<'_>> \\{\\s+self\\.covered\\.iter\\(\\)\\.filter\\(\\|entry\\| !entry\\.is_birth\\(\\)\\)\\.map\\(PublishedRoot\\)\\s+\\}\\s+pub fn root_published\\(&self\\) -> impl Iterator<Item = RegisteredRoot> \\+ '_ \\{\\s+self\\.published_objects\\(\\)\\.map\\(PublishedRoot::root\\)"
+        "enumerating publications attaches each covered entry to its own seal": "(?s)pub struct PublishedRoot<'a>\\(&'a RegisteredEntry\\);.*?fn own_object\\(entry: &'a RegisteredEntry\\) -> Option<Self> \\{\\s+if entry\\.is_birth\\(\\) \\{ None \\} else \\{ Some\\(Self\\(entry\\)\\) \\}\\s+\\}.*?pub fn published_objects\\(&self\\) -> impl Iterator<Item = PublishedRoot<'_>> \\{\\s+self\\.covered\\.iter\\(\\)\\.filter_map\\(PublishedRoot::own_object\\)\\s+\\}\\s+pub fn root_published\\(&self\\) -> impl Iterator<Item = RegisteredRoot> \\+ '_ \\{\\s+self\\.published_objects\\(\\)\\.map\\(PublishedRoot::root\\)\\s+\\}"
       }
     },
     {

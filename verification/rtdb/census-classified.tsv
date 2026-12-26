@@ -25296,6 +25296,8 @@ rust/crates/reclaim-ledger/src/collection/loss_holds.rs	replace_loss_holds	shell
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	settled	shell	projects the recorded stage to loss_step::settled
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	tagged_loss_holds	shell	one tagged read followed by LossHolds::decode and its storable_loss check
 rust/crates/reclaim-ledger/src/collection/parked.rs	store_parked	shell	claims the object for the writer epoch and writes it before issuing ParkedObject::written, propagating each error
+rust/crates/reclaim-ledger/src/collection/register.rs	published_objects	shell	iterates only covered entries and forwards each to PublishedRoot::own_object, with traversal bound by retained-trust-predecessor
+rust/crates/reclaim-ledger/src/collection/register.rs	root_published	shell	maps PublishedRoot::root over published_objects without reselecting a position or catalog
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	claim_staged_payload	shell	one put of the payload; require_open_claims then reads the mark of a disposal; open callees: require_open_claims (unit-store/src/publication/claims.rs)
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	encode	shell	serializes the epoch, seal fields and protected unit digests in their existing order
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	forget_staged_payload	shell	deletes the one record that its arguments name; open callees: delete_missing_ok (unit-store/src/passthrough.rs)

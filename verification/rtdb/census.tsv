@@ -3658,7 +3658,7 @@ rust/crates/reclaim-ledger/src/collection/opening.rs	rust/crates/reclaim-ledger	
 rust/crates/reclaim-ledger/src/collection/parked.rs	rust/crates/reclaim-ledger	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/reclaim-ledger/src/collection/parked/identity.rs	rust/crates/reclaim-ledger	kernel	3	2	0	0	0	0	0	0	0	1	2	0	segment_collection
 rust/crates/reclaim-ledger/src/collection/readback.rs	rust/crates/reclaim-ledger	kernel	2	2	0	0	0	0	0	0	0	0	2	0	segment_collection
-rust/crates/reclaim-ledger/src/collection/register.rs	rust/crates/reclaim-ledger	kernel	15	11	0	0	0	2	0	0	0	2	11	0	segment_collection
+rust/crates/reclaim-ledger/src/collection/register.rs	rust/crates/reclaim-ledger	kernel	16	12	0	0	0	0	0	2	0	2	12	0	segment_collection
 rust/crates/reclaim-ledger/src/collection/release.rs	rust/crates/reclaim-ledger	kernel	8	5	0	0	0	0	0	0	0	3	5	0	reclaim_kernel;release_row_run
 rust/crates/reclaim-ledger/src/collection/release_row_run.rs	rust/crates/reclaim-ledger	kernel	7	3	0	0	0	0	0	0	0	4	3	0	release_row_run
 rust/crates/reclaim-ledger/src/collection/retirement.rs	rust/crates/reclaim-ledger	kernel	15	6	5	0	0	0	0	0	0	4	11	0	drop_gate;drop_scope;reclaim_kernel;segment_collection

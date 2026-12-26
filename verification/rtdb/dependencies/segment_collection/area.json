@@ -36,6 +36,7 @@
   ],
   "required_functions": {
     "proof::register::RegisteredEntry::is_birth": "rust/crates/reclaim-ledger/src/collection/register.rs",
+    "proof::register::PublishedRoot::own_object": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::edit::Edited::answer": "rust/crates/reclaim-ledger/src/collection/edit.rs",
     "proof::witnessed_candidate": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::witnessed_terminal": "verification/rtdb/dependencies/segment_collection/proof.rs",
@@ -1287,6 +1288,23 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
           "function": "is_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_at_zero_is_mistaken_for_birth": {
+      "defect": "A sealed image at cut zero vanishes from the database's own publications.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "if entry.is_birth() { None } else { Some(Self(entry)) }",
+          "replace": "if entry.root.0 == 0 { None } else { Some(Self(entry)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "function": "own_object",
           "category": "postcondition not satisfied"
         }
       ]

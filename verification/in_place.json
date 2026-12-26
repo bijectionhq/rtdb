@@ -74094,6 +74094,7 @@
         "rtdb_reclaim_ledger::collection::register::CoveredRoot::valid": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::collection::register::PublishedRoot::admits": "rust/crates/reclaim-ledger/src/collection/register.rs",
         "rtdb_reclaim_ledger::collection::register::PublishedRoot::object": "rust/crates/reclaim-ledger/src/collection/register.rs",
+        "rtdb_reclaim_ledger::collection::register::PublishedRoot::own_object": "rust/crates/reclaim-ledger/src/collection/register.rs",
         "rtdb_reclaim_ledger::collection::register::PublishedRoot::root": "rust/crates/reclaim-ledger/src/collection/register.rs",
         "rtdb_reclaim_ledger::collection::register::RootRegister::admit_park": "rust/crates/reclaim-ledger/src/collection/edit.rs",
         "rtdb_reclaim_ledger::collection::register::RootRegister::admits_park": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
@@ -74237,6 +74238,12 @@
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
           "find": "    pub fn root(self) -> RegisteredRoot { self.0.root }",
           "replace": "    pub fn root(self) -> RegisteredRoot { (0, self.0.root.1) }"
+        },
+        "a_birth_is_listed_as_an_own_object": {
+          "function": "rtdb_reclaim_ledger::collection::register::PublishedRoot::own_object",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "if entry.is_birth() { None } else { Some(Self(entry)) }",
+          "replace": "Some(Self(entry))"
         },
         "a_root_comes_before_itself": {
           "function": "rtdb_reclaim_ledger::collection::validation::before",

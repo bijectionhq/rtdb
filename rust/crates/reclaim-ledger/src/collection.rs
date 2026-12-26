@@ -2994,6 +2994,20 @@ mod tests {
         assert!(read.published_image(sealed, &[3; 32]).is_some());
         assert!(read.published_image(sealed, &[2; 32]).is_none());
         assert!(read.published_image(log, &[3; 32]).is_some());
+
+        let zero = (0, [5; 32]);
+        for (evidence, expected) in [
+            (Coverage::ImportedBirth, None),
+            (Coverage::Seal { object: [6; 32] }, Some([6u8; 32])),
+        ] {
+            let register = RootRegister {
+                covered: vec![CoveredRoot { root: zero, evidence }.recorded()],
+                ..RootRegister::default()
+            };
+            assert!(register.publication(zero).is_some());
+            assert!(register.root_published().eq(expected.map(|_| zero)));
+            assert_eq!(register.published_objects().map(|entry| entry.object()).next(), expected.map(Some));
+        }
     }
 
     fn retired_object(name: &str) -> RetiredObject {

@@ -399,6 +399,16 @@ pub proof fn projection_residual(a: Option<Option<[u8; 32]>>, b: Option<Option<[
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a> PublishedRoot<'a> {
+    /// A sealed image can stand at zero. Only the imported catalog there lacks an object of this database.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.is_none() == (entry.evidence is Catalog && entry.root.0 == 0),
+        out matches Some(own) ==> own.0 == entry && own.key() == entry.root
+            && Some(own.constraint()) == reading(Some(*entry), entry.root),
+    ))]
+    fn own_object(entry: &'a RegisteredEntry) -> Option<Self> {
+        if entry.is_birth() { None } else { Some(Self(entry)) }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.key()))]
     pub fn root(self) -> RegisteredRoot { self.0.root }
 
@@ -514,7 +524,7 @@ impl RootRegister {
     /// The roots this database published itself. The entry of an imported birth keeps the catalog that its image was
     /// projected into and is none of them: no root object stands for it, and the birth root answers until the first own root.
     pub fn published_objects(&self) -> impl Iterator<Item = PublishedRoot<'_>> {
-        self.covered.iter().filter(|entry| !entry.is_birth()).map(PublishedRoot)
+        self.covered.iter().filter_map(PublishedRoot::own_object)
     }
 
     pub fn root_published(&self) -> impl Iterator<Item = RegisteredRoot> + '_ {
