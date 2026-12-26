@@ -63,6 +63,14 @@ impl Predicate {
         })
     }
 
+    /// Only nearest orders results from a point origin.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (point || !(self is Nearest)),
+    ))]
+    pub(super) fn accepts_origin(self, point: bool) -> bool {
+        !matches!(self, Self::Nearest { .. }) || point
+    }
+
     /// The point and segment indexes to reserve before preparing either one.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
@@ -76,5 +84,33 @@ impl Predicate {
             Self::Topology(_) => (true, false),
             Self::WithinDistance(_) | Self::Nearest { .. } => (true, true),
         }
+    }
+}
+
+/// Even an observation of unknown accuracy needs permission to rank its reported centre.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (reported_center || accuracy is None),
+))]
+pub(super) fn rankable(accuracy: Option<Option<f64>>, reported_center: bool) -> bool {
+    accuracy.is_none() || reported_center
+}
+
+/// The distance engine supplies no score for a nonfinite measurement.
+/// Bounded ranking and exact distance filtering use the same closed interval.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires crate::float::ieee(),
+    ensures match measured {
+        None => out is None,
+        Some(distance) => match radius_m {
+            None => out == Some(distance),
+            Some(limit) => if distance.ieee_le(limit) { out == Some(distance) } else { out is None },
+        },
+    },
+))]
+pub(super) fn within_radius(measured: Option<f64>, radius_m: Option<f64>) -> Option<f64> {
+    let Some(distance) = measured else { return None };
+    match radius_m {
+        None => Some(distance),
+        Some(limit) => if !crate::float::at_most(distance, limit) { None } else { Some(distance) },
     }
 }

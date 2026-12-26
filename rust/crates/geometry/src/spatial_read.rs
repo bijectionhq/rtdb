@@ -155,9 +155,12 @@ impl Predicate {
         prepared: Option<&PreparedGeometry>,
         work: &mut GeometryWork,
     ) -> Result<Option<Option<f64>>> {
-        let distance = |work: &mut GeometryWork| match prepared {
-            Some(prepared) => prepared.exact_distance_from(&value.geometry, work),
-            None => predicates::distance(&value.geometry, region, work),
+        let distance = |work: &mut GeometryWork, radius_m| {
+            let measured = match prepared {
+                Some(prepared) => prepared.exact_distance_from(&value.geometry, work),
+                None => predicates::distance(&value.geometry, region, work),
+            }?;
+            Ok(selection::within_radius(measured.is_finite().then_some(measured), radius_m))
         };
         let exact = match self {
             Self::All => return Ok(Some(None)),
@@ -166,7 +169,7 @@ impl Predicate {
                 None => predicates::topology(&value.geometry, region, predicate, work),
             },
             Self::WithinDistance(radius_m) => {
-                distance(work).map(|distance| distance.is_finite() && distance <= radius_m)
+                distance(work, Some(radius_m)).map(|score| score.is_some())
             }
             Self::Classification(expected) => {
                 match (&value.geometry.coords, value.position_accuracy) {
@@ -182,22 +185,17 @@ impl Predicate {
                 radius_m,
                 reported_center,
             } => {
-                if value.position_accuracy.is_some() && !reported_center {
+                if !selection::rankable(value.position_accuracy, reported_center) {
                     return Ok(None);
                 }
-                let distance = distance(work).map_err(geometry_error)?;
-                return Ok((distance.is_finite()
-                    && radius_m.is_none_or(|radius| distance <= radius))
-                .then_some(Some(distance)));
+                return Ok(distance(work, radius_m).map_err(geometry_error)?.map(Some));
             }
         };
         Ok(exact.map_err(geometry_error)?.then_some(None))
     }
 
     pub fn validate_region(self, region: &Location) -> Result<()> {
-        if matches!(self, Self::Nearest { .. })
-            && !matches!(region.geometry.coords, Coords::Point(_))
-        {
+        if !self.accepts_origin(matches!(region.geometry.coords, Coords::Point(_))) {
             return Err(invalid("Nearest requires a nonempty Point origin"));
         }
         Ok(())
@@ -218,4 +216,38 @@ pub fn geometry_error(error: crate::GeometryRefusal) -> Anomaly {
         return Anomaly::from_code(crate::errors::SPATIAL_WORK_LIMIT, error.to_string());
     }
     invalid(error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Kind;
+
+    #[test]
+    fn nearest_scores_only_finite_eligible_distances_including_the_limit() -> anyhow::Result<()> {
+        let point = Geometry::new(Kind::Point, Coords::Point([1.0, 0.0]), GeometrySpace::wgs84_xy());
+        let origin = Location { geometry: point.clone(), position_accuracy: None };
+        let empty = Location {
+            geometry: Geometry::new(Kind::Point, Coords::Empty, GeometrySpace::wgs84_xy()),
+            position_accuracy: None,
+        };
+        let nearest = Predicate::parse("nearest", Some(0.0), false)?;
+        let centres = Predicate::parse("nearest", Some(0.0), true)?;
+        let within = Predicate::parse("within_distance", Some(0.0), false)?;
+        nearest.validate_region(&origin)?;
+        assert!(nearest.validate_region(&empty).is_err());
+        within.validate_region(&empty)?;
+
+        let mut work = GeometryWork::default();
+        for accuracy in [None, Some(0.0), Some(1.0)] {
+            let observed = Location { geometry: point.clone(), position_accuracy: Some(accuracy) };
+            assert_eq!(nearest.evaluate(&observed, &point, None, &mut GeometryWork::with_limits(0, 0))?, None);
+            assert_eq!(centres.evaluate(&observed, &point, None, &mut work)?, Some(Some(0.0)));
+            assert_eq!(within.evaluate(&observed, &point, None, &mut work)?, Some(None));
+        }
+        let unbounded = Predicate::parse("nearest", None, false)?;
+        assert_eq!(unbounded.evaluate(&empty, &point, None, &mut work)?, None);
+        assert_eq!(nearest.evaluate(&origin, &point, None, &mut work)?, Some(Some(0.0)));
+        Ok(())
+    }
 }

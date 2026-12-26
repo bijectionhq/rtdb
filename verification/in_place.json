@@ -38832,6 +38832,9 @@
         "rtdb_geometry::spatial_key::pushed": "rust/crates/geometry/src/spatial_key.rs",
         "rtdb_geometry::spatial_key::still_sought": "rust/crates/geometry/src/spatial_key.rs",
         "rtdb_geometry::spatial_key::taken": "rust/crates/geometry/src/spatial_key.rs",
+        "rtdb_geometry::spatial_read::selection::rankable": "rust/crates/geometry/src/spatial_read/selection.rs",
+        "rtdb_geometry::spatial_read::selection::within_radius": "rust/crates/geometry/src/spatial_read/selection.rs",
+        "rtdb_geometry::spatial_read::selection::Predicate::accepts_origin": "rust/crates/geometry/src/spatial_read/selection.rs",
         "rtdb_geometry::spatial_read::selection::Predicate::cover_predicate": "rust/crates/geometry/src/spatial_read/selection.rs",
         "rtdb_geometry::spatial_read::selection::Predicate::reference_indexes": "rust/crates/geometry/src/spatial_read/selection.rs",
         "rtdb_geometry::spatial_tree::frontier::Frontier::add": "rust/crates/geometry/src/spatial_tree/frontier.rs",
@@ -39167,6 +39170,24 @@
           "file": "rust/crates/geometry/src/spatial_key.rs",
           "find": "key_raw(10, 0)",
           "replace": "key_raw(10, 1)"
+        },
+        "geometry_nearest_forgets_its_origin": {
+          "function": "rtdb_geometry::spatial_read::selection::Predicate::accepts_origin",
+          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "find": "!matches!(self, Self::Nearest { .. }) || point",
+          "replace": "matches!(self, Self::Nearest { .. }) || point"
+        },
+        "geometry_ranks_observations_without_permission": {
+          "function": "rtdb_geometry::spatial_read::selection::rankable",
+          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "find": "accuracy.is_none() || reported_center",
+          "replace": "accuracy.is_none() || !reported_center"
+        },
+        "geometry_inverts_the_radius_comparison": {
+          "function": "rtdb_geometry::spatial_read::selection::within_radius",
+          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "find": "!crate::float::at_most(distance, limit)",
+          "replace": "!crate::float::at_most(limit, distance)"
         },
         "geometry_no_reference_segments": {
           "function": "rtdb_geometry::spatial_read::selection::Predicate::reference_indexes",

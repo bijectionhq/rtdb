@@ -1,7 +1,7 @@
 use crate::float::{ieee, in_order, less, margin, number, one_is_at_most, ordered_are_numbers};
 use crate::reach::{CoverPredicate, MAX_POINT_DISTANCE_METRES, eased, past, refused, slack_of, taken, within_slack};
 use crate::matrix::{Predicate as TopologyPredicate, apart_cells, evaluate_matrix};
-use crate::selection::Predicate;
+use crate::selection::{Predicate, rankable, within_radius};
 use vstd::prelude::*;
 
 verus! {
@@ -33,6 +33,28 @@ fn bounded_nearest_seeks_the_distance_cover(radius: f64, reported_center: bool) 
     let sought = cover.unwrap().seeks_unknown_accuracy();
     let indexes = nearest.reference_indexes();
     assert(sought && indexes.0 && indexes.1);
+}
+
+/// A returned score lies inside the reach actually selected by a bounded nearest query.
+/// A reported position can contribute it only when the query ranks reported centres.
+fn ranked_score_is_in_reach(
+    measured: Option<f64>, radius: f64, accuracy: Option<Option<f64>>, reported_center: bool,
+)
+    requires ieee(), forall|slack: f64| #[trigger] slack_of(radius, slack) ==> margin(slack),
+{
+    let nearest = Predicate::Nearest { radius_m: Some(radius), reported_center };
+    let cover = nearest.cover_predicate();
+    if rankable(accuracy, reported_center) {
+        assert(accuracy is Some ==> reported_center);
+        if let Some(score) = within_radius(measured, Some(radius)) {
+            assert(measured == Some(score));
+            assert(score.ieee_le(radius));
+            proof { ordered_are_numbers(score, radius); }
+            let reach = cover.unwrap().reach(0.0);
+            proof { in_order(score, radius, reach); }
+            assert(score.ieee_le(reach));
+        }
+    }
 }
 
 /// PREMISE on two distances: the greater one less its slack is no smaller. It holds from a millimetre on, where a step of the

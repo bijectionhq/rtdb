@@ -22,6 +22,10 @@
     "proof::reach::CoverPredicate::reach": "rust/crates/geometry/src/predicates/reach.rs",
     "proof::reach::CoverPredicate::seeks_unknown_accuracy": "rust/crates/geometry/src/predicates/reach.rs",
     "proof::selection::Predicate::cover_predicate": "rust/crates/geometry/src/spatial_read/selection.rs",
+    "proof::selection::Predicate::accepts_origin": "rust/crates/geometry/src/spatial_read/selection.rs",
+    "proof::selection::rankable": "rust/crates/geometry/src/spatial_read/selection.rs",
+    "proof::selection::within_radius": "rust/crates/geometry/src/spatial_read/selection.rs",
+    "proof::laws::ranked_score_is_in_reach": "verification/verus/cover_reach/laws.rs",
     "proof::selection::Predicate::reference_indexes": "rust/crates/geometry/src/spatial_read/selection.rs",
     "proof::laws::apart_matches_scan_the_place": "verification/verus/cover_reach/laws.rs",
     "proof::laws::bounded_nearest_seeks_the_distance_cover": "verification/verus/cover_reach/laws.rs",
@@ -31,6 +35,74 @@
     "proof::laws::a_row_within_a_distance_is_in_reach": "verification/verus/cover_reach/laws.rs"
   },
   "controls": {
+    "point_origin_for_every_predicate": {
+      "defect": "Predicates other than nearest require a point origin too.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "find": "!matches!(self, Self::Nearest { .. }) || point",
+          "replace": "point"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "function": "accepts_origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_accuracy_is_not_an_observation": {
+      "defect": "An observation with no accuracy is ranked as an ordinary shape.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "find": "accuracy.is_none() || reported_center",
+          "replace": "accuracy.is_none() || matches!(accuracy, Some(None)) || reported_center"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "function": "rankable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_equal_score_is_rejected": {
+      "defect": "Exact refinement discards distances equal to the requested radius.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "find": "!crate::float::at_most(distance, limit)",
+          "replace": "!crate::float::at_most(distance, limit) || crate::float::at_most(limit, distance)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "function": "within_radius",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_search_ignores_reported_center": {
+      "defect": "Nearest refinement acts as if the caller always requested reported centres.",
+      "mutate": [
+        {
+          "file": "verification/verus/cover_reach/laws.rs",
+          "find": "if rankable(accuracy, reported_center)",
+          "replace": "if rankable(accuracy, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cover_reach/laws.rs",
+          "function": "ranked_score_is_in_reach",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "empty_equality_masks_the_touch_cover": {
       "defect": "Testing empty rather than nonempty shapes makes every equality scan the whole place.",
       "mutate": [
