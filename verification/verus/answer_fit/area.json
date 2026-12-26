@@ -15,6 +15,7 @@
     "proof::answer_step::restore_meets": "rust/crates/adapter-server/src/verbs/answer_step.rs",
     "proof::answer_step::handoff_fits": "rust/crates/adapter-server/src/verbs/answer_step.rs",
     "proof::answer_step::pin_fits": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+    "proof::admission_step::clamp_pins": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
     "proof::admission_step::raise_fits": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
     "proof::answer_step::progress": "rust/crates/adapter-server/src/verbs/answer_step.rs",
     "proof::answer_step::completes": "rust/crates/adapter-server/src/verbs/answer_step.rs",
@@ -101,6 +102,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "floor_unrelated_pins": {
+      "defect": "A clamp without a history hold can claim accompanying pin details.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs", "find": "if !hold && pins.is_some() { None } else { Some(pins) }", "replace": "Some(pins)"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs", "function": "clamp_pins", "category": "postcondition not satisfied"}]
+    },
+    "floor_raise_exceeds_observed": {
+      "defect": "A receipt claims a raise beyond the authenticated floor.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs", "find": "if raise.raised_to > floor { return false; }", "replace": "if raise.raised_to > asked { return false; }"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs", "function": "raise_fits", "category": "postcondition not satisfied"}]
     },
     "a_raise_stops_short_without_a_reason": {
       "defect": "A raise that stopped below the asked floor names no holder.",

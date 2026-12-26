@@ -146,9 +146,13 @@ rust/crates/adapter-api/src/evidence/edep.rs	of	shell	maps the only cut certific
 rust/crates/adapter-api/src/evidence/edep.rs	page_position	shell	projects answer count and family-subject tags into spans_databases and forwards the named cut to looked_to
 rust/crates/adapter-api/src/evidence/edep.rs	position	shell	asks looked_to for the position of a non-spanning reply and maps its typed refusal
 rust/crates/adapter-api/src/evidence/edep.rs	told_owner	shell	maps the named_owner refusal to the registry certificate diagnostic
+rust/crates/adapter-api/src/evidence/floors.rs	admit_clamp	shell	maps the wire holder and passes only the pin details admitted by clamp_pins to HoldingPins
+rust/crates/adapter-api/src/evidence/floors.rs	admit_inventory	shell	reads the bounded inventory in order, threads step_back over signed retirement fields and passes each full target ID to foreign_target
+rust/crates/adapter-api/src/evidence/floors.rs	admit_raise	shell	opens the database cut and optional clamp then maps raise_fits to the receipt or the typed refusal
 rust/crates/adapter-api/src/evidence/floors.rs	admit_retained	shell	decodes the database cut with own_cut and projects collection progress to collected_below
 rust/crates/adapter-api/src/evidence/floors.rs	decode_cbor	shell	gives the fields of read_statement their names
 rust/crates/adapter-api/src/evidence/floors.rs	encode_cbor	shell	passes the fields of the seal to write_statement
+rust/crates/adapter-api/src/evidence/floors.rs	malformed	shell	names the invalid floor evidence refusal
 rust/crates/adapter-api/src/evidence/floors.rs	opening	shell	translates the birth and restore variants using opener to validate the marker
 rust/crates/adapter-api/src/evidence/floors.rs	own_cut	shell	decodes a named cut and projects database equality, position and time presence to floor_cut
 rust/crates/adapter-api/src/evidence/floors.rs	put_bytes	shell	hashes a length and the bytes behind it

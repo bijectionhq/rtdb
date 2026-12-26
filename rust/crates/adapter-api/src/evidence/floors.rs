@@ -74,7 +74,9 @@ fn opening(entry: &proto::IncarnationFloor) -> Result<Option<u64>> {
 /// comparisons use only database versions. The head's annex version is neither of those.
 pub fn admit_inventory(database: &[u8], floors: &proto::RestorableFloors) -> Result<Inventory> {
     let own = own_cut(database, floors.database_floor.as_ref())?;
-    if floors.incarnations.len() > MAX_INCARNATIONS || floors.targets.len() > MAX_RESTORE_TARGETS {
+    if !admission_step::inventory_fits(
+        floors.incarnations.len(), floors.targets.len(), MAX_INCARNATIONS, MAX_RESTORE_TARGETS,
+    ) {
         return Err(malformed());
     }
     let (first, rest) = floors.incarnations.split_first().ok_or_else(malformed)?;
@@ -84,29 +86,21 @@ pub fn admit_inventory(database: &[u8], floors: &proto::RestorableFloors) -> Res
     if !admission_step::live_floor(first.retired.is_some(), live.floor, own.position, floors.targets.len()) {
         return Err(malformed());
     }
-    let mut newer = live.opened;
-    let mut newer_version = None;
+    let mut newer = admission_step::Newer { opened: live.opened, retired_at: None };
     let mut retired = Vec::with_capacity(rest.len());
     for entry in rest {
         let retirement = entry.retired.as_ref().ok_or_else(malformed)?;
         let cap = own_cut(database, retirement.cap.as_ref())?.position;
         let opened = opening(entry)?;
-        let version = retirement.marker_version.unwrap_or(retirement.marker);
         let floor = own_cut(database, entry.floor.as_ref())?.position;
-        // The lowest promotable birth lowers every incarnation by the same bound.
-        if !admission_step::retires(newer, retirement.marker, cap, retirement.marker_version)
-            || !admission_step::opens_before(opened, retirement.marker)
-            || !admission_step::retired_floor(newer_version, version, floor, live.floor, cap)
-        {
-            return Err(malformed());
-        }
+        newer = admission_step::step_back(
+            newer, opened, retirement.marker, retirement.marker_version, cap, floor, live.floor,
+        ).ok_or_else(malformed)?;
         retired.push(IncarnationFloor { opened, floor, retired_cap: Some(cap) });
-        newer = opened;
-        newer_version = Some(version);
     }
     let mut targets = Vec::with_capacity(floors.targets.len());
     for target in &floors.targets {
-        let id: [u8; 16] = target.as_ref().try_into().map_err(|_| malformed())?;
+        let id = rtdb_value::record_field::fixed(target).ok_or_else(malformed)?;
         if !admission_step::foreign_target(
             u128::from_be_bytes(id), u128::from_be_bytes(own.database), targets.last().copied().map(u128::from_be_bytes),
         ) {
@@ -133,8 +127,8 @@ fn admit_clamp(clamp: &proto::FloorClamp) -> Result<FloorClamp> {
         proto::FloorHolder::ForkBirth => FloorHolder::ForkBirth,
         proto::FloorHolder::TieGroup => FloorHolder::TieGroup,
     };
-    if let Some(pins) = &clamp.pins {
-        if holder != FloorHolder::Hold || HoldingPins::try_from(pins).is_err() { return Err(malformed()); }
+    if let Some(pins) = admission_step::clamp_pins(holder == FloorHolder::Hold, clamp.pins.as_ref()).ok_or_else(malformed)? {
+        HoldingPins::try_from(pins).map_err(|_| malformed())?;
     }
     Ok(FloorClamp { holder, at: clamp.at })
 }
@@ -146,7 +140,7 @@ pub fn admit_raise(database: &[u8], asked: u64, raised: &proto::RaisedFloor) -> 
     let raise = admission_step::Raise {
         requested: raised.requested, raised_to: raised.raised_to, clamp: clamp.map(|clamp| clamp.at),
     };
-    if !admission_step::raise_fits(asked, raise) || raised.raised_to > floor.position { return Err(malformed()); }
+    if !admission_step::raise_fits(asked, raise, floor.position) { return Err(malformed()); }
     Ok(RaisedFloor { floor, clamp })
 }
 

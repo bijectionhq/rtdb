@@ -31,6 +31,10 @@
     "proof::directory_step::opening_reaches": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::segment_named": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::genesis_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::admission_step::inventory_fits": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+    "proof::admission_step::version_at": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+    "proof::admission_step::step_back": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+    "proof::laws::two_retirements_descend": "verification/verus/w19_c02_steps/laws.rs",
     "proof::admission_step::floor_cut": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
     "proof::admission_step::opener": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
     "proof::admission_step::collected_below": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
@@ -83,6 +87,21 @@
     "proof::laws::masks_hold_every_earlier_erase": "verification/verus/w19_c02_steps/laws.rs"
   },
   "controls": {
+    "floor_unbounded_targets": {
+      "defect": "The number of targets in an otherwise valid floor inventory is unbounded.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs", "find": "incarnations != 0 && incarnations <= max_incarnations && targets <= max_targets", "replace": "incarnations != 0 && incarnations <= max_incarnations"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs", "function": "inventory_fits", "category": "postcondition not satisfied"}]
+    },
+    "floor_discards_marker_version": {
+      "defect": "An explicit database version is ignored when the retirement names a log marker.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs", "find": "Some(explicit) => explicit,", "replace": "Some(explicit) => marker,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs", "function": "version_at", "category": "postcondition not satisfied"}]
+    },
+    "floor_chain_remembers_log_position": {
+      "defect": "The next retirement compares its version with the previous log marker.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs", "find": "Some(Newer { opened, retired_at: Some(at) })", "replace": "Some(Newer { opened, retired_at: Some(marker) })"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs", "function": "step_back", "category": "postcondition not satisfied"}]
+    },
     "foreign_floor_cut_admitted": {
       "defect": "An inventory carries a cut from a different database.",
       "mutate": [

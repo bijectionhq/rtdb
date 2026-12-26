@@ -15,6 +15,17 @@ fn a_lower_cut_reaches_the_same_target(low: u64, high: u64, after: u64, window: 
     assert(upper ==> lower);
 }
 
+/// Two retirements in one accepted answer descend on both axes, even when their coordinates differ.
+fn two_retirements_descend(
+    first: u64, second: u64, first_version: u64, second_version: u64, live: u64, cap: u64, floor: u64,
+) {
+    let current = admission_step::Newer { opened: Some(first), retired_at: None };
+    if let Some(prior) = admission_step::step_back(current, Some(second), first, Some(first_version), cap, floor, live) {
+        let birth = admission_step::step_back(prior, None, second, Some(second_version), cap, floor, live);
+        assert(birth is Some ==> second < first && second_version < first_version && floor <= cap && cap < second_version);
+    }
+}
+
 fn a_floor_holds_every_earlier_collection(before: u64, later: u64, floor: u64)
     requires before <= later,
 {

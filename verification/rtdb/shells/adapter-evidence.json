@@ -17,6 +17,15 @@
         "The cut standing comes from the signed tip of the scoped segment": "if !cut_step::segment_matches\\(segment\\.cell\\(\\) == self\\.cell, segment\\.database\\(\\) == self\\.database\\) \\{ return Err\\(Invalid::Identity\\.anomaly\\(\\)\\); \\}\\s+let tip = signed_tip\\(signed, &segment\\)\\?;\\s+let standing = reaches\\(tip, segment\\.opened_after\\(\\), cut\\.position\\)\\.ok_or_else\\(\\|\\| Invalid::Downgrade\\.anomaly\\(\\)\\)\\?;\\s+Ok\\(SignedThrough \\{ segment, standing, committed: tip\\.map\\(\\|tip\\| tip\\.commit\\) \\}\\)",
         "An erase follows the entire verified chain from the requested database to the issuer": "for evidence in &reply\\.issuer_lineage \\{\\s+let \\(frame, opened\\) = super::certificate::birth_frame\\(evidence, child\\)\\?;\\s+ReplyVerifier::new\\(self\\.cell, child, self\\.writers\\)\\.admit_writer\\(&frame\\)\\?;\\s+let source = opened\\.birth\\.point\\(\\)\\.ok_or_else\\(malformed\\)\\?\\.cut\\.basis;\\s+births\\.push\\(ancestry::Birth \\{ child, source: source\\.database_id\\(\\), through: source\\.position\\(\\) \\}\\);\\s+child = source\\.database_id\\(\\);\\s+\\}\\s+if !ancestry::leads_to\\(self\\.database, &births, issuer, erased\\.position\\) \\{ return Err\\(Invalid::Identity\\.anomaly\\(\\)\\); \\}"
       }
+    },
+    {
+      "paths": ["rust/crates/adapter-api/src/evidence/floors.rs"],
+      "require": {
+        "Inventory lengths are bounded before any retirement is opened": "if !admission_step::inventory_fits\\(\\s+floors\\.incarnations\\.len\\(\\), floors\\.targets\\.len\\(\\), MAX_INCARNATIONS, MAX_RESTORE_TARGETS,\\s+\\) \\{\\s+return Err\\(malformed\\(\\)\\);\\s+\\}\\s+let \\(first, rest\\) = floors\\.incarnations\\.split_first\\(\\)\\.ok_or_else\\(malformed\\)\\?;",
+        "Every older entry advances the retirement chain from the live opening": "let mut newer = admission_step::Newer \\{ opened: live\\.opened, retired_at: None \\};\\s+let mut retired = Vec::with_capacity\\(rest\\.len\\(\\)\\);\\s+for entry in rest \\{\\s+let retirement = entry\\.retired\\.as_ref\\(\\)\\.ok_or_else\\(malformed\\)\\?;\\s+let cap = own_cut\\(database, retirement\\.cap\\.as_ref\\(\\)\\)\\?\\.position;\\s+let opened = opening\\(entry\\)\\?;\\s+let floor = own_cut\\(database, entry\\.floor\\.as_ref\\(\\)\\)\\?\\.position;\\s+newer = admission_step::step_back\\(\\s+newer, opened, retirement\\.marker, retirement\\.marker_version, cap, floor, live\\.floor,\\s+\\)\\.ok_or_else\\(malformed\\)\\?;\\s+retired\\.push\\(IncarnationFloor \\{ opened, floor, retired_cap: Some\\(cap\\) \\}\\);",
+        "Only admitted pin details reach the typed pin reader": "if let Some\\(pins\\) = admission_step::clamp_pins\\(holder == FloorHolder::Hold, clamp\\.pins\\.as_ref\\(\\)\\)\\.ok_or_else\\(malformed\\)\\? \\{\\s+HoldingPins::try_from\\(pins\\)\\.map_err\\(\\|_\\| malformed\\(\\)\\)\\?;",
+        "The raise is bounded by the floor actually observed": "if !admission_step::raise_fits\\(asked, raise, floor\\.position\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s+Ok\\(RaisedFloor \\{ floor, clamp \\}\\)"
+      }
     }
   ]
 }

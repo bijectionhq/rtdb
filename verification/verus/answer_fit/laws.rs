@@ -39,9 +39,9 @@ pub(crate) fn a_handoff_claims_one_epoch(named: Option<u64>, observed: u64, firs
 }
 
 /// A raise never goes above what was asked for.
-pub(crate) fn a_raise_ends_at_or_below_the_asked_floor(asked: u64, raise: Raise) {
-    if raise_fits(asked, raise) {
-        assert(raise.raised_to <= asked);
+pub(crate) fn a_raise_ends_at_or_below_the_asked_floor(asked: u64, raise: Raise, floor: u64) {
+    if raise_fits(asked, raise, floor) {
+        assert(raise.raised_to <= asked && raise.raised_to <= floor);
     }
 }
 
