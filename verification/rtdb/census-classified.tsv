@@ -6984,7 +6984,9 @@ rust/crates/database/src/attached.rs	with_current_attachment	shell	finds of the 
 rust/crates/database/src/attached/driver.rs	detach	shell	sends one command and waits for its reply
 rust/crates/database/src/attached/driver.rs	try_reserve_open	shell	one try_acquire; each answer of the semaphore keeps its meaning
 rust/crates/database/src/confirmed_head.rs	definition	shell	passes the call to read_definition; open callees: read_definition (database/src/feeds/adapter_read.rs)
+rust/crates/database/src/confirmed_head.rs	feed_definition	shell	passes the confirmed registers and cursor to read_applied_feed_definition
 rust/crates/database/src/confirmed_head.rs	of	shell	passes the head that confirmed_head gives
+rust/crates/database/src/confirmed_head.rs	place_row	shell	passes the confirmed fold, table and key to the transaction placer
 rust/crates/database/src/delivery.rs	answer_window	shell	wraps DeliveryDeadline::answer_window on the supplied clocks
 rust/crates/database/src/delivery.rs	bounded_by	shell	delegates clock and window comparisons to DeliveryDeadline
 rust/crates/database/src/delivery.rs	check	shell	forwards the custody check
@@ -7218,6 +7220,7 @@ rust/crates/database/src/feeds/adapter_read.rs	visit_columnar_versions	shell	thi
 rust/crates/database/src/feeds/adapter_read.rs	whole	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	withheld	shell	reads what plan_page_step::withheld decides on
 rust/crates/database/src/feeds/adapter_read.rs	written	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/definitions.rs	read_applied_feed_definition	shell	passes the applied position to read_feed_definition, which selects the definition and page boundary
 rust/crates/database/src/feeds/feed.rs	batches	shell	passes the call to read_applied_batches; open callees: read_applied_batches (database/src/retained_batches.rs)
 rust/crates/database/src/feeds/feed.rs	cursor_expired	shell	Constructs the fixed cursor expiry anomaly
 rust/crates/database/src/held_read.rs	catalog_capture	shell	passes the call to unloaded
@@ -7655,6 +7658,10 @@ rust/crates/database/src/transaction.rs	reads_rows	shell	delegates to the reques
 rust/crates/database/src/transaction.rs	recorded_fingerprint	shell	asks the request for the fingerprint at this place
 rust/crates/database/src/transaction.rs	uses_erasure	shell	forwards the request erasure flag
 rust/crates/database/src/transaction.rs	with_permit_provenance	shell	passes the provenance to the request, which decides
+rust/crates/database/src/transaction/native_request.rs	effects	shell	maps declarations and row writes in branch order, leaving declaration conversion to declaration
+rust/crates/database/src/transaction/native_request.rs	guard	shell	translates each guard, version expectation and count phase to the corresponding transaction variant without evaluating it
+rust/crates/database/src/transaction/native_request.rs	native_transaction	shell	copies the request envelope, wraps its admission payload and maps both guard lists and branches in order
+rust/crates/database/src/transaction/native_request.rs	row	shell	copies identity and validity and maps each named value or transaction placeholder to its matching cell variant
 rust/crates/database/src/writes.rs	transact	shell	passes the call to transact_via without a route; open callees: transact_via (this file)
 rust/crates/database/src/writes.rs	transact_at_epoch	shell	require_unrestricted_decision decides; then the writer transacts; open callees: require_unrestricted_decision (database/src/transaction.rs)
 rust/crates/database/src/writes.rs	tx_status	shell	takes the answer of the writer's receipt
