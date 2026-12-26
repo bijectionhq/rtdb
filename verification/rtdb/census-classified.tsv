@@ -5233,6 +5233,9 @@ rust/crates/cell/src/head_access/ended.rs	same_facts	shell	ended_step::end_agree
 rust/crates/cell/src/head_access/ended.rs	selected_drop	shell	reads the record that the End selected; ended_step::order_stands decides
 rust/crates/cell/src/head_access/ended.rs	silent	shell	builds a look that read no End
 rust/crates/cell/src/head_access/ended.rs	stated_end	shell	hears_end, state_end, ended_step::may_look and covers_holder decide; open callees: asked_end, own_head, kept_end (this file)
+rust/crates/cell/src/head_access/floors.rs	of	shell	reads the indexed predecessor and returns the signed restore fields after predecessor_descends checks both physical markers
+rust/crates/cell/src/head_access/floors.rs	of_chain	shell	projects the live marker and each retired marker with its cap and shared fork birth into incarnation_floor
+rust/crates/cell/src/head_access/floors.rs	opened_by	shell	maps an optional restore marker to the corresponding incarnation
 rust/crates/cell/src/head_access/floors.rs	too_many	shell	constructs RESTORE_TARGETS for an oversized answer
 rust/crates/cell/src/head_access/footprint.rs	retained_floor	shell	ended_or_moved and check_head decide; RetainedHistory::from_head reads the floor; open callees: ended_or_moved (cell/src/head_access/logical_census.rs)
 rust/crates/cell/src/head_access/logical_census.rs	awake	shell	reads the totals at the durable end on a copy and refuses where masks are pending

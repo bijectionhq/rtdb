@@ -209,6 +209,57 @@ pub fn archive_floor_raises(in_force: u64, current_floor: u64) -> bool {
     in_force > current_floor
 }
 
+/// A restore position and the time witnessed at that position travel together.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: floor_raise
+pub struct FloorCut {
+    pub position: u64,
+    pub time: Option<i64>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: floor_raise = RTDB.Serve.RestorableFloor.lowerCut
+pub open spec fn floor_bound_spec(current: FloorCut, bound: Option<FloorCut>) -> FloorCut {
+    match bound {
+        Some(cut) => if cut.position < current.position { cut } else { current },
+        None => current,
+    }
+}
+
+// lean-link: floor_raise = RTDB.Serve.RestorableFloor.incarnationFloor
+pub open spec fn incarnation_floor_spec(database: FloorCut, cap: Option<FloorCut>, birth: Option<FloorCut>) -> FloorCut {
+    floor_bound_spec(floor_bound_spec(database, cap), birth)
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == floor_bound_spec(current, bound), out.position <= current.position,
+))]
+pub fn floor_bound(current: FloorCut, bound: Option<FloorCut>) -> FloorCut {
+    match bound {
+        Some(cut) if current.position > cut.position => cut,
+        Some(_) | None => current,
+    }
+}
+
+/// A retired incarnation first takes its restore cap. A lower fork birth applies to every incarnation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == incarnation_floor_spec(database, cap, birth), out.position <= database.position,
+))]
+pub fn incarnation_floor(database: FloorCut, cap: Option<FloorCut>, birth: Option<FloorCut>) -> FloorCut {
+    let shared = floor_bound(database, cap);
+    floor_bound(shared, birth)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (previous < marker),
+))]
+pub fn predecessor_descends(previous: u64, marker: u64) -> bool {
+    previous < marker
+}
+
 /// Whether `unnamed` may disclose status for `database` (either published under `name` or current state names `db`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (published_matches || state_matches_db),

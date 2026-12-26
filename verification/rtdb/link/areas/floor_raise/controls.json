@@ -1,5 +1,19 @@
 [
   {
+    "name": "an_equal_fork_birth_replaces_the_time_witness",
+    "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "find": "Some(cut) => if cut.position < current.position { cut } else { current },",
+    "replace": "Some(cut) => if cut.position <= current.position { cut } else { current },",
+    "theorem": "link_floor_bound_spec"
+  },
+  {
+    "name": "a_retired_incarnation_ignores_its_restore_cap",
+    "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "find": "floor_bound_spec(floor_bound_spec(database, cap), birth)",
+    "replace": "floor_bound_spec(database, birth)",
+    "theorem": "link_incarnation_floor_spec"
+  },
+  {
     "name": "an_equal_floor_is_sent_again",
     "file": "rust/crates/log/src/restorable_floor/raise.rs",
     "find": "    found.floor < target && !found.ended && (found.same_authority || found.directly_parked)\n        && match",

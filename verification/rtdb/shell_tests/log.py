@@ -358,10 +358,20 @@ class LogShellTests(ShellCase):
         floors = "a restore's predecessor marker lies strictly below the marker that names it (A9)"
         for shell, law, original, replacement in (
             ("restore-scales", producer, "            .ok_or(HistoryError::Unsealable)", "            .ok_or(HistoryError::Discontinuous)"),
-            ("restore-scales", floors, "if previous >= entry.marker_position() { return Err(HistoryError::Discontinuous); }",
-             "if previous > entry.marker_position() { return Err(HistoryError::Discontinuous); }"),
+            ("restore-scales", floors, "!head_access_step::predecessor_descends(previous.0, entry.marker_position().0)",
+             "!head_access_step::predecessor_descends(previous.0, entry.marker_version().0)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_incarnation_caps_travel_with_their_own_witness_and_opening(self):
+        law = "each incarnation takes the common fork birth and only its own retirement cap"
+        for original, replacement in (
+            ("cut(database), cap, lowest_birth.map(cut)", "cut(database), cap, None"),
+            ("Incarnation::opened_by(restore.previous_marker)", "Incarnation::opened_by(live_marker)"),
+            ("FloorCut { position: cap.0, time: cap_time_micros }", "FloorCut { position: cap.0, time: database.time_micros }"),
+            ("time_micros: selected.time", "time_micros: database.time_micros"),
+        ):
+            self.check_rejected_replacements("restore-scales", law, original, (replacement,))
 
     def test_a_restore_chain_page_is_linked_from_its_start_to_an_authenticated_end(self):
         shell = "restore-chain"

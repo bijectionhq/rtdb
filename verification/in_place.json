@@ -9203,6 +9203,9 @@
         "rtdb_cell::head_access::head_access_step::archive_floor_raises": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::enrollment_head_verdict": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::feed_standing_kind": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::floor_bound": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::incarnation_floor": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::predecessor_descends": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::judged_head_outcome": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::observed_line_source": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::owner_feed_name_matches": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -10938,6 +10941,24 @@
           "file": "rust/crates/cell/src/head_access/head_access_step.rs",
           "find": "    in_force > current_floor\n}",
           "replace": "    in_force >= current_floor\n}"
+        },
+        "w12_ha_equal_cut_loses_witness": {
+          "function": "rtdb_cell::head_access::head_access_step::floor_bound",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "Some(cut) if current.position > cut.position => cut,",
+          "replace": "Some(cut) if current.position >= cut.position => cut,"
+        },
+        "w12_ha_ignores_fork_birth": {
+          "function": "rtdb_cell::head_access::head_access_step::incarnation_floor",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    floor_bound(shared, birth)",
+          "replace": "    floor_bound(shared, None)"
+        },
+        "w12_ha_accepts_cyclic_predecessor": {
+          "function": "rtdb_cell::head_access::head_access_step::predecessor_descends",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    previous < marker\n}",
+          "replace": "    previous <= marker\n}"
         },
         "w12_ha_enroll_hides_error": {
           "function": "rtdb_cell::head_access::head_access_step::enrollment_head_verdict",

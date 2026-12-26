@@ -25,6 +25,7 @@ use rtdb_value::coord::Version;
 use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
 
 use super::*;
+use super::head_access_step::FloorCut;
 
 pub use rtdb_history::history_pin::{MAX_INCARNATIONS, MAX_RESTORE_TARGETS};
 
@@ -72,7 +73,9 @@ impl ChainRestore {
         let previous_marker = match entry.previous_marker() {
             Some(version) => {
                 let previous = history.predecessor(log, version).await?.marker_position();
-                if previous >= entry.marker_position() { return Err(HistoryError::Discontinuous); }
+                if !head_access_step::predecessor_descends(previous.0, entry.marker_position().0) {
+                    return Err(HistoryError::Discontinuous);
+                }
                 Some(previous)
             }
             None => None,
@@ -119,26 +122,22 @@ impl IncarnationFloors {
         restores: &[ChainRestore], lowest_birth: Option<RestorableFloor>,
         targets: BTreeSet<Uuid>,
     ) -> Self {
-        let lowered = |floor: RestorableFloor| match lowest_birth {
-            Some(birth) if birth.position < floor.position => birth,
-            _ => floor,
+        let cut = |floor: RestorableFloor| FloorCut { position: floor.position, time: floor.time_micros };
+        let lowered = |cap| {
+            let selected = head_access_step::incarnation_floor(cut(database), cap, lowest_birth.map(cut));
+            RestorableFloor { position: selected.position, time_micros: selected.time }
         };
         let live = IncarnationFloor {
             incarnation: Incarnation::opened_by(live_marker),
             retired: None,
-            floor: lowered(database),
+            floor: lowered(None),
         };
         let retired = restores.iter().map(|restore| {
             let Retirement { cap, cap_time_micros, .. } = restore.retirement;
-            let floor = if Version(database.position) <= cap {
-                database
-            } else {
-                RestorableFloor { position: cap.0, time_micros: cap_time_micros }
-            };
             IncarnationFloor {
                 incarnation: Incarnation::opened_by(restore.previous_marker),
                 retired: Some(restore.retirement),
-                floor: lowered(floor),
+                floor: lowered(Some(FloorCut { position: cap.0, time: cap_time_micros })),
             }
         });
         Self { head_version, database, incarnations: std::iter::once(live).chain(retired).collect(), targets }
@@ -246,6 +245,25 @@ mod tests {
     fn floors(database: u64, restores: &[ChainRestore], lowest_birth: Option<u64>) -> Vec<(Incarnation, u64)> {
         IncarnationFloors::of_chain(1, floor(database), restores.first().map(|restore| restore.retirement.marker), restores, lowest_birth.map(floor), BTreeSet::new())
             .incarnations.iter().map(|entry| (entry.incarnation, entry.floor.position)).collect()
+    }
+
+    #[test]
+    fn tied_restore_and_fork_bounds_preserve_the_first_witness() {
+        let mut tied = restore(70, 40, Some(50));
+        tied.retirement.cap_time_micros = None;
+        let mut earlier = restore(50, 30, None);
+        earlier.retirement.cap_time_micros = Some(-2);
+        let projected = |birth| IncarnationFloors::of_chain(
+            1, floor(40), Some(Lsn(70)), &[tied, earlier], Some(birth), BTreeSet::new(),
+        ).incarnations;
+        let tied_at_database = projected(RestorableFloor { position: 40, time_micros: Some(-1) });
+        assert_eq!(tied_at_database[0].floor, floor(40));
+        assert_eq!(tied_at_database[1].floor, floor(40));
+        let tied_at_cap = projected(RestorableFloor { position: 30, time_micros: None });
+        assert_eq!(tied_at_cap[1].floor, RestorableFloor { position: 30, time_micros: None });
+        assert_eq!(tied_at_cap[2].floor, RestorableFloor { position: 30, time_micros: Some(-2) });
+        assert!(head_access_step::predecessor_descends(50, 70));
+        assert!(!head_access_step::predecessor_descends(70, 70));
     }
 
     #[test]

@@ -7,6 +7,29 @@ structure Cut where
   time : Option Int
   deriving DecidableEq
 
+/-- A bound only replaces a strictly later cut, so an equal position never changes its time witness. -/
+def lowerCut (current : Cut) (bound : Option Cut) : Cut :=
+  match bound with
+  | none => current
+  | some cut => if current.position ≤ cut.position then current else cut
+
+/-- The live incarnation has no restore cap. Every incarnation shares the fork birth bound. -/
+def incarnationFloor (database : Cut) (cap birth : Option Cut) : Cut :=
+  lowerCut (lowerCut database cap) birth
+
+theorem incarnation_floor_respects_both_bounds (database cap birth : Cut) :
+    (incarnationFloor database (some cap) (some birth)).position =
+      min (min database.position cap.position) birth.position := by
+  have step (a b : Cut) : (lowerCut a (some b)).position = min a.position b.position := by
+    simp only [lowerCut, Nat.min_def]
+    split <;> rfl
+  rw [incarnationFloor, step, step]
+
+theorem a_tied_birth_retains_the_retiring_cut (database cap birth : Cut)
+    (earlier : cap.position < database.position) (tied : birth.position = cap.position) :
+    incarnationFloor database (some cap) (some birth) = cap := by
+  simp [incarnationFloor, lowerCut, Nat.not_le.mpr earlier, tied]
+
 structure Head where
   database : Nat
   version : Nat

@@ -8,6 +8,7 @@
     "rust/crates/database/src/read_progress.rs",
     "rust/crates/cell/src/decide.rs",
     "rust/crates/cell/src/head_access.rs",
+    "rust/crates/cell/src/head_access/floors.rs",
     "rust/crates/cell/src/lifecycle/acts/birth.rs",
     "rust/crates/erasure/src/passes/erasure/swap.rs"
   ],
@@ -107,6 +108,9 @@
     "proof::head_access_step::sealed_binding_uses_terminal": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::quarantine_end_excuses": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::archive_floor_raises": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::floor_bound": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::incarnation_floor": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::predecessor_descends": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::unnamed_belongs_to_database": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::signed_binding_terms_valid": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::route_confirmation_matches": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -1646,6 +1650,57 @@
         {
           "file": "rust/crates/cell/src/head_access/head_access_step.rs",
           "function": "archive_floor_raises",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w12_ha_equal_cut_loses_witness": {
+      "defect": "An equal bound overwrites the current floor's witnessed time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "Some(cut) if current.position > cut.position => cut,",
+          "replace": "Some(cut) if current.position >= cut.position => cut,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "floor_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w12_ha_ignores_fork_birth": {
+      "defect": "Leaves a fork's retained cuts below the reported floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    floor_bound(shared, birth)",
+          "replace": "    floor_bound(shared, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "incarnation_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w12_ha_accepts_cyclic_predecessor": {
+      "defect": "A restore marker may name itself as its predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "    previous < marker\n}",
+          "replace": "    previous <= marker\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "predecessor_descends",
           "category": "postcondition not satisfied"
         }
       ]

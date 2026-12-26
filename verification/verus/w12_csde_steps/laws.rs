@@ -267,6 +267,15 @@ fn head_access_step_invariants_hold(in_force: u64, current_floor: u64) {
     let sb_no = head_access_step::sealed_binding_uses_terminal(true, false);
     let qe_yes = head_access_step::quarantine_end_excuses(false, true);
     let af = head_access_step::archive_floor_raises(in_force, current_floor);
+    let db = head_access_step::FloorCut { position: current_floor, time: None };
+    let cap = head_access_step::FloorCut { position: in_force, time: Some(1) };
+    let fork = head_access_step::FloorCut { position: in_force, time: Some(2) };
+    let retired = head_access_step::incarnation_floor(db, Some(cap), Some(fork));
+    let live = head_access_step::incarnation_floor(db, None, Some(fork));
+    let earlier = head_access_step::predecessor_descends(in_force, current_floor);
+    assert(retired.position == live.position);
+    assert(earlier ==> (retired == cap && live == fork));
+    assert(!earlier ==> (retired == db && live == db));
     let un_no = head_access_step::unnamed_belongs_to_database(false, false);
     let sg_bad = head_access_step::signed_binding_terms_valid(true, true, false);
     let rt_bad = head_access_step::route_confirmation_matches(true, true, true, false);

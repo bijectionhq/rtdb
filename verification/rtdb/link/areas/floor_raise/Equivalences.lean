@@ -9,6 +9,25 @@ namespace RTDB.Link.floor_raise
 
 open RTDB.Serve.RestorableFloor
 
+def cutOf (cut : FloorCut) : Cut := ⟨cut.position, cut.time⟩
+
+theorem link_floor_bound_spec (current : FloorCut) (bound : Option FloorCut) :
+    cutOf (floor_bound_spec current bound) = lowerCut (cutOf current) (bound.map cutOf) := by
+  cases bound with
+  | none => rfl
+  | some cut =>
+      by_cases h : cut.position < current.position
+      · simp [floor_bound_spec, lowerCut, cutOf, h, Nat.not_le.mpr h]
+      · simp [floor_bound_spec, lowerCut, cutOf, h, Nat.le_of_not_lt h]
+
+theorem link_incarnation_floor_spec (database : FloorCut) (cap birth : Option FloorCut) :
+    cutOf (incarnation_floor_spec database cap birth) =
+      incarnationFloor (cutOf database) (cap.map cutOf) (birth.map cutOf) := by
+  rw [incarnation_floor_spec, link_floor_bound_spec, link_floor_bound_spec, incarnationFloor]
+
+#print axioms link_floor_bound_spec
+#print axioms link_incarnation_floor_spec
+
 theorem link_may_raise (found : Found) (head : Head) (candidate : Cut) (position : Nat)
     (same : found.floor = head.floor.position) :
     may_raise found candidate.position position ↔

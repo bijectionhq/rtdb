@@ -229,7 +229,8 @@
         "rust/crates/cell/src/head_access/floors.rs"
       ],
       "require": {
-        "a restore's predecessor marker lies strictly below the marker that names it (A9)": "Some\\(version\\) => \\{\\s+let previous = history\\.predecessor\\(log, version\\)\\.await\\?\\.marker_position\\(\\);\\s+if previous >= entry\\.marker_position\\(\\) \\{ return Err\\(HistoryError::Discontinuous\\); \\}\\s+Some\\(previous\\)\\s+\\}"
+        "a restore's predecessor marker lies strictly below the marker that names it (A9)": "Some\\(version\\) => \\{\\s+let previous = history\\.predecessor\\(log, version\\)\\.await\\?\\.marker_position\\(\\);\\s+if !head_access_step::predecessor_descends\\(previous\\.0, entry\\.marker_position\\(\\)\\.0\\) \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+Some\\(previous\\)\\s+\\}",
+        "each incarnation takes the common fork birth and only its own retirement cap": "let cut = \\|floor: RestorableFloor\\| FloorCut \\{ position: floor\\.position, time: floor\\.time_micros \\};\\s+let lowered = \\|cap\\| \\{\\s+let selected = head_access_step::incarnation_floor\\(cut\\(database\\), cap, lowest_birth\\.map\\(cut\\)\\);\\s+RestorableFloor \\{ position: selected\\.position, time_micros: selected\\.time \\}\\s+\\};\\s+let live = IncarnationFloor \\{\\s+incarnation: Incarnation::opened_by\\(live_marker\\),\\s+retired: None,\\s+floor: lowered\\(None\\),\\s+\\};\\s+let retired = restores\\.iter\\(\\)\\.map\\(\\|restore\\| \\{\\s+let Retirement \\{ cap, cap_time_micros, \\.\\. \\} = restore\\.retirement;\\s+IncarnationFloor \\{\\s+incarnation: Incarnation::opened_by\\(restore\\.previous_marker\\),\\s+retired: Some\\(restore\\.retirement\\),\\s+floor: lowered\\(Some\\(FloorCut \\{ position: cap\\.0, time: cap_time_micros \\}\\)\\),\\s+\\}\\s+\\}\\);\\s+Self \\{ head_version, database, incarnations: std::iter::once\\(live\\)\\.chain\\(retired\\)\\.collect\\(\\), targets \\}"
       }
     },
     {
