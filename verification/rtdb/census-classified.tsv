@@ -12028,11 +12028,17 @@ rust/crates/fold-persisted/src/history/group_counts.rs	one_more	shell	Merges a s
 rust/crates/fold-persisted/src/history/group_counts.rs	out_of_range	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/history/held_copies.rs	compact	shell	drops the ones that `over_below` names
 rust/crates/fold-persisted/src/history/held_copies.rs	entries	shell	Copies the span and unit and maps each state to the corresponding protobuf alternative.
+rust/crates/fold-persisted/src/history/held_copies.rs	eq	shell	Compares the ordered preparation values, which carry their own keys.
 rust/crates/fold-persisted/src/history/held_copies.rs	false_record	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/held_copies.rs	final_after	shell	Filters the recorded spans with final_later at the requested version.
+rust/crates/fold-persisted/src/history/held_copies.rs	held_copies_hidden_at	shell	Projects the units from final_after.
+rust/crates/fold-persisted/src/history/held_copies.rs	held_copies_shown_after	shell	Returns the earliest closing position among the spans selected by final_after.
 rust/crates/fold-persisted/src/history/held_copies.rs	of_entries	shell	Reads required fields, maps the four wire alternatives and admits each span through stored_span before insertion.
+rust/crates/fold-persisted/src/history/held_copies.rs	open	shell	Asks is_open of the newest preparation in the ordered register.
 rust/crates/fold-persisted/src/history/held_copies.rs	open_held_copies	shell	gives back what `open` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/held_copies.rs	step	shell	asks `over_below` of each earlier one and enters what `followed` answers
 rust/crates/fold-persisted/src/history/held_copies.rs	step_held_copies	shell	makes the change of `step` on a copy
+rust/crates/fold-persisted/src/history/held_copies.rs	through	shell	Rekeys the state and closing position returned by fork_span at the unchanged first record.
 rust/crates/fold-persisted/src/history/index_rows.rs	require_index_rows	shell	refuses where `index_rows_whole` says no
 rust/crates/fold-persisted/src/history/index_rows.rs	try_decode	shell	hands the bytes to the decoder and names its error; the decoder decides what is refused
 rust/crates/fold-persisted/src/history/index_rows.rs	with_index_rows	shell	sets `index_rows` to the argument and gives the value back

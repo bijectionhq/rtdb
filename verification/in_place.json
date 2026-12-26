@@ -29911,6 +29911,7 @@
         "rtdb_fold_persisted::history::held_copies_step::cut_short": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
         "rtdb_fold_persisted::history::held_copies_step::final_later": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
         "rtdb_fold_persisted::history::held_copies_step::followed": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+        "rtdb_fold_persisted::history::held_copies_step::fork_span": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
         "rtdb_fold_persisted::history::held_copies_step::over_below": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
         "rtdb_fold_persisted::history::held_copies_step::remove": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
         "rtdb_fold_persisted::history::held_copies_step::stored_span": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
@@ -31337,6 +31338,18 @@
           "file": "rust/crates/fold-persisted/src/history/pins/placing.rs",
           "find": " && past_fence(arm, witnessed_lo) {",
           "replace": " && past_fence(arm, None) {"
+        },
+        "a_preparation_is_absent_at_its_own_first_record": {
+          "function": "rtdb_fold_persisted::history::held_copies_step::fork_span",
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "find": "if first > cut { return None; }",
+          "replace": "if first >= cut { return None; }"
+        },
+        "a_preparation_keeps_its_parents_removal_progress": {
+          "function": "rtdb_fold_persisted::history::held_copies_step::fork_span",
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "find": "_ => Some((cut_short(state, false), None)),",
+          "replace": "_ => Some((state, None)),"
         },
         "a_preparation_accepts_a_successor_while_open": {
           "function": "rtdb_fold_persisted::history::held_copies_step::stored_span",

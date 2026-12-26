@@ -1,5 +1,5 @@
 // The copies of an erase are final or they go (spec/erasure.allium `HeldCopiesAreFinalOrGone`).
-use crate::held_copies_step::{cut_short, final_later, step, stored_span, HeldCopies, HeldCopiesStep};
+use crate::held_copies_step::{cut_short, final_later, fork_span, step, stored_span, HeldCopies, HeldCopiesStep};
 use vstd::prelude::*;
 
 verus! {
@@ -15,6 +15,24 @@ pub fn checkpoint_order(previous: u64, first: u64, end: u64, next: u64, copies: 
     assert(pending == (previous < first));
     assert(!after_pending);
     assert((closed && after_closed) == (previous < first && first < end && end < next));
+}
+
+/// Cutting a checkpoint leaves each surviving span admissible, even at the first and last records.
+/// A second cut at the same position keeps exactly that state.
+pub fn fork_readback(through: Option<u64>, first: u64, state: HeldCopies, ended: Option<u64>, cut: u64) {
+    if stored_span(through, first, state, ended) {
+        let fork = fork_span(first, state, ended, cut);
+        match fork {
+            None => assert(first > cut),
+            Some((kept, last)) => {
+                let restored = stored_span(through, first, kept, last);
+                let again = fork_span(first, kept, last, cut);
+                assert(restored && again == fork);
+                assert(last matches Some(end) ==> end <= cut);
+                assert(last is None ==> kept == (HeldCopies::Removing { parts: 0 }));
+            },
+        }
+    }
 }
 
 /// The closing record names exactly the copies that the records before it wrote.

@@ -6,7 +6,7 @@
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use crate::{meta::Map, proto::erasure_snapshot::{self as wire, held_copies::State}};
-use super::{DbHead, folded_fields::{copies_span, CopiesSpan}, held_copies_step::{HeldCopies, HeldCopiesStep, cut_short, final_later, followed, over_below, stored_span}, snapshots::{invalid, SNAPSHOT}};
+use super::{DbHead, folded_fields::{copies_span, CopiesSpan}, held_copies_step::{HeldCopies, HeldCopiesStep, final_later, followed, fork_span, over_below, stored_span}, snapshots::{invalid, SNAPSHOT}};
 
 /// One preparation of held copies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,9 +47,9 @@ impl HeldCopiesRegister {
 
     /// What a history that ends at `cut` holds of it. One that `cut` parts from its closing record is open there for good.
     pub(super) fn through(&self, cut: Version) -> Self {
-        Self(self.0.values().filter(|preparation| preparation.first <= cut.0).map(|preparation| {
-            let ended = preparation.ended.filter(|&end| end <= cut.0);
-            (preparation.first, HeldPreparation { state: cut_short(preparation.state, ended.is_some()), ended, ..*preparation })
+        Self(self.0.values().filter_map(|preparation| {
+            let (state, ended) = fork_span(preparation.first, preparation.state, preparation.ended, cut.0)?;
+            Some((preparation.first, HeldPreparation { state, ended, ..*preparation }))
         }).collect())
     }
 
@@ -172,6 +172,11 @@ mod tests {
         let whole = folded(&[(4, 1, written(2)), (5, 1, written(3)), (6, 1, HeldCopiesStep::Finished { copies: 5 }), (8, 2, written(1))]).unwrap();
         assert!(whole.through(Version(3)).0.is_empty());
         assert_eq!(whole.through(Version(6)).open(), None, "the closing record is in this history");
+        for cut in [3, 4, 5, 6, 7, 8, u64::MAX] {
+            let fork = whole.through(Version(cut));
+            assert_eq!(fork.through(Version(cut)), fork);
+            assert_eq!(HeldCopiesRegister::of_entries(fork.entries()).unwrap(), fork);
+        }
         for cut in [4, 5] {
             let mut short = whole.through(Version(cut));
             let open = *short.open().unwrap();

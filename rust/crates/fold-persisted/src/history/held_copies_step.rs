@@ -190,6 +190,21 @@ pub fn cut_short(state: HeldCopies, closed: bool) -> HeldCopies {
     if closed { state } else { HeldCopies::Removing { parts: 0 } }
 }
 
+/// A fork retains exactly the preparations begun by its cut.
+/// Without their closing record it starts removal from part zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if first > cut { None }
+        else if ended matches Some(end) && end <= cut { Some((state, ended)) }
+        else { Some((HeldCopies::Removing { parts: 0 }, None)) },
+))]
+pub fn fork_span(first: u64, state: HeldCopies, ended: Option<u64>, cut: u64) -> Option<(HeldCopies, Option<u64>)> {
+    if first > cut { return None; }
+    match ended {
+        Some(end) if end <= cut => Some((cut_short(state, true), Some(end))),
+        _ => Some((cut_short(state, false), None)),
+    }
+}
+
 /// Whether the copies became final after `cut`, which already holds some of them. `first` is the position of the first
 /// record of the preparation and `ended` that of its last. A read at such a cut is not shown its copies, as no reader
 /// was who stood there while they were written.
