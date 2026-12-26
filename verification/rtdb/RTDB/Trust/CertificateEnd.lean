@@ -31,6 +31,13 @@ theorem without_the_margin_a_late_use_passes :
 def initialBinding (tls bound backwards : Bool) : Prop :=
   tls = true ∧ bound = false ∧ backwards = false
 
+/-- The wall reading converts to system time and neither sentinel stands for a reading. -/
+def usableWall (micros : Int) (representable : Bool) : Prop :=
+  representable = true ∧ -9223372036854775808 < micros ∧ micros < 9223372036854775807
+
+/-- The stream has a bound lifetime and its current sample succeeds. -/
+def positiveSample (sampled : Option Bool) : Prop := sampled = some true
+
 /-- A monotonic sample brackets the wall read without going backwards or reaching the deadline. -/
 def orderedSample (regressed reversed due : Bool) : Prop :=
   regressed = false ∧ reversed = false ∧ due = false

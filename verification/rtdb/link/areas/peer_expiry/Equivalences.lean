@@ -5,6 +5,14 @@ namespace RTDB.Link.peer_expiry
 
 open RTDB.Trust.CertificateEnd
 
+theorem link_wall_usable (micros : Int) (representable : Bool) :
+    wall_usable micros representable ↔ usableWall micros representable := by
+  simp [wall_usable, usableWall, and_assoc]
+
+theorem link_live_peer (sampled : Option Bool) :
+    live_peer sampled ↔ positiveSample sampled := by
+  simp [live_peer, positiveSample]
+
 theorem link_can_bind (tls bound backwards : Bool) :
     can_bind tls bound backwards ↔ initialBinding tls bound backwards := by
   cases tls <;> cases bound <;> cases backwards <;> simp [can_bind, initialBinding]
@@ -60,6 +68,35 @@ theorem poll_has_time_at_every_clock
   obtain ⟨remaining, unexpired⟩ := poll_precedes_end skew live
   omega
 
+open scoped Classical in
+/-- Checking the optional stream lifetime succeeds only on a bound, uncancelled peer,
+with a representable wall sample, ordered ticks and remaining time on both clocks. -/
+theorem checked_peer_precedes_end
+    {previous first last deadline reading time notAfter behind : Nat}
+    {window : Option (Nat × Nat)} {closed representable : Bool}
+    (skew : time ≤ reading + behind)
+    (checked : live_peer (window.map fun span =>
+      decide (closed = false ∧
+        tick_window (decide (first < previous)) (decide (last < first)) (decide (last ≥ deadline)) ∧
+        peer_window span.1 span.2 (decide (wall_usable (Int.ofNat reading) representable))
+          (Int.ofNat reading) (Int.ofNat (notAfter - behind))))) :
+    (∃ elapsed lifetime, window = some (elapsed, lifetime) ∧ elapsed < lifetime) ∧
+      closed = false ∧ representable = true ∧ Int.ofNat reading < 9223372036854775807 ∧
+      previous ≤ first ∧ first ≤ last ∧ last < deadline ∧ time < notAfter := by
+  rw [link_live_peer] at checked
+  cases window with
+  | none => simp [positiveSample] at checked
+  | some span =>
+    simp only [positiveSample, Option.map, Option.some.injEq, decide_eq_true_eq] at checked
+    obtain ⟨active, ordered, live⟩ := checked
+    obtain ⟨start, finish, early, remaining, beforeEnd⟩ := poll_has_time_at_every_clock skew ordered live
+    obtain ⟨_, _, valid⟩ := (link_peer_window _ _ _ _ _).mp live
+    obtain ⟨converted, _, finite⟩ := (link_wall_usable _ _).mp (of_decide_eq_true valid)
+    exact ⟨⟨span.1, span.2, rfl, remaining⟩, active, converted, finite, start, finish, early, beforeEnd⟩
+
+#print axioms link_wall_usable
+#print axioms link_live_peer
+#print axioms checked_peer_precedes_end
 #print axioms poll_has_time_at_every_clock
 #print axioms link_can_bind
 #print axioms binding_is_final

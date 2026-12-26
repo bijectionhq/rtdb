@@ -1,5 +1,40 @@
 [
   {
+    "name": "unrepresentable_sample_bounds_lifetime",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "ensures out == (representable && i64::MIN < micros && micros < i64::MAX),",
+    "replace": "ensures out == (i64::MIN < micros && micros < i64::MAX),",
+    "theorem": "link_wall_usable"
+  },
+  {
+    "name": "lower_sentinel_counts_as_time",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "ensures out == (representable && i64::MIN < micros && micros < i64::MAX),",
+    "replace": "ensures out == (representable && i64::MIN <= micros && micros < i64::MAX),",
+    "theorem": "link_wall_usable"
+  },
+  {
+    "name": "upper_sentinel_counts_as_time",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "ensures out == (representable && i64::MIN < micros && micros < i64::MAX),",
+    "replace": "ensures out == (representable && i64::MIN < micros && micros <= i64::MAX),",
+    "theorem": "link_wall_usable"
+  },
+  {
+    "name": "no_binding_passes_as_live",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "ensures out == (sampled == Some(true)),",
+    "replace": "ensures out == (sampled != Some(false)),",
+    "theorem": "link_live_peer"
+  },
+  {
+    "name": "failed_sample_counts_as_live",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "ensures out == (sampled == Some(true)),",
+    "replace": "ensures out == (sampled == Some(false)),",
+    "theorem": "link_live_peer"
+  },
+  {
     "name": "handshake_ignores_invalid_endpoint",
     "file": "rust/crates/net/src/net_step.rs",
     "find": "ensures out == (now < end && usable),",

@@ -29,8 +29,9 @@ pub(crate) fn short_part(len: usize) -> Option<usize> {
 
 /// Whether a wall sample can bound a lifetime. The two ends of the range stand for a clock that has no answer.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> representable && i64::MIN < micros && micros < i64::MAX,
+    ensures out == (representable && i64::MIN < micros && micros < i64::MAX),
 ))]
+// lean-link: peer_expiry = RTDB.Trust.CertificateEnd.usableWall
 pub(crate) fn wall_usable(micros: i64, representable: bool) -> bool {
     representable && micros != i64::MIN && micros != i64::MAX
 }
@@ -74,8 +75,9 @@ pub(crate) fn peer_window(elapsed: u128, lifetime: u128, usable: bool, wall: i64
 
 /// Whether a stream has a live peer. `sampled` is what its certificate said just now, and `None` without one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> sampled == Some(true),
+    ensures out == (sampled == Some(true)),
 ))]
+// lean-link: peer_expiry = RTDB.Trust.CertificateEnd.positiveSample
 pub(crate) fn live_peer(sampled: Option<bool>) -> bool {
     match sampled {
         Some(live) => live,
