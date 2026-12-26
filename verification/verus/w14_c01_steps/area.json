@@ -20,6 +20,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::answer_step::local_evidence": "rust/crates/adapter-api/src/typed/answer_step.rs",
+    "proof::answer_step::section_footprint": "rust/crates/adapter-api/src/typed/answer_step.rs",
+    "proof::answer_step::system_column": "rust/crates/adapter-api/src/typed/answer_step.rs",
+    "proof::laws::section_evidence_routing": "verification/verus/w14_c01_steps/laws.rs",
+    "proof::laws::system_time_column_crosses": "verification/verus/w14_c01_steps/laws.rs",
     "proof::row_admission_step::row_address": "rust/crates/typed/src/query/row_admission_step.rs",
     "proof::row_admission_step::ordered_cursor": "rust/crates/typed/src/query/row_admission_step.rs",
     "proof::row_admission_step::ordered_end": "rust/crates/typed/src/query/row_admission_step.rs",
@@ -119,6 +124,57 @@
     "proof::answer_admission::spatial_join_page_bounds": "rust/crates/typed/src/query/answer_admission.rs"
   },
   "controls": {
+    "w14_c01_foreign_evidence": {
+      "defect": "Allow descriptions with a recorded answer or ranked pages with an ordered resume.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "find": "    !summary && !foreign",
+          "replace": "    !summary || !foreign"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "function": "local_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c01_section_fallback": {
+      "defect": "Restore the aggregate summary when rows explicitly carry no footprint.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "find": "        Some(local) => local,",
+          "replace": "        Some(_) => summary,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "function": "section_footprint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c01_short_column": {
+      "defect": "Accept a system time column with fewer entries than the row count.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "find": "Some(column) if column.len() != rows => Err(())",
+          "replace": "Some(column) if column.len() > rows => Err(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "function": "system_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "vector_distance_excludes_negative_zero": {
       "defect": "One representation of zero becomes an invalid cosine distance.",
       "mutate": [{"file":"rust/crates/typed/src/query/answer_admission.rs","find":"(bound == 0x8000_0000_0000_0000 || bound <= 0x4000_0000_0000_0000)","replace":"bound <= 0x4000_0000_0000_0000"}],

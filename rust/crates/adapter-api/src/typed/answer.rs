@@ -163,11 +163,10 @@ fn encode_answer<C, D>(
     use proto::answer::{Answer as Wire, Groups, Rows, SectionPage, Total, section_page};
 
     let rows_to_wire = |rows: &[AdapterRow], resume: Option<&rtdb_typed::filter::Keyset>, system_from: Option<&[Option<i64>]>| {
+        let system_from = step::system_column(rows.len(), system_from)
+            .map_err(|()| invalid("row system_from count disagrees with row count"))?;
         let extras: Vec<_> = match system_from {
             Some(times) => {
-                if times.len() != rows.len() {
-                    return Err(invalid("row system_from count disagrees with row count"));
-                }
                 rows.iter().zip(times.iter()).map(|((_, origin), &sf)| {
                     let mut extra = read_extra(origin, None);
                     extra.system_from = sf;
@@ -385,7 +384,7 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
         .ok_or_else(|| invalid("missing typed answer"))?
     {
         Wire::Described(described) => {
-            if summary.is_some() || !wire.recorded_answer.is_empty() {
+            if !step::local_evidence(summary.is_some(), !wire.recorded_answer.is_empty()) {
                 return Err(invalid("Describe carries schema and coverage"));
             }
             Answer::Described(typed_wire::described(described)?)
@@ -401,7 +400,7 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
         }
         Wire::SectionPage(page) => {
             let (decoded, footprint) = section_page(def, page, summary)?;
-            if let Some(footprint) = footprint { section_footprint = footprint; }
+            section_footprint = step::section_footprint(section_footprint, footprint);
             decoded
         }
         Wire::FamilySubjects(_) => return Err(invalid("a family subject page has its own reply shape")),
@@ -420,7 +419,7 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
                 .collect::<Result<_, _>>()?,
         },
         Wire::Ranked(rows) => {
-            if rows.resume.is_some() || summary.is_some() {
+            if !step::local_evidence(summary.is_some(), rows.resume.is_some()) {
                 return Err(invalid("a ranked answer carries only ranked read evidence"));
             }
             let meta = rows
@@ -1205,6 +1204,10 @@ mod tests {
         let sf_decoded = answer(&def, &sf_wire_col).unwrap();
         assert_eq!(sf_decoded.row_system_from, Some(vec![Some(123_456)]));
         assert_eq!(answer_to_wire(&def, &sf_decoded).unwrap(), sf_wire_col);
+        for times in [vec![], vec![None, Some(0)]] {
+            let mismatch = DecodedAnswer { row_system_from: Some(times), ..sf_decoded.clone() };
+            assert_eq!(answer_to_wire(&def, &mismatch).unwrap_err().message(), "row system_from count disagrees with row count");
+        }
 
         let sf_vacant = ColumnarRows { batch: RecordBatch::new_empty(sf_schema), resume: None };
         let sf_empty = columnar_answer_to_wire(&empty_holder, &sf_vacant, FootprintWitness::PlaceWide, None, &memory).unwrap();
@@ -1271,6 +1274,16 @@ mod tests {
         let wire_text = answer_to_wire(&def, &text_answer).unwrap();
         let decoded_text = answer(&def, &wire_text).unwrap();
         assert_eq!(decoded_text, text_answer);
+        let mut mixed = wire_text.clone();
+        let Some(proto::answer::Answer::Ranked(rows)) = &mut mixed.answer else { panic!("missing ranked rows") };
+        rows.resume = Some(Default::default());
+        assert_eq!(answer(&def, &mixed).unwrap_err().message(), "a ranked answer carries only ranked read evidence");
+        let described = proto::Answer {
+            answer: Some(proto::answer::Answer::Described(Default::default())),
+            recorded_answer: Bytes::from_static(b"recorded"),
+            ..Default::default()
+        };
+        assert_eq!(answer(&def, &described).unwrap_err().message(), "Describe carries schema and coverage");
 
         let vec_meta = RankedPageMeta {
             index_version: RankedIndexVersion {

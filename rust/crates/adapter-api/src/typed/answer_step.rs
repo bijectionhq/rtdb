@@ -179,3 +179,37 @@ pub(super) fn origin_sound(position: u64, names_database: bool) -> bool {
 pub(super) fn join_paired(left_resumes: bool, left: usize, right: usize, most: usize) -> bool {
     !left_resumes && left == right && right <= most
 }
+
+/// A description excludes a recorded answer, and a ranked page excludes an ordered resume.
+/// Neither can claim a summary footprint.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> (summary || foreign),
+))]
+pub(super) fn local_evidence(summary: bool, foreign: bool) -> bool {
+    !summary && !foreign
+}
+
+/// An aggregate keeps the summary. Rows own the footprint slot even when they have no token.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    rows is None ==> out == summary,
+    rows matches Some(local) ==> out == local,
+))]
+pub(super) fn section_footprint<T>(summary: Option<T>, rows: Option<Option<T>>) -> Option<T> {
+    match rows {
+        Some(local) => local,
+        None => summary,
+    }
+}
+
+/// A present column has one value per row. An empty column still selects the system-time schema.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    times is None ==> out is Ok,
+    times matches Some(column) ==> (out is Ok <==> column@.len() == rows),
+    out matches Ok(column) ==> column == times,
+))]
+pub(super) fn system_column<T>(rows: usize, times: Option<&[T]>) -> Result<Option<&[T]>, ()> {
+    match times {
+        Some(column) if column.len() != rows => Err(()),
+        _ => Ok(times),
+    }
+}

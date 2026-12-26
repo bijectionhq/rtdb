@@ -59,6 +59,20 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("binding-cross-owner", gap, original, (mutant,))
 
+    def test_typed_answer_evidence_and_time_columns(self):
+        evidence = "Typed answers check their local evidence before interpreting a description, section or ranked page"
+        times = "A typed row answer checks system time cardinality before pairing rows and keeps a present empty column"
+        for law, original, mutant in (
+            (evidence, "step::local_evidence(summary.is_some(), !wire.recorded_answer.is_empty())",
+             "step::local_evidence(summary.is_some(), false)"),
+            (evidence, "step::local_evidence(summary.is_some(), rows.resume.is_some())",
+             "step::local_evidence(false, rows.resume.is_some())"),
+            (evidence, "step::section_footprint(section_footprint, footprint)", "section_footprint"),
+            (times, "step::system_column(rows.len(), system_from)", "step::system_column(0, system_from)"),
+            (times, "if system_from.is_some() {", "if !extras.is_empty() {"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (mutant,))
+
     def test_audit_row_and_struct_fields_have_distinct_scopes(self):
         values = "Typed audit values use their canonical writers and retain every list slot"
         typed = "A typed struct counts only the exact named members it emits"

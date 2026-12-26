@@ -1,6 +1,15 @@
 {
   "checks": [
     {
+      "paths": [
+        "rust/crates/adapter-api/src/typed/answer.rs"
+      ],
+      "require": {
+        "Typed answers check their local evidence before interpreting a description, section or ranked page": "(?s)pub fn answer\\(def: &TableDef, wire: &proto::Answer\\).*?let unwitnessed = is_unwitnessed\\(wire\\)\\?;.*?Wire::Described\\(described\\) => \\{\\s*if !step::local_evidence\\(summary\\.is_some\\(\\), !wire\\.recorded_answer\\.is_empty\\(\\)\\) \\{\\s*return Err\\(invalid\\(\"Describe carries schema and coverage\"\\)\\);.*?Wire::SectionPage\\(page\\) => \\{\\s*let \\(decoded, footprint\\) = section_page\\(def, page, summary\\)\\?;\\s*section_footprint = step::section_footprint\\(section_footprint, footprint\\);.*?Wire::Ranked\\(rows\\) => \\{\\s*if !step::local_evidence\\(summary\\.is_some\\(\\), rows\\.resume\\.is_some\\(\\)\\) \\{\\s*return Err\\(invalid\\(\"a ranked answer carries only ranked read evidence\"\\)\\);.*?check_evidence\\(&answer, section_footprint\\.as_ref\\(\\), wire\\.count_contributors\\.is_some\\(\\), unwitnessed\\)\\?;",
+        "A typed row answer checks system time cardinality before pairing rows and keeps a present empty column": "(?s)let system_from = step::system_column\\(rows\\.len\\(\\), system_from\\)\\s*\\.map_err\\(\\|\\(\\)\\| invalid\\(\"row system_from count disagrees with row count\"\\)\\)\\?;\\s*let extras: Vec<_> = match system_from \\{\\s*Some\\(times\\) => \\{\\s*rows\\.iter\\(\\)\\.zip\\(times\\.iter\\(\\)\\).*?extra\\.system_from = sf;.*?let wire_extras = if system_from\\.is_some\\(\\) \\{\\s*typed_rows::ReadExtras::RowsWithSystemFrom\\(&extras\\)\\s*\\} else \\{\\s*typed_rows::ReadExtras::Rows\\(&extras\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/adapter-server/src/protocol/continuation.rs"],
       "require": {
         "only the erase sentinel ends a page for a busy database": "fn page_event\\(reason: &Reason\\) -> Event \\{\\s*use Reason::\\*;\\s*match reason \\{\\s*Busy\\(busy\\) => continuation_step::busy_event\\(busy\\.code\\.as_bytes\\(\\), ERASED_SINCE_BASIS\\.name\\.as_bytes\\(\\)\\),",

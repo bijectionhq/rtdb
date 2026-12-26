@@ -6,6 +6,23 @@ use crate::row_admission_step as rows;
 
 verus! {
 
+/// No row page can claim the summary slot. A section aggregate keeps that exact slot.
+fn section_evidence_routing(summary: Option<u64>, rows: Option<u64>, foreign: bool) {
+    let own = answer_step::section_footprint(summary, Some(rows));
+    let aggregate = answer_step::section_footprint(summary, None);
+    let allowed = answer_step::local_evidence(summary.is_some(), foreign);
+    assert(own == rows && aggregate == summary);
+    assert(allowed ==> aggregate is None && !foreign);
+}
+
+/// Even when there are zero rows, the supplied column is present and untouched.
+fn system_time_column_crosses(times: &[Option<i64>]) {
+    let present = answer_step::system_column(times.len(), Some(times));
+    let absent = answer_step::system_column::<Option<i64>>(times.len(), None);
+    assert(present == Ok(Some(times)));
+    assert(absent == Ok(None));
+}
+
 /// M59 at the protobuf field boundary for both the answer's next and the request's after.
 fn contributor_round_trip(key: &[u8], start: i64, delivered: u64) {
     let (bytes, time, count) = answer_step::contributor_fields(key, start, delivered);

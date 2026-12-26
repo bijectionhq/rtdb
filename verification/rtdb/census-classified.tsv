@@ -479,6 +479,7 @@ rust/crates/adapter-api/src/typed.rs	vector_served_to_wire	shell	thin wire-codec
 rust/crates/adapter-api/src/typed.rs	vector_shape	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	within	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed/answer.rs	aggregate_groups	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
+rust/crates/adapter-api/src/typed/answer.rs	answer	shell	Dispatches the protobuf oneof after witness admission. answer_step checks exclusive evidence and selects section footprints before contributor validation.
 rust/crates/adapter-api/src/typed/answer.rs	answer_to_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	check_contributors	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	check_empty_range	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer

@@ -260,11 +260,14 @@
         "rtdb_adapter_api::typed::answer::answer_step::empty_range_sound": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::frequency_sound": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::join_paired": "rust/crates/adapter-api/src/typed/answer_step.rs",
+        "rtdb_adapter_api::typed::answer::answer_step::local_evidence": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::ordered_only": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::origin_sound": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::part_belongs": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::ranks_sound": "rust/crates/adapter-api/src/typed/answer_step.rs",
+        "rtdb_adapter_api::typed::answer::answer_step::section_footprint": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::streamed": "rust/crates/adapter-api/src/typed/answer_step.rs",
+        "rtdb_adapter_api::typed::answer::answer_step::system_column": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::terms_fit": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::unwitnessed": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::append::append_step::both": "rust/crates/adapter-api/src/typed/append/append_step.rs",
@@ -1568,6 +1571,27 @@
           "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
           "find": "} else if unasked != stated || recorded {",
           "replace": "} else if unasked != stated {"
+        },
+        "w14_c01_foreign_evidence": {
+          "function": "rtdb_adapter_api::typed::answer::answer_step::local_evidence",
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "find": "    !summary && !foreign",
+          "replace": "    !summary || !foreign",
+          "defect": "Allow descriptions with a recorded answer or ranked pages with an ordered resume."
+        },
+        "w14_c01_section_fallback": {
+          "function": "rtdb_adapter_api::typed::answer::answer_step::section_footprint",
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "find": "        Some(local) => local,",
+          "replace": "        Some(_) => summary,",
+          "defect": "Restore the aggregate summary when rows explicitly carry no footprint."
+        },
+        "w14_c01_short_column": {
+          "function": "rtdb_adapter_api::typed::answer::answer_step::system_column",
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "find": "Some(column) if column.len() != rows => Err(())",
+          "replace": "Some(column) if column.len() > rows => Err(())",
+          "defect": "Accept a system time column with fewer entries than the row count."
         },
         "w14_c04_append_both": {
           "function": "rtdb_adapter_api::typed::append::append_step::both",
