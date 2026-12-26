@@ -31,6 +31,20 @@ pub open spec fn witness_bound(after: u64, invalidated: u64, upper: u64) -> u64 
     let stop = if invalidated < upper { invalidated } else { upper };
     if stop < after { after } else { stop }
 }
+
+// lean-link: feed_delivery = RTDB.Read.FeedPage.Assembly.rangeUnion
+pub open spec fn range_union(prior: u64, offered: u64, same_end: bool) -> Option<u64> {
+    if same_end { Some(if prior < offered { offered } else { prior }) } else { None }
+}
+}
+
+/// The caller has already matched the registration and start key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == range_union(prior, offered, same_end),
+))]
+pub(crate) fn extend_range(prior: u64, offered: u64, same_end: bool) -> Option<u64> {
+    if !same_end { return None; }
+    if offered <= prior { Some(prior) } else { Some(offered) }
 }
 
 /// A drained witness can predate the opening cursor. It cannot rewind that cursor.

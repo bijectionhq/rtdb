@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_changed_range_end_retains_coverage",
+    "file": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+    "find": "if same_end { Some(if prior < offered { offered } else { prior }) } else { None }",
+    "replace": "if same_end { Some(if prior < offered { offered } else { prior }) } else { Some(prior) }",
+    "theorem": "link_range_union"
+  },
+  {
     "name": "a_window_without_any_registration",
     "file": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
     "find": "after <= through && through <= head && count > 0",

@@ -170,6 +170,19 @@ theorem source_complete (position upper : Nat) (inside : Bool)
 def intersectSource (current offered : Nat) : Nat :=
   if offered < current then offered else current
 
+def rangeUnion (prior offered : Nat) (sameEnd : Bool) : Option Nat :=
+  if sameEnd then some (max prior offered) else none
+
+/-- Two pages for one registration and start key contribute a union only for an unchanged range.
+The common delivery prefix still caps every claim after that union. -/
+theorem range_coverage {prior offered joined : Nat} {sameEnd : Bool}
+    (combined : rangeUnion prior offered sameEnd = some joined) (stop p : Nat) :
+    sameEnd = true ∧
+      (p ≤ intersectSource joined stop ↔ p ≤ stop ∧ (p ≤ prior ∨ p ≤ offered)) := by
+  cases sameEnd <;> simp [rangeUnion] at combined
+  subst joined
+  simp only [intersectSource, Nat.max_def] <;> grind
+
 def coverageEnd (through : Nat) (omitted : Option Nat) (last : Nat) : Nat :=
   match omitted with
   | none => through

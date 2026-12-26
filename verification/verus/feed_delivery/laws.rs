@@ -18,6 +18,19 @@ use vstd::prelude::*;
 
 verus! {
 
+/// One range may advance on either page. Its evidence cannot exceed the delivery prefix.
+fn range_union_releases_exactly_the_covered_prefix(prior: u64, offered: u64, same_end: bool, stop: u64, p: u64) {
+    let joined = crate::feed_step::extend_range(prior, offered, same_end);
+    match joined {
+        None => { assert(!same_end); },
+        Some(held) => {
+            let released = crate::delivery::intersect_source(held, stop);
+            assert(same_end);
+            assert((p <= released) <==> (p <= stop && (p <= prior || p <= offered)));
+        },
+    }
+}
+
 /// No change strictly after the opening can be acknowledged past a witness or the requested end.
 fn invalidation_keeps_a_subwindow(after: u64, upper: u64, head: u64, count: usize, invalidated: u64, p: u64) {
     if crate::feed_step::open_window(after, upper, head, count) {

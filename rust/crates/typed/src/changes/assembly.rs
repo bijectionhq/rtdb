@@ -4,7 +4,7 @@
 //! later dropped by projection or intersection. A refusal releases no cursor.
 
 use super::{MAX_BYTES, MAX_EVENTS};
-pub use super::delivery::ceiling;
+pub use super::delivery::{ceiling, intersect_source};
 
 /// Allow a decoded page beside its unfinished predecessor. The byte charge
 /// includes projected expansion (each reference to a shared row counts).

@@ -31559,6 +31559,8 @@ rust/crates/typed-memory/src/memory/family/transition.rs	seal_successor	shell	Fe
 rust/crates/typed-memory/src/memory/family/transition.rs	terminal_cut	shell	Reads the terminal cut from the member ledger while holding its lock.
 rust/crates/typed-memory/src/memory/family/transition.rs	undone_by	shell	Scans newest first for the restore whose open interval contains the requested position according to undoes.
 rust/crates/typed-memory/src/memory/feeds.rs	admit_change_page	shell	Binds the database and retained timed cut to the native page after page::native or checks the marker with restore_here.
+rust/crates/typed-memory/src/memory/feeds.rs	bind_ranges	shell	Keys admitted ranges by registration and start, updating only after extend_range accepts their ends.
+rust/crates/typed-memory/src/memory/feeds.rs	release_ranges	shell	Rebuilds each named range with coverage capped by intersect_source at the delivery stop.
 rust/crates/typed-memory/src/memory/place_census.rs	census_frontier	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step
 rust/crates/typed-memory/src/memory/place_census.rs	census_hold	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step
 rust/crates/typed-memory/src/memory/place_census.rs	census_predecessor	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step

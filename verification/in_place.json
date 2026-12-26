@@ -105591,6 +105591,7 @@
         "rtdb_typed_memory::durable::writer::writer_step::pending_clock": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::receipt_origin": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::states": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+        "rtdb_typed_memory::memory::feeds::feed_step::extend_range": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
         "rtdb_typed_memory::memory::feeds::feed_step::open_window": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
         "rtdb_typed_memory::memory::feeds::feed_step::restore_here": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
         "rtdb_typed_memory::memory::feeds::feed_step::witness_end": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
@@ -108023,6 +108024,18 @@
           "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
           "find": "    shared_ledger && shared_key\n",
           "replace": "    shared_ledger\n"
+        },
+        "range_changes_end": {
+          "function": "rtdb_typed_memory::memory::feeds::feed_step::extend_range",
+          "file": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+          "find": "if !same_end { return None; }",
+          "replace": "if !same_end { return Some(prior); }"
+        },
+        "range_regresses": {
+          "function": "rtdb_typed_memory::memory::feeds::feed_step::extend_range",
+          "file": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+          "find": "if offered <= prior { Some(prior) } else { Some(offered) }",
+          "replace": "Some(offered)"
         },
         "unregistered_window": {
           "function": "rtdb_typed_memory::memory::feeds::feed_step::open_window",

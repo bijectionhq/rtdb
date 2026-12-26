@@ -83,8 +83,9 @@ pub open spec fn closed_prefix(through: u64, omitted: Option<u64>, last: u64) ->
 
 } // verus!
 
+/// The latest commit covered by both inclusive bounds.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == common_bound(current, offered)))]
-pub(super) fn intersect_source(current: u64, offered: u64) -> u64 {
+pub fn intersect_source(current: u64, offered: u64) -> u64 {
     if current <= offered { current } else { offered }
 }
 

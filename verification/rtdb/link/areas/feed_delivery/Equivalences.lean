@@ -10,6 +10,13 @@ namespace RTDB.Link.feed_delivery
 
 open RTDB.Read
 
+theorem link_range_union (prior offered : Nat) (sameEnd : Bool) :
+    range_union prior offered sameEnd = FeedPage.Assembly.rangeUnion prior offered sameEnd := by
+  cases sameEnd <;> simp [range_union, FeedPage.Assembly.rangeUnion, Nat.max_def] <;> grind
+
+#print axioms link_range_union
+#print axioms FeedPage.Assembly.range_coverage
+
 theorem link_open_window (after through head count : Nat) :
     open_window after through head count ↔ FeedPage.Assembly.openWindow after through head count := by
   simp [open_window, FeedPage.Assembly.openWindow, and_assoc]

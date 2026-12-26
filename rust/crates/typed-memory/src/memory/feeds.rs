@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, num::NonZeroU64};
 use rtdb_typed::{
     changes::{
         ChangeCursor, ChangeGroup, ChangeLimits, Changes, LastRestore, RangeCompleteness, ReceiptedChange,
-        assembly::{Refused, Work}, page::{self, InvalidPage}, whole::WholeWindow,
+        assembly::{Refused, Work, intersect_source}, page::{self, InvalidPage}, whole::WholeWindow,
     },
     interest::Selection,
 };
@@ -50,6 +50,40 @@ pub enum ReadError<E> {
     Projection(E),
 }
 
+struct HeldRange {
+    end: Option<Vec<u8>>,
+    through: Version,
+}
+
+/// Private evidence from admitted pages. Only the complete common prefix may escape.
+#[derive(Default)]
+struct RangeEvidence(BTreeMap<(usize, Vec<u8>), HeldRange>);
+
+impl RangeEvidence {
+    fn bind_ranges(&mut self, source: usize, page: Vec<RangeCompleteness>) -> Result<(), InvalidPage> {
+        use std::collections::btree_map::Entry;
+        for RangeCompleteness { start, end, complete_through } in page {
+            match self.0.entry((source, start)) {
+                Entry::Vacant(slot) => { slot.insert(HeldRange { end, through: complete_through }); }
+                Entry::Occupied(mut slot) => {
+                    let prior = slot.get_mut();
+                    let joined = feed_step::extend_range(prior.through.0, complete_through.0, prior.end == end)
+                        .ok_or(InvalidPage::PartialEvidence)?;
+                    prior.through = Version(joined);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn release_ranges(self, stop: u64) -> Vec<(usize, RangeCompleteness)> {
+        self.0.into_iter().map(|((source, start), HeldRange { end, through })| {
+            let complete_through = Version(intersect_source(through.0, stop));
+            (source, RangeCompleteness { start, end, complete_through })
+        }).collect()
+    }
+}
+
 impl MemoryDatabase {
     /// Judge the complete native response, including events beyond a caller's projection.
     /// The caller can additionally bind a returned cut to its own writer envelope.
@@ -66,7 +100,8 @@ impl MemoryDatabase {
                 Ok(None)
             }
             Changes::Page { through, cursor, groups, range_completeness } => {
-                page::native(database, after, ceiling.min(self.head), limits, through.basis, *cursor, groups, range_completeness)?;
+                let upper = intersect_source(ceiling, self.head);
+                page::native(database, after, upper, limits, through.basis, *cursor, groups, range_completeness)?;
                 let position = through.basis.position();
                 let stored = self.history.get(&position).ok_or(InvalidPage::Window)?;
                 if self.timed_cut(position, &stored.state) != *through { return Err(InvalidPage::Window); }
@@ -98,7 +133,7 @@ impl MemoryDatabase {
         }
         let mut merged = WholeWindow::new(through.0, limits);
         let mut restored = None;
-        let mut ranges = BTreeMap::<(usize, Vec<u8>), RangeCompleteness>::new();
+        let mut ranges = RangeEvidence::default();
         for (index, source) in sources.iter().enumerate() {
             work.charge(0, 1).map_err(ReadError::Work)?;
             let mut cursor = start;
@@ -138,17 +173,7 @@ impl MemoryDatabase {
                     Changes::Page { through: cut, cursor: next, groups, range_completeness } => {
                         work.native_page(&groups, &range_completeness, std::mem::size_of::<(NonZeroU64, T)>())
                             .map_err(ReadError::Work)?;
-                        for range in range_completeness {
-                            use std::collections::btree_map::Entry;
-                            match ranges.entry((index, range.start.clone())) {
-                                Entry::Vacant(slot) => { slot.insert(range); }
-                                Entry::Occupied(mut slot) => {
-                                    let prior = slot.get_mut();
-                                    if prior.end != range.end { return Err(ReadError::Admission(InvalidPage::PartialEvidence)); }
-                                    prior.complete_through = prior.complete_through.max(range.complete_through);
-                                }
-                            }
-                        }
+                        ranges.bind_ranges(index, range_completeness).map_err(ReadError::Admission)?;
                         for group in groups.into_iter().take_while(|group| group.at.0 <= upper) {
                             let stored = self.history.get(&group.at.0).ok_or(ReadError::Admission(InvalidPage::Group))?;
                             let stamp = self.timed_cut(group.at.0, &stored.state);
@@ -173,11 +198,25 @@ impl MemoryDatabase {
         let groups = ordered.into_iter().map(|(at, events)| ChangeGroup {
             at: Version(at), events: events.into_iter().map(|(_, value)| value).collect(),
         }).collect();
-        let ranges = ranges.into_iter().map(|((source, _), mut range)| {
-            range.complete_through = range.complete_through.min(Version(stop));
-            (source, range)
-        }).collect();
+        let ranges = ranges.release_ranges(stop);
         let end = self.history.get(&stop).ok_or(ReadError::Admission(InvalidPage::Window))?;
         Ok(FeedSpan::Covered(Merged { through: self.timed_cut(stop, &end.state), groups, ranges }))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn repeated_ranges_require_the_same_end_per_registration_and_release_only_the_common_prefix() {
+    let range = |end: Option<u8>, through| RangeCompleteness {
+        start: vec![1], end: end.map(|byte| vec![byte]), complete_through: Version(through),
+    };
+    let mut ranges = RangeEvidence::default();
+    ranges.bind_ranges(0, vec![range(Some(2), 5), range(Some(2), 8), range(Some(2), 4)]).unwrap();
+    ranges.bind_ranges(1, vec![range(None, 3)]).unwrap();
+    assert_eq!(ranges.release_ranges(7), vec![(0, range(Some(2), 7)), (1, range(None, 3))]);
+
+    let mut changed = RangeEvidence::default();
+    changed.bind_ranges(0, vec![range(Some(2), 5)]).unwrap();
+    assert_eq!(changed.bind_ranges(0, vec![range(None, 6)]), Err(InvalidPage::PartialEvidence));
+    assert_eq!(changed.bind_ranges(0, vec![range(Some(3), 5)]), Err(InvalidPage::PartialEvidence));
 }

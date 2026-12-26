@@ -26,6 +26,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::feed_step::extend_range": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+    "proof::laws::range_union_releases_exactly_the_covered_prefix": "verification/verus/feed_delivery/laws.rs",
     "proof::feed_step::open_window": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
     "proof::feed_step::restore_here": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
     "proof::feed_step::witness_end": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
@@ -164,6 +166,16 @@
     "proof::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs"
   },
   "controls": {
+    "range_changes_end": {
+      "defect": "A later page changes the end of a named range without invalidating the evidence.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/feeds/feed_step.rs","find":"if !same_end { return None; }","replace":"if !same_end { return Some(prior); }"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/feeds/feed_step.rs","function":"extend_range","category":"postcondition not satisfied"}]
+    },
+    "range_regresses": {
+      "defect": "An older page rolls back coverage already established by a later one.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/feeds/feed_step.rs","find":"if offered <= prior { Some(prior) } else { Some(offered) }","replace":"Some(offered)"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/feeds/feed_step.rs","function":"extend_range","category":"postcondition not satisfied"}]
+    },
     "unregistered_window": {
       "defect": "An opening with no sources can certify a quiet prefix.",
       "mutate": [{"file":"rust/crates/typed-memory/src/memory/feeds/feed_step.rs","find":"count != 0 && after <= through && through <= head","replace":"after <= through && through <= head"}],
