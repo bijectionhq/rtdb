@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/value/src/exact_sum.rs"],
+      "require": {
+        "the coefficient is widened once on input and narrowed once on output": "impl CoefficientSum \\{\\s*pub fn add_integer\\(&mut self, value: i128\\) \\{\\s*self\\.add\\(sum_step::wide_integer\\(value\\)\\);\\s*\\}\\s*(?:///[^\\n]*\\s*)*pub fn integer\\(&self\\) -> Option<i128> \\{\\s*sum_step::read_integer\\(self\\.narrowed\\(\\)\\?\\)\\s*\\}",
+        "only the contributor count determines whether a decimal is empty": "pub fn is_empty\\(&self\\) -> bool \\{ sum_step::no_contributors\\(self\\.contributors\\) \\}",
+        "the special text preserves the sign of infinity and the NaN case": "fn special_name\\(special: f64\\) -> &'static str \\{\\s*match sum_step::special_text\\(special\\.is_nan\\(\\), special > 0\\.0\\) \\{\\s*SpecialText::Nan => \"nan\",\\s*SpecialText::Infinite => \"inf\",\\s*SpecialText::NegativeInfinite => \"-inf\",\\s*\\}\\s*\\}",
+        "the chosen total retains its kind and exact value": "pub fn total\\(&self\\) -> Total \\{\\s*match self\\.chosen\\(\\) \\{\\s*Chosen::Empty => Total::Empty,\\s*Chosen::Integer\\(sum\\) => Total::Integer\\(sum\\),\\s*Chosen::Exact\\(sum\\) => Total::Float\\(sum\\.value\\(\\)\\),\\s*\\}\\s*\\}",
+        "the average reads exactly the bits of the rounded mean": "pub fn average\\(&self\\) -> Option<f64> \\{ self\\.mean_bits\\(\\)\\.map\\(f64::from_bits\\) \\}"
+      }
+    }
+  ]
+}

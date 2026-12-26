@@ -75192,10 +75192,13 @@
         "rtdb_value::exact_sum::sum_step::is_negative": "rust/crates/value/src/exact_sum/sum_step.rs",
         "rtdb_value::exact_sum::sum_step::is_zero": "rust/crates/value/src/exact_sum/sum_step.rs",
         "rtdb_value::exact_sum::sum_step::narrowed_digits": "rust/crates/value/src/exact_sum/sum_step.rs",
+        "rtdb_value::exact_sum::sum_step::no_contributors": "rust/crates/value/src/exact_sum/sum_step.rs",
+        "rtdb_value::exact_sum::sum_step::read_integer": "rust/crates/value/src/exact_sum/sum_step.rs",
         "rtdb_value::exact_sum::sum_step::scale_gap": "rust/crates/value/src/exact_sum/sum_step.rs",
         "rtdb_value::exact_sum::sum_step::signed_number": "rust/crates/value/src/exact_sum/sum_step.rs",
         "rtdb_value::exact_sum::sum_step::special_text": "rust/crates/value/src/exact_sum/sum_step.rs",
         "rtdb_value::exact_sum::sum_step::whole_digits": "rust/crates/value/src/exact_sum/sum_step.rs",
+        "rtdb_value::exact_sum::sum_step::wide_integer": "rust/crates/value/src/exact_sum/sum_step.rs",
         "rtdb_value::exact_ticks::exact_ticks": "rust/crates/value/src/exact_ticks.rs",
         "rtdb_value::extremum::by_zero": "rust/crates/value/src/extremum.rs",
         "rtdb_value::extremum::by_zeros": "rust/crates/value/src/extremum.rs",
@@ -79512,6 +79515,24 @@
           "file": "rust/crates/value/src/exact_sum/sum_step.rs",
           "find": "Some((digits - lost, 38 - lost as u8))",
           "replace": "Some((digits - lost, 38))"
+        },
+        "w20_c09_sum_no_contributors": {
+          "function": "rtdb_value::exact_sum::sum_step::no_contributors",
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "find": "bool { contributors == 0 }",
+          "replace": "bool { contributors != 0 }"
+        },
+        "w20_c09_sum_read_integer": {
+          "function": "rtdb_value::exact_sum::sum_step::read_integer",
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "find": "if !fits_low_half(high, third, fourth)",
+          "replace": "if !fits_low_half(high, fourth, fourth)"
+        },
+        "w20_c09_sum_wide_integer": {
+          "function": "rtdb_value::exact_sum::sum_step::wide_integer",
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "find": "[value as u64, high, sign, sign]",
+          "replace": "[high, value as u64, sign, sign]"
         },
         "w20_c09_sum_scale_gap": {
           "function": "rtdb_value::exact_sum::sum_step::scale_gap",

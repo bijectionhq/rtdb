@@ -10212,6 +10212,7 @@ verification/rtdb/shells/every-place-authority.json	-	shell	keep	r-w11-adapter	t
 verification/rtdb/shells/exact-before-fence.json	-	shell	keep	r-shard-xact	R127 keeps the latest Keeper lower bound and raises the upper bound over it [rtdb-writer, rtdb-tx, rtdb-log]	design	active
 verification/rtdb/shells/exact-read-cell-footprint.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/exact-replica-admission.json	-	shell	keep	eg-w8-access	An exact replica read proves tenant membership before rights [rtdb-session]	design	active
+verification/rtdb/shells/exact-sum-output.json	-	shell	keep	r-w1-core	Forward coefficient limbs, special values and mean bits across exact sum adapters [rtdb-value]	design	active
 verification/rtdb/shells/expiry-folded-total.json	-	shell	keep	r-shard-xact	uncovered fields are fixed at the birth of their table generation [rtdb-tx, rtdb-fold-persisted, rtdb-typed, rtdb-index]	design	active
 verification/rtdb/shells/expiry-sweep.json	-	shell	keep	r-shard-xact	only the writer submits a canonical sweep on its own [rtdb-tx, rtdb-typed]	design	active
 verification/rtdb/shells/external-escrow-authenticated-tenure.json	-	shell	retire	eg-w8-access	P9 GONE BY DESIGN after Bijection round 66; shared laws moved in the retirement commit	design	retired

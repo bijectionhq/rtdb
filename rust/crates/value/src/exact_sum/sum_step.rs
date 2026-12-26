@@ -90,6 +90,43 @@ pub(crate) fn fits_low_half(high: u64, third: u64, fourth: u64) -> bool {
     third == sign && fourth == sign
 }
 
+/// The low two limbs hold the integer's bits. Both upper limbs repeat its sign.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@[0] == value as u64,
+    out@[1] == ((value as u128) >> 64u128) as u64,
+    out@[2] == if value < 0 { u64::MAX } else { 0u64 },
+    out@[3] == out@[2],
+    below_zero(out@[1]) == (value < 0),
+))]
+pub(crate) fn wide_integer(value: i128) -> [u64; 4] {
+    let high = ((value as u128) >> 64) as u64;
+    let sign = if value < 0 { u64::MAX } else { 0 };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(((((value as u128) >> 64u128) as u64) >= 0x8000_0000_0000_0000u64)
+            == (value < 0i128)) by (bit_vector);
+    }
+    [value as u64, high, sign, sign]
+}
+
+/// Read a coefficient only when its two upper limbs are the sign extension of the low half.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (if below_zero(limbs@[1]) {
+        limbs@[2] == u64::MAX && limbs@[3] == u64::MAX
+    } else {
+        limbs@[2] == 0 && limbs@[3] == 0
+    }),
+    out matches Some(value) ==> value == (((limbs@[1] as u128) << 64u128) | limbs@[0] as u128) as i128,
+))]
+pub(crate) fn read_integer(limbs: [u64; 4]) -> Option<i128> {
+    let (low, high, third, fourth) = (limbs[0], limbs[1], limbs[2], limbs[3]);
+    if !fits_low_half(high, third, fourth) { return None; }
+    Some(((u128::from(high) << 64) | u128::from(low)) as i128)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (contributors == 0)))]
+pub(crate) fn no_contributors(contributors: u64) -> bool { contributors == 0 }
+
 /// Whether a size of six limbs is zero.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> all_zero(limbs@),

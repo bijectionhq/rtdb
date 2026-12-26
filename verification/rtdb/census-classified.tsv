@@ -31320,18 +31320,8 @@ rust/crates/value/src/error/facts.rs	time	shell	reads the signed number under a 
 rust/crates/value/src/error/facts.rs	undone	shell	all_of_three of the verified facts_step decides
 rust/crates/value/src/error/facts.rs	with_missing_evidence	shell	tells the kind as a text
 rust/crates/value/src/error/facts.rs	with_table	shell	tells the table as a text
-rust/crates/value/src/exact_sum.rs	add_decimal	shell	aligns a decimal by sum_step::scale_gap and adds the limbs of the proved product
-rust/crates/value/src/exact_sum.rs	add_integer	shell	splits an integer into limbs with its sign and hands them to the proved add
 rust/crates/value/src/exact_sum.rs	average	shell	reads the double of the proved mean_bits
-rust/crates/value/src/exact_sum.rs	decimal_mean	shell	divides once by the proved rounded_ratio; signed_size gives the sign
-rust/crates/value/src/exact_sum.rs	exact_text	shell	writes the text of the chosen sum; sum_step::whole_digits places the point
-rust/crates/value/src/exact_sum.rs	integer	shell	joins the low limbs; sum_step::fits_low_half decides whether they hold the total
-rust/crates/value/src/exact_sum.rs	is_empty	shell	compares the count of contributors with zero
-rust/crates/value/src/exact_sum.rs	is_special	shell	asks the proved chosen and special whether a special decides
-rust/crates/value/src/exact_sum.rs	signed_size	shell	sum_step::is_negative and is_zero decide, and the proved negated turns the limbs
 rust/crates/value/src/exact_sum.rs	special_name	shell	writes the name that sum_step::special_text chooses
-rust/crates/value/src/exact_sum.rs	text	shell	writes the digits of the proved odd_part; sum_step::exponent_of gives the exponent
-rust/crates/value/src/exact_sum.rs	to_decimal_128	shell	reads the digits; sum_step::narrowed_digits and signed_number decide
 rust/crates/value/src/exact_sum.rs	total	shell	names the case that the proved chosen gives
 rust/crates/value/src/id.rs	as_value	shell	maps each kind of id to its value
 rust/crates/value/src/id.rs	at	shell	certified: of_row gives the address

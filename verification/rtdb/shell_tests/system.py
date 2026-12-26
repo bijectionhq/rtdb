@@ -22,6 +22,27 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("geometry-heights", law, original, (mutant,))
 
+    def test_exact_sum_output(self):
+        for law, original, mutant in (
+            ("the coefficient is widened once on input and narrowed once on output",
+             "self.add(sum_step::wide_integer(value));", "self.add(sum_step::wide_integer(0));"),
+            ("the coefficient is widened once on input and narrowed once on output",
+             "sum_step::read_integer(self.narrowed()?)", "sum_step::read_integer([0; 4])"),
+            ("only the contributor count determines whether a decimal is empty",
+             "sum_step::no_contributors(self.contributors)", "sum_step::no_contributors(self.limbs[0])"),
+            ("the special text preserves the sign of infinity and the NaN case",
+             'SpecialText::NegativeInfinite => "-inf",', 'SpecialText::NegativeInfinite => "inf",'),
+            ("the special text preserves the sign of infinity and the NaN case",
+             "sum_step::special_text(special.is_nan(), special > 0.0)", "sum_step::special_text(false, special > 0.0)"),
+            ("the chosen total retains its kind and exact value",
+             "Chosen::Empty => Total::Empty,", "Chosen::Empty => Total::Integer(0),"),
+            ("the chosen total retains its kind and exact value",
+             "Chosen::Exact(sum) => Total::Float(sum.value()),", "Chosen::Exact(sum) => Total::Float(0.0),"),
+            ("the average reads exactly the bits of the rounded mean",
+             "self.mean_bits().map(f64::from_bits)", "self.mean_bits().map(|bits| bits as f64)"),
+        ):
+            self.check_rejected_replacements("exact-sum-output", law, original, (mutant,))
+
     def test_keyed_adapter_forwarding(self):
         for law, original, mutant in (
             ("an owned key is lent and stored unchanged", "fn into_stored(self) -> T { self }", "fn into_stored(self) -> T { other }"),

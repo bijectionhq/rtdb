@@ -94,6 +94,21 @@ fn each_batch_precedes_the_next(base: u64, rows: u64, row: u64)
     }
 }
 
+/// Sign extension and a single narrowing preserve even the endpoints of the signed domain.
+fn an_integer_survives_the_coefficient_width(value: i128) {
+    let extended = sum_step::wide_integer(value);
+    let restored = sum_step::read_integer(extended);
+    assert(((((((value as u128) >> 64u128) as u64) as u128) << 64u128)
+        | (value as u64) as u128) as i128 == value) by (bit_vector);
+    assert(restored == Some(value));
+}
+
+fn a_merged_sum_is_empty_exactly_when_both_parts_are_empty(left: u64, right: u64) {
+    let count = sum_step::contributors_of(left, right);
+    let empty = sum_step::no_contributors(count);
+    assert(empty == (left == 0 && right == 0));
+}
+
 /// The count of contributors does not depend on how the parts of a sum are merged.
 proof fn contributors_ignore_the_order_of_parts(one: u64, two: u64, three: u64)
     ensures

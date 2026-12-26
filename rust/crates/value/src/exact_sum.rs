@@ -166,15 +166,12 @@ impl LinearSum {
 
 impl CoefficientSum {
     pub fn add_integer(&mut self, value: i128) {
-        let sign = (value >> 127) as u64;
-        self.add([value as u64, (value >> 64) as u64, sign, sign]);
+        self.add(sum_step::wide_integer(value));
     }
 
     /// The total as an i128, or nothing where it needs more bits.
     pub fn integer(&self) -> Option<i128> {
-        let [low, high, third, fourth] = self.narrowed()?;
-        let value = (u128::from(high) << 64 | u128::from(low)) as i128;
-        sum_step::fits_low_half(high, third, fourth).then_some(value)
+        sum_step::read_integer(self.narrowed()?)
     }
 }
 
@@ -214,7 +211,7 @@ impl DecimalSum {
 
     pub fn contributors(&self) -> u64 { self.contributors }
 
-    pub fn is_empty(&self) -> bool { self.contributors == 0 }
+    pub fn is_empty(&self) -> bool { sum_step::no_contributors(self.contributors) }
 
     /// Canonical exact base-10 text prefixed with `"d:"` (`"d:0"`, `"d:1.5"`,
     /// `"d:-0.005"`), `None` when empty. Unbounded by 38 digits so panes compose
@@ -277,6 +274,26 @@ mod tests {
         let mut exact = ExactSum::default();
         for &(value, weight) in values { exact.add_float(value, weight); }
         exact.value()
+    }
+
+    #[test]
+    fn both_upper_limbs_must_extend_the_integer_sign() {
+        use super::{DecimalSum, sum_step};
+
+        for value in [i128::MIN, -1, 0, 1, i128::MAX] {
+            let extended = sum_step::wide_integer(value);
+            assert_eq!(sum_step::read_integer(extended), Some(value));
+            for limb in [2, 3] {
+                let mut damaged = extended;
+                damaged[limb] ^= 1;
+                assert_eq!(sum_step::read_integer(damaged), None);
+            }
+        }
+        let mut decimals = DecimalSum::default();
+        assert!(decimals.is_empty());
+        decimals.add_decimal(0, 0);
+        assert!(!decimals.is_empty());
+        assert_eq!(decimals.to_decimal_128(), Some((0, 0)));
     }
 
     #[test]

@@ -4659,7 +4659,7 @@ rust/crates/value/src/error/remedy.rs	rust/crates/value	kernel+test	3	0	0	0	0	2	
 rust/crates/value/src/error/same_kind.rs	rust/crates/value	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	error_codes;receipt_lifetime;receipt_visibility
 rust/crates/value/src/error/write_end.rs	rust/crates/value	kernel+test	7	0	0	4	0	2	0	0	1	0	0	0	-
 rust/crates/value/src/errors.rs	rust/crates/value	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
-rust/crates/value/src/exact_sum.rs	rust/crates/value	kernel+test	33	0	0	7	0	13	0	0	12	1	0	0	-
+rust/crates/value/src/exact_sum.rs	rust/crates/value	kernel+test	36	0	0	11	0	8	0	3	13	1	0	0	-
 rust/crates/value/src/exact_sum/answer.rs	rust/crates/value	kernel	7	4	2	0	0	0	0	0	0	1	6	0	exact_sum
 rust/crates/value/src/exact_sum/coefficients.rs	rust/crates/value	kernel	4	4	0	0	0	0	0	0	0	0	4	0	decimal_total
 rust/crates/value/src/exact_sum/digits.rs	rust/crates/value	kernel	2	2	0	0	0	0	0	0	0	0	2	0	exact_sum
@@ -4668,6 +4668,7 @@ rust/crates/value/src/exact_sum/nearest.rs	rust/crates/value	kernel	2	1	0	0	0	0	
 rust/crates/value/src/exact_sum/product.rs	rust/crates/value	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
 rust/crates/value/src/exact_sum/ratio.rs	rust/crates/value	kernel	3	3	0	0	0	0	0	0	0	0	3	0	exact_sum
 rust/crates/value/src/exact_sum/state.rs	rust/crates/value	kernel	20	20	0	0	0	0	0	0	0	0	20	0	decimal_total;exact_sum
+rust/crates/value/src/exact_sum/sum_step.rs	rust/crates/value	kernel	14	13	0	0	0	0	0	0	0	1	13	0	w20_c09_steps
 rust/crates/value/src/exact_sum/wide.rs	rust/crates/value	kernel	7	0	0	0	0	7	0	0	0	0	0	0	-
 rust/crates/value/src/exact_ticks.rs	rust/crates/value	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	exact_ticks
 rust/crates/value/src/extension.rs	rust/crates/value	kernel+test	3	0	0	1	0	1	0	0	1	0	0	0	-

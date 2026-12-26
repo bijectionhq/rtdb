@@ -35,6 +35,11 @@
     "proof::batch_order::closes": "rust/crates/database/src/feeds/batch_order.rs",
     "proof::page_end::before_stop": "rust/crates/database/src/feeds/page_end.rs",
     "proof::page_end::group_step": "rust/crates/database/src/feeds/page_end.rs",
+    "proof::sum_step::wide_integer": "rust/crates/value/src/exact_sum/sum_step.rs",
+    "proof::sum_step::read_integer": "rust/crates/value/src/exact_sum/sum_step.rs",
+    "proof::sum_step::no_contributors": "rust/crates/value/src/exact_sum/sum_step.rs",
+    "proof::laws::an_integer_survives_the_coefficient_width": "verification/verus/w20_c09_steps/laws.rs",
+    "proof::laws::a_merged_sum_is_empty_exactly_when_both_parts_are_empty": "verification/verus/w20_c09_steps/laws.rs",
     "proof::sum_step::special_text": "rust/crates/value/src/exact_sum/sum_step.rs",
     "proof::sum_step::exponent_of": "rust/crates/value/src/exact_sum/sum_step.rs",
     "proof::sum_step::is_negative": "rust/crates/value/src/exact_sum/sum_step.rs",
@@ -663,6 +668,31 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_negative_integer_is_zero_extended": {
+      "defect": "A negative coefficient becomes a large positive addend.",
+      "mutate": [{"file":"rust/crates/value/src/exact_sum/sum_step.rs", "find":"[value as u64, high, sign, sign]", "replace":"[value as u64, high, 0, 0]"}],
+      "expect": [{"file":"rust/crates/value/src/exact_sum/sum_step.rs", "function":"wide_integer", "category":"postcondition not satisfied"}]
+    },
+    "a_damaged_fourth_limb_passes": {
+      "defect": "The reader checks the third limb twice.",
+      "mutate": [{"file":"rust/crates/value/src/exact_sum/sum_step.rs", "find":"if !fits_low_half(high, third, fourth)", "replace":"if !fits_low_half(high, third, third)"}],
+      "expect": [{"file":"rust/crates/value/src/exact_sum/sum_step.rs", "function":"read_integer", "category":"postcondition not satisfied"}]
+    },
+    "one_contributor_counts_as_empty": {
+      "defect": "A first decimal zero produces a null total.",
+      "mutate": [{"file":"rust/crates/value/src/exact_sum/sum_step.rs", "find":"bool { contributors == 0 }", "replace":"bool { contributors <= 1 }"}],
+      "expect": [{"file":"rust/crates/value/src/exact_sum/sum_step.rs", "function":"no_contributors", "category":"postcondition not satisfied"}]
+    },
+    "a_coefficient_is_read_from_the_wrong_limb": {
+      "defect": "Both low limbs use the least significant bits.",
+      "mutate": [{"file":"verification/verus/w20_c09_steps/laws.rs", "find":"sum_step::read_integer(extended)", "replace":"sum_step::read_integer([extended[0], extended[0], extended[2], extended[3]])"}],
+      "expect": [{"file":"verification/verus/w20_c09_steps/laws.rs", "function":"an_integer_survives_the_coefficient_width", "category":"assertion failed"}]
+    },
+    "a_merge_counts_only_the_left_part": {
+      "defect": "A contributor on the right can disappear.",
+      "mutate": [{"file":"verification/verus/w20_c09_steps/laws.rs", "find":"sum_step::contributors_of(left, right)", "replace":"sum_step::contributors_of(left, 0)"}],
+      "expect": [{"file":"verification/verus/w20_c09_steps/laws.rs", "function":"a_merged_sum_is_empty_exactly_when_both_parts_are_empty", "category":"assertion failed"}]
     },
     "w20_c09_sum_special_text": {
       "defect": "Names a negative infinity as the positive one.",
