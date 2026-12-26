@@ -22,6 +22,19 @@ pub enum TicketCheck<T> {
     Judge(T),
 }
 
+/// Only a local ticket can name a sequence that this head's restore fenced.
+pub(crate) enum TicketHistory<S, M> {
+    Local(Option<(u64, M)>),
+    Foreign(Option<S>),
+}
+
+/// An unfenced ticket still has to pass the reservation book's admission checks.
+pub(crate) enum TicketStatus<S, M> {
+    Unfenced,
+    Succeeded(S),
+    Restored(M),
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -49,6 +62,31 @@ pub open spec fn both<T, P>(turn: Option<T>, submitter: Option<P>) -> Option<(T,
     }
 }
 
+pub(crate) open spec fn status_of<S, M>(history: TicketHistory<S, M>, sequence: u64) -> TicketStatus<S, M> {
+    match history {
+        TicketHistory::Local(Some((at, mark))) => if at < sequence {
+            TicketStatus::Unfenced
+        } else {
+            TicketStatus::Restored(mark)
+        },
+        TicketHistory::Foreign(Some(succession)) => TicketStatus::Succeeded(succession),
+        TicketHistory::Local(None) | TicketHistory::Foreign(None) => TicketStatus::Unfenced,
+    }
+}
+
+}
+
+/// A restore fences the marker itself, and a succession identifies the predecessor at every sequence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == status_of(history, sequence),
+))]
+pub(crate) fn ticket_status<S, M>(history: TicketHistory<S, M>, sequence: u64) -> TicketStatus<S, M> {
+    match history {
+        TicketHistory::Local(Some((at, mark))) if sequence <= at => TicketStatus::Restored(mark),
+        TicketHistory::Local(_) => TicketStatus::Unfenced,
+        TicketHistory::Foreign(Some(succession)) => TicketStatus::Succeeded(succession),
+        TicketHistory::Foreign(None) => TicketStatus::Unfenced,
+    }
 }
 
 /// The history of a conflict that was decided at `predecessor`. No position above the head was decided in this one.

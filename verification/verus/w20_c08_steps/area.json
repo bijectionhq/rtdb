@@ -51,6 +51,7 @@
     "proof::turns_step::disables_turns": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
     "proof::turns_step::submitted_turn": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
     "proof::turns_step::ticket_check": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
+    "proof::turns_step::ticket_status": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
     "proof::turns_step::stores_turn": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
     "proof::turns_step::asks_keepers": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
     "proof::metadata_step::row_span": "rust/crates/format/src/trie/metadata/metadata_step.rs",
@@ -76,6 +77,9 @@
     "proof::laws::pages_cover_what_they_are_read_for": "verification/verus/w20_c08_steps/laws.rs",
     "proof::laws::a_longer_read_costs_no_less": "verification/verus/w20_c08_steps/laws.rs",
     "proof::laws::searches_pay_for_pages": "verification/verus/w20_c08_steps/laws.rs",
+    "proof::laws::policy_selects_the_supplied_ticket": "verification/verus/w20_c08_steps/laws.rs",
+    "proof::laws::local_fences_are_inclusive": "verification/verus/w20_c08_steps/laws.rs",
+    "proof::laws::a_foreign_ticket_keeps_its_succession": "verification/verus/w20_c08_steps/laws.rs",
     "proof::laws::own_conflicts_name_no_successor": "verification/verus/w20_c08_steps/laws.rs",
     "proof::laws::an_erase_shows_in_its_bounds": "verification/verus/w20_c08_steps/laws.rs",
     "proof::laws::the_ids_of_one_row_hold_it_alone": "verification/verus/w20_c08_steps/laws.rs",
@@ -673,6 +677,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
           "function": "ticket_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c08_turns_open_marker": {
+      "defect": "Lets a ticket exactly at the restore marker through.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
+          "find": "if sequence <= at => TicketStatus::Restored(mark),",
+          "replace": "if sequence < at => TicketStatus::Restored(mark),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
+          "function": "ticket_status",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c08_turns_drop_succession": {
+      "defect": "Loses evidence of a known predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
+          "find": "TicketHistory::Local(_) => TicketStatus::Unfenced,\n        TicketHistory::Foreign(Some(succession)) => TicketStatus::Succeeded(succession),",
+          "replace": "TicketHistory::Local(_) => TicketStatus::Unfenced,\n        TicketHistory::Foreign(Some(_)) => TicketStatus::Unfenced,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
+          "function": "ticket_status",
           "category": "postcondition not satisfied"
         }
       ]

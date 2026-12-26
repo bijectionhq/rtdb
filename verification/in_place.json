@@ -85615,6 +85615,7 @@
         "rtdb_writer::pipeline::turns::turns_step::ended_by_restore": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
         "rtdb_writer::pipeline::turns::turns_step::stores_turn": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
         "rtdb_writer::pipeline::turns::turns_step::submitted_turn": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
+        "rtdb_writer::pipeline::turns::turns_step::ticket_status": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
         "rtdb_writer::pipeline::turns::turns_step::ticket_check": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
         "rtdb_writer::pipeline::writer::abandon_run::AbandonRun::step": "rust/crates/writer/src/pipeline/writer/abandon_run.rs",
         "rtdb_writer::pipeline::writer::abandon_run::begin": "rust/crates/writer/src/pipeline/writer/abandon_run.rs",
@@ -88295,6 +88296,18 @@
           "file": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
           "find": "        (Some(turn), Some(submitter)) => Some((turn, submitter)),\n        _ => None,\n    }\n}\n\n/// A request",
           "replace": "        (Some(turn), Some(submitter)) => None,\n        _ => None,\n    }\n}\n\n/// A request"
+        },
+        "w20_c08_turns_open_marker": {
+          "function": "rtdb_writer::pipeline::turns::turns_step::ticket_status",
+          "file": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
+          "find": "if sequence <= at => TicketStatus::Restored(mark),",
+          "replace": "if sequence < at => TicketStatus::Restored(mark),"
+        },
+        "w20_c08_turns_drop_succession": {
+          "function": "rtdb_writer::pipeline::turns::turns_step::ticket_status",
+          "file": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
+          "find": "TicketHistory::Local(_) => TicketStatus::Unfenced,\n        TicketHistory::Foreign(Some(succession)) => TicketStatus::Succeeded(succession),",
+          "replace": "TicketHistory::Local(_) => TicketStatus::Unfenced,\n        TicketHistory::Foreign(Some(_)) => TicketStatus::Unfenced,"
         },
         "w20_c08_turns_ticket_check": {
           "function": "rtdb_writer::pipeline::turns::turns_step::ticket_check",

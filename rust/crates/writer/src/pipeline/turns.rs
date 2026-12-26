@@ -11,7 +11,10 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 mod lapses;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod turns_step;
-use turns_step::{ConflictOrigin, TicketCheck, asks_keepers, below_floor, conflict_origin, disables_turns, ended_by_restore, stores_turn, submitted_turn, ticket_check};
+use turns_step::{
+    ConflictOrigin, TicketCheck, TicketHistory, TicketStatus, asks_keepers, below_floor, conflict_origin, disables_turns,
+    ended_by_restore, stores_turn, submitted_turn, ticket_check, ticket_status,
+};
 
 /// The deployment's live reservation policy for one database (SHARD-v2 R40): the holder and tier stocks and the attempt lease,
 /// fixed by the opener or read from the cell's Control record before each fresh grant. An already issued grant keeps its
@@ -238,16 +241,21 @@ impl super::WriterCore {
         };
         let head = self.applied_head()?;
         let basis = head.cut().basis;
-        if ticket.database() != basis.database_id() {
-            return match succession(&head.meta, ticket.database()) {
-                Some(succession) => Err(rtdb_tx::transact::reservation_succeeded(succession)),
-                None => Ok(()),
-            };
+        let history = if ticket.database() == basis.database_id() {
+            TicketHistory::Local(match head.meta.restore_coverage(head.ordering_position()) {
+                RestoreCoverage::Last(mark) => Some((mark.at, mark)),
+                RestoreCoverage::None => None,
+            })
+        } else {
+            TicketHistory::Foreign(succession(&head.meta, ticket.database()))
+        };
+        match ticket_status(history, ticket.sequence()) {
+            TicketStatus::Unfenced => Ok(()),
+            TicketStatus::Succeeded(succession) => Err(rtdb_tx::transact::reservation_succeeded(succession)),
+            TicketStatus::Restored(mark) => Err(rtdb_tx::transact::reservation_restored(
+                basis.database_id(), mark.at, mark.position, Some(mark.cap.0),
+            )),
         }
-        if let RestoreCoverage::Last(mark) = head.meta.restore_coverage(head.ordering_position()) && ticket.sequence() <= mark.at {
-            return Err(rtdb_tx::transact::reservation_restored(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)));
-        }
-        Ok(())
     }
 
     /// Asks the keepers for their time where the last round does not vouch for this host's wall clock: before a turn is
@@ -287,4 +295,23 @@ fn lapsed(sequence: u64) -> rtdb_format::log_record::ContinuingRecord {
     use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
 
     Record::Reservation(ReservationRecord { sequence, event: ReservationEvent::Lapsed })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{TicketHistory, TicketStatus, ticket_status};
+
+    #[test]
+    fn a_local_fence_includes_its_marker_and_returns_its_evidence() {
+        let history = || TicketHistory::<u64, _>::Local(Some((7, (19, 23))));
+        assert!(matches!(ticket_status(history(), 7), TicketStatus::Restored((19, 23))));
+        assert!(matches!(ticket_status(history(), 8), TicketStatus::Unfenced));
+    }
+
+    #[test]
+    fn succession_is_independent_of_the_ticket_sequence() {
+        let history = || TicketHistory::<_, u64>::Foreign(Some(7));
+        assert!(matches!(ticket_status(history(), 1), TicketStatus::Succeeded(7)));
+        assert!(matches!(ticket_status(history(), u64::MAX), TicketStatus::Succeeded(7)));
+    }
 }

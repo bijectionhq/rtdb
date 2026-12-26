@@ -32933,17 +32933,12 @@ rust/crates/writer/src/pipeline/suspension.rs	suspended_scan_error	shell	maps th
 rust/crates/writer/src/pipeline/suspension.rs	suspension_fence	shell	forwards the seat projection to fence
 rust/crates/writer/src/pipeline/suspension.rs	suspension_state	shell	projects the admission into the serving or suspended phase
 rust/crates/writer/src/pipeline/turns.rs	ask_for_turn_time	shell	asks_keepers decides; logs a round without an answer
-rust/crates/writer/src/pipeline/turns.rs	check_local_turn	shell	submitted_turn decides whether a turn is judged; the reservation book judges it
 rust/crates/writer/src/pipeline/turns.rs	fixed	shell	builds the value from its own argument
 rust/crates/writer/src/pipeline/turns.rs	holds_lapsed_turn	shell	stores_turn decides on the first lapsed turn of the head
 rust/crates/writer/src/pipeline/turns.rs	read	shell	answers the fixed policy or reads the one of the cell
-rust/crates/writer/src/pipeline/turns.rs	record_lapsed_turns	shell	appends the end of each lapsed turn in groups, or reports that it is left
-rust/crates/writer/src/pipeline/turns.rs	require_current_turn	shell	ticket_check decides whether the ticket is judged; names the succession or the restore that ended it
-rust/crates/writer/src/pipeline/turns.rs	require_dedicated_turn	shell	passes only a fixed policy with limits
-rust/crates/writer/src/pipeline/turns.rs	require_keyed_turn	shell	require_current_turn decides; open callees: require_current_turn (this file)
+rust/crates/writer/src/pipeline/turns.rs	require_keyed_turn	shell	maps the refusal from require_current_turn, whose choice of history remains open
 rust/crates/writer/src/pipeline/turns.rs	reservation_limits	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/turns.rs	reservation_limits_source	shell	builds the value from its own arguments
-rust/crates/writer/src/pipeline/turns.rs	reservation_now	shell	takes the lapse time of the seat, at least the bound of the keepers
 rust/crates/writer/src/pipeline/turns.rs	root_holds_lapsed_turn	shell	stores_turn decides on the first lapsed turn of the newest root
 rust/crates/writer/src/pipeline/turns.rs	turns_disabled	shell	disables_turns decides on the mounted policy
 rust/crates/writer/src/pipeline/turns.rs	vouch_for_wall	shell	asks the keepers of the seat for their time

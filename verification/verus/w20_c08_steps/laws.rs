@@ -1,6 +1,7 @@
 //! What the steps of the six production callers give together.
 
 use crate::{control_members_step, metadata_step, paged_step, scalar_list_step, turns_step, unnest_step};
+use crate::turns_step::{TicketCheck, TicketHistory, TicketStatus};
 use vstd::prelude::*;
 
 verus! {
@@ -55,6 +56,37 @@ proof fn searches_pay_for_pages(length: u64, searches: u64)
 proof fn own_conflicts_name_no_successor<S>(succession: Option<S>, predecessor: u64, position: u64)
     ensures !(turns_step::origin(true, succession, predecessor, position) is Succeeded),
 {
+}
+
+/// An absent ticket never requires a head read, and a disabled authority never judges a supplied ticket.
+fn policy_selects_the_supplied_ticket(fixed: bool, limited: bool, ticket: Option<u64>) {
+    let disabled = turns_step::disables_turns(fixed, limited);
+    let check = turns_step::ticket_check(ticket, disabled);
+    assert(check is Absent <==> ticket is None);
+    assert(check is Disabled <==> ticket is Some && fixed && !limited);
+    if let Some(sequence) = ticket {
+        assert(check == TicketCheck::Judge(sequence) <==> !fixed || limited);
+    }
+}
+
+/// A local fence includes the marker itself and carries the original restore evidence.
+fn local_fences_are_inclusive(sequence: u64, at: u64, mark: u64) {
+    let history = TicketHistory::<u64, u64>::Local(Some((at, mark)));
+    let status = turns_step::ticket_status(history, sequence);
+    assert(status == TicketStatus::Restored(mark) <==> sequence <= at);
+    assert(status is Unfenced <==> sequence > at);
+    assert(!(status is Succeeded));
+}
+
+/// Changing the predecessor's sequence cannot turn a succession into a local restore.
+fn a_foreign_ticket_keeps_its_succession(sequence: u64, succession: Option<u64>) {
+    let history = TicketHistory::<u64, u64>::Foreign(succession);
+    let status = turns_step::ticket_status(history, sequence);
+    assert(!(status is Restored));
+    assert(status is Unfenced <==> succession is None);
+    if let Some(cut) = succession {
+        assert(status == TicketStatus::Succeeded(cut));
+    }
 }
 
 /// The bounds that a page takes from an erase let every reader see that it may hold one.

@@ -5081,8 +5081,9 @@ rust/crates/writer/src/pipeline/tests/log_pressure.rs	rust/crates/writer	test	11
 rust/crates/writer/src/pipeline/tests/seated.rs	rust/crates/writer	test	366	0	0	0	0	0	0	0	366	0	0	0	-
 rust/crates/writer/src/pipeline/tests/seated/stops.rs	rust/crates/writer	test	37	0	0	0	0	0	0	0	37	0	0	0	-
 rust/crates/writer/src/pipeline/tests/suspension.rs	rust/crates/writer	test	9	0	0	0	0	0	0	0	9	0	0	0	-
-rust/crates/writer/src/pipeline/turns.rs	rust/crates/writer	kernel	17	0	0	2	0	12	0	3	0	0	0	0	-
+rust/crates/writer/src/pipeline/turns.rs	rust/crates/writer	kernel+test	20	0	0	2	0	6	0	10	2	0	0	0	-
 rust/crates/writer/src/pipeline/turns/lapses.rs	rust/crates/writer	kernel	1	1	0	0	0	0	0	0	0	0	1	0	lapsed_before_grant
+rust/crates/writer/src/pipeline/turns/turns_step.rs	rust/crates/writer	kernel	13	9	0	0	0	0	0	0	0	4	9	0	w20_c08_steps
 rust/crates/writer/src/pipeline/writer.rs	rust/crates/writer	kernel+test	328	0	0	24	0	13	12	254	9	16	0	0	-
 rust/crates/writer/src/pipeline/writer/abandon_run.rs	rust/crates/writer	kernel+test	8	2	0	0	0	0	0	0	2	4	1	0	abandon_run
 rust/crates/writer/src/pipeline/writer/append.rs	rust/crates/writer	kernel+test	87	0	0	4	0	5	2	30	43	3	0	0	-
