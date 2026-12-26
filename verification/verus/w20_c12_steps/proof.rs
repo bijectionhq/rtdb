@@ -9,6 +9,8 @@ mod line;
 mod tally_step;
 #[path = "../../../rust/crates/format/src/system_column_step.rs"]
 mod system_column_step;
+#[path = "../../../rust/crates/typed/src/maintained/ranked_answer/layout_step.rs"]
+mod layout_step;
 #[path = "../../../rust/crates/geometry/src/standardize_step.rs"]
 mod standardize_step;
 #[path = "../../../rust/crates/maintenance/src/jobs/renewal_step.rs"]
