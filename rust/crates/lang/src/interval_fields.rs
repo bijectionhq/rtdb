@@ -38,6 +38,46 @@ pub open spec fn all_seconds(fields: Fields) -> int { 3600 * fields.hours + 60 *
 
 pub open spec fn all_nanos(fields: Fields) -> int { 1_000_000_000 * all_seconds(fields) + fields.billionths }
 
+pub open spec fn at_precision(nanos: int, micros: bool) -> int {
+    if !micros { nanos }
+    else if nanos < 0 { -((-nanos) / 1000 * 1000) }
+    else { nanos / 1000 * 1000 }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> i64::MIN <= nanos <= i64::MAX,
+    out matches Some(value) ==> value == nanos,
+))]
+fn fitting_nanos(nanos: i128) -> Option<i64> {
+    if nanos < i64::MIN as i128 || nanos > i64::MAX as i128 { None } else { Some(nanos as i64) }
+}
+
+/// Discard sub-microsecond precision toward zero before testing the interval's storage width.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> i64::MIN <= at_precision(nanos as int, micros) <= i64::MAX,
+    out matches Some(value) ==> value == at_precision(nanos as int, micros),
+))]
+pub(crate) fn duration_nanos(nanos: i128, micros: bool) -> Option<i64> {
+    let cut = if !micros {
+        nanos
+    } else if nanos < 0 {
+        let magnitude = (-(nanos + 1)) as u128 + 1;
+        nanos + (magnitude % 1000) as i128
+    } else {
+        nanos - (nanos as u128 % 1000) as i128
+    };
+    fitting_nanos(cut)
+}
+
+/// Without a DAY field, the cut nanoseconds and all the whole days share one signed slot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> i64::MIN <= cut + days * 86_400 * 1_000_000_000 <= i64::MAX,
+    out matches Some(value) ==> value == cut + days * 86_400 * 1_000_000_000,
+))]
+pub(crate) fn with_days(days: i32, cut: i64) -> Option<i64> {
+    fitting_nanos(cut as i128 + days as i128 * 86_400_000_000_000)
 }
 
 /// The months, days and nanoseconds of an interval, or `None` where one of them does not fit.
@@ -64,6 +104,32 @@ pub fn measured(negative: bool, fields: Fields) -> Option<IntervalParts> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn durations_drop_only_the_fraction_below_the_target_precision() {
+        for sign in [-1i128, 1] {
+            assert_eq!(duration_nanos(sign * 1999, false), Some(sign as i64 * 1999));
+            assert_eq!(duration_nanos(sign * 1999, true), Some(sign as i64 * 1000));
+            assert_eq!(duration_nanos(sign * 999, true), Some(0));
+            let beyond = sign * (i64::MAX as i128 + 2);
+            assert_eq!(duration_nanos(beyond, false), None);
+            assert_eq!(duration_nanos(beyond, true), Some(sign as i64 * 9_223_372_036_854_775_000));
+            assert_eq!(duration_nanos(beyond + sign * 1000, true), None);
+        }
+        assert_eq!(duration_nanos(i128::MIN, true), None);
+        assert_eq!(duration_nanos(i128::MAX, true), None);
+    }
+
+    #[test]
+    fn whole_days_can_cancel_or_overflow_the_cut_clock() {
+        const DAY: i64 = 86_400_000_000_000;
+        assert_eq!(with_days(-1, DAY), Some(0));
+        assert_eq!(with_days(1, -DAY - 1), Some(-1));
+        assert_eq!(with_days(1, i64::MAX - DAY), Some(i64::MAX));
+        assert_eq!(with_days(-1, i64::MIN + DAY), Some(i64::MIN));
+        assert_eq!(with_days(1, i64::MAX - DAY + 1), None);
+        assert_eq!(with_days(-1, i64::MIN + DAY - 1), None);
+    }
 
     /// (Unrun.)
     #[test]

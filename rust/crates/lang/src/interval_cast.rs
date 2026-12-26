@@ -13,9 +13,11 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::{EvalContext, IntervalField as F, IntervalQualifier, errors::{self, overflow}, interval_fields::{Fields, IntervalParts, measured}};
-
-const SECOND: i128 = 1_000_000_000;
+use crate::{
+    EvalContext, IntervalField as F, IntervalQualifier,
+    errors::{self, overflow},
+    interval_fields::{Fields, IntervalParts, duration_nanos, measured, with_days},
+};
 
 pub(crate) fn cast(
     value: &Value,
@@ -38,17 +40,13 @@ pub(crate) fn cast(
             qualifier.start,
         )?
     } else if let Value::Duration { value, unit } = value {
-        let nanos = i128::from(*value) * (SECOND / i128::from(unit.units_per_second()));
-        let nanos = if matches!(target, ScalarType::IntervalMonthDayMicro) {
-            nanos / 1000 * 1000
-        } else {
-            nanos
-        };
+        let micros = matches!(target, ScalarType::IntervalMonthDayMicro);
+        let nanos = duration_nanos(unit.nanos(*value), micros).ok_or_else(overflow)?;
         normalize(
             IntervalParts {
                 months: 0,
                 days: 0,
-                nanos: i64::try_from(nanos).map_err(|_| overflow())?,
+                nanos,
             },
             qualifier,
         )?
@@ -173,8 +171,7 @@ fn normalize(parts: IntervalParts, qualifier: &IntervalQualifier) -> Result<Inte
         carried(parts.days, parts.nanos, tick).ok_or_else(overflow)?
     } else {
         let cut = cut_tick(parts.nanos, tick, Cut::TowardZero).ok_or_else(overflow)?;
-        let nanos = i128::from(cut) + i128::from(parts.days) * i128::from(DAY);
-        (0, i64::try_from(nanos).map_err(|_| overflow())?)
+        (0, with_days(parts.days, cut).ok_or_else(overflow)?)
     };
     Ok(IntervalParts { months: 0, days, nanos })
 }

@@ -1,5 +1,5 @@
 {
-  "summary": "The months, days and nanoseconds of an interval are the sum of its fields, each times its unit, under one sign, and an interval that does not fit is refused. Read, not proved: that interval_cast.rs gives each part of a text to its field, and that it reads nine digits behind the point.",
+  "summary": "Interval fields sum under one sign. Duration casts cut to the target precision toward zero before narrowing. A qualifier without a DAY field combines whole days and cut nanoseconds exactly or refuses overflow. Capture assignment and the nine fraction digits are reviewed separately.",
   "caller_sources": [
     "rust/crates/lang/src/interval_cast.rs"
   ],
@@ -7,9 +7,51 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::interval_fields::duration_nanos": "rust/crates/lang/src/interval_fields.rs",
+    "proof::interval_fields::fitting_nanos": "rust/crates/lang/src/interval_fields.rs",
+    "proof::interval_fields::with_days": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::measured": "rust/crates/lang/src/interval_fields.rs"
   },
   "controls": {
+    "swap_duration_precision": {
+      "defect": "Truncate nanosecond durations and leave microsecond durations uncut.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "find": "let cut = if !micros {",
+        "replace": "let cut = if micros {"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "function": "duration_nanos",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "refuse_largest_interval": {
+      "defect": "Refuse a duration of exactly i64::MAX nanoseconds.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "find": "nanos > i64::MAX as i128 { None }",
+        "replace": "nanos >= i64::MAX as i128 { None }"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "function": "fitting_nanos",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_day_is_an_hour": {
+      "defect": "Converting one day to an HOUR interval yields only one hour.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "find": "cut as i128 + days as i128 * 86_400_000_000_000",
+        "replace": "cut as i128 + days as i128 * 3_600_000_000_000"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "function": "with_days",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_year_has_ten_months": {
       "defect": "INTERVAL '1-2' YEAR TO MONTH is twelve months.",
       "mutate": [

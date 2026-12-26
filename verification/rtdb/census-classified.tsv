@@ -16961,6 +16961,7 @@ rust/crates/lang/src/functions/temporal.rs	ts_local_ty	shell	thin temporal scala
 rust/crates/lang/src/functions/temporal.rs	tstz_ty	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal.rs	unpack_interval	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/volatile_effects.rs	eval_gen_random_uuid	shell	Fills bytes from the entropy port and installs the version and variant from bits::uuid_v4_octets
+rust/crates/lang/src/interval_cast.rs	invalid	shell	Attaches the bound start and end field names to INVALID_INTERVAL_STRING.
 rust/crates/lang/src/regex.rs	append	shell	Reserves the difference from replacement_capacity before appending text to the string
 rust/crates/lang/src/regex.rs	invalid_replacement	shell	Attaches INVALID_REPLACEMENT to the supplied wording
 rust/crates/lang/src/regex.rs	is_match	shell	Calls the compiled regex engine directly

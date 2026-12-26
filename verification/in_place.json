@@ -38296,7 +38296,10 @@
         "rtdb_lang::integer_result::common_width": "rust/crates/lang/src/integer_result.rs",
         "rtdb_lang::integer_result::result_width": "rust/crates/lang/src/integer_result.rs",
         "rtdb_lang::integer_result::sign_changed": "rust/crates/lang/src/integer_result.rs",
+        "rtdb_lang::interval_fields::duration_nanos": "rust/crates/lang/src/interval_fields.rs",
+        "rtdb_lang::interval_fields::fitting_nanos": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::measured": "rust/crates/lang/src/interval_fields.rs",
+        "rtdb_lang::interval_fields::with_days": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::like_runs::first_fit_is_enough": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::in_order": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::like": "rust/crates/lang/src/like_runs.rs",
@@ -38551,6 +38554,24 @@
           "file": "rust/crates/lang/src/places.rs",
           "find": "if start >= 1 { length } else if length + start > 1 { length + start - 1 } else { 0 };",
           "replace": "length;"
+        },
+        "interval_fields_swap_duration_precision": {
+          "function": "rtdb_lang::interval_fields::duration_nanos",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "let cut = if !micros {",
+          "replace": "let cut = if micros {"
+        },
+        "interval_fields_refuse_largest_interval": {
+          "function": "rtdb_lang::interval_fields::fitting_nanos",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "nanos > i64::MAX as i128 { None }",
+          "replace": "nanos >= i64::MAX as i128 { None }"
+        },
+        "interval_fields_a_day_is_an_hour": {
+          "function": "rtdb_lang::interval_fields::with_days",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "cut as i128 + days as i128 * 86_400_000_000_000",
+          "replace": "cut as i128 + days as i128 * 3_600_000_000_000"
         },
         "a_year_has_ten_months": {
           "function": "rtdb_lang::interval_fields::measured",
