@@ -879,7 +879,7 @@ rust/crates/columnar/src/cell_step.rs	rust/crates/columnar	kernel	12	12	0	0	0	0	
 rust/crates/columnar/src/cells.rs	rust/crates/columnar	kernel	7	0	0	0	0	7	0	0	0	0	0	0	-
 rust/crates/columnar/src/charge_step.rs	rust/crates/columnar	kernel+test	8	6	0	0	0	0	0	0	1	1	6	0	column_charge
 rust/crates/columnar/src/client_input.rs	rust/crates/columnar	kernel+test	12	0	0	1	0	7	0	0	4	0	0	0	-
-rust/crates/columnar/src/column_presence.rs	rust/crates/columnar	kernel	2	1	0	0	0	0	0	0	0	1	1	0	column_presence
+rust/crates/columnar/src/column_presence.rs	rust/crates/columnar	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	column_presence
 rust/crates/columnar/src/conform.rs	rust/crates/columnar	kernel	21	0	0	5	0	16	0	0	0	0	0	0	-
 rust/crates/columnar/src/conform/physical.rs	rust/crates/columnar	kernel+test	63	0	0	2	0	0	0	59	1	1	0	0	-
 rust/crates/columnar/src/conform/physical/physical_step.rs	rust/crates/columnar	kernel	15	15	0	0	0	0	0	0	0	0	15	0	w13_c04_steps

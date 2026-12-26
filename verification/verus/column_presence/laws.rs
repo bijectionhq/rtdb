@@ -1,6 +1,6 @@
 // The type of a stored column follows from its own cells.
 
-use crate::column_presence::{Presence, counted, nulls_in, presence, told_by};
+use crate::column_presence::{Presence, a_count_tells_the_cells, counted, nulls_in, presence, told_by, visible_presence};
 use vstd::prelude::*;
 
 verus! {
@@ -74,6 +74,19 @@ fn a_column_holds_its_cells<T>(rows: usize, nulls: usize, cells: Ghost<Seq<Optio
         if cells@.len() > 0 { assert(told.contains(cells@[0] is None)); }
     }
     out
+}
+
+/// Counting an arbitrary number of hidden slots in both totals preserves the type of the visible cells.
+fn hidden_slots_do_not_type_a_child<T>(
+    rows: usize, combined: usize, hidden: usize, cells: Ghost<Seq<Option<T>>>,
+) -> (out: Presence)
+    requires
+        rows == hidden + cells@.len(),
+        combined == hidden + nulls_in(marks(cells@)),
+    ensures out == told_by(marks(cells@)),
+{
+    proof { a_count_tells_the_cells(marks(cells@)); }
+    visible_presence(rows, combined, hidden)
 }
 
 /// A page of the two cells null and seven is typed by them.

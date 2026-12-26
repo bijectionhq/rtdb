@@ -7,7 +7,7 @@ use arrow_schema::{DataType, Field, Fields, Schema};
 use rtdb_budget::{allocation::allocation_overflow as overflow, memory::MemoryBudget};
 use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType}};
 
-use crate::{FundedColumn, column_presence::{Presence, presence}, from_field, memory::sole_charge};
+use crate::{FundedColumn, column_presence::{Presence, visible_presence}, from_field, memory::sole_charge};
 use super::batch::{canonical_mutation_scalar, ingest_layout};
 
 /// `content`, which has no null row, as it is stored: each column in buffers that hold nothing but its rows, and typed by its
@@ -57,8 +57,8 @@ fn stored_field(field: &Field, array: &dyn Array, shown: Option<&NullBuffer>) ->
     let own = array.logical_nulls();
     let both = NullBuffer::union(shown, own.as_ref());
     let hidden = shown.map_or(0, NullBuffer::null_count);
-    let nulls = both.as_ref().map_or(0, NullBuffer::null_count).saturating_sub(hidden);
-    let nullable = match presence(array.len().saturating_sub(hidden), nulls) {
+    let combined = both.as_ref().map_or(0, NullBuffer::null_count);
+    let nullable = match visible_presence(array.len(), combined, hidden) {
         Presence::Unseen => return Ok(Field::new(field.name(), DataType::Null, false)),
         Presence::Null => return Ok(Field::new(field.name(), DataType::Null, true)),
         Presence::Filled => false,

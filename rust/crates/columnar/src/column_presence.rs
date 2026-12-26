@@ -83,7 +83,12 @@ pub(crate) proof fn a_count_tells_the_cells(cells: Seq<bool>)
 
 /// What the cells of a column of `rows` rows say, of which `nulls` are null.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures forall|cells: Seq<bool>| #[trigger] counted(cells, rows, nulls) ==> out == told_by(cells),
+    ensures
+        out is Unseen <==> rows == 0,
+        out is Null <==> rows > 0 && nulls == rows,
+        out is Filled <==> rows > 0 && nulls == 0,
+        out is Nullable <==> rows > 0 && nulls > 0 && nulls != rows,
+        forall|cells: Seq<bool>| #[trigger] counted(cells, rows, nulls) ==> out == told_by(cells),
 ))]
 pub(crate) fn presence(rows: usize, nulls: usize) -> Presence {
     #[cfg(verus_keep_ghost)]
@@ -101,5 +106,32 @@ pub(crate) fn presence(rows: usize, nulls: usize) -> Presence {
         Presence::Filled
     } else {
         Presence::Nullable
+    }
+}
+
+/// The combined null mask already contains every slot hidden by the parent.
+/// Subtract those slots from both totals so only visible cells contribute to the child's type.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Unseen <==> rows <= hidden,
+        out is Null <==> rows > hidden && combined == rows,
+        out is Filled <==> rows > hidden && combined <= hidden,
+        out is Nullable <==> rows > hidden && combined > hidden && combined != rows,
+))]
+pub(crate) fn visible_presence(rows: usize, combined: usize, hidden: usize) -> Presence {
+    presence(rows.saturating_sub(hidden), combined.saturating_sub(hidden))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_visible_children_determine_the_stored_type() {
+        assert_eq!(visible_presence(2, 2, 2), Presence::Unseen);
+        assert_eq!(visible_presence(4, 4, 2), Presence::Null);
+        assert_eq!(visible_presence(4, 2, 2), Presence::Filled);
+        assert_eq!(visible_presence(4, 3, 2), Presence::Nullable);
+        assert_eq!(visible_presence(usize::MAX, usize::MAX - 1, usize::MAX - 1), Presence::Filled);
     }
 }

@@ -11534,6 +11534,7 @@
         "rtdb_columnar::charge_step::settled": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::column_presence::a_count_tells_the_cells": "rust/crates/columnar/src/column_presence.rs",
         "rtdb_columnar::column_presence::presence": "rust/crates/columnar/src/column_presence.rs",
+        "rtdb_columnar::column_presence::visible_presence": "rust/crates/columnar/src/column_presence.rs",
         "rtdb_columnar::conform::physical::physical_step::accepts_inline": "rust/crates/columnar/src/conform/physical/physical_step.rs",
         "rtdb_columnar::conform::physical::physical_step::bottom_storage": "rust/crates/columnar/src/conform/physical/physical_step.rs",
         "rtdb_columnar::conform::physical::physical_step::eligible_leg": "rust/crates/columnar/src/conform/physical/physical_step.rs",

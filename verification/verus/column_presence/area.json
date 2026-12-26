@@ -8,6 +8,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::column_presence::visible_presence": "rust/crates/columnar/src/column_presence.rs",
+    "proof::laws::hidden_slots_do_not_type_a_child": "verification/verus/column_presence/laws.rs",
     "proof::column_presence::presence": "rust/crates/columnar/src/column_presence.rs",
     "proof::column_presence::a_count_tells_the_cells": "rust/crates/columnar/src/column_presence.rs",
     "proof::laws::the_same_cells_have_one_type": "verification/verus/column_presence/laws.rs",
@@ -16,6 +18,45 @@
     "proof::laws::there_is_a_column_of_each_kind": "verification/verus/column_presence/laws.rs"
   },
   "controls": {
+    "a_parent_null_makes_the_child_nullable": {
+      "defect": "The child counts the nulls of its parent as its own.",
+      "mutate": [{
+        "file": "rust/crates/columnar/src/column_presence.rs",
+        "find": "combined.saturating_sub(hidden)",
+        "replace": "combined"
+      }],
+      "expect": [{
+        "file": "rust/crates/columnar/src/column_presence.rs",
+        "function": "visible_presence",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_hidden_slot_supplies_a_value": {
+      "defect": "A child with no visible rows keeps the type of a populated child.",
+      "mutate": [{
+        "file": "rust/crates/columnar/src/column_presence.rs",
+        "find": "rows.saturating_sub(hidden)",
+        "replace": "rows"
+      }],
+      "expect": [{
+        "file": "rust/crates/columnar/src/column_presence.rs",
+        "function": "visible_presence",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_child_is_typed_without_the_parent_mask": {
+      "defect": "The type calculation ignores the parent mask even though its nulls are included.",
+      "mutate": [{
+        "file": "verification/verus/column_presence/laws.rs",
+        "find": "visible_presence(rows, combined, hidden)",
+        "replace": "visible_presence(rows, combined, 0)"
+      }],
+      "expect": [{
+        "file": "verification/verus/column_presence/laws.rs",
+        "function": "hidden_slots_do_not_type_a_child",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_column_of_nulls_keeps_its_type": {
       "defect": "A column of nothing but nulls keeps the type that the query declared, as it did where the column beside it began with a null.",
       "mutate": [
