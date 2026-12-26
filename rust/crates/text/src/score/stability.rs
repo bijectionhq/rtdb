@@ -8,9 +8,9 @@
 use serde::{Deserialize, Serialize};
 
 pub use super::counts::TextStatistics;
-use super::counts::{Climb, CountBand, TextBounds, can_center, climb, divisors, keeps_order, retained};
+use super::counts::{Climb, CountBand, TextBounds, can_center, climb, divisors, every_outsider, rank_partition, retained};
 #[cfg(test)]
-use super::counts::{valid_counts, within_bands};
+use super::counts::{keeps_order, valid_counts, within_bands};
 use super::weights::{contribution, idf};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -125,18 +125,12 @@ impl TextBounds {
     }
 
     fn proves_order(&self, candidates: &[TextCandidate], prefix: usize) -> bool {
-        let (prefix, outsiders) = candidates.split_at(prefix);
-        let Some((last, retained)) = prefix.split_last() else { return true; };
+        let Some((retained, last, outsiders)) = rank_partition(candidates, prefix) else { return true; };
         let Some((lower, upper)) = self.score(last) else { return false; };
-        self.keeps_outside(last, lower, outsiders) && self.keeps_ranks(last, upper, retained)
-    }
-
-    /// Whether each outsider ties with the last retained candidate or scores below it.
-    fn keeps_outside(&self, last: &TextCandidate, lower: f64, outsiders: &[TextCandidate]) -> bool {
-        outsiders.iter().all(|outsider| {
+        every_outsider(outsiders, |outsider| {
             let tied = outsider == last;
-            keeps_order(tied, if tied { None } else { self.score(outsider).map(|(_, outside)| lower > outside) })
-        })
+            (tied, if tied { None } else { self.score(outsider).map(|(_, outside)| lower > outside) })
+        }) && self.keeps_ranks(last, upper, retained)
     }
 
     /// Whether each retained candidate, from the last to the first, ties with the one below it or scores above it.
@@ -162,6 +156,22 @@ impl TextBounds {
 mod tests {
     use super::*;
     use crate::score::Scorer;
+
+    #[test]
+    fn the_last_outsider_can_refuse_a_box_after_a_tie() {
+        let center = TextStatistics { documents: 200, length: 10_000, frequencies: vec![7] };
+        let bounds = TextBounds::centered_on(&center, 64);
+        let winner = TextCandidate { length: 1, frequencies: vec![(0, 1)] };
+        let missing = TextCandidate { length: 1, frequencies: vec![(1, 1)] };
+        let rows = [winner.clone(), winner, missing];
+        assert!(bounds.proves_order(&rows, 0));
+        assert!(!bounds.proves_order(&rows, 1));
+        assert!(!bounds.proves_order(&rows, 2));
+        assert!(!bounds.proves_order(&rows, 3));
+        assert_eq!(rank_partition(&rows, 2), Some((&rows[..1], &rows[1], &rows[2..])));
+        assert_eq!(rank_partition(&rows, 0), None);
+        assert!(bounds.proves_order(&rows[..2], 2));
+    }
 
     #[test]
     fn signed_parts_change_only_the_paired_term_slots() {

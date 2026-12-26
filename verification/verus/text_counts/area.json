@@ -11,6 +11,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::ranking_covers_every_position": "verification/verus/text_counts/proof.rs",
+    "proof::counts::rank_partition": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::every_outsider": "rust/crates/text/src/score/counts.rs",
     "proof::stored_lengths_are_stable": "verification/verus/text_counts/proof.rs",
     "proof::counts::floor_length": "rust/crates/text/src/score/counts.rs",
     "proof::counts::CountBand::zero_lower_weight": "rust/crates/text/src/score/counts.rs",
@@ -31,6 +34,21 @@
     "proof::counts::within_bands": "rust/crates/text/src/score/counts.rs"
   },
   "controls": {
+    "an_outsider_begins_at_the_winner": {
+      "defect": "The last retained candidate also appears in the outsider suffix.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"&candidates[last], &candidates[prefix..]","replace":"&candidates[last], &candidates[last..]"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"rank_partition","category":"postcondition not satisfied"}]
+    },
+    "ignore_a_refused_outsider": {
+      "defect": "A failed comparison certifies the order.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"if !accepted { return false; }","replace":"if !accepted { return true; }"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"every_outsider","category":"postcondition not satisfied"}]
+    },
+    "a_shorter_request_still_uses_the_whole_list": {
+      "defect": "The witness silently drops every outsider by treating each as retained.",
+      "mutate": [{"file":"verification/verus/text_counts/proof.rs","find":"counts::retained(requested, rows.len())","replace":"counts::retained(rows.len(), rows.len())"}],
+      "expect": [{"file":"verification/verus/text_counts/proof.rs","function":"ranking_covers_every_position","category":"assertion failed"}]
+    },
     "a_part_overwrites_prior_terms": {
       "defect": "The last signed part replaces the accumulated frequency for each term.",
       "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"self.frequencies[at] = sum;","replace":"self.frequencies[at] = part.frequencies[at];"}],

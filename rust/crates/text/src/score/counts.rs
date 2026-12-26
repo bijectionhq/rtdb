@@ -64,6 +64,12 @@ pub(super) open spec fn certifies(tied: bool, separated: Option<bool>) -> bool {
     tied || separated == Some(true)
 }
 
+/// One comparison of the last retained row with this particular outsider.
+pub(super) open spec fn compared<T, F: Fn(&T) -> (bool, Option<bool>)>(check: F, row: &T, accepted: bool) -> bool {
+    exists|answer: (bool, Option<bool>)| #[trigger] call_ensures(check, (row,), answer)
+        && certifies(answer.0, answer.1) == accepted
+}
+
 pub(super) open spec fn climbed<B>(tied: bool, score: Option<(bool, B)>) -> Climb<B> {
     if tied { Climb::Tied } else {
         match score {
@@ -301,6 +307,55 @@ pub(super) fn can_center(documents: i128, length: i128, frequencies: &[i128]) ->
 // lean-link: text_scoring = RTDB.Query.TextScoring.retainedSize
 pub(super) fn retained(prefix: usize, candidates: usize) -> usize {
     if prefix < candidates { prefix } else { candidates }
+}
+
+/// The weakest winner separates all earlier winners from the complete outsider suffix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires prefix <= candidates@.len(),
+    ensures
+        out is None <==> prefix == 0,
+        out matches Some(parts) ==> {
+            &&& 0 < prefix
+            &&& parts.0@ == candidates@.subrange(0, prefix - 1)
+            &&& *parts.1 == candidates@[prefix - 1]
+            &&& parts.2@ == candidates@.subrange(prefix as int, candidates@.len() as int)
+        },
+))]
+pub(super) fn rank_partition<T>(candidates: &[T], prefix: usize) -> Option<(&[T], &T, &[T])> {
+    if prefix == 0 { return None; }
+    let last = prefix - 1;
+    Some((&candidates[..last], &candidates[last], &candidates[prefix..]))
+}
+
+/// A refusal witnesses the first failed comparison. Success covers every outsider, in any input order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|row: &T| #[trigger] call_requires(check, (row,)),
+    ensures
+        out ==> forall|i: int| 0 <= i < rows@.len() ==> compared(check, &#[trigger] rows@[i], true),
+        !out ==> exists|i: int| 0 <= i < rows@.len() && compared(check, &#[trigger] rows@[i], false)
+            && forall|j: int| 0 <= j < i ==> compared(check, &#[trigger] rows@[j], true),
+))]
+pub(super) fn every_outsider<T, F: Fn(&T) -> (bool, Option<bool>)>(rows: &[T], check: F) -> bool {
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= rows@.len(),
+            forall|row: &T| #[trigger] call_requires(check, (row,)),
+            forall|i: int| 0 <= i < at ==> compared(check, &#[trigger] rows@[i], true),
+        decreases rows@.len() - at,
+    ))]
+    while at < rows.len() {
+        let answer = check(&rows[at]);
+        let accepted = keeps_order(answer.0, answer.1);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(call_ensures(check, (&rows@[at as int],), answer));
+            assert(compared(check, &rows@[at as int], accepted));
+        }
+        if !accepted { return false; }
+        at += 1;
+    }
+    true
 }
 
 /// Equal scoring inputs need no interval comparison. Any other pair needs strict separation.

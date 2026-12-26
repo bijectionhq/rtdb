@@ -6696,7 +6696,7 @@ rust/crates/text/src/query/query_step.rs	w18_c10_steps	verus	keep	r-w1-core	W18-
 rust/crates/text/src/query/syntax.rs	w16_c02_steps	verus	keep	r-w1-core	W16-C02: Pure decisions for read sets, installation orders, member roles, zone spellings, firing sources and text queries. (w16_c02_steps)	inferred	active
 rust/crates/text/src/query/syntax/syntax_step.rs	w16_c02_steps	verus	keep	r-w1-core	W16-C02: Pure decisions for read sets, installation orders, member roles, zone spellings, firing sources and text queries. (w16_c02_steps)	design	active
 rust/crates/text/src/score/counts.rs	ranked_answer	verus	keep	r-w1-core	Production signed corpus statistics committed by the ranked snapshot (ranked_answer)	design	active
-rust/crates/text/src/score/counts.rs	text_counts	verus	keep	r-w1-core	Signed corpus totals, term frequency admission, inclusive publication drift bands and stable BM25 length rounding [spec/search.allium]	design	active
+rust/crates/text/src/score/counts.rs	text_counts	verus	keep	r-w1-core	Signed corpus totals, term admission, drift bands, BM25 length rounding and complete comparisons of the outsider suffix [spec/search.allium]	design	active
 rust/crates/text/src/score/counts.rs	w21_c03_steps	verus	keep	r-w1-core	Successive rank witnesses use nested bands, the retained prefix and every term of this query	design	active
 rust/crates/text/src/score/counts.rs	w22_c14_steps	verus	keep	r-w1-core	W22-C14: Pure steps for transaction diagnostics, fork receipts, append clocks, text stability, immutable publication and global generations. (w22_c14_steps)	design	active
 rust/crates/text/src/score/counts.rs	w23_c06_steps	verus	keep	r-w1-core	Rank witnesses take opposite corners for average length and term weights and require identical inputs or strict separation for adjacent retained scores and outsiders [spec/search.allium]	design	active
@@ -6710,7 +6710,7 @@ rust/crates/text/src/score/mod.rs	w25_c04_steps	verus	keep	r-w1-core	W25-C04: Pu
 rust/crates/text/src/score/operand_step.rs	w25_c04_steps	verus	keep	r-w1-core	W25-C04: Pure decisions for BM25 term weights, birth-root protection, row placement, stored refusals, first-expiry searches and pool key orders. (w25_c04_steps)	design	active
 rust/crates/text/src/score/score_step.rs	w24_c14_steps	verus	keep	r-w1-core	Exact operands and expanded terms carry the same absent weight and exclude negative matches (w24_c14_steps)	design	active
 rust/crates/text/src/score/stability.rs	ranked_answer	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	inferred	active
-rust/crates/text/src/score/stability.rs	text_counts	verus	keep	r-w1-core	Signed corpus totals, term frequency admission and inclusive publication drift bands [spec/search.allium]	design	active
+rust/crates/text/src/score/stability.rs	text_counts	verus	keep	r-w1-core	The clipped prefix ends with the winner compared with every outsider under the same corpus bounds [spec/search.allium]	design	active
 rust/crates/text/src/score/stability.rs	w21_c03_steps	verus	keep	r-w1-core	W21-C03: Pure decisions for call admission, masked row evidence, rank certificates, cell numbers and installation calls. (w21_c03_steps)	inferred	active
 rust/crates/text/src/score/stability.rs	w22_c14_steps	verus	keep	r-w1-core	W22-C14: Pure steps for transaction diagnostics, fork receipts, append clocks, text stability, immutable publication and global generations. (w22_c14_steps)	inferred	active
 rust/crates/text/src/score/stability.rs	w23_c06_steps	verus	keep	r-w1-core	W23-C06: Pure decisions for rank certificates, object keys, removal stages, segment distances, follower demand and reclaim evidence. (w23_c06_steps)	inferred	active
@@ -19393,7 +19393,7 @@ verification/verus/text_chunk/proof.rs	text_chunk	verus	keep	r-w4-query	RTDB.Rea
 verification/verus/text_counts/area.json	-	verus	keep	r-w1-core	Signed corpus totals, term frequency admission and inclusive publication drift bands [spec/search.allium]	design	active
 verification/verus/text_counts/area.json	text_counts	verus	keep	r-w1-core	Signed corpus totals, term frequency admission and inclusive publication drift bands [spec/search.allium]	design	active
 verification/verus/text_counts/proof.rs	-	verus	keep	r-w1-core	Signed corpus totals, term frequency admission and inclusive publication drift bands [spec/search.allium]	design	active
-verification/verus/text_counts/proof.rs	text_counts	verus	keep	r-w1-core	Storing a length twice does not change it and increasing the count cannot shorten it [spec/search.allium]	design	active
+verification/verus/text_counts/proof.rs	text_counts	verus	keep	r-w1-core	Stored lengths are stable and monotone, and a clipped ranking accounts for every position [spec/search.allium]	design	active
 verification/verus/text_lookup/area.json	-	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
 verification/verus/text_lookup/area.json	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
 verification/verus/text_lookup/laws.rs	-	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active

@@ -7,6 +7,23 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Clipping a requested prefix loses no candidate, including the first outsider.
+fn ranking_covers_every_position<T>(rows: &[T], requested: usize) {
+    let prefix = counts::retained(requested, rows.len());
+    let parts = counts::rank_partition(rows, prefix);
+    proof {
+        match parts {
+            None => { assert(requested == 0 || rows@.len() == 0); },
+            Some((prior, last, outside)) => {
+                assert(prior@.len() + 1 == prefix);
+                assert((outside@.len() > 0) == (requested < rows@.len()));
+                assert(prior@.push(*last) + outside@ =~= rows@);
+                assert(outside@.len() > 0 ==> outside@[0] == rows@[requested as int]);
+            },
+        }
+    }
+}
+
 /// The length written to a posting stays fixed when read back.
 /// A longer document cannot be stored with a shorter length.
 fn stored_lengths_are_stable(grid: &[u32], tokens: usize, longer: usize) -> (out: (u32, u32, u32))

@@ -89253,6 +89253,7 @@
         "rtdb_text::score::counts::can_center": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::climb": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::divisors": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::every_outsider": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::floor_length": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::idf_documents": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::keeps_order": "rust/crates/text/src/score/counts.rs",
@@ -89260,6 +89261,7 @@
         "rtdb_text::score::counts::normalizer": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::positive_average": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::raised": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::rank_partition": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::retained": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::term_index": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::valid_counts": "rust/crates/text/src/score/counts.rs",
@@ -89292,6 +89294,18 @@
         "rtdb_text::text_step::write_header": "rust/crates/text/src/text_step.rs"
       },
       "controls": {
+        "the_last_winner_is_an_outsider": {
+          "function": "rtdb_text::score::counts::rank_partition",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "&candidates[last], &candidates[prefix..]",
+          "replace": "&candidates[last], &candidates[last..]"
+        },
+        "the_first_refusal_certifies_the_prefix": {
+          "function": "rtdb_text::score::counts::every_outsider",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "if !accepted { return false; }",
+          "replace": "if !accepted { return true; }"
+        },
         "a_short_corpus_uses_too_few_documents": {
           "function": "rtdb_text::score::counts::TextBounds::average_corners",
           "file": "rust/crates/text/src/score/counts.rs",
