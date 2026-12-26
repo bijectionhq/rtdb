@@ -71,6 +71,30 @@ def decoderBudget (tooMany : Bool) (frame memory : Nat) : Prop :=
 def committedPage (complete speculative audit : Bool) (answers : Nat) : Prop :=
   complete = true ∧ speculative = false ∧ audit = false ∧ answers = 1
 
+def addressed (received requested : List UInt8) : Prop :=
+  requested.length = 16 ∧ received = requested
+
+def addressedOutcome (received requested : List UInt8) (present : Bool) : Prop :=
+  addressed received requested ∧ present = true
+
+def exactCut (database request : List UInt8) (position requested : Nat) (timed : Bool) : Prop :=
+  addressed database request ∧ position = requested ∧ (position = 0 → timed = false)
+
+/-- The envelope and cut are independently addressed.
+An outcome from one database cannot authorize a cut from another, even at genesis. -/
+theorem addressed_selection {received database request : List UInt8} {position requested : Nat}
+    {present timed : Bool}
+    (outcome : addressedOutcome received request present)
+    (cut : exactCut database request position requested timed) :
+    present = true ∧ received = database ∧ database = request ∧ received.length = 16 ∧
+      position = requested ∧ (requested = 0 → timed = false) := by
+  obtain ⟨⟨width, outer⟩, supplied⟩ := outcome
+  obtain ⟨⟨_, inner⟩, selected, genesis⟩ := cut
+  exact ⟨supplied, outer.trans inner.symm, inner, outer.symm ▸ width, selected,
+    fun zero => genesis (selected.trans zero)⟩
+
+#print axioms addressed_selection
+
 def primaryPayload (bytes : Nat) (rankedResume rankedMeta : Bool) : Prop :=
   0 < bytes ∧ rankedResume = false ∧ rankedMeta = false
 

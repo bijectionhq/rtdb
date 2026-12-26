@@ -173,6 +173,21 @@ fn a_foreign_reply_cannot_report_a_refusal_or_a_missing_outcome() {
 }
 
 #[test]
+fn genesis_must_match_the_selected_version_before_checking_the_timestamp() {
+    let mut genesis = page(NoneThrough(0));
+    let cut = genesis.cut.as_mut().unwrap();
+    cut.position = Some(0);
+    cut.time_micros = Some(0);
+    assert_eq!(admit(genesis.clone()), Err(ReadError::SelectionUnavailable));
+    let mut read = request();
+    read.at = 0;
+    assert_eq!(read.admit_reply(reply(Outcome::Page(genesis.clone()))),
+        Err(ReadError::Protocol("genesis cannot have a commit time")));
+    genesis.cut.as_mut().unwrap().time_micros = None;
+    assert_eq!(read.admit_reply(reply(Outcome::Page(genesis))).unwrap().cut.position, 0);
+}
+
+#[test]
 fn witness_and_shape_checks_precede_exposing_the_rows_payload() {
     let mut invalid = page(Base(3));
     rows(&mut invalid).arrow_ipc = Bytes::new();

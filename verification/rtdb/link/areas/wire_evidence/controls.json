@@ -21,6 +21,34 @@
     "theorem": "link_one_page"
   },
   {
+    "name": "short_identity_can_match",
+    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "find": "requested.len() == 16 && received == requested",
+    "replace": "requested.len() <= 16 && received == requested",
+    "theorem": "link_same_database_spec"
+  },
+  {
+    "name": "empty_outcome_counts_as_addressed",
+    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "find": "same_database_spec(received, requested) && present",
+    "replace": "same_database_spec(received, requested)",
+    "theorem": "link_envelope_spec"
+  },
+  {
+    "name": "inner_cut_borrows_outer_identity",
+    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "find": "same_database_spec(database, request) && position == requested",
+    "replace": "same_database_spec(request, request) && position == requested",
+    "theorem": "link_select_cut_spec"
+  },
+  {
+    "name": "genesis_has_commit_time",
+    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "find": "position == requested && (position > 0 || !timed)",
+    "replace": "position == requested && (position >= 0 || !timed)",
+    "theorem": "link_select_cut_spec"
+  },
+  {
     "name": "a_ranked_cursor_survives_on_primary_rows",
     "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "find": "bytes > 0 && !(ranked_resume || ranked_meta)",

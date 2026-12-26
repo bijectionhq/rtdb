@@ -73,6 +73,31 @@ theorem link_one_page (complete speculative audit : Bool) (answers : Nat) :
     one_page complete speculative audit answers ↔ committedPage complete speculative audit answers := by
   cases complete <;> cases speculative <;> cases audit <;> simp [one_page, committedPage]
 
+theorem link_same_database_spec (received requested : List UInt8) :
+    same_database_spec received requested ↔ addressed received requested := by
+  simp [same_database_spec, addressed]
+
+theorem link_envelope_spec (received requested : List UInt8) (present : Bool) :
+    envelope_spec received requested present ↔ addressedOutcome received requested present := by
+  simp [envelope_spec, link_same_database_spec, addressedOutcome]
+
+theorem link_select_cut_spec (database request : List UInt8) (position requested : Nat) (timed : Bool) :
+    select_cut_spec database request position requested timed ↔ exactCut database request position requested timed := by
+  cases timed <;> simp [select_cut_spec, link_same_database_spec, exactCut, and_assoc, Nat.pos_iff_ne_zero]
+
+theorem envelope_and_cut_agree {received database request : List UInt8} {position requested : Nat}
+    {present timed : Bool}
+    (outcome : envelope_spec received request present)
+    (cut : select_cut_spec database request position requested timed) :
+    present = true ∧ received = database ∧ database = request ∧ received.length = 16 ∧
+      position = requested ∧ (requested = 0 → timed = false) :=
+  addressed_selection ((link_envelope_spec _ _ _).mp outcome) ((link_select_cut_spec _ _ _ _ _).mp cut)
+
+#print axioms link_same_database_spec
+#print axioms link_envelope_spec
+#print axioms link_select_cut_spec
+#print axioms envelope_and_cut_agree
+
 theorem link_primary_rows (bytes : Nat) (resume metadata : Bool) :
     primary_rows bytes resume metadata ↔ primaryPayload bytes resume metadata := by
   cases resume <;> cases metadata <;> simp [primary_rows, primaryPayload]

@@ -23,9 +23,29 @@ pub(super) fn one_page(complete: bool, speculative: bool, audit: bool, answers: 
     complete && !speculative && !audit && answers == 1
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.addressed
+pub(super) open spec fn same_database_spec(received: Seq<u8>, requested: Seq<u8>) -> bool {
+    requested.len() == 16 && received == requested
+}
+
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.addressedOutcome
+pub(super) open spec fn envelope_spec(received: Seq<u8>, requested: Seq<u8>, present: bool) -> bool {
+    same_database_spec(received, requested) && present
+}
+
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.exactCut
+pub(super) open spec fn select_cut_spec(
+    database: Seq<u8>, request: Seq<u8>, position: u64, requested: u64, timed: bool,
+) -> bool {
+    same_database_spec(database, request) && position == requested && (position > 0 || !timed)
+}
+}
+
 /// Both the envelope and the nested cut must name the requested database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> requested@.len() == 16 && received@ == requested@,
+    ensures out == same_database_spec(received@, requested@),
 ))]
 fn same_database(received: &[u8], requested: &[u8]) -> bool {
     received.len() == 16 && matches!(lex::compare(received, requested), Ordering::Equal)
@@ -42,7 +62,7 @@ pub(super) enum Envelope<T> {
     ensures
         out is Foreign <==> requested@.len() != 16 || received@ != requested@,
         out is Missing <==> requested@.len() == 16 && received@ == requested@ && outcome is None,
-        out is Addressed <==> requested@.len() == 16 && received@ == requested@ && outcome is Some,
+        (out is Addressed) == envelope_spec(received@, requested@, outcome is Some),
         out matches Envelope::Addressed(value) ==> outcome == Some(value),
 ))]
 pub(super) fn envelope<T>(received: &[u8], requested: &[u8], outcome: Option<T>) -> Envelope<T> {
@@ -79,8 +99,7 @@ pub(super) enum Selection {
         out is Unavailable <==> request@.len() != 16 || database@ != request@ || position != requested,
         out is TimedGenesis <==> request@.len() == 16 && database@ == request@
             && position == requested && position == 0 && timed,
-        out is Exact <==> request@.len() == 16 && database@ == request@
-            && position == requested && (position > 0 || !timed),
+        (out is Exact) == select_cut_spec(database@, request@, position, requested, timed),
 ))]
 pub(super) fn select_cut(database: &[u8], request: &[u8], position: u64, requested: u64, timed: bool) -> Selection {
     let database_matches = same_database(database, request);
