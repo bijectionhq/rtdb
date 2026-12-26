@@ -1,19 +1,19 @@
 {
   "logkeeper-budget-admits": {
     "caller": "rust/crates/value/src/budget.rs",
-    "discharge": {"unit": "verus/budget", "file": "law/src/budget.rs", "functions": ["budget_admits", "slot_admits"]}
+    "discharge": {"unit": "verus/budget", "file": "primitives/src/budget.rs", "functions": ["budget_admits", "slot_admits"]}
   },
   "logkeeper-bounded-vec": {
     "caller": "rust/crates/value/src/budget.rs",
-    "discharge": {"unit": "verus/budget", "file": "law/src/bounded.rs", "functions": ["push", "push_evicting"]}
+    "discharge": {"unit": "verus/budget", "file": "primitives/src/bounded.rs", "functions": ["push", "push_evicting"]}
   },
   "logkeeper-budget-spending": {
     "caller": "rust/crates/value/src/budget.rs",
-    "discharge": {"unit": "verus/budget", "file": "law/src/spending.rs", "functions": ["admits", "burn", "left", "new", "spend"]}
+    "discharge": {"unit": "verus/budget", "file": "primitives/src/spending.rs", "functions": ["admits", "burn", "left", "new", "spend"]}
   },
   "logkeeper-count-admits": {
     "caller": "rust/crates/value/src/budget.rs",
-    "discharge": {"unit": "verus/budget", "file": "law/src/budget.rs", "functions": ["count_admits"]}
+    "discharge": {"unit": "verus/budget", "file": "primitives/src/budget.rs", "functions": ["count_admits"]}
   },
   "logkeeper-counted-within": {
     "caller": "rust/crates/value/src/relay.rs",

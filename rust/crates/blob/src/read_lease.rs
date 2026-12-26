@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::effects::{Monotonic, Tick};
+use bijection_effects::{Monotonic, Tick};
 use rtdb_effects::HeldSince;
 
 use crate::error::{Error, LeaseCutoff, Result};
@@ -194,13 +194,13 @@ mod tests {
         fn now(&self) -> Tick {
             Tick::from_std((tokio::time::Instant::now()).into_std()) + self.0
         }
-        fn sleep_until(&self, deadline: Tick) -> logkeeper_contract::effects::Pause<'_> {
+        fn sleep_until(&self, deadline: Tick) -> bijection_effects::Pause<'_> {
             Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std((deadline - self.0).into_std())))
         }
-        fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> {
+        fn yield_now(&self) -> bijection_effects::Pause<'_> {
             Box::pin(tokio::task::yield_now())
         }
-        fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> {
+        fn cooperate(&self) -> bijection_effects::Pause<'_> {
             self.yield_now()
         }
     }
@@ -211,9 +211,9 @@ mod tests {
 
         impl Monotonic for Suspended {
             fn now(&self) -> Tick { self.0 }
-            fn sleep_until(&self, _: Tick) -> logkeeper_contract::effects::Pause<'_> { Box::pin(std::future::pending()) }
-            fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(std::future::ready(())) }
-            fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { self.yield_now() }
+            fn sleep_until(&self, _: Tick) -> bijection_effects::Pause<'_> { Box::pin(std::future::pending()) }
+            fn yield_now(&self) -> bijection_effects::Pause<'_> { Box::pin(std::future::ready(())) }
+            fn cooperate(&self) -> bijection_effects::Pause<'_> { self.yield_now() }
             fn through_suspend(&self) -> Option<Duration> { u64::try_from(self.1.load(Relaxed)).ok().map(Duration::from_secs) }
         }
 
@@ -240,9 +240,9 @@ mod tests {
 
         impl Monotonic for Moving {
             fn now(&self) -> Tick { self.0 + Duration::from_secs(self.1.fetch_add(1, Relaxed).unsigned_abs()) }
-            fn sleep_until(&self, _: Tick) -> logkeeper_contract::effects::Pause<'_> { Box::pin(std::future::pending()) }
-            fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(std::future::ready(())) }
-            fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { self.yield_now() }
+            fn sleep_until(&self, _: Tick) -> bijection_effects::Pause<'_> { Box::pin(std::future::pending()) }
+            fn yield_now(&self) -> bijection_effects::Pause<'_> { Box::pin(std::future::ready(())) }
+            fn cooperate(&self) -> bijection_effects::Pause<'_> { self.yield_now() }
         }
 
         let second = Duration::from_secs(1);

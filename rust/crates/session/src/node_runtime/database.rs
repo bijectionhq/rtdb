@@ -14,7 +14,7 @@ use rtdb_database::attached::{LocalAttachment, AttachmentGeneration};
 use super::NodeOptions;
 use crate::serving::Attachment;
 use rtdb_database::serving::{HostedDatabase, ServingAttachment};
-use logkeeper_contract::effects::WallClock;
+use bijection_effects::WallClock;
 
 pub(crate) struct HostedServingAttachment {
     pub driver: Arc<Attachment>,
@@ -140,8 +140,8 @@ pub(crate) struct DatabaseFactory {
     pub query_memory: Arc<MemoryBudget>,
     pub clock: Arc<dyn WallClock>,
     pub cpu: Option<Arc<dyn rtdb_effects::CpuMeter>>,
-    pub entropy: Option<Arc<dyn logkeeper_contract::effects::Entropy>>,
-    pub monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    pub entropy: Option<Arc<dyn bijection_effects::Entropy>>,
+    pub monotonic: Arc<dyn bijection_effects::Monotonic>,
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
     pub side_indexes: Arc<rtdb_query::SideIndexes>,

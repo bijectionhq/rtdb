@@ -17,7 +17,8 @@
 
 use std::time::Duration;
 
-use logkeeper_contract::{Lsn, effects::Tick};
+use bijection_effects::Tick;
+use logkeeper_contract::{Lsn};
 use rtdb_log::roll_bytes;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

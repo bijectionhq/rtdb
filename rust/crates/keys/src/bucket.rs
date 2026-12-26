@@ -198,7 +198,7 @@ pub struct Medium {
 
 /// `KeyService` for one storage domain on a primary and a replica key bucket.
 pub struct BucketKeyService {
-    entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
+    entropy: Arc<dyn bijection_effects::Entropy>,
     service_id: ServiceId,
     domain: StorageDomain,
     primary: Medium,
@@ -498,7 +498,7 @@ impl RegionalGenerations {
 
 #[async_trait]
 impl KeyService for BucketKeyService {
-    fn entropy(&self) -> &dyn logkeeper_contract::effects::Entropy { self.entropy.as_ref() }
+    fn entropy(&self) -> &dyn bijection_effects::Entropy { self.entropy.as_ref() }
 
     fn service_id(&self) -> ServiceId {
         self.service_id
@@ -613,7 +613,7 @@ mod tests {
 
     #[tokio::test]
     async fn generation_creation_refuses_before_writing_when_the_provider_cannot_draw() {
-        use logkeeper_contract::effects::{Entropy, EntropyFailed};
+        use bijection_effects::{Entropy, EntropyFailed};
         struct Refuse;
         impl Entropy for Refuse {
             fn fill_bytes(&self, _: &mut [u8]) -> std::result::Result<(), EntropyFailed> { Err(EntropyFailed) }

@@ -59,8 +59,8 @@ struct FixtureContext {
     memory: Arc<MemoryBudget>,
     session: Arc<rtdb_lang::SessionEnv>,
     instant: rtdb_lang::StatementInstant,
-    entropy: Option<Arc<dyn logkeeper_contract::effects::Entropy>>,
-    monotonic: Option<Arc<dyn logkeeper_contract::effects::Monotonic>>,
+    entropy: Option<Arc<dyn bijection_effects::Entropy>>,
+    monotonic: Option<Arc<dyn bijection_effects::Monotonic>>,
     cancellation: CancellationToken,
     owner: CancellationToken,
 }
@@ -74,8 +74,8 @@ impl BatchWork for FixtureContext {
 impl ExpressionContext for FixtureContext {
     fn session_env(&self) -> &rtdb_lang::SessionEnv { &self.session }
     fn statement_instant(&self) -> rtdb_lang::StatementInstant { self.instant }
-    fn entropy(&self) -> Option<&dyn logkeeper_contract::effects::Entropy> { self.entropy.as_deref() }
-    fn monotonic(&self) -> Option<&dyn logkeeper_contract::effects::Monotonic> { self.monotonic.as_deref() }
+    fn entropy(&self) -> Option<&dyn bijection_effects::Entropy> { self.entropy.as_deref() }
+    fn monotonic(&self) -> Option<&dyn bijection_effects::Monotonic> { self.monotonic.as_deref() }
     fn catalog(&self) -> Option<&dyn rtdb_lang::PgCatalogLookup> { None }
     fn snapshot_token(&self) -> Option<&str> { None }
     fn cancellation(&self) -> &CancellationToken { &self.cancellation }

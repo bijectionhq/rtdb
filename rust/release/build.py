@@ -102,7 +102,7 @@ SIMULATION_PACKAGES = {"dst-engine", "fault-sites"}
 
 
 def keeper_package(name):
-    return name in {"keyhome", "logkeeper"} or name.startswith("logkeeper-")
+    return name in {"keyhome", "logkeeper", "bijection-primitives", "bijection-effects"} or name.startswith("logkeeper-")
 
 
 def declared_logkeeper_source(repository):

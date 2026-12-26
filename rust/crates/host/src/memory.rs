@@ -77,7 +77,7 @@ impl Authority {
 mod simulation {
     use std::sync::{LazyLock, atomic::{AtomicU64, Ordering}};
 
-    use logkeeper_contract::effects::WallTime;
+    use bijection_effects::WallTime;
     use rtdb_effects::manual::FixedWall;
     use rtdb_identity::{Certificate, IdentityPort, NodeKey};
 

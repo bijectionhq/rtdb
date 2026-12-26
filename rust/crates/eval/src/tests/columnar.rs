@@ -103,10 +103,10 @@ fn run_const_retries_a_failed_column_kernel_on_next_reach() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct FailOnce(AtomicUsize);
-    impl logkeeper_contract::effects::Entropy for FailOnce {
-        fn fill_bytes(&self, out: &mut [u8]) -> Result<(), logkeeper_contract::effects::EntropyFailed> {
+    impl bijection_effects::Entropy for FailOnce {
+        fn fill_bytes(&self, out: &mut [u8]) -> Result<(), bijection_effects::EntropyFailed> {
             if self.0.fetch_add(1, Ordering::Relaxed) == 0 {
-                return Err(logkeeper_contract::effects::EntropyFailed);
+                return Err(bijection_effects::EntropyFailed);
             }
             out.fill(0);
             Ok(())
@@ -273,8 +273,8 @@ fn searched_case_keeps_volatile_payloads_in_row_order() {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     struct Draws(AtomicU64);
-    impl logkeeper_contract::effects::Entropy for Draws {
-        fn fill_bytes(&self, out: &mut [u8]) -> Result<(), logkeeper_contract::effects::EntropyFailed> {
+    impl bijection_effects::Entropy for Draws {
+        fn fill_bytes(&self, out: &mut [u8]) -> Result<(), bijection_effects::EntropyFailed> {
             let draw = self.0.fetch_add(1, Ordering::Relaxed) << 61;
             out.copy_from_slice(&draw.to_le_bytes());
             Ok(())
@@ -331,8 +331,8 @@ fn a_repeat_after_a_failure_never_draws_again() {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     struct Draws(AtomicU64);
-    impl logkeeper_contract::effects::Entropy for Draws {
-        fn fill_bytes(&self, out: &mut [u8]) -> Result<(), logkeeper_contract::effects::EntropyFailed> {
+    impl bijection_effects::Entropy for Draws {
+        fn fill_bytes(&self, out: &mut [u8]) -> Result<(), bijection_effects::EntropyFailed> {
             let draw = self.0.fetch_add(1, Ordering::Relaxed) << 61;
             out.copy_from_slice(&draw.to_le_bytes());
             Ok(())

@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}};
 use std::time::Duration;
 
-use logkeeper_contract::effects::{Monotonic, WallClock};
+use bijection_effects::{Monotonic, WallClock};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_outbound::{HttpExchange, HttpRequest, HttpResponse, TrustAnchors};
 use rtdb_trust::rights::{Right, RightSet};

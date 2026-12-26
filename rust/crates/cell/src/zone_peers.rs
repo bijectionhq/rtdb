@@ -27,7 +27,7 @@ const CACHE_LIFETIME: &str = ".rtdb-cache-id";
 /// outlives the process whenever the cache directory does, and `rank` orders members by it, so a restart that keeps
 /// its NVMe cache keeps its place in every placement and peer order. Call it only with the cache open: the cache's
 /// exclusive lock on `root` keeps a second process from advertising the same id.
-pub fn cache_lifetime(root: &Path, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<NodeId> {
+pub fn cache_lifetime(root: &Path, entropy: &dyn bijection_effects::Entropy) -> Result<NodeId> {
     let path = root.join(CACHE_LIFETIME);
     match std::fs::read_to_string(&path) {
         Ok(text) => {
@@ -58,7 +58,7 @@ pub fn cache_lifetime(root: &Path, entropy: &dyn logkeeper_contract::effects::En
 
 /// The zone's peer-cache addresses from the pool's current membership version.
 pub struct RosterPeers {
-    wall: Arc<dyn logkeeper_contract::effects::WallClock>,
+    wall: Arc<dyn bijection_effects::WallClock>,
     membership: Arc<Membership>,
     cell: Cell,
     pool: Pool,
@@ -67,7 +67,7 @@ pub struct RosterPeers {
 
 impl RosterPeers {
     pub fn new(
-        membership: Arc<Membership>, cell: Cell, pool: Pool, zone: String, wall: Arc<dyn logkeeper_contract::effects::WallClock>,
+        membership: Arc<Membership>, cell: Cell, pool: Pool, zone: String, wall: Arc<dyn bijection_effects::WallClock>,
     ) -> Arc<Self> {
         Arc::new(Self { membership, cell, pool, zone, wall })
     }

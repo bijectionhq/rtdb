@@ -180,7 +180,7 @@ fn keeper_node(account: &str, region: &str, instance: &str) -> Result<NodeId> {
 
 pub async fn handle(
     issuance: &Issuance<AwsAttestation>, ca: &dyn CertificateAuthority,
-    event: &serde_json::Value, now: logkeeper_contract::effects::WallTime,
+    event: &serde_json::Value, now: bijection_effects::WallTime,
 ) -> serde_json::Value {
     let outcome = async {
         let caller = event.pointer("/requestContext/authorizer/iam/userArn")
@@ -447,7 +447,7 @@ mod tests {
         let event = serde_json::json!({
             "requestContext": { "authorizer": { "iam": { "userArn": caller("rtdb.cell-a.pool-1.node") } } }
         });
-        let response = handle(&issuance, &UnusedCa, &event, logkeeper_contract::effects::WallTime::UNIX_EPOCH).await;
+        let response = handle(&issuance, &UnusedCa, &event, bijection_effects::WallTime::UNIX_EPOCH).await;
         assert_eq!(response["statusCode"], 403);
         let body: serde_json::Value = serde_json::from_str(response["body"].as_str().unwrap()).unwrap();
         assert_eq!(body["code"], "rtdb.identity/issuance-refused");
@@ -506,7 +506,7 @@ mod tests {
         let csr = csr(&key, &["urn:logkeeper:zone:euw1-az1", "urn:logkeeper:node:00000000-0000-0000-0000-000000000001"]);
         let initial = SystemTime::UNIX_EPOCH;
         for now in [initial, initial + std::time::Duration::from_secs(8 * 60 * 60)] {
-            assert_eq!(handle(&issuer, &ca, &event(KEEPER, &csr), logkeeper_contract::effects::WallTime::from_system_time(now)).await["statusCode"], 200);
+            assert_eq!(handle(&issuer, &ca, &event(KEEPER, &csr), bijection_effects::WallTime::from_system_time(now)).await["statusCode"], 200);
         }
         let names = ca.0.into_inner().unwrap();
         assert_eq!(names[0], names[1]);
@@ -537,15 +537,15 @@ mod tests {
             (&caller("rtdb.cell-a.orders.worker"), one),
             (&caller("rtdb.cell-a.orders.follower"), one),
         ] {
-            let response = handle(&issuer, &ca, &event(arn, &csr(&key, names)), logkeeper_contract::effects::WallTime::UNIX_EPOCH).await;
+            let response = handle(&issuer, &ca, &event(arn, &csr(&key, names)), bijection_effects::WallTime::UNIX_EPOCH).await;
             assert_eq!(response["statusCode"], 403, "{arn}: {names:?}");
             assert_eq!(response["body"], r#"{"code":"rtdb.identity/issuance-refused"}"#);
         }
         let mut corrupted = csr(&key, one);
         *corrupted.last_mut().unwrap() ^= 1;
-        assert_eq!(handle(&issuer, &ca, &event(KEEPER, &corrupted), logkeeper_contract::effects::WallTime::UNIX_EPOCH).await["statusCode"], 403);
+        assert_eq!(handle(&issuer, &ca, &event(KEEPER, &corrupted), bijection_effects::WallTime::UNIX_EPOCH).await["statusCode"], 403);
         let missing = keeper_issuance(None);
-        assert_eq!(handle(&missing, &ca, &event(KEEPER, &csr(&key, one)), logkeeper_contract::effects::WallTime::UNIX_EPOCH).await["statusCode"], 403);
+        assert_eq!(handle(&missing, &ca, &event(KEEPER, &csr(&key, one)), bijection_effects::WallTime::UNIX_EPOCH).await["statusCode"], 403);
         assert!(ca.0.into_inner().unwrap().is_empty());
     }
 
@@ -601,7 +601,7 @@ mod tests {
         let ca = Ca(Default::default());
         let arn = caller_in("222233334444", "rtdb.cell-a.m-222233334444-app.node");
         let response = handle(&issuance, &ca, &event(&arn, &csr(&rcgen::KeyPair::generate().unwrap(), &[])),
-            logkeeper_contract::effects::WallTime::UNIX_EPOCH).await;
+            bijection_effects::WallTime::UNIX_EPOCH).await;
         assert_eq!(response["statusCode"], 403);
         assert_eq!(response["body"], r#"{"code":"rtdb.storage/permission-denied"}"#);
         assert!(ca.0.into_inner().unwrap().is_empty());

@@ -15,7 +15,7 @@ use std::{
 
 use parking_lot::Mutex;
 use rtdb_budget::memory::MemoryReservation;
-use logkeeper_contract::effects::{Monotonic, Tick};
+use bijection_effects::{Monotonic, Tick};
 use rtdb_observe::{
     CatalogMetric, CounterCell, CounterHandle, GaugeCell, GaugeHandle, InstrumentDescriptor, MeterProvider, TimerCell,
     TimerHandle,

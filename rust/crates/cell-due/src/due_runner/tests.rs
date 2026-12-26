@@ -1080,8 +1080,8 @@ async fn an_act_that_asks_to_fire_later_is_deferred_or_not_yet_waits_without_cou
 struct SetWall(std::sync::atomic::AtomicI64);
 
 impl WallClock for SetWall {
-    fn now(&self) -> logkeeper_contract::effects::WallTime {
-        logkeeper_contract::effects::WallTime::from_micros(self.0.load(Ordering::SeqCst) * 1_000)
+    fn now(&self) -> bijection_effects::WallTime {
+        bijection_effects::WallTime::from_micros(self.0.load(Ordering::SeqCst) * 1_000)
     }
 }
 

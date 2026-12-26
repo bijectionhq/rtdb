@@ -7,7 +7,7 @@ pub use crate::metrics::trace::{decode_trace_request, encode_trace_response};
 use std::sync::Arc;
 use std::time::Duration;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use logkeeper_contract::effects::{Entropy, Monotonic, WallClock};
+use bijection_effects::{Entropy, Monotonic, WallClock};
 use crate::metrics::{TraceReceiver, TraceRecord};
 use rtdb_outbound::binding::Otlp;
 use rtdb_value::error::{Anomaly, Result};

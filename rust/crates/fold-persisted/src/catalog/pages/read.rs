@@ -284,7 +284,7 @@ impl PageCache {
     /// Keeps every page out of this cache once it is [`PAGE_AGE`] old, used or not, until the cache is dropped. Every
     /// cache a process keeps past one operation is made with this. It has to be called on the process's own runtime:
     /// a runtime that ends takes the task with it.
-    pub fn ageing(self: Arc<Self>, monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>) -> Arc<Self> {
+    pub fn ageing(self: Arc<Self>, monotonic: Arc<dyn bijection_effects::Monotonic>) -> Arc<Self> {
         let cache = Arc::downgrade(&self);
         tokio::spawn(async move {
             loop {

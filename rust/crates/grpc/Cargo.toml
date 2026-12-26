@@ -11,7 +11,7 @@ verify = true
 
 [features]
 verus = [
-    "logkeeper-contract/verus",
+    "bijection-effects/verus",
     "rtdb-auth/verus",
     "rtdb-budget/verus",
     "rtdb-columnar/verus",
@@ -26,7 +26,7 @@ verus = [
 ]
 
 [dependencies]
-logkeeper-contract.workspace = true
+bijection-effects.workspace = true
 rtdb-domain.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true

@@ -763,7 +763,7 @@ rule FamilyReadAdmitsCommittedErase {
 -- That bound covers an answer released by the host that checked it.
 -- A relayed answer carries its origin's keeper witness on the wire (Logkeeper law::RelayWitness, contract section 5.2): the floor and ceiling of a keeper round the origin joined after its release check, and a deadline capped from that floor by the time left in the origin's own window, never from the ceiling.
 -- The cell ingress gives a client the answer of a Read, a PlaceCensus, a PlanJoinOrder or any unary read of a writer port only under that witness, and refuses the answer without it.
--- A relay hop samples its monotonic clock before it sends the request (logkeeper_contract::effects::RelayAnchor).
+-- A relay hop samples its monotonic clock before it sends the request (bijection_effects::RelayAnchor).
 -- At every later instant it carries the witness's ceiling forward by the most true time its count since the anchor can stand for at the slowest rate X-5 admits, judges the carried witness by Logkeeper's rule, and delivers only on "not yet", for a count within the true time left (rtdb_value::relay::hop_allowance, AnswerRelease::relayed, DeliveryCutoff::relayed; Lean Logkeeper.WitnessedTime.Relay.relay_notYet_sound).
 -- The request precedes the round opening, which its ceiling bounds above.
 -- Its floor can precede the request.

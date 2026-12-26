@@ -4402,7 +4402,7 @@ async fn client_over(running: &Running, capacity: usize) -> Client<tokio::io::Du
 
 fn on_virtual_time<F: std::future::Future<Output = ()>>(test: impl FnOnce(rtdb_effects::Effects) -> F) {
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
-    let epoch = logkeeper_contract::effects::WallTime::from_micros(1_000_000);
+    let epoch = bijection_effects::WallTime::from_micros(1_000_000);
     let det = DeterministicEffects::with_host_sockets(Seed(14), epoch, FaultPlan::empty()).unwrap();
     let effects = det.effects();
     det.block_on(Box::pin(test(effects)));

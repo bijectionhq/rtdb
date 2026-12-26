@@ -34,7 +34,7 @@ pub struct Keyring {
     pub(super) names: BTreeMap<u32, String>,
 }
 
-pub(super) fn seal(key: &Key32, path: &str, keyring: &Keyring, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Vec<u8>> {
+pub(super) fn seal(key: &Key32, path: &str, keyring: &Keyring, entropy: &dyn bijection_effects::Entropy) -> Result<Vec<u8>> {
     exclude_punctures(&keyring.cover, &keyring.punctures)?;
     let body = encode(keyring)?;
     // A keyring that does not open again would lose its databases, so none is stored.

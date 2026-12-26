@@ -116,7 +116,7 @@ impl HostedCell {
     #[allow(clippy::too_many_arguments)]
     fn configured_with_monotonic(
         clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
-        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+        monotonic: Arc<dyn bijection_effects::Monotonic>,
         keepers: Keepers,
         lease: Arc<ManualLeaseClock>,
         keyrings: Arc<UnitKeyrings>,
@@ -124,9 +124,9 @@ impl HostedCell {
         merge_config: Option<rtdb_maintenance::MergeConfig>,
     ) -> Self {
         struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
-        impl logkeeper_contract::effects::WallClock for ClosureWall {
-            fn now(&self) -> logkeeper_contract::effects::WallTime {
-                logkeeper_contract::effects::WallTime::from_micros((self.0)().0)
+        impl bijection_effects::WallClock for ClosureWall {
+            fn now(&self) -> bijection_effects::WallTime {
+                bijection_effects::WallTime::from_micros((self.0)().0)
             }
         }
         let memory = MemoryBudget::new(memory_bytes);
@@ -151,7 +151,7 @@ impl HostedCell {
         Self::from_settings(settings, keepers, lease, keyrings, merge_config)
     }
 
-    pub fn placed(clock: Arc<dyn logkeeper_contract::effects::WallClock>) -> Self {
+    pub fn placed(clock: Arc<dyn bijection_effects::WallClock>) -> Self {
         let start = clock.now().as_micros();
         let lease = Arc::new(ManualLeaseClock::default());
         let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).expect("a key home in memory opens");

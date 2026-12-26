@@ -1452,7 +1452,7 @@ This section records how release is gated, the endgame in which every release sp
 ### The release authority
 
 - `rtdb_trust::release::AnswerRelease` is the authority to put one answer page on a client transport.
-  It is move-only and its fields are private: the windows its authorities leave, each `allowance` from one scheduling tick and one suspend-counting sample beside it (`logkeeper_contract::effects::SuspendSample`): the wall clock for a permit whose chain expiry is a wall instant, the suspend-counting clock for a relayed answer.
+  It is move-only and its fields are private: the windows its authorities leave, each `allowance` from one scheduling tick and one suspend-counting sample beside it (`bijection_effects::SuspendSample`): the wall clock for a permit whose chain expiry is a wall instant, the suspend-counting clock for a relayed answer.
   A capability's release also carries the freshness of the root observation that admitted it, counted through a host suspend from before that observation, so a root removed while the host slept releases nothing after the wake even if the wall clock was stepped back.
   `AnswerRelease::and` joins the releases of a page that reads several databases, keeping every window of each.
 - The complete list of mints, each consuming a reviewed authority by value:
@@ -1463,7 +1463,7 @@ This section records how release is gated, the endgame in which every release sp
   4. `rtdb_auth::ConfiguredRead::into_answer_release` consumes a configured read admitted by `Principal::configured_read`.
   5. `rtdb_auth::ConfiguredFootprint::into_answer_release` consumes a whole-database ReadFootprint grant admitted by `Principal::configured_footprint`.
      Both configured consumers call `AnswerRelease::for_configured_read` because configured grants carry no window of their own.
-  6. `AnswerRelease::relayed` consumes one `RelayPeer` from the authenticated connection, the origin's keeper witness the answer carries (`rtdb_value::relay::RelayWitness`, Logkeeper's `law::RelayWitness`) and the hop's `logkeeper_contract::effects::RelayAnchor`, sampled before it sent the request.
+  6. `AnswerRelease::relayed` consumes one `RelayPeer` from the authenticated connection, the origin's keeper witness the answer carries (`rtdb_value::relay::RelayWitness`, Logkeeper's `law::RelayWitness`) and the hop's `bijection_effects::RelayAnchor`, sampled before it sent the request.
      It takes the earliest of the witness's allowance, the peer certificate's credential allowance and 30 seconds from the local clock sample.
      The certificate is a catalog `Credential` (a lease pending at its `not_after`, carried by `RelayPeer` as a fence in µs) judged live on the same carried witness (`rtdb_value::relay::release_allowance`, Logkeeper `law::RelayWitness::release_margin_us`), never against the host wall clock or the handshake's wall-derived cutoff.
      The window is monotonic-only: it is sampled on the scheduling clock and the suspend-counting clock (`SuspendSample::ThroughSuspend`), and a port without a suspend-counting clock mints none.

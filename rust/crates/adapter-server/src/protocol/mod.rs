@@ -81,16 +81,16 @@ pub use status::{
 pub(crate) struct TestClock;
 
 #[cfg(test)]
-impl logkeeper_contract::effects::Monotonic for TestClock {
-    fn now(&self) -> logkeeper_contract::effects::Tick { logkeeper_contract::effects::Tick::from_std((tokio::time::Instant::now()).into_std()) }
-    fn sleep_until(&self, deadline: logkeeper_contract::effects::Tick) -> logkeeper_contract::effects::Pause<'_> {
+impl bijection_effects::Monotonic for TestClock {
+    fn now(&self) -> bijection_effects::Tick { bijection_effects::Tick::from_std((tokio::time::Instant::now()).into_std()) }
+    fn sleep_until(&self, deadline: bijection_effects::Tick) -> bijection_effects::Pause<'_> {
         Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(deadline.into_std())))
     }
-    fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
-    fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
+    fn yield_now(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
+    fn cooperate(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
 }
 
 #[cfg(test)]
-impl logkeeper_contract::effects::WallClock for TestClock {
-    fn now(&self) -> logkeeper_contract::effects::WallTime { logkeeper_contract::effects::WallTime::from_system_time(std::time::SystemTime::now()) }
+impl bijection_effects::WallClock for TestClock {
+    fn now(&self) -> bijection_effects::WallTime { bijection_effects::WallTime::from_system_time(std::time::SystemTime::now()) }
 }

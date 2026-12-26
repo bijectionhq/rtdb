@@ -50,7 +50,7 @@ pub struct Catalogs {
     pub lineage_keys: rtdb_keys::lineage::LineageKeys,
     /// The successors each head of the database reads its files through.
     pub successors: Arc<dyn FollowedSuccessors>,
-    pub monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    pub monotonic: Arc<dyn bijection_effects::Monotonic>,
 }
 
 impl Catalogs {

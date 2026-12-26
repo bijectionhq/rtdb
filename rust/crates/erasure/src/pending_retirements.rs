@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, sync::{Arc, Mutex, MutexGuard, PoisonError}, time::Duration};
 
-use logkeeper_contract::effects::WallClock;
+use bijection_effects::WallClock;
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 

@@ -3,7 +3,8 @@
 
 use std::{sync::{Arc, atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering}}, time::Duration};
 
-use logkeeper_contract::{OnlineBounds, effects::WallClock};
+use bijection_effects::WallClock;
+use logkeeper_contract::{OnlineBounds};
 
 use crate::signed_time::witness_step::{self, Taken, Waited};
 

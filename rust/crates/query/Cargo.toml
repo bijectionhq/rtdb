@@ -13,7 +13,7 @@ verify = true
 # Statements whose delivery nothing judges, which only tests start.
 test-support = []
 verus = [
-    "logkeeper-contract/verus",
+    "bijection-effects/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
     "rtdb-catalog/verus",
@@ -35,7 +35,7 @@ verus = [
 ]
 
 [dependencies]
-logkeeper-contract.workspace = true
+bijection-effects.workspace = true
 rtdb-delivery.workspace = true
 rtdb-index.workspace = true
 rtdb-text-epochs.workspace = true

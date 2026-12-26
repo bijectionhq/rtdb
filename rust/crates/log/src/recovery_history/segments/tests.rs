@@ -1,9 +1,9 @@
 use logkeeper::{MemoryRegisters, Objects, PortError};
 use logkeeper_contract::{
     BatchSeal, BoxFuture, CellId, DbId, FeedKey, FenceCertificate, KeeperId, KeyDigest, LOG_FORMAT,
-    Member, NoRoots, NodeId, PositionState, Record, SegmentGenesis, SignedPosition, Signer, Zone, chain_fold, plain_root,
+    Member, NoRoots, NodeId, PositionState, Record, SegmentGenesis, SignedPosition, Signer, Zone, chain_base, chain_fold, plain_root,
 };
-use logkeeper_proto::{Bucket, Condition, RegisterError, SegState, Tag, Versioning};
+use logkeeper_proto::{Bucket, Condition, RegisterError, SegReply, SegRequest, SegState, Tag, Versioning};
 use logkeeper_testkit::{MemorySegmentKeys, TestIdentities};
 use uuid::Uuid;
 
@@ -298,13 +298,15 @@ async fn segment_shipping_classifies_trimmed_corrupted_and_missing_replies_witho
 
     // A quorum of failed checks condemns the segment. One member's does not.
     let Predecessor::Segment { seal: Some(batch_seal), .. } = &fixture.successor.genesis.predecessor else { unreachable!() };
-    for (members, expected) in [(1, Refusal::Unreachable), (2, Refusal::Corrupted)] {
-        let mismatch_port = Arc::new(RefusingKeeperPort {
-            replies: (1..=members).map(|keeper| (KeeperId(keeper), SegRefusal::PlainRootMismatch { seal: *batch_seal })).collect(),
-        });
-        let mismatch = SegmentShipper::new(mismatch_port, RecoveryHistory::new(archive.clone()));
-        let error = mismatch.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap_err();
-        assert_eq!(error.code, crate::log_error(expected).code);
+    for vote in [SegRefusal::Forged, SegRefusal::WriterUnbound, SegRefusal::PlainRootMismatch { seal: *batch_seal }] {
+        for (members, expected) in [(1, Refusal::Unreachable), (2, Refusal::Corrupted)] {
+            let mismatch_port = Arc::new(RefusingKeeperPort {
+                replies: (1..=members).map(|keeper| (KeeperId(keeper), vote.clone())).collect(),
+            });
+            let mismatch = SegmentShipper::new(mismatch_port, RecoveryHistory::new(archive.clone()));
+            let error = mismatch.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap_err();
+            assert_eq!(error.code, crate::log_error(expected).code);
+        }
     }
 
     // Quorum NotInScope maps to NotInScope rather than Unreachable.

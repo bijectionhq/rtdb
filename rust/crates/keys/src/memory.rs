@@ -56,20 +56,20 @@ fn refused(slot: Option<&Slot>) -> KeyFailure {
 /// cell's one set of key media.
 #[derive(Clone)]
 pub struct LocalKeyService {
-    entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
+    entropy: Arc<dyn bijection_effects::Entropy>,
     service_id: ServiceId,
     keys: Arc<Mutex<BTreeMap<ServiceGeneration, Slot>>>,
 }
 
 impl LocalKeyService {
-    pub fn new(entropy: Arc<dyn logkeeper_contract::effects::Entropy>) -> Self {
+    pub fn new(entropy: Arc<dyn bijection_effects::Entropy>) -> Self {
         Self { service_id: ServiceId::new(), entropy, keys: Arc::default() }
     }
 
     /// Forks an independent snapshot of all live and destroyed key generations under `entropy`,
     /// preserving the service identity so existing wrapped envelopes unwrap identically while
     /// future creates/destroys stay isolated between multiverse branches.
-    pub fn fork_snapshot(&self, entropy: Arc<dyn logkeeper_contract::effects::Entropy>) -> Self {
+    pub fn fork_snapshot(&self, entropy: Arc<dyn bijection_effects::Entropy>) -> Self {
         let snapshot = self.keys.lock().clone();
         Self {
             entropy,
@@ -115,7 +115,7 @@ impl LocalKeyService {
 
 #[async_trait]
 impl KeyService for LocalKeyService {
-    fn entropy(&self) -> &dyn logkeeper_contract::effects::Entropy { self.entropy.as_ref() }
+    fn entropy(&self) -> &dyn bijection_effects::Entropy { self.entropy.as_ref() }
 
     fn service_id(&self) -> ServiceId {
         self.service_id

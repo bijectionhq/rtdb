@@ -6,7 +6,7 @@
 //! each is tried.
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::effects::Tick;
+use bijection_effects::Tick;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 

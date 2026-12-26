@@ -200,7 +200,7 @@ TIMED_CLOCKS = {
     ("LeaseClock", "Duration"): ("keyhome/src/", {
         "use std::{sync::Arc, time::Duration};", "use parking_lot::Mutex;", "use crate::LeaseClock;"}),
     ("Monotonic", "Tick"): ("", {
-        "use std::sync::Arc;", "use parking_lot::Mutex;", "use logkeeper_contract::effects::{Monotonic, Tick};"}),
+        "use std::sync::Arc;", "use parking_lot::Mutex;", "use bijection_effects::{Monotonic, Tick};"}),
 }
 RUST_WORD = re.compile(r"//[^\n]*|'\w+|->|::|\$?\w+|\S")
 

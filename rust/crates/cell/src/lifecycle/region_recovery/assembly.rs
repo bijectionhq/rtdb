@@ -108,7 +108,7 @@ impl SourceRecoveryPorts {
     /// This node's [`HeldImages`] over its own writer tenures, pool log, databases and Control records: it captures from
     /// its own seats' durable state and signs only under the tenures those seats hold.
     pub fn held_images(
-        &self, entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
+        &self, entropy: Arc<dyn bijection_effects::Entropy>,
         tenures: Arc<dyn WriterTenures>, cell: Cell, logs: PoolLog, databases: Arc<dyn WriterDatabases>,
         records: ControlRecords,
     ) -> Result<HeldImages> {

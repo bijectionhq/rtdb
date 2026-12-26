@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryReservation;
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 use rtdb_observe::{TraceSpan, TraceValue};
 use rtdb_plan::{PhysicalNode, PhysicalOperator, ScanPath};
 use rtdb_query_operators::trace::{OperatorCounter, OperatorFlag, OperatorObservation};

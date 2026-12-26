@@ -12,7 +12,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
 
 use futures::TryStreamExt;
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 use {rtdb_value::object::{ObjectName, ObjectRef}, rtdb_keys::names::LineageId, rtdb_budget::memory::MemoryBudget};
 use rtdb_fold_core::erasure::{ErasurePolicy, LedgerMark, LineageErasures};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, roots::FollowedSuccessors};

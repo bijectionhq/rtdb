@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use logkeeper_contract::effects::Tick;
+use bijection_effects::Tick;
 
 /// The previous CPU reading, from which the next one's recent usage is measured.
 pub(crate) struct CpuSampler { previous: Option<CpuSample> }

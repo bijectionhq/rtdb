@@ -246,7 +246,7 @@ impl SealedFrame {
     /// Whether signatures show this frame committed: its seal's, or those `proof` adds. The caller has authenticated the
     /// frame and its writer.
     pub fn committed(&self, proof: &crate::commit_proof::CommitProof, trust: &dyn EvidenceVerifier) -> Result<bool, Invalid> {
-        proof.commits(&self.genesis, &self.seal, self.position()?, trust)
+        Ok(proof.verify(&self.genesis, &self.seal, self.position()?, trust)?.is_committed())
     }
 
     pub fn verified_opening(&self) -> Result<crate::frame_facts::VerifiedOpening, Invalid> {

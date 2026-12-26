@@ -14,7 +14,7 @@ test-support = []
 verus = ["rtdb-blob/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-store/verus", "rtdb-trust/verus", "rtdb-value/verus"]
 
 [dependencies]
-logkeeper-contract.workspace = true
+bijection-effects.workspace = true
 rtdb-domain.workspace = true
 rtdb-observe.workspace = true
 rtdb-layout.workspace = true

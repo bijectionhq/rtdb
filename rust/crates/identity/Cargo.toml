@@ -12,7 +12,7 @@ verify = true
 [features]
 sim = []
 verus = [
-    "logkeeper-contract/verus",
+    "bijection-effects/verus",
     "rtdb-budget/verus",
     "rtdb-crypto/verus",
     "rtdb-domain/verus",
@@ -21,7 +21,7 @@ verus = [
 ]
 
 [dependencies]
-logkeeper-contract.workspace = true
+bijection-effects.workspace = true
 rtdb-budget.workspace = true
 rtdb-domain.workspace = true
 rtdb-store.workspace = true

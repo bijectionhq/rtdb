@@ -6,7 +6,7 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::task::Poll;
 
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 use rtdb_cell_due::due_runner::limits::TURN_WITHIN;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_effects::act::{ActWatch, Turns};

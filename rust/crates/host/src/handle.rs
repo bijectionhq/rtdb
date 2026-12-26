@@ -93,7 +93,7 @@ impl HostHandle {
     }
 
     /// Waits until this control host's membership view observes available placement capacity for `pool`.
-    pub async fn wait_for_pool_capacity(&self, pool: &Pool, wall: &dyn logkeeper_contract::effects::WallClock) {
+    pub async fn wait_for_pool_capacity(&self, pool: &Pool, wall: &dyn bijection_effects::WallClock) {
         let Some(membership) = &self.control_membership else { return; };
         let mut changes = membership.changes();
         loop {

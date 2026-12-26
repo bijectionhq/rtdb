@@ -242,7 +242,7 @@ impl Portal {
     }
 }
 
-fn instant(tick: logkeeper_contract::effects::Tick) -> tokio::time::Instant { tokio::time::Instant::from_std(tick.into_std()) }
+fn instant(tick: bijection_effects::Tick) -> tokio::time::Instant { tokio::time::Instant::from_std(tick.into_std()) }
 
 #[derive(Clone, Copy)]
 struct PreparationSettings<'a> { search_path: &'a [String], timezone: &'a str }

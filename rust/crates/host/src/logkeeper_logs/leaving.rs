@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::future::BoxFuture;
-use logkeeper_contract::effects::WallClock;
+use bijection_effects::WallClock;
 use rtdb_cell::peer::keeper_probes::{KeeperProbes, Word};
 use rtdb_cell_records::records::ControlRecords;
 use rtdb_effects::plan::drive;

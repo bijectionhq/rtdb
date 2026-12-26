@@ -4,7 +4,7 @@ use rtdb_blob::{error::Error, key::ObjectKey, error::Result, read_reservation::{
 use crate::object_store::{ScanRange, ScanRead};
 use futures::{StreamExt, stream::BoxStream};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 use std::ops::Range;
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
@@ -544,17 +544,17 @@ mod fairness_tests {
         use std::time::Duration;
 
         struct ScanClock {
-            origin: logkeeper_contract::effects::Tick,
+            origin: bijection_effects::Tick,
             samples: AtomicU64,
         }
 
         impl Monotonic for ScanClock {
-            fn now(&self) -> logkeeper_contract::effects::Tick {
+            fn now(&self) -> bijection_effects::Tick {
                 self.origin.saturating_add(Duration::from_millis(8 * self.samples.fetch_add(1, Ordering::Relaxed)))
             }
-            fn sleep_until(&self, _: logkeeper_contract::effects::Tick) -> logkeeper_contract::effects::Pause<'_> { Box::pin(std::future::ready(())) }
-            fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
-            fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
+            fn sleep_until(&self, _: bijection_effects::Tick) -> bijection_effects::Pause<'_> { Box::pin(std::future::ready(())) }
+            fn yield_now(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
+            fn cooperate(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
         }
 
         let clock: Arc<dyn Monotonic> = Arc::new(ScanClock { origin: rtdb_effects::system::monotonic().now(), samples: AtomicU64::new(0) });

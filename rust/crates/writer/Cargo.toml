@@ -11,9 +11,10 @@ verify = true
 
 [features]
 test-support = ["rtdb-tx/test-support"]
-verus = ["logkeeper-contract/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-erase-ledger/verus", "rtdb-fold-core/verus", "rtdb-fold-persisted/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-log/verus", "rtdb-reclaim-ledger/verus", "rtdb-store/verus", "rtdb-tx/verus", "rtdb-typed/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "logkeeper-contract/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-erase-ledger/verus", "rtdb-fold-core/verus", "rtdb-fold-persisted/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-log/verus", "rtdb-reclaim-ledger/verus", "rtdb-store/verus", "rtdb-tx/verus", "rtdb-typed/verus", "rtdb-value/verus"]
 
 [dependencies]
+bijection-effects.workspace = true
 rtdb-domain.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-lineage.workspace = true

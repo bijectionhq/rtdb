@@ -55,7 +55,7 @@ def pinned_sources(objects, manifests):
     from manifest import proof_logkeeper_ref
 
     revision = selected_logkeeper_revision(ROOT)
-    if (locked_logkeeper_revision(ROOT / "Cargo.lock", {"logkeeper-law", "logkeeper-contract"}) != revision
+    if (locked_logkeeper_revision(ROOT / "Cargo.lock", {"logkeeper-law", "logkeeper-contract", "bijection-primitives", "bijection-effects"}) != revision
             or proof_logkeeper_ref(ROOT) != revision):
         raise ValueError("the Logkeeper Cargo and Lake revisions must agree")
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}

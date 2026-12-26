@@ -12,6 +12,7 @@ verify = true
 
 [features]
 verus = [
+    "bijection-effects/verus",
     "logkeeper-contract/verus",
     "rtdb-auth/verus",
     "rtdb-blob/verus",
@@ -31,6 +32,7 @@ verus = [
 ]
 
 [dependencies]
+bijection-effects.workspace = true
 rtdb-domain.workspace = true
 async-trait.workspace = true
 rtdb-budget.workspace = true

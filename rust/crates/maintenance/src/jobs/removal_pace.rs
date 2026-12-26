@@ -8,7 +8,7 @@
 
 use std::{collections::BTreeMap, sync::{Mutex, MutexGuard, PoisonError}, time::Duration};
 
-use logkeeper_contract::effects::Tick;
+use bijection_effects::Tick;
 use rtdb_value::object::ObjectName;
 use uuid::Uuid;
 
@@ -86,7 +86,7 @@ impl RemovalPaces {
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_contract::effects::Monotonic as _;
+    use bijection_effects::Monotonic as _;
     use rtdb_value::timestamp::Timestamp;
 
     use super::*;

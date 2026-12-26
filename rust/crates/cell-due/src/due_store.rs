@@ -19,7 +19,7 @@ use rtdb_cell_records::registers::Registers;
 pub struct DueStore {
     directory: Registers,
     deadlines: DeadlineStore,
-    entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
+    entropy: Arc<dyn bijection_effects::Entropy>,
     timer_maps: Arc<DueBucketMaps>,
     timer_notices: Arc<LocalTimerNotices>,
     strays: Arc<StrayKeys>,
@@ -38,7 +38,7 @@ impl DueStore {
 
     /// `secrets` seal the deadline indexes. A process that opens no database holds none.
     pub fn on(
-        directory: Registers, entropy: Arc<dyn logkeeper_contract::effects::Entropy>, secrets: Option<Arc<DatabaseSecrets>>,
+        directory: Registers, entropy: Arc<dyn bijection_effects::Entropy>, secrets: Option<Arc<DatabaseSecrets>>,
     ) -> Self {
         let deadlines = DeadlineStore::new(directory.shared().objects().clone(), secrets);
         Self { directory, deadlines, entropy, timer_maps: Arc::default(), timer_notices: Arc::default(), strays: Arc::default(), peers: None }

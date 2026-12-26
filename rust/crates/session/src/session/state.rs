@@ -787,7 +787,7 @@ impl SessionState {
         }
     }
     /// When the read the open transaction keeps between statements must be judged again ([`Self::judge_held_read`]).
-    pub fn held_read_judged_until(&self) -> Option<logkeeper_contract::effects::Tick> {
+    pub fn held_read_judged_until(&self) -> Option<bijection_effects::Tick> {
         self.held_read().map(|held| held.judged_until())
     }
     /// What judges that read while a statement runs and this state is lent to it.

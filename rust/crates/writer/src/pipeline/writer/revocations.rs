@@ -3,7 +3,7 @@
 use std::{future::pending, time::Duration};
 
 use futures::future::BoxFuture;
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 use rtdb_fold_persisted::history::TrustRevocations;
 use rtdb_domain::principal_revocation::PrincipalRevocations;
 use rtdb_effects::HeldSince;

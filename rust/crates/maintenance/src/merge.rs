@@ -23,7 +23,7 @@ use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion, Scr
 use rtdb_unit_store::{HeldView, ReadContext, unit_store::UnitStore};
 use rtdb_value::{calendar::CivilDate, coord::DatabaseId, error::{Anomaly, Result}, id::StatsSeed, row_fate::{RowFate, RowRead, row_fate}, time::EventOp, timestamp::Timestamp};
 use crate::failure::UnjudgedRow;
-use logkeeper_contract::effects::{Monotonic, run_offloaded};
+use bijection_effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
 
 use crate::{CompactionJob, EvidenceRewrite, HeldUnits, RecencyMode, SnapshotSource, UnaccountedFile};

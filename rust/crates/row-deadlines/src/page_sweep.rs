@@ -18,7 +18,8 @@
 
 use std::{collections::BTreeSet, convert::Infallible, sync::{Mutex, MutexGuard, PoisonError}, time::Duration};
 
-use logkeeper_contract::{Head, HeadVersion, Refusal, Versioned, WriteError, effects::{Monotonic, Tick}};
+use bijection_effects::{Monotonic, Tick};
+use logkeeper_contract::{Head, HeadVersion, Refusal, Versioned, WriteError};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_log::{DatabaseLog, deadline::{HeadRoots, RowDeadlineRoots}};

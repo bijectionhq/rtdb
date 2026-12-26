@@ -45,7 +45,7 @@ use rtdb_auth::{AuthConfig, Authenticator};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::seat::Seat;
 use rtdb_database::attached::AttachmentGeneration;
-use logkeeper_contract::effects::{WallClock, WallTime};
+use bijection_effects::{WallClock, WallTime};
 use rtdb_effects::{
     buggify::{BuggifyConfig, BuggifyGuard, BuggifyReport, BuggifySweepStats},
     deterministic::{DeterministicEffects, FaultPlan, Seed},
@@ -307,7 +307,7 @@ struct SimPgServer {
     server_task: JoinHandle<Result<()>>,
     seat: Seat,
     cell: HostedCell,
-    monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
     next_conn: AtomicU64,
 }
 
@@ -1322,7 +1322,7 @@ struct SimGrpcServer {
     flight_task: JoinHandle<Result<()>>,
     seat: Seat,
     cell: HostedCell,
-    monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
     next_conn: AtomicU64,
 }
 

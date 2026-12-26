@@ -1,12 +1,12 @@
 {
   "logkeeper-count-admits": {
     "model": "rust/crates/value/src/budget.rs",
-    "dependency": "logkeeper-law at the workspace pin (Cargo.toml `logkeeper-law`), law/src/budget.rs",
+    "dependency": "bijection-primitives at the workspace pin (Cargo.toml `bijection-primitives`), primitives/src/budget.rs",
     "contract": "count_admits(held, ask, limit) iff held + ask <= limit in mathematical integers on supported usize targets. The caller supplies the held count.",
     "conformance": "Logkeeper verification/verus/budget counts_decide_as_slots and the count_admits postcondition. The two harnesses do not share a proof environment.",
     "discharge": {
       "unit": "verus/budget",
-      "file": "law/src/budget.rs",
+      "file": "primitives/src/budget.rs",
       "functions": [
         "count_admits"
       ]
@@ -14,12 +14,12 @@
   },
   "logkeeper-count-admits-one": {
     "model": "rust/crates/value/src/budget.rs",
-    "dependency": "logkeeper-law at the workspace pin (Cargo.toml `logkeeper-law`), law/src/budget.rs",
+    "dependency": "bijection-primitives at the workspace pin (Cargo.toml `bijection-primitives`), primitives/src/budget.rs",
     "contract": "count_admits_one(held, limit) iff held + 1 <= limit in mathematical integers on supported usize targets. The caller supplies the charged count from the register.",
     "conformance": "Logkeeper verification/verus/budget counts_decide_as_slots, count_admits_one postcondition and undercount control. RTDB Link count_admits_one_spec targets Budget.slots_admit_one. The two harnesses do not share a proof environment.",
     "discharge": {
       "unit": "verus/budget",
-      "file": "law/src/budget.rs",
+      "file": "primitives/src/budget.rs",
       "functions": [
         "count_admits_one"
       ]

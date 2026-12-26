@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use keyhome::{Kms, Result};
-use logkeeper_contract::effects::Entropy;
+use bijection_effects::Entropy;
 use logkeeper_proto::Bucket;
 use rtdb_trust::capability::PoolSigner;
 use rtdb_domain::names::{CellName, DomainName, PoolName};

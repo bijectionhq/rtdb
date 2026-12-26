@@ -2,7 +2,8 @@
 
 use std::{collections::BTreeMap, sync::atomic::{AtomicU64, Ordering}, time::Duration};
 
-use logkeeper_contract::{Lsn, effects::{Monotonic, Pause, Tick}};
+use bijection_effects::{Monotonic, Pause, Tick};
+use logkeeper_contract::{Lsn};
 use rtdb_history::row_deadline::{Edit, RowAddress, Slots};
 use rtdb_log::deadline::{RowDeadlineAppend, RowDeadlineRoots};
 use rtdb_row_deadlines::{PageSweep, RowDeadlineIndex};

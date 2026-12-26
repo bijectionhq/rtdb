@@ -6,7 +6,7 @@ use std::{
     task::{Context, Poll}, time::Duration,
 };
 
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 use rtdb_database::delivery::egress::StreamEgress;
 
 use rtdb_value::{ending::WriteState, error::Anomaly};

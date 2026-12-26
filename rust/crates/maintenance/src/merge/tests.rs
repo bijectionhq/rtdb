@@ -1001,7 +1001,7 @@ async fn cached_compaction_pages_retain_one_funded_window_after_refill() -> Resu
         let (first_read, second_read, crossing_read, last_read) = {
             let memory = Arc::clone(&memory);
             let cancellation = cancellation.clone();
-            logkeeper_contract::effects::run_offloaded(runtime.as_ref(), move || data.read(&memory, &cancellation, |mut input| {
+            bijection_effects::run_offloaded(runtime.as_ref(), move || data.read(&memory, &cancellation, |mut input| {
                 let first = read_event_page(&mut input.reader, 0, &memory)?;
                 let second = read_event_page(&mut input.reader, 1, &memory)?;
                 let crossing = read_event_page(&mut input.reader, 2, &memory)?;
@@ -1055,7 +1055,7 @@ async fn an_input_too_large_to_retain_is_read_through_a_store_that_keeps_its_sca
     let batch = {
         let memory = Arc::clone(&memory);
         let cancellation = cancellation.clone();
-        logkeeper_contract::effects::run_offloaded(runtime.as_ref(), move || {
+        bijection_effects::run_offloaded(runtime.as_ref(), move || {
             data.read(&memory, &cancellation, |mut input| read_event_page(&mut input.reader, 0, &memory))
         }).await?
     };

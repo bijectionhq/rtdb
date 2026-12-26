@@ -24,7 +24,7 @@ impl Backoff {
     }
 
     /// Pauses before the next attempt, or answers `false` once the retry is spent.
-    pub(crate) async fn pause(&mut self, clock: &dyn logkeeper_contract::effects::Monotonic) -> bool {
+    pub(crate) async fn pause(&mut self, clock: &dyn bijection_effects::Monotonic) -> bool {
         if !self.pauses.burn() { return false; }
         let pause = next_pause(self.pause, Self::FIRST, Self::MAX);
         clock.sleep(pause).await;

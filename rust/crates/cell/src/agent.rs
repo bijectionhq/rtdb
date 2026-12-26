@@ -26,7 +26,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures::stream;
 use logkeeper_contract::KeyDigest;
-use logkeeper_contract::effects::WallClock;
+use bijection_effects::WallClock;
 use rtdb_effects::actor::run_passes;
 use rtdb_identity::{NodeIdentity, Standing, network_caps::{self, MemberDialer}};
 use rtdb_log::append_capacity::AppendCapacity;
@@ -128,8 +128,8 @@ pub(super) struct NodePresence {
 
 impl NodePresence {
     pub(super) fn new(
-        entropy: &dyn logkeeper_contract::effects::Entropy,
-        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>, wall: Arc<dyn WallClock>, pool: Pool, node: MemberNode, membership: Arc<Membership>,
+        entropy: &dyn bijection_effects::Entropy,
+        monotonic: Arc<dyn bijection_effects::Monotonic>, wall: Arc<dyn WallClock>, pool: Pool, node: MemberNode, membership: Arc<Membership>,
         registers: DueStore, opened: StorageBinding, writer: KeyDigest, certified: rtdb_identity::PoolRole, addr: String,
         options: &AgentOptions, append_capacity: Option<Arc<AppendCapacity>>,
         read_placement: Option<Arc<rtdb_cell_membership::membership::agent::ObserveReadPlacement>>,
@@ -380,8 +380,8 @@ pub struct Agent {
 pub struct AgentParts {
     pub network: Arc<dyn rtdb_net::Network>,
     pub job_client: MemberDialer<network_caps::Job>,
-    pub monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
-    pub wall: Arc<dyn logkeeper_contract::effects::WallClock>,
+    pub monotonic: Arc<dyn bijection_effects::Monotonic>,
+    pub wall: Arc<dyn bijection_effects::WallClock>,
     pub identity: NodeIdentity,
     pub registers: DueStore,
     pub logs: crate::lifecycle::LifecycleLogs,
@@ -403,7 +403,7 @@ pub struct AgentParts {
 struct DueWiring<'a> {
     cell: Cell,
     pool: Pool,
-    monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
     wall: Arc<dyn WallClock>,
     registers: DueStore,
     log: rtdb_log::PoolLog,

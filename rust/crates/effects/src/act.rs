@@ -16,7 +16,7 @@ use std::{
     time::Duration,
 };
 
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 
 #[derive(Default)]
 struct Asks {

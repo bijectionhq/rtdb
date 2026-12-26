@@ -5,7 +5,7 @@
 //! reads the media. The operator takes the media's record away and then lists the pools and their processes. So the operator
 //! finds the process, or the process finds the record gone and stops.
 
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 use rtdb_blob::DeleteOutcome;
 use rtdb_identity::issuer_records::{MediaNames, PoolDomainRecord, StorageBinding};
 use rtdb_store::{removable_family, register::{Domain, RemovableRegister, Tagged}};

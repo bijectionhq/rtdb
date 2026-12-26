@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_database::read_progress::{FeedActivity, FeedTouch, FeedWatch, WatchChange};
-use logkeeper_contract::effects::WallTime;
+use bijection_effects::WallTime;
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_typed::interest::WitnessInterest;
 use rtdb_value::{

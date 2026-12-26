@@ -21,7 +21,7 @@ use logkeeper_keeper::{
 };
 use logkeeper_proto::{SegRefusal, SegReply, SegRequest};
 use parking_lot::{Mutex, RwLock};
-use logkeeper_contract::effects::{Entropy, Monotonic, Skew, Skewed, Tick, WallClock};
+use bijection_effects::{Entropy, Monotonic, Skew, Skewed, Tick, WallClock};
 use rtdb_effects::Effects;
 use rtdb_value::error::{Anomaly, Result};
 

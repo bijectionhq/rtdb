@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::effects::{Monotonic, Tick};
+use bijection_effects::{Monotonic, Tick};
 use rtdb_observe::{TraceSpan, TraceValue};
 
 pub(crate) struct CursorPull {

@@ -4,7 +4,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::effects::Tick;
+use bijection_effects::Tick;
 use rtdb_fold_persisted::expiry_entries::expiry_keys;
 use rtdb_tx::{record_effect::Effect, request::RequestKind, transact::ResolvedTransact};
 use rtdb_typed::{bound::{self, BOUND_PLACE, GENERATION_PREFIX}, model::TableName, submit::{Evidence, LedgerRow, SWEEP_PAGE_SIZE}};

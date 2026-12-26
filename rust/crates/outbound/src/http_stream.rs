@@ -5,7 +5,7 @@ use http::{HeaderMap, StatusCode};
 use http_body_util::BodyExt;
 use hyper::body::{Body, Frame, Incoming};
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
-use logkeeper_contract::effects::{Monotonic, Tick};
+use bijection_effects::{Monotonic, Tick};
 use rtdb_net::timeout;
 use rtdb_value::error::{Anomaly, Result};
 

@@ -12,7 +12,7 @@ use std::{convert::Infallible, future::{Future, poll_fn}, pin::{Pin, pin}, sync:
 
 use bytes::Bytes;
 use http_body::{Frame, SizeHint};
-use logkeeper_contract::effects::{Monotonic, Pause, Tick};
+use bijection_effects::{Monotonic, Pause, Tick};
 use rtdb_value::ending::{Stop, first_limit};
 use tonic::{Status, body::Body};
 

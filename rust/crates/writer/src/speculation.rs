@@ -350,7 +350,7 @@ impl SpeculativeHead {
     /// `durable` is the folded state through the log's committed end, and `erasures` the lineage chain's erases as its
     /// database last read them. `max_in_flight` bounds the speculative suffix.
     pub fn new(
-        durable: TransactState, erasures: Arc<LineageErasures>, max_in_flight: usize, entropy: &dyn logkeeper_contract::effects::Entropy,
+        durable: TransactState, erasures: Arc<LineageErasures>, max_in_flight: usize, entropy: &dyn bijection_effects::Entropy,
     ) -> Result<Self> {
         let incarnation = rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?;
         Ok(Self {
@@ -896,7 +896,7 @@ impl SpeculativeHead {
     /// Compare complete, unmodified receipts before retiring any key.
     pub(crate) fn acknowledge_applied(
         &mut self, through: Version, applied: TransactState, receipts: Vec<Receipt>,
-        runtime: &dyn logkeeper_contract::effects::Monotonic,
+        runtime: &dyn bijection_effects::Monotonic,
     ) -> Result<Vec<Receipt>> {
         let next = applied.succeeding_writer(&self.durable);
         let drained = applied::commit(
@@ -909,7 +909,7 @@ impl SpeculativeHead {
                 "A committed write does not follow the snapshot basis"),
         })?;
         if drained.len() >= 16 {
-            logkeeper_contract::effects::release(runtime, drained);
+            bijection_effects::release(runtime, drained);
         }
         // The applied fold already includes every keeper witness. Only later decisions still need its bound.
         if let Some(lo) = self.durable.head().meta.witnessed_lo() {

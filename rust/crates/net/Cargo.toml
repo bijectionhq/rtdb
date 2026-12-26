@@ -13,10 +13,10 @@ verify = true
 [features]
 # The fault decorator `faulty::Faulty`, over the one deterministic pipe (`logkeeper_net::SimWire`).
 test-support = ["logkeeper-net/sim-wire"]
-verus = ["logkeeper-contract/verus", "rtdb-crypto/verus", "rtdb-effects/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "rtdb-crypto/verus", "rtdb-effects/verus", "rtdb-value/verus"]
 
 [dependencies]
-logkeeper-contract.workspace = true
+bijection-effects.workspace = true
 webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["std"] }
 base64.workspace = true
 async-trait.workspace = true

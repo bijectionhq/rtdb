@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use logkeeper_contract::effects::WallClock;
+use bijection_effects::WallClock;
 use parking_lot::Mutex;
 use rtdb_cell_records::timing::{millis, wall_millis};
 use rtdb_store::register::Db;

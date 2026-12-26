@@ -48,14 +48,14 @@ Paths are below `rust/crates`.
 | `log/src/seat.rs` (`install_settled`, `settlement_agrees`) | Installed cuts and the settlement of an append | KEPT |
 | `log/src/database_scope.rs` (`fenced_end`, `kept_fenced_end`) | A fence that was just asked for, and one that is carried | FRESH, and KEPT. **Look** 2 |
 | `log/src/database_scope.rs` (`restore_end`), `log/src/parked_root.rs` (`RecoveredEnd::of`), `writer/src/pipeline/adapter_submit.rs` (`adapter_handoff`), `writer/src/pipeline/park.rs`, `cell/src/lifecycle/pool_heads.rs` (`fenced_tail`, `disputed_tails`) | The fence that we asked for one line earlier, through `fenced_end` | FRESH. The binding of the segment is KEPT |
-| `log/src/recovery_history/segments.rs` (`ship_predecessor`), called from `writer/src/pipeline/writer.rs` | The fence that the installed successor carries, through `kept_fenced_end` | KEPT. **Look** 2 |
+| `log/src/recovery_history/segments.rs` (`ship_predecessor`), called from `writer/src/pipeline/writer.rs` | The fence that the installed successor carries, through Logkeeper’s `KeeperInspection::ciphertext` | KEPT. **Look** 2 |
 | `log/src/database_scope.rs` (`checked_quorum_fence`) | The binding of the segment, then the fence that keepers just answered | KEPT, then FRESH. **Look** 2 |
 | `log/src/parked_root.rs` (`keep_end`) | The fence of this restore, inside a checkpoint | FRESH. **Look** 3 |
-| `log/src/parked_root.rs` (`kept_end`), `log/src/scoped_head.rs` (`park_on_receipt`) | The end that a restore's receipt keeps | KEPT. **Look** 3 |
+| `log/src/parked_root.rs` (`kept_end`), Logkeeper `Heads::park_from_fence` | The end that a restore's receipt keeps | KEPT. **Look** 3 |
 | `log/src/given_up.rs`, `log/src/database_scope.rs` (`hidden_restore`) | A loss certificate over the replies of this round | FRESH. **Look** 4 |
 | `cell/src/decide.rs` (`certified_loss`), `cell/src/lifecycle/seats/loss.rs` | The certificate of the loss that this call just declared | FRESH. **Look** 4 |
 | `log/src/lost_end.rs` (`checked_segment`), `log/src/database_scope.rs` (`loss_record`) | A loss that the head records | KEPT. **Look** 4 |
-| `log/src/database_scope/keeper_release.rs` (`gave_up`, `released_by`) | A keeper's signed statement that it stores nothing | FRESH. **Look** 5 |
+| `log/src/database_scope/keeper_release.rs` (`KeeperInspection::absence`, `released_by`) | A keeper's signed statement that it stores nothing | FRESH. **Look** 5 |
 | `keys/src/family_head/recovery/witness/tenure.rs` (`record`) | The tenure of our own open segment, with stamps of this moment | FRESH. **Look** 6 |
 | `keys/src/family_head/recovery/witness/tenure.rs` (`tenure`, and `keeps` in `record`) | Recorded tenure evidence | KEPT. **Look** 6 |
 | `cell-membership/src/membership.rs` (`HotWriter::bound`) | The binding of the writer that a `Hot` head names | KEPT. **Look** 7 |

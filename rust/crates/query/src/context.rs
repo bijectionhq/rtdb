@@ -107,7 +107,7 @@ pub struct ReadSettings<V = rtdb_value::labels::ReaderScope> {
     pub reader_scope: V,
     pub delivery_guard: DeliveryGuard,
     pub traffic_lane: rtdb_budget::traffic_lane::TrafficLane,
-    pub deadline: Option<logkeeper_contract::effects::Tick>,
+    pub deadline: Option<bijection_effects::Tick>,
 }
 
 impl<V> ReadSettings<V> {
@@ -179,7 +179,7 @@ pub struct QueryContext {
     visibility: rtdb_value::labels::ReadVisibility,
     read_ctx: rtdb_unit_store::ReadContextSlot,
     traffic_lane: rtdb_budget::traffic_lane::TrafficLane,
-    deadline: Option<logkeeper_contract::effects::Tick>,
+    deadline: Option<bijection_effects::Tick>,
 }
 
 fn session_env(timezone: &str, database: &str, asker: rtdb_lang::Asker) -> Result<Arc<rtdb_lang::SessionEnv>> {
@@ -391,17 +391,17 @@ impl QueryContext {
 
     pub fn traffic_lane(&self) -> rtdb_budget::traffic_lane::TrafficLane { self.traffic_lane }
 
-    pub fn deadline(&self) -> Option<logkeeper_contract::effects::Tick> { self.deadline }
+    pub fn deadline(&self) -> Option<bijection_effects::Tick> { self.deadline }
 
     pub fn scan_admission(&self) -> Option<&Arc<crate::scan_admission::ScanAdmissionBudget>> {
         self.host.scan_admission.as_ref()
     }
 
-    pub(crate) fn monotonic_now(&self) -> logkeeper_contract::effects::Tick {
+    pub(crate) fn monotonic_now(&self) -> bijection_effects::Tick {
         self.effective_monotonic().now()
     }
 
-    fn effective_monotonic(&self) -> Arc<dyn logkeeper_contract::effects::Monotonic> {
+    fn effective_monotonic(&self) -> Arc<dyn bijection_effects::Monotonic> {
         self.host.monotonic.clone().unwrap_or_else(|| Arc::clone(self.catalog.monotonic()))
     }
 
@@ -539,7 +539,7 @@ impl QueryContext {
     }
 
     /// When an idle transport must judge the read it holds again ([`Self::judge_held`]).
-    pub fn judged_until(&self) -> Option<logkeeper_contract::effects::Tick> {
+    pub fn judged_until(&self) -> Option<bijection_effects::Tick> {
         match context_step::delivery_step(matches!(self.delivery.guard, DeliveryGuard::Judged(_))) {
             context_step::DeliveryStep::ServeWithGuard => Some(self.delivery.held.next()),
             context_step::DeliveryStep::ServeDirect => None,
@@ -562,8 +562,8 @@ impl QueryContext {
         })
     }
 
-    pub fn entropy(&self) -> Option<&dyn logkeeper_contract::effects::Entropy> { self.host.entropy.as_deref() }
-    pub fn monotonic(&self) -> Option<&dyn logkeeper_contract::effects::Monotonic> { self.host.monotonic.as_deref() }
+    pub fn entropy(&self) -> Option<&dyn bijection_effects::Entropy> { self.host.entropy.as_deref() }
+    pub fn monotonic(&self) -> Option<&dyn bijection_effects::Monotonic> { self.host.monotonic.as_deref() }
 
     pub fn check_cancelled(&self) -> Result<()> {
         check_cancellation(&self.cancellation, &self.owner_cancellation)
@@ -906,8 +906,8 @@ impl ExpressionContext for QueryContext {
     fn statement_instant(&self) -> rtdb_lang::StatementInstant { self.statement_instant }
     fn current_time(&self) -> rtdb_value::instant_text::Instant { self.current_time }
     fn timezone(&self) -> &str { &self.timezone }
-    fn entropy(&self) -> Option<&dyn logkeeper_contract::effects::Entropy> { self.host.entropy.as_deref() }
-    fn monotonic(&self) -> Option<&dyn logkeeper_contract::effects::Monotonic> { self.host.monotonic.as_deref() }
+    fn entropy(&self) -> Option<&dyn bijection_effects::Entropy> { self.host.entropy.as_deref() }
+    fn monotonic(&self) -> Option<&dyn bijection_effects::Monotonic> { self.host.monotonic.as_deref() }
     fn catalog(&self) -> Option<&dyn rtdb_lang::PgCatalogLookup> { Some(&self.catalog) }
     fn snapshot_token(&self) -> Option<&str> { self.snapshot_token() }
     fn cancellation(&self) -> &CancellationToken { &self.cancellation }
@@ -961,7 +961,7 @@ impl MemoryDatabase {
     }
 
     /// The engine's database over the committed writes so far, over a fresh in-memory buffer pool.
-    pub fn snapshot(&self, monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>) -> DatabaseSnapshot {
+    pub fn snapshot(&self, monotonic: Arc<dyn bijection_effects::Monotonic>) -> DatabaseSnapshot {
         DatabaseSnapshot::new(
             vec![rtdb_fold_persisted::read::over_bare_snapshot(self.0.value().snapshot())],
             Arc::new(BufferPool::in_memory(1 << 20, monotonic)),

@@ -22,7 +22,7 @@ use rtdb_cell_records::records::{
     ServingScope, TerminalSealEvidenceRecord,
 };
 use rtdb_cell_records::standing::{KeptSeal, ResumeTarget, Service, Standing, SuspensionCut, SuspensionId, SuspensionParty};
-use logkeeper_contract::effects::WallClock;
+use bijection_effects::WallClock;
 use rtdb_domain::tenant::TenantSelector;
 use rtdb_log::sealed_frame::{FrameProof, SealedBirth};
 use rtdb_log::terminal_register::TerminalSource;

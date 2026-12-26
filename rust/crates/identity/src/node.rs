@@ -9,7 +9,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use logkeeper_contract::effects::WallTime;
+use bijection_effects::WallTime;
 use parking_lot::RwLock;
 use rtdb_crypto::{KeyDigest, Signer};
 use rtdb_value::error::{Anomaly, Result};
@@ -65,7 +65,7 @@ struct Inner {
 }
 
 #[cfg(feature = "sim")]
-struct SimulationTime(Arc<dyn logkeeper_contract::effects::WallClock>);
+struct SimulationTime(Arc<dyn bijection_effects::WallClock>);
 
 #[cfg(feature = "sim")]
 impl fmt::Debug for SimulationTime {
@@ -136,7 +136,7 @@ impl NodeIdentity {
 
     /// Validate peer certificates at the same virtual instant as local issuance and renewal.
     #[cfg(feature = "sim")]
-    pub fn with_simulation_clock(mut self, wall: Arc<dyn logkeeper_contract::effects::WallClock>) -> Self {
+    pub fn with_simulation_clock(mut self, wall: Arc<dyn bijection_effects::WallClock>) -> Self {
         self.tls_time = Arc::new(SimulationTime(wall));
         self
     }

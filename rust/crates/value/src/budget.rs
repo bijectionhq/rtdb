@@ -1,9 +1,9 @@
 //! The catalog's Budget shape (Logkeeper `Logkeeper.Budget`) as RTDB's one admission rule for every internal limit: a
 //! holder asks a charge beside what is already held, and it is admitted exactly when the sum stays within the limit.
 //!
-//! The rule is Logkeeper's (`logkeeper_law::budget`, Verus area `budget`: each function ensures the Lean
+//! The shared admission rule (`bijection_primitives`, Verus area `budget`: each function ensures the Lean
 //! `(Budget.slots limit).admit held ask`, with `slots_admit_iff`, `slots_admit_one`, `admit_antitone` and
-//! `quotas_compose` proved over it), named here as [`crate::lapse`] names the WitnessedTime rules, so every RTDB crate
+//! `quotas_compose` proved over it) is named here as [`crate::lapse`] names the WitnessedTime rules, so every RTDB crate
 //! reaches it through its foundation dependency. There is no RTDB copy.
 //!
 //! - A count or a byte total under a limit is `Budget.slots limit`: [`budget_admits`] decides `admit held ask`,
@@ -31,7 +31,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-pub use logkeeper_law::{BoundedVec, Budget, ByteBudget, Fuel, budget_admits, count_admits, count_admits_one, slot_admits};
+pub use bijection_primitives::{BoundedVec, Budget, ByteBudget, Fuel, budget_admits, count_admits, count_admits_one, slot_admits};
 
 // Foreign contracts logkeeper-count-admits-one and logkeeper-count-admits. Only the standalone proof
 // harness needs the models. Cargo always calls the pinned Logkeeper rules.

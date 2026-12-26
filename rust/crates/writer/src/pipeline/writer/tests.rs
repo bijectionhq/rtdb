@@ -271,7 +271,7 @@ async fn confirm_cut_accepts_a_segment_this_writer_rolled_off_in_place() {
 
 #[test]
 fn binding_park_honors_the_shorter_caller_deadline_without_extending_it() {
-    use logkeeper_contract::effects::Tick;
+    use bijection_effects::Tick;
     use rtdb_typed::submit::{HistoryWindow, SubmitGrant};
     use std::time::{Duration, Instant};
 

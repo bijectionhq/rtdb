@@ -5,7 +5,7 @@ use http::{Request, Response};
 use http_body_util::combinators::UnsyncBoxBody;
 use hyper::{body::Incoming, client::conn::http1};
 use hyper_util::rt::TokioIo;
-use logkeeper_contract::effects::Tick;
+use bijection_effects::Tick;
 use rtdb_net::NetStream;
 use rtdb_value::error::Result;
 

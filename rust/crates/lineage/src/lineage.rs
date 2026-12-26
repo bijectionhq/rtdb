@@ -382,11 +382,11 @@ fn decode(bytes: Option<&bytes::Bytes>) -> Result<Lineage> {
     body::read(stored).ok_or_else(malformed)
 }
 
-fn fresh_uuid(entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Uuid> {
+fn fresh_uuid(entropy: &dyn bijection_effects::Entropy) -> Result<Uuid> {
     rtdb_effects::entropy::uuid_from(entropy).map(Uuid::from_bytes).map_err(rtdb_effects::entropy_failed)
 }
 
-fn encode(entropy: &dyn logkeeper_contract::effects::Entropy, lineage: &Lineage) -> Result<bytes::Bytes> {
+fn encode(entropy: &dyn bijection_effects::Entropy, lineage: &Lineage) -> Result<bytes::Bytes> {
     let written = body::written(fresh_uuid(entropy)?, lineage).ok_or_else(malformed)?;
     Ok(framed(FORMAT, &written))
 }
@@ -2076,7 +2076,7 @@ mod tests {
 
     #[test]
     fn manifest_revisions_replay_from_the_injected_stream_and_refuse_missing_entropy() {
-        use logkeeper_contract::effects::{Entropy, EntropyFailed};
+        use bijection_effects::{Entropy, EntropyFailed};
         use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
         let revisions = |seed| {

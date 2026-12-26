@@ -1082,7 +1082,7 @@ impl AdapterIngress for CertifiedRoute {
 impl ReadIndexRouting for CertifiedRoute {
     fn has_read_followers(&self) -> bool { self.follower.is_some() }
 
-    fn count_certified(&self, _: DatabaseId, _: logkeeper_contract::effects::Tick) -> FollowerFanout {
+    fn count_certified(&self, _: DatabaseId, _: bijection_effects::Tick) -> FollowerFanout {
         let ticket = self.counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         FollowerFanout { width: std::num::NonZeroU32::MIN, ticket: u64::from(ticket) }
     }

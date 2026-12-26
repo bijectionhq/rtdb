@@ -56,7 +56,7 @@ use crate::{
 use cut_step::{can_be_recorded, page_end_at_birth, standing_incarnation, tip_answers};
 use feed_wait::{FeedWait, Found, Window};
 
-type TypedCut = cut_step::TypedCut<logkeeper_contract::effects::Tick>;
+type TypedCut = cut_step::TypedCut<bijection_effects::Tick>;
 
 
 /// A named local attachment that supplies a placed database to kernel-facing services.
@@ -268,7 +268,7 @@ pub struct PlannedJoinOrder {
 }
 
 pub struct HostedDatabase {
-    monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
     handle: Arc<DatabaseHandle>,
     database_id: [u8; 16],
     capability_scope: Option<(String, Vec<u8>)>,
@@ -713,7 +713,7 @@ impl HostedDatabase {
     pub async fn plan_join_order_replica(
         &self,
         read: ReplicaRead,
-        until: logkeeper_contract::effects::Tick,
+        until: bijection_effects::Tick,
         request: &rtdb_typed::planning::JoinOrderPlanRequest,
         scope: &ReaderScope,
         cancellation: &CancellationToken,
@@ -724,7 +724,7 @@ impl HostedDatabase {
     }
 
     /// The cut that `read` is bounded by, which a followed replica may wait `until` to apply.
-    fn replica_cut(&self, read: ReplicaRead, until: logkeeper_contract::effects::Tick) -> Result<TypedCut> {
+    fn replica_cut(&self, read: ReplicaRead, until: bijection_effects::Tick) -> Result<TypedCut> {
         if let ReplicaCut::Certified(basis) = read.cut() {
             rtdb_fold_persisted::history::require_database(self.database_id(), basis)?;
             self.handle.push_certified(basis.position())?;
@@ -902,7 +902,7 @@ impl HostedDatabase {
     /// above its min cut, or at its exact position, once the replica has applied that cut, waiting for it until
     /// `until`. Refused `rtdb/basis-ahead` while the replica is still below it; never answered at the replica's own head.
     pub async fn adapter_read_replica(
-        &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: logkeeper_contract::effects::Tick,
+        &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: bijection_effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<CommittedRead> {
         self.adapter_read_replica_mode(queries, read, until, evidence, scope, cancellation, work.into(), true, None, None, true)
@@ -912,7 +912,7 @@ impl HostedDatabase {
 
     #[allow(clippy::too_many_arguments)]
     pub async fn adapter_read_replica_bounded(
-        &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: logkeeper_contract::effects::Tick,
+        &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: bijection_effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken,
         work: impl Into<rtdb_typed::read::ReadReport>, max_page_bytes: Option<u64>,
         expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
@@ -923,7 +923,7 @@ impl HostedDatabase {
 
     #[allow(clippy::too_many_arguments)]
     async fn adapter_read_replica_mode(
-        &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: logkeeper_contract::effects::Tick,
+        &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: bijection_effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
         record_answers: bool,

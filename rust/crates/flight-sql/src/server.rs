@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_auth::Authenticator;
-use logkeeper_contract::effects::WallClock;
+use bijection_effects::WallClock;
 use rtdb_grpc::{request_body::RequestMemory, router::GrpcPathRouter};
 use rtdb_session::host::SessionHost;
 use rtdb_value::error::Result;

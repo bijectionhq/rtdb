@@ -474,8 +474,8 @@ async fn fork_adoption_reads_the_parent_head_on_a_single_thread_runtime() {
     assert_eq!(child.head().await.unwrap_err(), Refusal::NotFound);
     let born = child.adopt_fork_with_deadlines(child_root, basis, deadlines).await.unwrap();
     let observed = child.head().await.unwrap();
-    assert_eq!(observed.version, born.version);
-    assert_eq!(child.read_row_deadline_head(&observed).await.unwrap(), rtdb_log::deadline::RowDeadlineHead::Open(deadlines));
+    assert_eq!(observed, born, "the fork receipt includes the inherited deadline roots");
+    assert_eq!(child.read_row_deadline_head(&born).await.unwrap(), rtdb_log::deadline::RowDeadlineHead::Open(deadlines));
     let (woken, _writer) = wake_as(&child, born.version).await;
     assert_eq!(woken.value.segment().unwrap().genesis.base, Lsn(checkpoint.through.0 + 1));
 }
@@ -632,13 +632,13 @@ async fn a_node_exports_the_rival_batches_of_its_writer_key() {
 /// A clock that a test moves.
 pub(super) struct Moved(pub(super) std::time::Instant, pub(super) std::sync::atomic::AtomicU64);
 
-impl logkeeper_contract::effects::Monotonic for Moved {
-    fn now(&self) -> logkeeper_contract::effects::Tick {
-        logkeeper_contract::effects::Tick::from_std(self.0 + Duration::from_secs(self.1.load(std::sync::atomic::Ordering::Relaxed)))
+impl bijection_effects::Monotonic for Moved {
+    fn now(&self) -> bijection_effects::Tick {
+        bijection_effects::Tick::from_std(self.0 + Duration::from_secs(self.1.load(std::sync::atomic::Ordering::Relaxed)))
     }
-    fn sleep_until(&self, _: logkeeper_contract::effects::Tick) -> logkeeper_contract::effects::Pause<'_> { Box::pin(std::future::pending()) }
-    fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
-    fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
+    fn sleep_until(&self, _: bijection_effects::Tick) -> bijection_effects::Pause<'_> { Box::pin(std::future::pending()) }
+    fn yield_now(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
+    fn cooperate(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
 }
 
 #[tokio::test]

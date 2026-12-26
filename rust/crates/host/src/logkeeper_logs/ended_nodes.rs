@@ -9,7 +9,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
 
-use logkeeper_contract::effects::WallClock;
+use bijection_effects::WallClock;
 use rtdb_cell_membership::membership::Membership;
 use rtdb_cell_records::records::ControlRecords;
 use rtdb_effects::HeldSince;
@@ -62,7 +62,7 @@ pub(crate) struct EndedNodes {
     pub(crate) pool: Pool,
     pub(crate) node: NodeId,
     pub(crate) wall: Arc<dyn WallClock>,
-    pub(crate) clock: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    pub(crate) clock: Arc<dyn bijection_effects::Monotonic>,
 }
 
 impl EndedNodes {

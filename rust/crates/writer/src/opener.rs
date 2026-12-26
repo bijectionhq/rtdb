@@ -38,8 +38,8 @@ pub struct DatabaseSettings {
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
     /// The bytes of the buffer pool every database of the domain reads its units through.
     pub buffer_bytes: usize,
-    pub monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
-    pub wall: Arc<dyn logkeeper_contract::effects::WallClock>,
+    pub monotonic: Arc<dyn bijection_effects::Monotonic>,
+    pub wall: Arc<dyn bijection_effects::WallClock>,
     /// The lineage secret of each database the domain opens, from its key home. A fork child is asked by its own id
     /// and answers with its parent's lineage secret, so that it shares its parent's iids.
     pub lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>,
@@ -59,7 +59,7 @@ pub struct DatabaseSettings {
 impl DatabaseSettings {
     /// A placed node's settings: its effects, memory, lineage secrets, erase bounds, with the engine's sizes.
     pub fn placed(
-        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>, wall: Arc<dyn logkeeper_contract::effects::WallClock>,
+        monotonic: Arc<dyn bijection_effects::Monotonic>, wall: Arc<dyn bijection_effects::WallClock>,
         memory: Arc<rtdb_budget::memory::MemoryBudget>, lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>,
         erase_inflight: rtdb_fold_core::erasure::EraseInflight, legal_erasure_bound: Duration,
     ) -> Self {

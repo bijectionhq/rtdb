@@ -19,14 +19,15 @@ use crate::data::v1 as proto;
 
 /// A decision whose frame a certified writer signed, and whether signatures show that frame committed.
 ///
-/// A writer signs a batch before a keeper quorum holds it. `Committed` rests on a certified writer's signed statement of how
-/// far its log was committed. It carries no keeper signature, so a writer that signs a false statement is not detected here.
+/// A writer signs a batch before a keeper quorum holds it.
+/// This verdict accepts either a certified writer's commit or independently verified keeper votes.
+/// Only [`rtdb_history::commit_proof::CommitEvidence::KeeperQuorum`] proves the latter.
 #[derive(Debug)]
 #[must_use]
 pub enum Commitment {
-    /// A signed commit position reaches the decision's frame.
+    /// The decision's frame has a verified commit proof.
     Committed(AppliedOpening),
-    /// Signed, with no signed commit position that reaches it. That the batch was committed is RTDB's word alone: it returns
+    /// Signed without a commit proof. RTDB vouches for the batch through its receipt and returns
     /// such a decision only from a receipt in committed state. Only a replay can be this.
     SignedOnly(AppliedOpening),
 }

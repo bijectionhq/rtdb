@@ -13,7 +13,7 @@
         "rust/crates/log/src/database_scope/keeper_release.rs"
       ],
       "require": {
-        "the handle on the keepers sends one question and nothing else": "pub\\(super\\) struct OwnKeepers\\(Arc<dyn KeeperPort>\\);\\s*impl OwnKeepers \\{\\s*(?:///[^\\n]*\\s*)*async fn ask_empty\\((?:(?!\\n    (?:pub|async|fn)\\b)[\\s\\S])*?SegRequest::Absence \\{ segment \\}(?:(?!\\n    (?:pub|async|fn)\\b)[\\s\\S])*?\\n    \\}\\n\\}"
+        "the handle on the keepers sends one question and nothing else": "pub\\(super\\) struct OwnKeepers\\(KeeperInspection\\);\\s*impl OwnKeepers \\{\\s*async fn ask_empty\\([^{}]*\\) -> MemberAbsence \\{\\s*let inspect = self\\.0\\.absence\\(member, segment, issued_by_ms, verifier\\.now\\(\\)\\);\\s*match select\\(Box::pin\\(inspect\\), monotonic\\.sleep\\(RELEASE_CALL_TIMEOUT\\)\\)\\.await \\{\\s*Either::Left\\(\\(reply, _\\)\\) => reply,\\s*Either::Right\\(_\\) => MemberAbsence::Silent,\\s*\\}\\s*\\}\\s*\\}"
       }
     },
     {
@@ -21,7 +21,6 @@
         "rust/crates/*/src/**/*.rs"
       ],
       "exclude": [
-        "rust/crates/log/src/database_scope/keeper_release.rs",
         "rust/crates/cell/src/lifecycle/pool_heads.rs",
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",
@@ -200,7 +199,7 @@
         "rust/crates/log/src/database_scope/keeper_release.rs"
       ],
       "require": {
-        "only the signed answer of the store that the genesis named settles its member": "fn gave_up\\([\\s\\S]*?matches!\\(answer, Some\\(SegReply::Dropped\\(signed\\)\\) if signed\\.settles\\(member, segment, issued_by_ms, verifier\\.now\\(\\)\\)\\)[\\s\\S]*?let empty = gave_up\\(reply\\.as_ref\\(\\), member, segment, issued_by_ms, verifier\\);\\s*\\(!empty\\)\\.then\\(\\|\\| Owing \\{ member: member\\.clone\\(\\), answered: answered\\(reply\\.as_ref\\(\\), member\\) \\}\\)",
+        "only the signed answer of the store that the genesis named settles its member": "fn owing\\(member: &Member, answer: MemberAbsence\\) -> Option<Owing> \\{\\s*let reply = match answer \\{\\s*MemberAbsence::Empty => return None,\\s*MemberAbsence::Silent => release_step::Reply::Silent,\\s*MemberAbsence::Reported\\(store\\) => release_step::Reply::Signed \\{ same_store: store == member\\.store \\},\\s*MemberAbsence::Answered => release_step::Reply::Other,\\s*\\};\\s*Some\\(Owing \\{ member: member\\.clone\\(\\), answered: release_step::answered\\(reply\\) \\}\\)\\s*\\}[\\s\\S]*?let reply = keepers\\.ask_empty\\(monotonic, member, segment, issued_by_ms, verifier\\)\\.await;\\s*owing\\(member, reply\\)",
         "a keeper is asked to drop only through Logkeeper's admitted release": "let dropped = match self\\.maintenance\\.release\\(&kept\\.db, kept\\.segment, owed\\)\\.await\\? \\{\\s*ReleaseAnswer::NotAdmitted => return Ok\\(Vec::new\\(\\)\\),\\s*ReleaseAnswer::Asked \\{ dropped \\} => dropped,\\s*\\};[\\s\\S]*?released_by\\(&dropped, member, kept\\.segment, kept\\.issued_by_ms, verifier\\)"
       }
     },

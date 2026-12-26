@@ -7144,7 +7144,7 @@ async fn a_repeat_is_answered_from_its_receipt_after_the_answer_of_its_guard_end
 
 #[test]
 fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
-    use logkeeper_contract::effects::WallTime;
+    use bijection_effects::WallTime;
     use rtdb_database::feeds::AdapterReadEvidence;
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
@@ -7343,7 +7343,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
 
 #[test]
 fn ordered_series_edits_survive_takeover_and_restore_the_exact_predecessor() {
-    use logkeeper_contract::effects::WallTime;
+    use bijection_effects::WallTime;
     use rtdb_database::feeds::AdapterReadEvidence;
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
     use rtdb_typed::{
@@ -7581,7 +7581,7 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
 
 #[test]
 fn an_empty_series_page_after_retraction_cannot_replace_its_earlier_witness() {
-    use logkeeper_contract::effects::WallTime;
+    use bijection_effects::WallTime;
     use rtdb_database::feeds::AdapterReadEvidence;
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
     use rtdb_typed::{

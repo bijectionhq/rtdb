@@ -79,7 +79,7 @@
         "rust/crates/log/src/database_scope/head_acts.rs"
       ],
       "require": {
-        "one call replaces a head, and only the routes with a held batch or a roll source name one": "pub struct HeadActs\\(Arc<dyn Heads>\\);[\\s\\S]*?pub\\(super\\) async fn replace\\(&self, route: Route, envelope: SealEnvelope\\) -> WriteResult<Sealed> \\{\\s*if !route\\.admits\\(envelope\\.next\\(\\)\\) \\{ return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\); \\}\\s*let envelope = match route \\{\\s*Route::Recover\\(held\\) \\| Route::EndHeld\\(held\\) => envelope\\.recovering\\(held\\),\\s*Route::Roll\\(from\\) => envelope\\.rolling_from\\(from\\),\\s*_ => envelope,\\s*\\};\\s*self\\.0\\.seal\\(envelope\\)\\.await\\s*\\}[\\s\\S]*?#\\[cfg\\(any\\(test, feature = \"test-fixtures\"\\)\\)\\]\\s*pub async fn seal\\("
+        "one call replaces a head, and only the routes with a held batch or a roll source name one": "pub struct HeadActs\\(Arc<dyn Heads>\\);[\\s\\S]*?pub\\(super\\) async fn replace\\(&self, route: Route, envelope: SealEnvelope\\) -> WriteResult<Sealed> \\{\\s*if !route\\.admits\\(envelope\\.next\\(\\)\\) \\{ return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\); \\}\\s*let envelope = match route \\{\\s*Route::Recover\\(held\\) \\| Route::EndHeld\\(held\\) => envelope\\.recovering\\(held\\),\\s*Route::Roll\\(from\\) => envelope\\.rolling_from\\(from\\),\\s*Route::ParkFromFence\\(fence\\) => return self\\.0\\.park_from_fence\\(envelope, fence\\)\\.await\\.map\\(Sealed::Settled\\),\\s*_ => envelope,\\s*\\};\\s*self\\.0\\.seal\\(envelope\\)\\.await\\s*\\}[\\s\\S]*?#\\[cfg\\(any\\(test, feature = \"test-fixtures\"\\)\\)\\]\\s*pub async fn seal\\("
       }
     },
     {

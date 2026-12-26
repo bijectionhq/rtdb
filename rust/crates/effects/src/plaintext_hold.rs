@@ -15,7 +15,7 @@
 use std::time::Duration;
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-use logkeeper_contract::effects::{Monotonic, Tick};
+use bijection_effects::{Monotonic, Tick};
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::HeldSince;
@@ -160,7 +160,7 @@ pub const fn fits(period: Duration, place: PlaintextPlace) -> bool {
 mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    use logkeeper_contract::effects::Pause;
+    use bijection_effects::Pause;
 
     use super::*;
 

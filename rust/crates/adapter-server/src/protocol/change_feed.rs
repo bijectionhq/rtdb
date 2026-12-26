@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_adapter_api::typed as typed_wire;
 use rtdb_auth::AnswerRelease;
-use logkeeper_contract::effects::WallTime;
+use bijection_effects::WallTime;
 use rtdb_database::delivery::cleared::Cleared;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant};
 use rtdb_typed::read::ReadReport;
@@ -160,7 +160,7 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     /// The authority one interest is admitted, read and delivered under.
     type Authority: Send + Sync + 'static;
 
-    fn monotonic(&self) -> Arc<dyn logkeeper_contract::effects::Monotonic>;
+    fn monotonic(&self) -> Arc<dyn bijection_effects::Monotonic>;
 
 
     fn cursor_account(&self, account: &rtdb_adapter_api::typed::FeedPinAccount) -> std::result::Result<rtdb_history::history_pin::PinAccount, proto::refusal::Reason>;

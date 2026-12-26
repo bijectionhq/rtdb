@@ -22,7 +22,7 @@
   },
   {
     "name": "charge_omitted",
-    "file": "logkeeper/law/src/budget.rs",
+    "file": "logkeeper/primitives/src/budget.rs",
     "find": "held as int + ask as int <= limit as int",
     "replace": "held as int <= limit as int",
     "theorem": "link_budget_admits_spec"

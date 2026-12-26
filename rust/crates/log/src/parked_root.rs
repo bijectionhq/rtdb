@@ -7,9 +7,8 @@
 //! Only those two comparisons make a [`ComparedEnd`], and every seal that parks takes one inside a [`ParkedRoot`].
 
 use bytes::Bytes;
-use logkeeper::seal_plan::{FenceRecovery, RecoveredTip};
 use logkeeper_contract::{
-    BatchSeal, Checkpoint, CheckpointEvidence, Cut, Digest32, FenceCertificate, EvidenceVerifier, Lsn, NO_ROOT, Next, ReadResult,
+    BatchSeal, Checkpoint, CheckpointEvidence, Digest32, FenceCertificate, EvidenceVerifier, Lsn, NO_ROOT, Next, ReadResult,
     SegmentId, SegmentRef,
 };
 use rtdb_value::error::Result;
@@ -110,15 +109,8 @@ impl KeptEnd {
 
     pub fn bytes(&self) -> Vec<u8> { self.fence.bytes() }
 
-    /// What Logkeeper's plan of a park takes from a fence that it ran itself.
-    pub(crate) fn recovery(&self) -> Option<FenceRecovery> {
-        let CheckpointEvidence::Sealed { fence_certificate, .. } = &self.fence.evidence else { return None };
-        Some(FenceRecovery {
-            cut: Cut { through: self.end.through, chain: self.end.chain, last_masking: self.fence.last_masking },
-            tip: RecoveredTip::Latest(Some(self.seal)),
-            certificate: fence_certificate.clone(),
-        })
-    }
+    /// The original checkpoint, including the signatures Logkeeper will check again before parking.
+    pub(crate) fn checkpoint(&self) -> &Checkpoint { &self.fence }
 }
 
 impl DatabaseLog {

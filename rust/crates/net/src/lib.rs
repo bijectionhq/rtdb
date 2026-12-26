@@ -38,7 +38,7 @@ use std::{
 use async_trait::async_trait;
 use logkeeper_net::WireStream;
 use rtdb_crypto::ConnectionProof;
-use logkeeper_contract::effects::{Monotonic, Pause, Tick, WallClock, WallTime};
+use bijection_effects::{Monotonic, Pause, Tick, WallClock, WallTime};
 use rtdb_effects::HeldSince;
 use rtdb_value::{error::{Anomaly, Result}, stated::Stated};
 use rustls_pki_types::CertificateDer;

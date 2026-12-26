@@ -30,7 +30,7 @@ use std::{
 use bytes::Bytes;
 use rtdb_auth::{AuthConfig, Secret};
 use rtdb_columnar::read_value;
-use logkeeper_contract::effects::{Skew, Skewed, WallClock, WallTime};
+use bijection_effects::{Skew, Skewed, WallClock, WallTime};
 use rtdb_effects::{buggify::BuggifyConfig, buggify::BuggifyGuard, buggify::BuggifyReport, buggify::BuggifySweepStats, deterministic::CallFault, deterministic::CallPolicy, deterministic::CallRule, deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Occurrence, deterministic::ProcessIdentity, deterministic::Seed, deterministic::SiteFilter, deterministic::StreamPolicy, deterministic::TraceEntry, deterministic::TraceKind, deterministic::TraceOutcome, deterministic::replay};
 use rtdb_host::{
     assemble::assemble,

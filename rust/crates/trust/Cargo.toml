@@ -15,7 +15,7 @@ test-support = []
 relay = ["dep:rtdb-identity"]
 
 [dependencies]
-logkeeper-contract.workspace = true
+bijection-effects.workspace = true
 rtdb-identity = { workspace = true, optional = true }
 rtdb-domain.workspace = true
 aws-lc-rs = "=1.19.0"

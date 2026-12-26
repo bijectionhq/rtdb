@@ -377,7 +377,7 @@ mod tests {
 
     async fn publish_empty_head(registers: &ScopedHeadRegisters, db: &DbRef) {
         let birth = Birth::empty(db.db, Bytes::new());
-        let (initial, feed_key) = birth.initial_head(db);
+        let (initial, feed_key) = birth.initial_head(db).unwrap();
         let head = HeadRecord {
             db: db.clone(), feed_key, version: initial.version, nonce: 1, annex: initial.annex, head: initial.value,
         };

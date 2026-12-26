@@ -13,7 +13,7 @@ verify = true
 verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-format/verus", "rtdb-plan/verus", "rtdb-tx/verus", "rtdb-value/verus", "rtdb-wire/verus"]
 
 [dependencies]
-logkeeper-contract.workspace = true
+bijection-effects.workspace = true
 rtdb-domain.workspace = true
 rtdb-database.workspace = true
 rtdb-budget.workspace = true

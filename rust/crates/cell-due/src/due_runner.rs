@@ -26,7 +26,7 @@ use async_trait::async_trait;
 use futures::{FutureExt, StreamExt, future::{self, BoxFuture}, stream};
 use parking_lot::Mutex;
 use rtdb_effects::actor::drive;
-use logkeeper_contract::effects::{Monotonic, WallClock};
+use bijection_effects::{Monotonic, WallClock};
 use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool, RegisterRead, Tag};
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::{Notify, Semaphore, broadcast, watch};
@@ -547,7 +547,7 @@ pub struct DueRunner {
     failures: TimerFailureCounters,
     /// The dues that could not be claimed or settled, by kind and subject, in milliseconds since `began`.
     refused: Mutex<BTreeMap<(DueKind, String), crate::attempt_step::Tries>>,
-    began: logkeeper_contract::effects::Tick,
+    began: bijection_effects::Tick,
     late: late::RowDueWatch,
 }
 

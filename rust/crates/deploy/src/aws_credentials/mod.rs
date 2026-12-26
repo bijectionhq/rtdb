@@ -11,7 +11,7 @@ use std::{num::NonZeroU64, path::PathBuf, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use aws_credential_types::provider::{ProvideCredentials, SharedCredentialsProvider};
-use logkeeper_contract::effects::{WallClock, WallTime};
+use bijection_effects::{WallClock, WallTime};
 use rtdb_s3::credential_port::{S3Credential, S3CredentialPort};
 use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;

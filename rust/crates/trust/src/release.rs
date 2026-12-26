@@ -8,7 +8,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::effects::{Monotonic, SuspendSample, Tick};
+use bijection_effects::{Monotonic, SuspendSample, Tick};
 
 /// The authority to put one answer page on a client transport, bounded by each window its authorities carry.
 ///
@@ -65,7 +65,7 @@ impl AnswerRelease {
     #[cfg(feature = "relay")]
     pub fn relayed(
         peer: rtdb_identity::network_caps::RelayPeer, witness: &rtdb_value::relay::RelayWitness,
-        anchor: &logkeeper_contract::effects::RelayAnchor, monotonic: &Arc<dyn Monotonic>,
+        anchor: &bijection_effects::RelayAnchor, monotonic: &Arc<dyn Monotonic>,
     ) -> Option<Self> {
         let (sampled, through_suspend, counted) = anchor.observe(monotonic)?;
         let allowance = rtdb_value::relay::release_allowance(witness, counted, peer.credential_fence_us())?
@@ -94,7 +94,7 @@ impl AnswerRelease {
 mod tests {
     use std::time::Duration;
 
-    use logkeeper_contract::effects::{SuspendSample, Tick, WallTime};
+    use bijection_effects::{SuspendSample, Tick, WallTime};
 
     use super::{AnswerRelease, ReleaseWindow};
 

@@ -9,7 +9,7 @@
         "rust/crates/log/src/database_scope/head_acts.rs"
       ],
       "forbid": {
-        "the head handle has no act beside the four": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bself\\.0\\s*\\.\\s*(?!seal\\(envelope\\)|birth\\(|retire_unborn\\(|set_annex\\()\\w+\\(",
+        "the head handle admits only birth, retirement, sealing, retained parking and annex writes": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bself\\.0\\s*\\.\\s*(?!seal\\(envelope\\)|park_from_fence\\(envelope, fence\\)|birth\\(|retire_unborn\\(|set_annex\\()\\w+\\(",
         "the head handle never leaves its type": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\bpub(?:\\([^)]*\\))? struct HeadActs\\(\\s*pub|->\\s*&?Arc<dyn Heads>)"
       }
     },
@@ -57,12 +57,10 @@
         "rust/crates/*/src/**/test_support/**/*.rs",
         "rust/crates/log/src/memory.rs",
         "rust/crates/log/src/memory/**/*.rs",
-        "rust/crates/log/src/keeper/**/*.rs",
-        "rust/crates/log/src/database_scope/keeper_release.rs",
-        "rust/crates/log/src/recovery_history/segments.rs"
+        "rust/crates/log/src/keeper/**/*.rs"
       ],
       "forbid": {
-        "only the release and the segment shipper send a request to a keeper": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\.\\s*call_member\\("
+        "only the keeper transport sends a request to a keeper": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\.\\s*call_member\\("
       }
     },
     {

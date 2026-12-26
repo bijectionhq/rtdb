@@ -6,7 +6,7 @@ use rtdb_adapter_api::typed::changes::keyed::KeyedRows;
 use rtdb_auth::chain::ChainAdmission;
 use rtdb_cell::head_access::{LiveOwner, OwnerArchive};
 use rtdb_database::read_capture::CapturedHead;
-use logkeeper_contract::effects::{Monotonic, Tick, WallClock, WallTime};
+use bijection_effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_auth::AnswerRelease;
 use rtdb_trust::{authorization::{Authorized, DatabaseTarget}, trust_roots::AdmittedCapability};
 use rtdb_grpc::origin::RequestOrigin;

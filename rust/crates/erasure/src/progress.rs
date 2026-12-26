@@ -422,7 +422,7 @@ impl EraseEvidence {
         let mut failure = None;
         for pair in floors.chunks(2) {
             let closes = pair.iter().map(|&(ring, generation)| store.keys().close_swaps(ring, generation));
-            let results = logkeeper_contract::effects::join_all(closes).await;
+            let results = bijection_effects::join_all(closes).await;
             for (&(ring, generation), result) in pair.iter().zip(results) {
                 match result {
                     Ok(Some(closure)) => receipts.push((ring, generation, closure)),

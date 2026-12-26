@@ -6,7 +6,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_records::records::QuarantineEvidenceRecord;
 use rtdb_store::register::Db;

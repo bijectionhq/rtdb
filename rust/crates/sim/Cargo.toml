@@ -15,6 +15,7 @@ rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-host = { workspace = true, default-features = false, features = ["sim", "test-support"] }
 
 [dev-dependencies]
+bijection-effects.workspace = true
 dst-engine.workspace = true
 logkeeper-contract.workspace = true
 mimalloc.workspace = true

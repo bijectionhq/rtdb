@@ -4451,7 +4451,7 @@ async fn concurrent_collectors_of_one_database_delete_nothing_reachable() {
     }
     let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
     let log = cell.logs.observer(DATABASE);
-    let (first, second) = logkeeper_contract::effects::join2(reclamation.collect_db(&log), reclamation.collect_db(&log)).await;
+    let (first, second) = bijection_effects::join2(reclamation.collect_db(&log), reclamation.collect_db(&log)).await;
     first.unwrap();
     second.unwrap();
     let mut reader = cell.reader(DATABASE).await;
@@ -6626,7 +6626,7 @@ async fn a_seated_grant_cannot_precede_its_seed_rounds_not_durable_before() {
     let seat = db.db_log.seat().unwrap();
     let segment = seat.segment();
     let spec = db.seat.phase.writer().unwrap();
-    let (witnessed, seed) = logkeeper_contract::effects::join2(spec.keeper_time.witness(), seat.log.segments.stamp(&segment)).await;
+    let (witnessed, seed) = bijection_effects::join2(spec.keeper_time.witness(), seat.log.segments.stamp(&segment)).await;
     let (witnessed, seed) = (witnessed.unwrap(), seed.unwrap());
     let seed_upper = Timestamp(seed.latest().unwrap());
     assert!(seed_upper > witnessed.upper(), "one keeper signs the seed ahead of what the witness allows");

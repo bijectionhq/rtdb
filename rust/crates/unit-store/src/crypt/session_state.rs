@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use keyhome::{Key32, Kms, Result};
-use logkeeper_contract::effects::Entropy;
+use bijection_effects::Entropy;
 use logkeeper_proto::Bucket;
 use rtdb_domain::names::{CellName, DomainName, PoolName};
 

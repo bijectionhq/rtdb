@@ -798,7 +798,7 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
 }
 
 pub struct DueRegisters<'a> {
-    pub(super) entropy: &'a dyn logkeeper_contract::effects::Entropy,
+    pub(super) entropy: &'a dyn bijection_effects::Entropy,
     pub(super) store: &'a RegisterStore,
     pub(super) maps: &'a DueBucketMaps,
     pub(super) notices: &'a LocalTimerNotices,
@@ -2459,7 +2459,7 @@ mod tests {
 
     #[tokio::test]
     async fn arm_and_retime_draw_distinct_generations_from_the_store_port() {
-        use logkeeper_contract::effects::{Entropy, EntropyFailed};
+        use bijection_effects::{Entropy, EntropyFailed};
         struct Sequence(std::sync::atomic::AtomicU8);
         impl Entropy for Sequence {
             fn fill_bytes(&self, dest: &mut [u8]) -> std::result::Result<(), EntropyFailed> {

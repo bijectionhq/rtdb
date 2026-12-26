@@ -87,7 +87,7 @@ pub(crate) struct Leases<K, V> {
     state: Arc<RwLock<State<K, V>>>,
     changed: Arc<Notify>,
     clock: Arc<dyn LeaseClock>,
-    scheduler: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    scheduler: Arc<dyn bijection_effects::Monotonic>,
 }
 
 impl<K, V> Leases<K, V>
@@ -95,7 +95,7 @@ where
     K: Clone + Ord + Send + Sync + 'static,
     V: Clone + Send + Sync + 'static,
 {
-    pub(crate) fn new(clock: Arc<dyn LeaseClock>, scheduler: Arc<dyn logkeeper_contract::effects::Monotonic>) -> Self {
+    pub(crate) fn new(clock: Arc<dyn LeaseClock>, scheduler: Arc<dyn bijection_effects::Monotonic>) -> Self {
         Self {
             state: Arc::new(RwLock::new(State {
                 entries: BTreeMap::new(),
@@ -347,7 +347,7 @@ async fn expire<K, V>(
     state: Weak<RwLock<State<K, V>>>,
     changed: Arc<Notify>,
     clock: Arc<dyn LeaseClock>,
-    scheduler: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    scheduler: Arc<dyn bijection_effects::Monotonic>,
 ) where
     K: Clone + Ord + Send + Sync + 'static,
     V: Send + Sync + 'static,

@@ -1,7 +1,7 @@
 use std::{future::Future, sync::Arc, time::Duration};
 
 use super::{read::ReadAdmission, read_capture::{CapturedHead, UnopenedHead}, read_progress::InflightBasis, serving::SpeculativeReadRelease};
-use logkeeper_contract::effects::{Monotonic, RelayAnchor, SuspendSample, Tick, WallClock, WallTime};
+use bijection_effects::{Monotonic, RelayAnchor, SuspendSample, Tick, WallClock, WallTime};
 pub use rtdb_value::relay::RelayWitness;
 pub use rtdb_delivery::delivery::{PlaintextReleaseCheck, RegionServed};
 use rtdb_unit_store::{HeldView, ReadContext, ReadLease};

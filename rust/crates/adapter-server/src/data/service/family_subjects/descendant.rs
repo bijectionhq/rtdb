@@ -95,7 +95,7 @@ impl FamilySubjects {
                 let mut peer = relay_to_peer(peer).await.map_err(|_| incomplete())?;
                 let metadata = client.map(|(_, metadata)| metadata).unwrap_or_default();
                 let request = Request::from_parts(metadata, Default::default(), request);
-                let anchor = logkeeper_contract::effects::RelayAnchor::sample(&self.monotonic);
+                let anchor = bijection_effects::RelayAnchor::sample(&self.monotonic);
                 let response = peer.descendant_binding_probe(request).await?;
                 let delivery = self.member_delivery(&session, response.metadata(), &anchor)?;
                 return Ok(MemberPage { reply: response.into_inner(), delivery });

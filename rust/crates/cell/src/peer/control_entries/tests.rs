@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
-use logkeeper_contract::effects::{Pause, Tick};
+use bijection_effects::{Pause, Tick};
 use rtdb_cell_records::records::{MemberRecord, MemberRole};
 use rtdb_identity::{PoolAddress, PoolRole};
 use rtdb_store::register::{Pool, RegisterStore};

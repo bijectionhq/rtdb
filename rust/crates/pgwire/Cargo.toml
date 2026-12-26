@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-logkeeper-contract.workspace = true
+bijection-effects.workspace = true
 rtdb-domain.workspace = true
 rtdb-database.workspace = true
 rtdb-budget.workspace = true

@@ -2607,7 +2607,7 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
     use std::sync::Mutex;
     use rtdb_auth::{LabelCoverage, Principal};
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
-    use logkeeper_contract::effects::WallTime;
+    use bijection_effects::WallTime;
     use rtdb_database::feeds::{ChangeImages, ChangeOrder, Changes};
     use rtdb_session::{
         ServiceAdmission,
@@ -2735,7 +2735,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
         OidcConfig, Secret,
     };
     use rtdb_budget::memory::MemoryBudget;
-    use logkeeper_contract::effects::{Monotonic, Pause, Tick};
+    use bijection_effects::{Monotonic, Pause, Tick};
     use rtdb_outbound::{HttpExchange, HttpRequest, HttpResponse};
     use rtdb_database::feeds::{ChangeImages, ChangeOrder, Changes};
     use rtdb_session::{

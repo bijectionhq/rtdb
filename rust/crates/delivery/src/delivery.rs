@@ -14,7 +14,7 @@ use std::{
 
 use parking_lot::Mutex;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use logkeeper_contract::effects::{Monotonic, RelayAnchor, SuspendSample, Tick, WallClock, WallTime};
+use bijection_effects::{Monotonic, RelayAnchor, SuspendSample, Tick, WallClock, WallTime};
 use rtdb_value::relay::RelayWitness;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
@@ -666,9 +666,9 @@ mod tests {
         }
         impl Monotonic for Suspending {
             fn now(&self) -> Tick { self.ticks.now() }
-            fn sleep_until(&self, deadline: Tick) -> logkeeper_contract::effects::Pause<'_> { self.ticks.sleep_until(deadline) }
-            fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { self.ticks.yield_now() }
-            fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { self.ticks.cooperate() }
+            fn sleep_until(&self, deadline: Tick) -> bijection_effects::Pause<'_> { self.ticks.sleep_until(deadline) }
+            fn yield_now(&self) -> bijection_effects::Pause<'_> { self.ticks.yield_now() }
+            fn cooperate(&self) -> bijection_effects::Pause<'_> { self.ticks.cooperate() }
             fn through_suspend(&self) -> Option<Duration> {
                 Some(Duration::from_millis(self.suspended_ms.load(Ordering::SeqCst)))
             }
@@ -719,9 +719,9 @@ mod tests {
         }
         impl Monotonic for Suspending {
             fn now(&self) -> Tick { self.ticks.now() }
-            fn sleep_until(&self, deadline: Tick) -> logkeeper_contract::effects::Pause<'_> { self.ticks.sleep_until(deadline) }
-            fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { self.ticks.yield_now() }
-            fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { self.ticks.cooperate() }
+            fn sleep_until(&self, deadline: Tick) -> bijection_effects::Pause<'_> { self.ticks.sleep_until(deadline) }
+            fn yield_now(&self) -> bijection_effects::Pause<'_> { self.ticks.yield_now() }
+            fn cooperate(&self) -> bijection_effects::Pause<'_> { self.ticks.cooperate() }
             fn through_suspend(&self) -> Option<Duration> {
                 self.counts_suspend.then(|| Duration::from_millis(self.suspended_ms.load(Ordering::SeqCst)))
             }

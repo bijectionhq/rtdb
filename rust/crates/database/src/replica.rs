@@ -47,7 +47,7 @@ use std::sync::{
 use std::time::Duration;
 
 use logkeeper_contract::{Lsn, SegmentId};
-use logkeeper_contract::effects::{Monotonic, Tick};
+use bijection_effects::{Monotonic, Tick};
 use rtdb_effects::{HeldSince, plaintext_hold::{LastSeen, PlaintextPlace, fits}};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_log::{
@@ -1095,9 +1095,9 @@ mod tests {
         struct After(Tick, Duration, Duration);
         impl Monotonic for After {
             fn now(&self) -> Tick { self.0 + self.1 }
-            fn sleep_until(&self, _: Tick) -> logkeeper_contract::effects::Pause<'_> { Box::pin(std::future::pending()) }
-            fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(std::future::ready(())) }
-            fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { self.yield_now() }
+            fn sleep_until(&self, _: Tick) -> bijection_effects::Pause<'_> { Box::pin(std::future::pending()) }
+            fn yield_now(&self) -> bijection_effects::Pause<'_> { Box::pin(std::future::ready(())) }
+            fn cooperate(&self) -> bijection_effects::Pause<'_> { self.yield_now() }
             fn through_suspend(&self) -> Option<Duration> { Some(self.1 + self.2) }
         }
 

@@ -3,7 +3,7 @@ mod io_region_step;
 
 use std::sync::Arc;
 
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 use parking_lot::Mutex;
 use tokio_util::{
     sync::CancellationToken,

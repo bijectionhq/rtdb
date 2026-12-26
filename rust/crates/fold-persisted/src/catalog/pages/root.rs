@@ -631,7 +631,7 @@ impl BoundedCatalog {
 
     /// This image under a salt of its own, for a root that is about to be written. A root that kept the salt of an earlier
     /// one would let its page confirm a guess against the digest of the earlier page.
-    pub(in crate::catalog) fn with_drawn_salt(&self, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Self> {
+    pub(in crate::catalog) fn with_drawn_salt(&self, entropy: &dyn bijection_effects::Entropy) -> Result<Self> {
         let mut next = self.clone();
         next.root.salt = TopSalt::draw(entropy)?;
         Ok(next)

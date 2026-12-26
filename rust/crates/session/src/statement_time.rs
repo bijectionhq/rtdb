@@ -5,7 +5,7 @@ use std::{future::Future, sync::Arc, time::Duration};
 mod limit;
 
 use limit::Limit;
-use logkeeper_contract::effects::{Monotonic, Tick};
+use bijection_effects::{Monotonic, Tick};
 use rtdb_value::{ending::{Stop, WriteState}, error::{Anomaly, InterruptedKind, Kind, Result}};
 use tokio_util::sync::CancellationToken;
 

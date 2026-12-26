@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use logkeeper_contract::effects::{Monotonic, WallClock};
+use bijection_effects::{Monotonic, WallClock};
 use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_identity::issuer_records::StorageBinding;
 use rtdb_store::register::{Db, NodeId, Pool};
@@ -146,7 +146,7 @@ pub struct MembershipAgent {
 
 impl MembershipAgent {
     pub fn new(
-        entropy: &dyn logkeeper_contract::effects::Entropy,
+        entropy: &dyn bijection_effects::Entropy,
         monotonic: Arc<dyn Monotonic>,
         wall: Arc<dyn WallClock>,
         pool: Pool,

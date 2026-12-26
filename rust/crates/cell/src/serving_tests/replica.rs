@@ -12,7 +12,7 @@ use uuid::Uuid;
 use std::sync::Arc;
 
 use rtdb_database::replica::ReplicaHandle;
-use logkeeper_contract::effects::{Monotonic, Tick};
+use bijection_effects::{Monotonic, Tick};
 use crate::test_support::hosted_cell::{HostedCell, lose_erase_entry};
 
 const DATABASE: Uuid = Uuid::from_u128(7);
@@ -68,11 +68,11 @@ impl Monotonic for Ahead {
     fn now(&self) -> Tick {
         self.0.now().saturating_add(Duration::from_secs(self.1.load(std::sync::atomic::Ordering::SeqCst)))
     }
-    fn sleep_until(&self, until: Tick) -> logkeeper_contract::effects::Pause<'_> {
+    fn sleep_until(&self, until: Tick) -> bijection_effects::Pause<'_> {
         Box::pin(async move { while self.now() < until { self.0.sleep(Duration::from_millis(5)).await; } })
     }
-    fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { self.0.yield_now() }
-    fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { self.0.cooperate() }
+    fn yield_now(&self) -> bijection_effects::Pause<'_> { self.0.yield_now() }
+    fn cooperate(&self) -> bijection_effects::Pause<'_> { self.0.cooperate() }
     fn through_suspend(&self) -> Option<Duration> { self.0.through_suspend() }
 }
 

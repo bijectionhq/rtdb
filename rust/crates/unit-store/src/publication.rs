@@ -297,7 +297,7 @@ pub(crate) async fn publish_fork_staged_bytes(
     key: &ObjectKey,
     bytes: Bytes,
     fork: &WritingForkStaging,
-    entropy: &dyn logkeeper_contract::effects::Entropy,
+    entropy: &dyn bijection_effects::Entropy,
 ) -> Result<Published> {
     let digest = sha256(&bytes);
     let size = bytes.len() as u64;
@@ -310,7 +310,7 @@ pub(crate) async fn publish_fork_staged_file(
     key: &ObjectKey,
     spool: &crate::unit_store::SealedSpool,
     fork: &WritingForkStaging,
-    entropy: &dyn logkeeper_contract::effects::Entropy,
+    entropy: &dyn bijection_effects::Entropy,
 ) -> Result<Published> {
     let (source, digest, size) = spool.upload();
     publish_fork_staged(units, key, StagePayload::File(source.to_path_buf()), digest, size, fork, entropy).await
@@ -351,7 +351,7 @@ async fn publish_fork_staged(
     digest: [u8; 32],
     size: u64,
     fork: &WritingForkStaging,
-    entropy: &dyn logkeeper_contract::effects::Entropy,
+    entropy: &dyn bijection_effects::Entropy,
 ) -> Result<Published> {
     fork.ensure_open().await?;
     if let Some(existing) =

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use logkeeper_contract::effects::{Monotonic, WallClock};
+use bijection_effects::{Monotonic, WallClock};
 use rtdb_cell_records::{
     grant_roots::GrantRoots, name::DatabaseName, records::{Db, NamedRecord, Pool}, standing::ReceiptKey,
 };

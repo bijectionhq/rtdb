@@ -490,8 +490,8 @@ struct PoolAdapter {
     agent: std::sync::OnceLock<std::sync::Weak<Agent>>,
     /// The client bounded reads this node routes: its share of its pool's read demand.
     demand: Arc<PoolReadDemand>,
-    monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
-    wall: Arc<dyn logkeeper_contract::effects::WallClock>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
+    wall: Arc<dyn bijection_effects::WallClock>,
 }
 
 #[cfg(feature = "servers")]
@@ -698,7 +698,7 @@ impl rtdb_adapter_server::data::adapter::ReadIndexRouting for PoolAdapter {
     }
 
     fn count_certified(
-        &self, database: rtdb_value::coord::DatabaseId, now: logkeeper_contract::effects::Tick,
+        &self, database: rtdb_value::coord::DatabaseId, now: bijection_effects::Tick,
     ) -> rtdb_adapter_server::data::adapter::FollowerFanout {
         self.demand.place_certified(database, now)
     }
@@ -1512,8 +1512,8 @@ struct PoolStatelessAnalyticalPort {
     pool: rtdb_domain::names::PoolName,
     views: rtdb_cell::cut_views::CutViews,
     reads: Arc<std::sync::OnceLock<rtdb_cell::pool_reads::PoolReads>>,
-    monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
-    wall: Arc<dyn logkeeper_contract::effects::WallClock>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
+    wall: Arc<dyn bijection_effects::WallClock>,
 }
 
 #[cfg(feature = "servers")]
@@ -1998,7 +1998,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
 /// What one process brings to its zone's peer cache.
 pub(crate) struct PeerCache<'a> {
     pub(crate) network: Arc<dyn Network>,
-    pub(crate) wall: Arc<dyn logkeeper_contract::effects::WallClock>,
+    pub(crate) wall: Arc<dyn bijection_effects::WallClock>,
     pub(crate) identity: &'a NodeIdentity,
     pub(crate) registers: DueStore,
     pub(crate) membership: Option<Arc<rtdb_cell_membership::membership::Membership>>,

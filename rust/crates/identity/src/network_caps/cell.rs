@@ -6,7 +6,7 @@
 
 use std::{pin::Pin, sync::Arc, task::{Context, Poll}, time::SystemTime};
 
-use logkeeper_contract::effects::{Tick, WallClock};
+use bijection_effects::{Tick, WallClock};
 use rtdb_net::{NetAddress, NetStream};
 use rtdb_value::{error::{Anomaly, Result}};
 #[cfg(test)]

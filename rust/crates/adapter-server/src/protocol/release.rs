@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use rtdb_auth::AnswerRelease;
 use rtdb_database::delivery::{DeliveryCutoff, cleared::{Cleared, NoErasable}, egress::stream::ReleasedFrames};
-use logkeeper_contract::effects::{Monotonic, WallClock};
+use bijection_effects::{Monotonic, WallClock};
 use tonic::Status;
 
 use super::{RefusalEffect, status::{internal_status, status_from_anomaly}};

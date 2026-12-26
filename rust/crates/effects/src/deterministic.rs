@@ -10,11 +10,11 @@ use std::future::Future;
 use crate::deterministic_step::{self, SampledCallKind, SampledStreamKind};
 use rtdb_value::error::{Anomaly, Result};
 
-use logkeeper_contract::effects::{Monotonic, WallTime};
+use bijection_effects::{Monotonic, WallTime};
 #[cfg(any(test, feature = "deterministic"))]
 use crate::Effects;
 #[cfg(any(test, feature = "deterministic"))]
-use logkeeper_contract::effects::{Entropy, EntropyFailed, Pause, Tick, WallClock};
+use bijection_effects::{Entropy, EntropyFailed, Pause, Tick, WallClock};
 
 /// Default wall epoch for deterministic runs (2023-11-14T22:13:20Z).
 pub const DEFAULT_EPOCH: WallTime = WallTime::from_micros(1_700_000_000_000_000);
@@ -1342,10 +1342,10 @@ struct VirtualTime {
 impl Monotonic for VirtualTime {
     // Owned lease workers run on this same paused thread. Offload remains inline.
     fn spawn(
-        &self, task: logkeeper_contract::effects::Task,
-    ) -> std::result::Result<logkeeper_contract::effects::Spawned, logkeeper_contract::effects::Task> {
+        &self, task: bijection_effects::Task,
+    ) -> std::result::Result<bijection_effects::Spawned, bijection_effects::Task> {
         let running = self.executor.spawn(task);
-        Ok(logkeeper_contract::effects::Spawned::aborting(move || running.abort()))
+        Ok(bijection_effects::Spawned::aborting(move || running.abort()))
     }
 
     fn now(&self) -> Tick {

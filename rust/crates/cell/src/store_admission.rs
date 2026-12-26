@@ -11,7 +11,8 @@
 
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::{BoxFuture, CellId, ReadResult, Refusal, effects::{Monotonic, Tick}};
+use bijection_effects::{Monotonic, Tick};
+use logkeeper_contract::{BoxFuture, CellId, ReadResult, Refusal};
 use rtdb_cell_records::records::{ControlRecords, STORE_ADMISSION_TERM_MICROS};
 use rtdb_log::{KeeperTime, database_scope::CellWriteFence};
 use rtdb_store::register::Cell;

@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures::{StreamExt, stream};
-use logkeeper_contract::effects::{WallClock, WallTime};
+use bijection_effects::{WallClock, WallTime};
 use rtdb_format::census::CensusRegister;
 use rtdb_identity::{Certified, network_caps::CellChannel};
 use rtdb_identity::issuer_records::PoolDomainRecord;
@@ -101,7 +101,7 @@ impl AdminCall {
         Self { permit, caller }
     }
 
-    fn receipt_key(&self, now: WallTime, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<(i64, ReceiptKey)> {
+    fn receipt_key(&self, now: WallTime, entropy: &dyn bijection_effects::Entropy) -> Result<(i64, ReceiptKey)> {
         self.permit.require_live(now)?;
         let now = now.as_millis();
         Ok((now, ReceiptKey {
@@ -982,7 +982,7 @@ impl ControlPlane {
     async fn admit_pool_retirement(
         &self, target_pool: &rtdb_domain::names::PoolName,
         chain: &rtdb_trust::capability::Chain, proved_key: rtdb_crypto::KeyDigest,
-    ) -> Result<(logkeeper_contract::effects::WallTime, bool)> {
+    ) -> Result<(bijection_effects::WallTime, bool)> {
         use rtdb_trust::{capability::{AccessTarget, PoolRoots}, rights::Right, trust_roots::TrustRootFreshness};
         use rtdb_domain::names::CellName;
 

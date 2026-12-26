@@ -21,7 +21,7 @@ use rtdb_grpc::admission::AdmissionLayer;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_database::attached::AttachmentGeneration;
 use rtdb_session::serving::Attachment;
-use logkeeper_contract::effects::{WallClock, WallTime};
+use bijection_effects::{WallClock, WallTime};
 use crate::fixtures::hosted_cell::HostedCell;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_value::{error::Result, id::{TableIids, TableRef}, timestamp::Timestamp};
@@ -500,7 +500,7 @@ pub async fn bind_flight(
     ports: FlightPorts,
     sessions: rtdb_session::host::SessionHost,
     auth: Arc<Authenticator>,
-    wall: Arc<dyn logkeeper_contract::effects::WallClock>,
+    wall: Arc<dyn bijection_effects::WallClock>,
     tls: Option<rustls::ServerConfig>,
 ) -> Result<(FlightServer, FlightDriver, rtdb_net::listen::Listening)> {
     let network = rtdb_net::TcpNetwork::new(sessions.monotonic());
@@ -556,7 +556,7 @@ pub fn any_time() -> Option<rtdb_wire::v1::Window> {
 /// A native retry key that names the same request for the whole run of this test process. Its horizon lies half an hour ahead.
 #[allow(dead_code)]
 pub fn native_retry_key(byte: u8) -> Option<rtdb_wire::v1::RetryKey> {
-    use logkeeper_contract::effects::WallClock as _;
+    use bijection_effects::WallClock as _;
     static HORIZON: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
     let horizon_micros = *HORIZON.get_or_init(|| rtdb_effects::system::wall().now().as_micros() + 1_800_000_000);
     Some(rtdb_wire::v1::RetryKey { kind: Some(rtdb_wire::v1::retry_key::Kind::Bounded(rtdb_wire::v1::BoundedRetryKey {

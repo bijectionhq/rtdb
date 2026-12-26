@@ -32,7 +32,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Mutex, time::Duration};
 
-use logkeeper_contract::effects::Tick;
+use bijection_effects::Tick;
 use rtdb_value::{id::TableRef, object::ObjectName, unit_evidence::holds_writes};
 use uuid::Uuid;
 
@@ -314,7 +314,7 @@ impl Refusals {
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_contract::effects::Monotonic as _;
+    use bijection_effects::Monotonic as _;
 
     use super::*;
     use crate::failure::UnaccountedFile;

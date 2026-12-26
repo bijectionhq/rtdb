@@ -1,7 +1,7 @@
 use std::sync::{Arc, OnceLock, Weak};
 
 use async_trait::async_trait;
-use logkeeper_contract::effects::WallClock;
+use bijection_effects::WallClock;
 use rtdb_identity::NodeIdentity;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};

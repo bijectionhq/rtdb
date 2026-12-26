@@ -1,6 +1,6 @@
 //! Pool-side fence loss operations on an observed home writer epoch or committed fold.
 
-use logkeeper_contract::effects::WallClock;
+use bijection_effects::WallClock;
 use rtdb_typed::fence::{FenceNamespace, FenceRegister};
 
 use rtdb_cell_records::fences::registers_unavailable;

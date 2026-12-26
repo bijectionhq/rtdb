@@ -48,7 +48,7 @@ impl AppliedWatch {
         tokio::select! {
             biased;
             changed = self.applied.changed() => changed.map_err(|_| Anomaly::from_code(crate::errors::DATABASE_CLOSED, "The database closed")),
-            held = self.db_log.wait_after(applied, logkeeper_contract::effects::Tick::from_std(until.into_std())), if self.db_log.seat().is_some() => held,
+            held = self.db_log.wait_after(applied, bijection_effects::Tick::from_std(until.into_std())), if self.db_log.seat().is_some() => held,
             _ = tokio::time::sleep_until(until) => Ok(()),
         }
     }
@@ -621,8 +621,8 @@ impl Drop for Polling<'_> {
 /// Reads the committed position until it passes `applied` or `until` passes, publishing each read to `found`.
 /// Between reads of a caught-up log it pauses with bounded exponential backoff.
 async fn poll_committed<F>(
-    clock: &dyn logkeeper_contract::effects::Monotonic, found: &tokio::sync::watch::Sender<u64>,
-    applied: Lsn, until: logkeeper_contract::effects::Tick, mut read: impl FnMut() -> F,
+    clock: &dyn bijection_effects::Monotonic, found: &tokio::sync::watch::Sender<u64>,
+    applied: Lsn, until: bijection_effects::Tick, mut read: impl FnMut() -> F,
 ) -> Result<()>
 where
     F: Future<Output = Result<Lsn>>,
@@ -1115,7 +1115,7 @@ impl SegmentLog {
     /// Waits until `until` for a committed record after `applied`, sharing one
     /// log long poll among this log's concurrent waiters.
     /// A caught-up log holds the waiter until `until`: the poll repeats with bounded exponential backoff, never spinning.
-    pub async fn wait_after(&self, applied: Lsn, until: logkeeper_contract::effects::Tick) -> Result<()> {
+    pub async fn wait_after(&self, applied: Lsn, until: bijection_effects::Tick) -> Result<()> {
         let seat = self.seated_on().map_err(segment_log_error)?;
         let clock = seat.log.monotonic.as_ref();
         let tail = &*self.tail;
@@ -2265,7 +2265,7 @@ pub struct CompletedAppend {
     writer: Arc<crate::seat::Seat>,
     sent_stand: Arc<crate::seat::Stand>,
     landed: Option<Landed>,
-    completed: logkeeper_contract::effects::Tick,
+    completed: bijection_effects::Tick,
 }
 
 impl CompletedAppend {

@@ -7,11 +7,9 @@
 //! Those three rest on the word of a writer the cell certified.
 //!
 //! The fourth reads no commit field: a quorum of the segment's keepers signed, while the segment was open, that they held
-//! the batch or a later one ([`HeldVotes`]). It rests on the cell's certificate authority alone. RTDB keeps one such set for
-//! each of the last 16 segments of a database that acknowledged an append, and stores it before the segment is fenced, since
-//! no keeper signs an open vote afterwards. The fence waits at most 250 ms for it (`rtdb_log::held_votes`). A segment fenced
-//! before a set was stored can get none: its writer crashed and the takeover's round did not succeed, or the store did not
-//! answer in time. A decision there keeps the first three ways only.
+//! the batch or a later one ([`HeldVotes`]). It rests on the cell's certificate authority alone. RTDB tries to save
+//! these optional votes before fencing and retains at most 16 segment entries. A timeout, crash or eviction can leave
+//! only writer evidence. Missing votes cannot establish a quorum. Supplied votes must always verify.
 
 use logkeeper_contract::{BatchSeal, HeldVotes, EvidenceVerifier, Lsn, Predecessor, SegmentGenesis, SegmentRef};
 
@@ -23,6 +21,24 @@ pub const MAX_LINKS: usize = 64;
 
 /// The most bytes of keeper votes one proof carries. A quorum's votes with their certificate chains take a few kilobytes.
 pub const MAX_HELD_BYTES: usize = 64 << 10;
+
+/// The strongest evidence verified for this position. A bare signature is
+/// insufficient to acknowledge a new decision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommitEvidence {
+    SignedOnly,
+    CertifiedWriter,
+    KeeperQuorum,
+}
+
+impl CommitEvidence {
+    pub fn is_committed(self) -> bool {
+        match self {
+            Self::SignedOnly => false,
+            Self::CertifiedWriter | Self::KeeperQuorum => true,
+        }
+    }
+}
 
 /// The seals past a batch that show its commit. Empty when the batch's own seal does.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -38,7 +54,7 @@ pub struct CommitProof {
 impl CommitProof {
     /// The proof of the wire evidence's fields: the links, then the successor's genesis and seal, both empty without one,
     /// then the votes, empty without any.
-    /// Decoding verifies nothing: [`Self::commits`] does.
+    /// Decoding verifies nothing: [`Self::verify`] does.
     pub fn decode<S: AsRef<[u8]>>(links: &[S], successor: &[u8], successor_seal: &[u8], held: &[u8]) -> Result<Self, Invalid> {
         let seal = |bytes: &[u8]| BatchSeal::decode(bytes).ok_or(Invalid::Malformed);
         if !crate::frame_header::commitment::commit_proof_sizes_ok(
@@ -71,11 +87,11 @@ impl CommitProof {
         (self.links.iter().map(signed).collect(), successor, seal, held)
     }
 
-    /// Whether the signatures show `at` committed, for a batch that `seal` seals in `segment` and that holds `at`.
+    /// Classify the evidence at `at`, for a batch that `seal` seals in `segment` and that holds `at`.
     /// The caller has authenticated both. A proof that does not verify is an error, never a weaker answer.
-    pub fn commits(
+    pub fn verify(
         &self, segment: &SegmentGenesis, seal: &BatchSeal, at: Lsn, trust: &dyn EvidenceVerifier,
-    ) -> Result<bool, Invalid> {
+    ) -> Result<CommitEvidence, Invalid> {
         if self.links.len() > MAX_LINKS { return Err(Invalid::Malformed); }
         let links = self.links.iter().map(|link| VerifiedSeal::verify(segment, link)).collect::<Result<Vec<_>, _>>()
             .map_err(|_| Invalid::Seal)?;
@@ -100,7 +116,14 @@ impl CommitProof {
                 Some(BatchEnd { segment: round.segment(), last: round.last(), chain: round.chain() })
             }
         };
-        shown(segment.id(), seal, &links, next, held, at).ok_or(Invalid::Seal)
+        let quorum = held.is_some();
+        let committed = shown(segment.id(), seal, &links, next, held, at).ok_or(Invalid::Seal)?;
+        Ok(match (committed, quorum) {
+            (true, true) => CommitEvidence::KeeperQuorum,
+            (true, false) => CommitEvidence::CertifiedWriter,
+            (false, false) => CommitEvidence::SignedOnly,
+            (false, true) => return Err(Invalid::Seal),
+        })
     }
 }
 

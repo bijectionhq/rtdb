@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as logkeeper_contract;
+extern crate self as bijection_effects;
+pub use effects::Tick;
 
 /// Nanoseconds of a clock that never goes back. The real tick is opaque: that it compares as this one does is assumed.
 pub mod effects {

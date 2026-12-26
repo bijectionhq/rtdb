@@ -11,9 +11,10 @@ verify = true
 
 [features]
 test-support = []
-verus = ["logkeeper-contract/verus", "rtdb-domain/verus", "rtdb-history/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "logkeeper-contract/verus", "rtdb-domain/verus", "rtdb-history/verus", "rtdb-value/verus"]
 
 [dependencies]
+bijection-effects.workspace = true
 rtdb-index.workspace = true
 rtdb-reclaim.workspace = true
 async-trait.workspace = true

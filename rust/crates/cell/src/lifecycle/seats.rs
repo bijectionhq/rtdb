@@ -127,7 +127,7 @@ const STAGING_BOUND: Duration = Duration::from_secs(300);
 /// machine is suspended. So an attempt on a machine that was suspended can write after its timer fired, and nobody takes that
 /// back.
 ///
-/// [`Monotonic::sleep`]: logkeeper_contract::effects::Monotonic::sleep
+/// [`Monotonic::sleep`]: bijection_effects::Monotonic::sleep
 pub(super) const BIRTH_BOUND: Duration = Duration::from_secs(420);
 
 /// How long a storage request that an attempt sent last may still land after the attempt gave up.
@@ -595,7 +595,7 @@ impl Seats {
     /// The permit to seal over the `Hot` head of `db` at `version` that names `writer`, if one exact read of that writer's own
     /// advertisement proves it gone. A live, unreadable or unverifiable writer is not gone.
     pub(super) async fn writer_gone(
-        &self, db: Db, version: u64, writer: KeyDigest, wall: &dyn logkeeper_contract::effects::WallClock,
+        &self, db: Db, version: u64, writer: KeyDigest, wall: &dyn bijection_effects::WallClock,
     ) -> Result<Option<Permit>> {
         let Some(observed) = self.observe(db).await? else { return Ok(None) };
         let Some(subject) = HotWriter::bound(&self.log(db), &observed.head) else { return Ok(None) };

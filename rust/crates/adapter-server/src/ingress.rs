@@ -13,7 +13,7 @@ use rtdb_database::delivery::egress::StreamEgress;
 use rtdb_identity::network_caps::RelaySession;
 use crate::data::service::{MAX_MESSAGE_BYTES, RelayAnswer, deadline_exceeded_status, forwarded_commands, from_wire_witness, relay_witness, relayed_feed, relayed_globals, set_relay_witness, to_wire_witness};
 use rtdb_database::delivery::RelayWitness;
-use logkeeper_contract::effects::{RelayAnchor, Tick};
+use bijection_effects::{RelayAnchor, Tick};
 use rtdb_effects::Effects;
 use rtdb_grpc::origin::{GATEWAY_RELAY_WITNESS_HEADER, set_routed_client};
 use rtdb_identity::ingress::{ClientPoolTrust, IngressClient};

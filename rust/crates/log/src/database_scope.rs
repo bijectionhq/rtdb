@@ -629,7 +629,7 @@ pub struct PoolLog {
     pub(crate) segment_keys: Arc<dyn SegmentKeys>,
     segment_key_reconciliation: Option<Arc<dyn SegmentKeyReconciliation>>,
     native: Option<Arc<logkeeper::Log>>,
-    pub(crate) monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    pub(crate) monotonic: Arc<dyn bijection_effects::Monotonic>,
     pub clock: Arc<dyn Clock>,
     pub verifier: Arc<dyn EvidenceVerifier>,
     /// The cell's limits written under.
@@ -659,7 +659,7 @@ enum LossRead {
 }
 
 impl PoolLog {
-    pub fn monotonic(&self) -> &Arc<dyn logkeeper_contract::effects::Monotonic> { &self.monotonic }
+    pub fn monotonic(&self) -> &Arc<dyn bijection_effects::Monotonic> { &self.monotonic }
 
     /// `scope`'s pool, through `log`, the pool's handle, for a test. It owns its node's served log alone: see [`Self::over`].
     #[cfg(any(test, feature = "test-fixtures"))]
@@ -677,7 +677,7 @@ impl PoolLog {
     /// the second one the keeper of the first ([`Self::with_claims`]). A process has one keeper ([`Self::for_node`]).
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn over<L>(
-        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+        monotonic: Arc<dyn bijection_effects::Monotonic>,
         log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn EvidenceVerifier>, limits: CellLimits, scope: Scope,
     ) -> Self
     where
@@ -708,7 +708,7 @@ impl PoolLog {
     }
 
     fn assemble<L>(
-        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+        monotonic: Arc<dyn bijection_effects::Monotonic>,
         log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn EvidenceVerifier>, limits: CellLimits, scope: Scope,
         claims: ClaimKeeper,
     ) -> Self
@@ -898,7 +898,7 @@ pub struct DatabaseLog {
     pub(crate) segment_keys: Arc<dyn SegmentKeys>,
     segment_key_reconciliation: Option<Arc<dyn SegmentKeyReconciliation>>,
     native: Option<Arc<logkeeper::Log>>,
-    pub(crate) monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    pub(crate) monotonic: Arc<dyn bijection_effects::Monotonic>,
     pub clock: Arc<dyn Clock>,
     pub verifier: Arc<dyn EvidenceVerifier>,
     /// The cell's limits written under.
@@ -1050,7 +1050,7 @@ fn restore_fence_refused(error: WriteError) -> Anomaly {
 }
 
 impl DatabaseLog {
-    pub fn monotonic(&self) -> &Arc<dyn logkeeper_contract::effects::Monotonic> { &self.monotonic }
+    pub fn monotonic(&self) -> &Arc<dyn bijection_effects::Monotonic> { &self.monotonic }
 
     /// One read-only quorum-fence round of `segment`, a segment of this database (Logkeeper QUORUM-FENCE-CERT). It
     /// fences, repairs and writes nothing. `Certified` only when the round's certificate verifies again here, against
@@ -1130,7 +1130,7 @@ impl DatabaseLog {
 
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn over<L>(
-        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+        monotonic: Arc<dyn bijection_effects::Monotonic>,
         log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn EvidenceVerifier>, limits: CellLimits, scope: &Scope, db: Uuid,
     ) -> Self
     where
@@ -1938,7 +1938,7 @@ impl DatabaseLog {
     /// that parks the rewind, so the head that shows the restored state never shows the old standing.
     ///
     /// `kept` is the end that the restore's receipt holds. The fence ran before that receipt was stored, so a scoped head is
-    /// parked from it and no keeper of the private segment is asked. A log without scoped heads parks through Logkeeper.
+    /// parked by Logkeeper without asking a keeper of the private segment again. An unscoped log fences live.
     pub async fn seal_parked_rewind(
         &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, row_deadlines: Option<RootsStep>, standing: Option<Bytes>,
         kept: &crate::KeptEnd,
@@ -2003,10 +2003,11 @@ impl DatabaseLog {
             } else {
                 envelope = envelope.with_annex(observed.head.annex.clone());
             }
-            let parked = match (kept, &self.scoped_heads) {
-                (Some(kept), Some(registers)) => registers.park_on_receipt(&envelope, kept, self.verifier.as_ref()).await,
-                _ => self.heads.replace(Route::Park, envelope).await.map(Sealed::into_head),
+            let route = match (kept, &self.scoped_heads) {
+                (Some(kept), Some(_)) => Route::ParkFromFence(Box::new(kept.checkpoint().clone())),
+                _ => Route::Park,
             };
+            let parked = self.heads.replace(route, envelope).await.map(Sealed::into_head);
             match parked {
                 Err(WriteError::Definite(Refusal::HeadMoved { current })) if !decides => {
                     observed = self.refresh_seal_predecessor(observed, current).await?;
@@ -2522,18 +2523,22 @@ impl DatabaseLog {
     pub async fn create_with_deadlines(
         &self, root: Bytes, annex: impl Into<crate::scoped_head::BirthAnnex>,
     ) -> WriteResult<Versioned<Head>> {
-        let _annex = self.bind_birth_annex(&root, annex.into())?;
-        let birth = Birth { feed_key: self.birth_feed_key().await?, ..Birth::empty(self.db.db, root) };
-        self.heads.birth(&self.db, birth).await
+        let feed_key = self.birth_feed_key().await?;
+        let annex = self.prepare_birth_annex(annex.into()).await?;
+        self.heads.birth(&self.db, Birth { image: ColdImage::empty(root), feed_key, annex }).await
     }
 
-    /// Binds what the annex of a birth on `root` carries until its head put, or nothing where it is empty.
-    fn bind_birth_annex(
-        &self, root: &Bytes, annex: crate::scoped_head::BirthAnnex,
-    ) -> ReadResult<Option<crate::scoped_head::ForkBirthGuard>> {
-        if annex == crate::scoped_head::BirthAnnex::default() { return Ok(None); }
-        let registers = self.scoped_heads.as_ref().ok_or(Refusal::Unreachable)?;
-        Ok(Some(registers.bind_fork_birth(self.db.clone(), logkeeper_contract::root_digest(root), annex)))
+    /// The birth carries the exact bounded annex, including the immutable
+    /// standing reference. Concurrent attempts never share pending state.
+    async fn prepare_birth_annex(&self, birth: crate::scoped_head::BirthAnnex) -> ReadResult<Bytes> {
+        let control_digest = if birth.standing.is_empty() {
+            None
+        } else {
+            let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+            Some(registers.prepare_control(&self.db, ControlKind::Standing, birth.standing)
+                .await.map_err(crate::scoped_head::read_error)?)
+        };
+        HeadAnnex { row_deadlines: birth.row_deadlines, control_digest, ..HeadAnnex::default() }.encode()
     }
 
     /// Creates a fork child or declared-loss successor as Cold at its parent checkpoint's cap.
@@ -2555,9 +2560,9 @@ impl DatabaseLog {
         &self, root: Bytes, basis: RootBasis, annex: impl Into<crate::scoped_head::BirthAnnex>, feed_key: FeedKey,
     ) -> WriteResult<Versioned<Head>> {
         let RootBasis::Fork { parent, cap } = &basis else { return Err(Refusal::InvalidBasis.into()) };
-        let _annex = self.bind_birth_annex(&root, annex.into())?;
+        let annex = self.prepare_birth_annex(annex.into()).await?;
         let cut = fork_child(parent, *cap);
-        let birth = Birth { image: ColdImage { root, cut, basis }, feed_key };
+        let birth = Birth { image: ColdImage { root, cut, basis }, feed_key, annex };
         self.heads.birth(&self.db, birth).await
     }
 

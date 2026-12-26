@@ -12,7 +12,7 @@ use rtdb_domain::claim::ClaimReads;
 use rtdb_value::labels::ReaderScope;
 use rtdb_database::read_capture::{DatabaseCapture, ReadCut};
 use rtdb_database::{read_progress::InflightBasis, serving::ServingAttachment};
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 use parking_lot::Mutex;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
@@ -76,7 +76,7 @@ impl<A: ServingAttachment> HeldTransactionRead<A> {
         Self { attachment, inflight, judgement }
     }
 
-    pub(crate) fn judged_until(&self) -> logkeeper_contract::effects::Tick { self.judgement.next() }
+    pub(crate) fn judged_until(&self) -> bijection_effects::Tick { self.judgement.next() }
 
     /// An error says that the transaction must let its read go now.
     pub(crate) async fn judge(&self, cancellation: &CancellationToken) -> Result<()> {

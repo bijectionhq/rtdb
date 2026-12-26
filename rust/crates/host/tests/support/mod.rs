@@ -30,7 +30,7 @@ use rustls::pki_types::CertificateDer;
 
 /// Passive deterministic fault decorator over any [`SegmentKeys`] handle.
 struct FaultySegmentKeys {
-    clock: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    clock: Arc<dyn bijection_effects::Monotonic>,
     inner: Arc<dyn SegmentKeys>,
     consultation: Consultation,
     process: ProcessIdentity,
@@ -386,14 +386,14 @@ impl CellMedia {
     }
 
     /// A cell on `seed` anchored at `epoch` under `faults`.
-    pub fn with_epoch(seed: Seed, epoch: logkeeper_contract::effects::WallTime, faults: FaultPlan) -> Result<Self> {
+    pub fn with_epoch(seed: Seed, epoch: bijection_effects::WallTime, faults: FaultPlan) -> Result<Self> {
         Self::with_epoch_and_clock_bounds(seed, epoch, logkeeper_contract::ClockBounds::DEFAULT, faults)
     }
 
     /// A cell on `seed` anchored at `epoch` with explicit keeper X-7 `clock_bounds` under `faults`.
     pub fn with_epoch_and_clock_bounds(
         seed: Seed,
-        epoch: logkeeper_contract::effects::WallTime,
+        epoch: bijection_effects::WallTime,
         clock_bounds: logkeeper_contract::ClockBounds,
         faults: FaultPlan,
     ) -> Result<Self> {

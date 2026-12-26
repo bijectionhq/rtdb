@@ -1112,7 +1112,7 @@ impl<S> Timed<S> {
 }
 """
     TICKS = (TEXT.replace("use std::{sync::Arc, time::Duration};", "use std::sync::Arc;")
-             .replace("use crate::LeaseClock;", "use logkeeper_contract::effects::{Monotonic, Tick};")
+             .replace("use crate::LeaseClock;", "use bijection_effects::{Monotonic, Tick};")
              .replace("LeaseClock", "Monotonic").replace("Duration", "Tick"))
 
     def found(self, text: str, path="keyhome/src/leases/timed.rs") -> list[str]:

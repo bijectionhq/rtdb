@@ -13,7 +13,7 @@ from release_support import REPOSITORY
 WITNESS = "verus/witnessed_time"
 BUDGET = "verus/budget"
 LAW = "law/src/witnessed_time.rs"
-BUDGET_LAW = "law/src/budget.rs"
+BUDGET_LAW = "primitives/src/budget.rs"
 AREA = "verification/verus/witnessed_time/area.json"
 BUDGET_AREA = "verification/verus/budget/area.json"
 PIN = upstream.PIN

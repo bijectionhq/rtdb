@@ -26,10 +26,10 @@ impl QueryBinding<'_> {
 /// (Pass J §3.1, I07-06): a context never gains or swaps one afterwards.
 #[derive(Clone)]
 pub struct QueryHost {
-    pub entropy: Option<Arc<dyn logkeeper_contract::effects::Entropy>>,
+    pub entropy: Option<Arc<dyn bijection_effects::Entropy>>,
     /// The clock deadlines and delivery are measured on; absent, the default database's buffer pool's.
-    pub monotonic: Option<Arc<dyn logkeeper_contract::effects::Monotonic>>,
-    pub wall: Option<Arc<dyn logkeeper_contract::effects::WallClock>>,
+    pub monotonic: Option<Arc<dyn bijection_effects::Monotonic>>,
+    pub wall: Option<Arc<dyn bijection_effects::WallClock>>,
     /// The side-index plug-ins whose claims and read ports scans consult before opening (Pass K §2).
     pub side_indexes: Arc<crate::SideIndexes>,
     /// Lane-isolated scan concurrency budget protecting interactive headroom from bulk/background scans.

@@ -114,13 +114,13 @@ struct Watch {
 #[derive(Default)]
 struct Watched {
     /// The start of the clock that `failing` counts on.
-    origin: Option<logkeeper_contract::effects::Tick>,
+    origin: Option<bijection_effects::Tick>,
     failing: Option<Failing>,
     refused: Option<Anomaly>,
 }
 
 impl Watched {
-    fn at(&mut self, now: logkeeper_contract::effects::Tick) -> u64 {
+    fn at(&mut self, now: bijection_effects::Tick) -> u64 {
         let origin = *self.origin.get_or_insert(now);
         step::clock_nanos(now.saturating_duration_since(origin).as_nanos())
     }
@@ -137,10 +137,10 @@ impl RecoveryWatch {
     }
 
     /// The time `now` on the clock of this watch.
-    fn elapsed(&self, now: logkeeper_contract::effects::Tick) -> u64 { self.watched().at(now) }
+    fn elapsed(&self, now: bijection_effects::Tick) -> u64 { self.watched().at(now) }
 
     /// The writer serves again. A failure soon after goes on where this recovery began.
-    fn serves(&self, now: logkeeper_contract::effects::Tick) {
+    fn serves(&self, now: bijection_effects::Tick) {
         let mut watched = self.watched();
         let at = watched.at(now);
         watched.failing = lasting::after(watched.failing, Attempt::Serves, at).failing;
@@ -202,7 +202,7 @@ fn advice(refused: &Anomaly, waiting: &'static str) -> &'static str {
 pub(super) struct RecoveryWatcher {
     watch: RecoveryWatch,
     space: SpaceWatch,
-    clock: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    clock: Arc<dyn bijection_effects::Monotonic>,
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
     database: uuid::Uuid,
 }

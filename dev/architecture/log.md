@@ -488,6 +488,11 @@ The writer first stores the word that the restore was given up under the restore
 The keepers are the cheap question whether the writer still answers: they refuse the fence while they heard it within the quiet window.
 A mark without a segment carries no name, so a running restore that has not reserved its segment yet cannot be asked and loses its work.
 It is refused at its next step, and its retry starts again.
+The receipt keeps a rootless sealed checkpoint for the private segment.
+RTDB checks the restore packet against the receipt and passes that checkpoint with the Park envelope to Logkeeper's `Heads::park_from_fence`.
+Logkeeper checks the bound register input, the retained writer tip and a quorum of signed replies at the exact end and chain.
+It plans and posts the ordinary Park without contacting the keepers again.
+RTDB's register judges the restore turn, recorded cut and exposure reserve in that same comparison.
 Whoever finishes a committed restore derives the standing of the restored head from the parked base alone, so every finisher ends the same suspension with the same bytes.
 `HeadObservation::shows_restore` says whether a visible head lists a restore, never listed it, or lists a later one that may have dropped it.
 
@@ -497,8 +502,19 @@ The immutable record it selects opens with a tag that names the kind and the ver
 A direct update may carry standing data.
 A move, terminal or resume selection requires the corresponding prepared operation.
 An otherwise valid direct successor cannot reserve a move by copying a prepared digest.
-A birth proposes a Cold head at version one with an empty annex.
-Binding the birth roots keeps the collection section empty at floor zero.
+A birth carries the exact Cold image, feed key and bounded annex in one create-only request at version one.
+Only inherited deadline roots and an optional immutable Standing reference are admitted.
+The collection section is empty at floor zero.
+An inherited Hot-to-Hot annex resolves a pending deadline reservation against the fenced predecessor through `HeadRegister::carry_hot_annex`.
+Logkeeper constructs the record after this resolution and uses that record for the conditional write, readback and receipt.
+The register can reject the bytes and cannot substitute another annex.
+
+A quorum acknowledgement establishes append durability independently of the optional evidence cache.
+Before fencing, RTDB spends at most 250 ms trying to save the last open votes and keeps at most 16 segment entries.
+An absent, late or evicted set leaves only the evidence the writer can supply.
+`CommitProof::verify` distinguishes `KeeperQuorum`, `CertifiedWriter` and `SignedOnly`.
+Contradictory votes fail verification even alongside a valid signed commit.
+Only the first two results can establish a new decision.
 All seals and direct edits advance one version from an open head.
 Exposing a private restore may skip intermediate private versions, but the new head belongs to the same database and pool and its version increases strictly.
 A terminal head cannot be reopened.
@@ -717,6 +733,20 @@ Over any complete history the client accepts every page and each nonempty page l
 The client finishes with every restore back to birth, or omits only restores strictly below the last observed floor.
 The proof assumes the retained index returns the recorded restore for each marker the walk names.
 Record authentication, floor evidence and async reads are outside both proofs.
+
+## Keeper inspection
+
+The passive [segment shipper](../../rust/crates/log/src/recovery_history/segments.rs) uses Logkeeper's `KeeperInspection` on the pool port.
+It binds the installed successor to its predecessor and compares the certified end and digest before considering an existing manifest.
+Logkeeper checks the retained fence, reads the ciphertext through the full chain and checks each returned chunk against that chain.
+RTDB writes the archive's 16-record objects and publishes their manifest last.
+The same extent partition selects the objects to tombstone on retirement.
+
+[Keeper release](../../rust/crates/log/src/database_scope/keeper_release.rs) uses the same read-only API to ask whether a store holds a segment.
+Logkeeper checks fresh signatures, store identity and the time after which an absence is final.
+A refusal or unverified reply counts as an answer and leaves the duty open.
+An authenticated replacement can identify its own store only.
+RTDB controls the deadline and decides whether an operator's destruction record covers an original store that did not answer.
 
 ## Whole packet observations
 

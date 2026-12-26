@@ -1,4 +1,4 @@
-//! What stands under a name of the recovery history, and which page of a keeper may be copied there.
+//! What stands under a name of the recovery history, and which exported chunk may be copied there.
 //!
 //! A name takes one object for good. Its retirement leaves an empty one, so a copy that was still on its way when the name
 //! was retired never lands.
@@ -35,8 +35,8 @@ pub(super) fn stands(object: Option<(bool, bool)>) -> Stands {
     }
 }
 
-/// Whether a page is the next part of the chain. `continues` says that it names the chain digest read so far, `asked` is how
-/// many records may come at most, and `in_order` that each one has the next position and its own masking flag.
+/// Whether the dense export starts at this object's name, stays within the
+/// requested count and finishes at the end used by its retirement journal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (linked && 0 < records <= asked && in_order)))]
 pub(super) fn continues(linked: bool, records: usize, asked: usize, in_order: bool) -> bool {
     linked && records > 0 && records <= asked && in_order

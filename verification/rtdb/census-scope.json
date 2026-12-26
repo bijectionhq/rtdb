@@ -1352,7 +1352,7 @@
     },
     "rust/crates/log/src/database_scope/keeper_release.rs::ask_empty": {
       "model": "LogClientConcurrency",
-      "test": "rust/crates/log/src/database_scope/keeper_release.rs::a_member_is_released_only_by_its_own_stores_signed_answer_that_nothing_is_left"
+      "test": "rust/crates/log/src/database_scope/keeper_release.rs::only_a_final_absence_releases_the_member_without_a_destruction_record"
     },
     "rust/crates/log/src/held_votes.rs::before_fence": {
       "model": "LogClientConcurrency",

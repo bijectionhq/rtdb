@@ -755,7 +755,7 @@ use std::sync::Mutex;
             drop(writer);
         };
         let served = serve_connection(&mut worker, |_| Ok(()), &builder, &cancellation);
-        logkeeper_contract::effects::join2(served, client).await.0.unwrap();
+        bijection_effects::join2(served, client).await.0.unwrap();
         assert_eq!(builder.1.load(std::sync::atomic::Ordering::SeqCst), 20, "later uploads get the later end");
     }
 
@@ -790,7 +790,7 @@ use std::sync::Mutex;
             assert_eq!(error.message.as_deref(), Some("refused"));
             drop(db_writer);
         };
-        logkeeper_contract::effects::join2(served, asked).await;
+        bijection_effects::join2(served, asked).await;
         let seen = builder.1.lock().unwrap().iter().map(|request| request.job.clone()).collect::<Vec<_>>();
         assert_eq!(seen, ["a", "b", "c"].map(|output| request(output).job));
     }
@@ -810,7 +810,7 @@ use std::sync::Mutex;
                     write_frame(&mut worker, &frame).await.unwrap();
                     serde_json::from_slice::<JobRequest>(&asked).unwrap()
                 };
-                logkeeper_contract::effects::join2(request_job(&mut planner, &rewrite, &mut unrenewed()), served).await
+                bijection_effects::join2(request_job(&mut planner, &rewrite, &mut unrenewed()), served).await
             }
         };
         for frame in [serde_json::to_vec(&WireReply::Built(vec![1, 2, 3])).unwrap(), b"another build".to_vec()] {
@@ -853,7 +853,7 @@ use std::sync::Mutex;
             drop(writer);
         };
         let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(2), async {
-            logkeeper_contract::effects::join2(server, client).await
+            bijection_effects::join2(server, client).await
         }).await.unwrap();
         result.unwrap();
         assert!(builder.stopped.load(std::sync::atomic::Ordering::SeqCst));
@@ -979,6 +979,6 @@ use std::sync::Mutex;
             assert_eq!(actual, expected);
             drop(db_writer);
         };
-        logkeeper_contract::effects::join2(served, asked).await;
+        bijection_effects::join2(served, asked).await;
     }
 }

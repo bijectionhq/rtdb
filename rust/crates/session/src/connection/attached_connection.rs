@@ -651,8 +651,8 @@ impl SessionPlacement {
 impl SessionPlacement {
     pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
     pub(crate) fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { self.node.execution_observer() }
-    pub(crate) fn entropy(&self) -> Option<Arc<dyn logkeeper_contract::effects::Entropy>> { self.node.entropy() }
-    pub(crate) fn monotonic(&self) -> Arc<dyn logkeeper_contract::effects::Monotonic> { self.node.monotonic() }
+    pub(crate) fn entropy(&self) -> Option<Arc<dyn bijection_effects::Entropy>> { self.node.entropy() }
+    pub(crate) fn monotonic(&self) -> Arc<dyn bijection_effects::Monotonic> { self.node.monotonic() }
     pub(crate) fn user(&self) -> Option<&str> { self.identity.user_id() }
     pub(crate) fn check_open(&self) -> Result<()> {
         self.node.ensure_open()?;

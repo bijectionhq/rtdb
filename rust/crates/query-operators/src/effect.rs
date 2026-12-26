@@ -3,7 +3,7 @@
 //!
 //! Expression evaluation itself is synchronous (`rtdb-eval`); suspending effects (`sleep`,
 //! `pg_sleep`, `pg_sleep_for`, host effect extensions) are hoisted into `RelationNode::Effect`
-//! and awaited here through pass G's `logkeeper_contract::effects::Monotonic` port.
+//! and awaited here through pass G's `bijection_effects::Monotonic` port.
 
 use std::time::Duration;
 

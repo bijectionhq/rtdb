@@ -25,7 +25,7 @@ const EXTRA_CHUNK_BUDGET: usize = 32;
 pub struct RecordPayload(Zeroizing<Vec<u8>>);
 
 impl RecordPayload {
-    fn new(plaintext: &[u8], entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Self> {
+    fn new(plaintext: &[u8], entropy: &dyn bijection_effects::Entropy) -> Result<Self> {
         let mut salt = Zeroizing::new([0; 32]);
         entropy.fill_bytes(&mut *salt).map_err(rtdb_effects::entropy_failed)?;
         Ok(Self::with_salt(&salt, plaintext))

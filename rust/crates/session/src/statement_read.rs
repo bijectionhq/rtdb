@@ -252,7 +252,7 @@ impl ReadCpuAllowance {
     pub fn limited(
         millis_per_second: u64,
         cpu: Arc<dyn rtdb_effects::CpuMeter>,
-        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+        monotonic: Arc<dyn bijection_effects::Monotonic>,
     ) -> Result<Self> {
         QueryCpu::limited(millis_per_second, cpu, monotonic).map(Self)
     }
@@ -414,7 +414,7 @@ impl StatementRead {
     }
 
     /// When a transport that holds an answer of this read must judge it again ([`Self::judge_held`]).
-    pub fn judged_until(&self) -> Option<logkeeper_contract::effects::Tick> {
+    pub fn judged_until(&self) -> Option<bijection_effects::Tick> {
         self.0.judged_until()
     }
 
@@ -1016,7 +1016,7 @@ impl ResultCursor {
     }
 
     /// When a transport that holds this cursor must judge its read again ([`StatementRead::judge_held`]).
-    pub fn judged_until(&self) -> Option<logkeeper_contract::effects::Tick> {
+    pub fn judged_until(&self) -> Option<bijection_effects::Tick> {
         self.0.context().judged_until()
     }
 

@@ -21,7 +21,7 @@ use rtdb_maintenance::jobs::{JobReply, JobRequest};
 use rtdb_session::node_runtime::{Database, Node, NodeOptions, NodeServices};
 use rtdb_database::attached::AttachmentGeneration;
 use rtdb_session::serving::Attachment;
-use logkeeper_contract::effects::{WallClock, WallTime};
+use bijection_effects::{WallClock, WallTime};
 #[path = "../fixtures/mod.rs"]
 mod fixtures;
 

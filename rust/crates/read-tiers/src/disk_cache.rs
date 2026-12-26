@@ -23,7 +23,7 @@ use rtdb_blob::{
     key::ObjectKey,
 };
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 use tokio::{
     io::AsyncWriteExt,
     sync::{mpsc, oneshot},

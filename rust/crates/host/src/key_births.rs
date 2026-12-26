@@ -26,12 +26,12 @@ pub(crate) struct ControlKeyBirths {
     cell: Cell,
     opener: DatabaseOpener,
     log: rtdb_log::PoolLog,
-    wall: Arc<dyn logkeeper_contract::effects::WallClock>,
+    wall: Arc<dyn bijection_effects::WallClock>,
 }
 
 impl ControlKeyBirths {
     pub(crate) fn new(control: Arc<ControlLifecycleClient>, records: ControlRecords, cell: Cell,
-        opener: DatabaseOpener, log: rtdb_log::PoolLog, wall: Arc<dyn logkeeper_contract::effects::WallClock>,
+        opener: DatabaseOpener, log: rtdb_log::PoolLog, wall: Arc<dyn bijection_effects::WallClock>,
     ) -> Self {
         Self { control, records, cell, opener, log, wall }
     }

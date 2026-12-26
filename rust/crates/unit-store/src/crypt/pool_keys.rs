@@ -5,7 +5,7 @@ use std::{convert::Infallible, sync::Arc};
 
 use bytes::Bytes;
 use keyhome::{Error, Key32, Kms, Result};
-use logkeeper_contract::effects::Entropy;
+use bijection_effects::Entropy;
 use logkeeper_proto::{Bucket, Condition};
 use rtdb_domain::names::{CellName, DomainName, PoolName};
 use rtdb_effects::plan::{drive, lent};

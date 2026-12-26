@@ -2,7 +2,7 @@
 
 use std::{convert::Infallible, future::Future, io, pin::Pin, sync::Arc, task::{Context, Poll}};
 
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 use rtdb_identity::{Certified, PoolAddress, PoolRole, network_caps::CellChannel};
 use rtdb_net::NetStream;
 use rtdb_store::register::Db;

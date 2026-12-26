@@ -18,7 +18,7 @@ use zeroize::Zeroizing;
 
 use rtdb_auth::chain::ChainAdmission;
 use rtdb_crypto::ConnectionProof;
-use logkeeper_contract::effects::WallTime;
+use bijection_effects::WallTime;
 
 /// The request's one capability chain header, bounded; `None` without one.
 pub fn capability_chain(headers: &http::HeaderMap) -> Result<Option<&[u8]>, Status> {

@@ -1,8 +1,8 @@
-//! The keeper votes that show a segment's last acknowledged append held by a quorum, stored before the segment is fenced.
+//! Optional retained evidence of a quorum holding an acknowledged append.
 //!
 //! A decision's commit rests on a signed commit field, which is the writer's word, unless its reply carries these votes
 //! (`rtdb_history::commit_proof`). Keepers sign them only while the segment is open, and they stay valid after the fence.
-//! A seat keeps the latest set in memory ([`KeptVotes`]) and stores it before it rolls, parks or gives up its capability.
+//! A seat keeps the latest set in memory ([`KeptVotes`]) and tries to store it before it rolls, parks or gives up its capability.
 //! A takeover asks the keepers of a segment that is still open for a fresh round ([`DatabaseLog::keep_open_votes`]).
 //! A drop of an open log and a declared loss collect none.
 //!

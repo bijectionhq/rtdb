@@ -64,7 +64,7 @@ impl<T> HostLifecycleRead<T> {
 pub struct NodeHandler {
     pub node: Arc<crate::agent::Agent>,
     pub records: rtdb_cell_records::records::ControlRecords,
-    pub wall: Arc<dyn logkeeper_contract::effects::WallClock>,
+    pub wall: Arc<dyn bijection_effects::WallClock>,
     pub extension_protocols: Vec<Arc<dyn peer::ExtensionProtocol>>,
     /// The pool-member protocols this node serves on its peer listener: its zone peer cache, when it serves one.
     pub member_routes: Vec<rtdb_identity::network_caps::MemberRoute>,

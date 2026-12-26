@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
-use logkeeper_contract::effects::{Entropy, WallTime};
+use bijection_effects::{Entropy, WallTime};
 use rtdb_value::{
     error::{Anomaly, Result},
     instant_text::Instant,

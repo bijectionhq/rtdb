@@ -12,7 +12,7 @@ use std::{
 
 use prost::Message;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use logkeeper_contract::effects::{Monotonic, WallClock};
+use bijection_effects::{Monotonic, WallClock};
 use rtdb_observe::{CatalogMetric, CatalogMetricUnit, CatalogMetrics};
 use rtdb_outbound::binding::Otlp;
 use rtdb_value::error::Result;

@@ -5,7 +5,7 @@ use std::{
 };
 
 use argon2::{Algorithm, Argon2, Params, PasswordHasher, PasswordVerifier, Version, password_hash::{PasswordHash as PhcHash, SaltString}};
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 use rand_core::{OsRng, RngCore};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_effects::{HeldSince, entropy::{fill_random_bytes, is_deterministic_thread}};

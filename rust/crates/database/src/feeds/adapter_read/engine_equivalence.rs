@@ -427,7 +427,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
 
     /// The cut at which the hosted engine answers a reader that must see `position`.
     async fn at_least(&self, position: u64) -> Result<u64> {
-        let min_cut = crate::MinCut { position, until: logkeeper_contract::effects::Tick::from_std(std::time::Instant::now()) };
+        let min_cut = crate::MinCut { position, until: bijection_effects::Tick::from_std(std::time::Instant::now()) };
         let outcome = self.hosted.adapter_read_at_least_columnar_bounded(
             vec![scan(9, None, false)], min_cut, AdapterReadEvidence::None, &ReaderScope::Unrestricted, &CancellationToken::new(),
             false, None, None, false,

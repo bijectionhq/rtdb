@@ -26,14 +26,14 @@ pub use database::{Database, WriteResolverContext};
 use database::{DatabaseFactory, HostedServingAttachment};
 use node_step::{Entry, FragmentPlace, Opening};
 use rtdb_auth::Principal;
-use logkeeper_contract::effects::WallClock;
+use bijection_effects::WallClock;
 
 
 #[derive(Clone)]
 pub struct NodeServices {
     pub cpu: Option<Arc<dyn rtdb_effects::CpuMeter>>,
-    pub entropy: Option<Arc<dyn logkeeper_contract::effects::Entropy>>,
-    pub monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    pub entropy: Option<Arc<dyn bijection_effects::Entropy>>,
+    pub monotonic: Arc<dyn bijection_effects::Monotonic>,
     pub clock: Arc<dyn WallClock>,
     pub catalog_metrics: Arc<dyn CatalogMetrics>,
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
@@ -221,7 +221,7 @@ impl Node {
 
     pub fn now(&self) -> Timestamp { Timestamp(self.factory.clock.now().as_micros()) }
     pub fn clock(&self) -> &Arc<dyn WallClock> { &self.factory.clock }
-    pub fn monotonic(&self) -> Arc<dyn logkeeper_contract::effects::Monotonic> { Arc::clone(&self.factory.monotonic) }
+    pub fn monotonic(&self) -> Arc<dyn bijection_effects::Monotonic> { Arc::clone(&self.factory.monotonic) }
     pub fn runtime_now(&self) -> tokio::time::Instant { tokio::time::Instant::from_std(self.factory.monotonic.now().into_std()) }
     /// Captures the query clock without narrowing to the durable timestamp unit.
     pub fn query_instant(&self) -> rtdb_value::instant_text::Instant { rtdb_effects::query_instant(self.factory.clock.now()) }
@@ -234,7 +234,7 @@ impl Node {
     pub fn default_statement_timeout(&self) -> Option<std::time::Duration> {
         self.factory.options.statement_timeout.filter(|timeout| node_step::limits(timeout.as_secs(), timeout.subsec_nanos()))
     }
-    pub(crate) fn entropy(&self) -> Option<Arc<dyn logkeeper_contract::effects::Entropy>> { self.factory.entropy.clone() }
+    pub(crate) fn entropy(&self) -> Option<Arc<dyn bijection_effects::Entropy>> { self.factory.entropy.clone() }
 
     /// Opens a session on `database` for `principal`, served by this node's placement of it.
     pub fn session(&self, database: impl Into<String>, principal: Arc<Principal>) -> Result<Session> {
@@ -444,7 +444,7 @@ fn require_capacity(memory: &MemoryBudget, options: &NodeOptions) -> Result<()> 
 }
 
 /// A keyring with one new secret.
-fn session_keyring_from(entropy: &Arc<dyn logkeeper_contract::effects::Entropy>) -> Result<Arc<crate::portable::SessionStateKeyring>> {
+fn session_keyring_from(entropy: &Arc<dyn bijection_effects::Entropy>) -> Result<Arc<crate::portable::SessionStateKeyring>> {
     let mut secret = [0; 32];
     entropy.fill_bytes(&mut secret).map_err(rtdb_effects::entropy_failed)?;
     Ok(Arc::new(crate::portable::SessionStateKeyring::new(crate::portable::SessionStateKey::new(1, secret))))

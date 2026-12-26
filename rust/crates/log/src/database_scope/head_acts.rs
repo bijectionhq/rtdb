@@ -3,15 +3,15 @@
 use std::sync::Arc;
 
 use logkeeper_contract::{
-    BatchSeal, Birth, DbRef, Head, HeadVersion, Heads, Next, Refusal, RetireUnborn, RetireUnbornOutcome, SealEnvelope, Sealed,
+    BatchSeal, Birth, Checkpoint, DbRef, Head, HeadVersion, Heads, Next, Refusal, RetireUnborn, RetireUnbornOutcome, SealEnvelope, Sealed,
     SegmentId, Versioned, WriteResult,
 };
 
 use crate::scoped_head::{ScopedHeadRegisters, ScopedHeads};
 use super::end_step::{Act, After, admits};
 
-/// Why RTDB replaces a head. Lean `SuccessorCut.Route` has the same cases, and `Reseal` for the writer's own roll, which
-/// Logkeeper's writer seals itself.
+/// Why RTDB replaces a head. Lean `SuccessorCut.Route` treats both fence sources as Park
+/// and includes `Reseal` for the writer's own roll, which Logkeeper's writer seals itself.
 #[derive(Clone, Debug)]
 pub(super) enum Route {
     /// `DatabaseLog::seal`.
@@ -29,6 +29,8 @@ pub(super) enum Route {
     /// The pool move of a parked head.
     Move,
     Park,
+    /// The private segment was fenced before the restore receipt became durable.
+    ParkFromFence(Box<Checkpoint>),
     End,
     /// The End of a quarantined database. The seal ends at the batch that the incident recorded.
     EndHeld(BatchSeal),
@@ -40,7 +42,7 @@ impl Route {
             Self::Seal => Act::Any,
             Self::Decided | Self::HandOff | Self::Recover(_) | Self::Roll(_) | Self::Resume => Act::Wake,
             Self::Move => Act::Move,
-            Self::Park => Act::Park,
+            Self::Park | Self::ParkFromFence(_) => Act::Park,
             Self::End | Self::EndHeld(_) => Act::End,
         };
         admits(act, after(next))
@@ -71,13 +73,14 @@ impl HeadActs {
     /// Replaces the head at the envelope's version through Logkeeper's seal. A route whose transition is not its own is
     /// refused before anything is sent.
     ///
-    /// `Ok` is the receipt of this call's own CAS: Logkeeper answers it only for the record that this seal sent and the
-    /// register elected. Lean `System.CallReceipts.replacement_of_call` starts from it.
+    /// A writer requires the receipt of this call's own CAS. A private park can also settle when another finisher
+    /// installed the identical record. Only a settled Cold head comes back from that operation.
     pub(super) async fn replace(&self, route: Route, envelope: SealEnvelope) -> WriteResult<Sealed> {
         if !route.admits(envelope.next()) { return Err(Refusal::InvalidBasis.into()); }
         let envelope = match route {
             Route::Recover(held) | Route::EndHeld(held) => envelope.recovering(held),
             Route::Roll(from) => envelope.rolling_from(from),
+            Route::ParkFromFence(fence) => return self.0.park_from_fence(envelope, fence).await.map(Sealed::Settled),
             _ => envelope,
         };
         self.0.seal(envelope).await

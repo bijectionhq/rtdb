@@ -26,7 +26,7 @@ use prost::Message;
 use rtdb_auth::{AnswerRelease, Principal, ROW_VISIBILITY, Right, require_unrestricted_read};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{StreamEgress, routed_answer_cutoff}};
-use logkeeper_contract::effects::{Monotonic, WallClock};
+use bijection_effects::{Monotonic, WallClock};
 use rtdb_grpc::admission::{self as admission, AdmittedRoutes, Route};
 use rtdb_grpc::origin::GATEWAY_RELAY_WITNESS_HEADER;
 use rtdb_session::connection::{Caller, CallerOwner};

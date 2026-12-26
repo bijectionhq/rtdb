@@ -227,7 +227,7 @@ pub struct PreparedWitness(Arc<Stamp>);
 #[derive(Debug)]
 pub(crate) struct Stamp {
     epoch: rtdb_value::coord::WriterEpoch,
-    source: Weak<dyn logkeeper_contract::effects::Monotonic>,
+    source: Weak<dyn bijection_effects::Monotonic>,
     opening: crate::seat::Opening,
     round: VerifiedClockRound,
 }
@@ -648,7 +648,7 @@ mod tests {
 
     #[test]
     fn online_round_cannot_borrow_a_wake_or_a_replacement_clock() {
-        use logkeeper_contract::effects::{Monotonic, Pause, Tick};
+        use bijection_effects::{Monotonic, Pause, Tick};
         struct Samples(std::sync::Mutex<Option<Duration>>);
         impl Monotonic for Samples {
             fn through_suspend(&self) -> Option<Duration> { *self.0.lock().unwrap() }
@@ -953,7 +953,7 @@ mod tests {
         replacement.epoch = WriterEpoch(head.version.0 + 1);
         assert!(KeeperTime::seated(&replacement).consume(seat.prepare_witness().await.unwrap()).is_none());
         replacement.epoch = seat.epoch;
-        replacement.log.monotonic = Arc::new(logkeeper_contract::effects::Host::new());
+        replacement.log.monotonic = Arc::new(bijection_effects::Host::new());
         let mut cohort = seat.prepare_cohort(std::num::NonZeroUsize::new(2).unwrap()).await.unwrap();
         assert!(KeeperTime::seated(&replacement).consume(cohort.next().unwrap()).is_none());
         assert!(KeeperTime::seated(&seat).consume(cohort.next().unwrap()).is_some());

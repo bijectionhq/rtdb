@@ -26,8 +26,8 @@ pub trait ExpressionContext: BatchWork + Send {
     fn statement_instant(&self) -> StatementInstant;
     fn current_time(&self) -> Instant { self.statement_instant().as_instant() }
     fn timezone(&self) -> &str { self.session_env().timezone_str() }
-    fn entropy(&self) -> Option<&dyn logkeeper_contract::effects::Entropy> { None }
-    fn monotonic(&self) -> Option<&dyn logkeeper_contract::effects::Monotonic> { None }
+    fn entropy(&self) -> Option<&dyn bijection_effects::Entropy> { None }
+    fn monotonic(&self) -> Option<&dyn bijection_effects::Monotonic> { None }
     fn catalog(&self) -> Option<&dyn PgCatalogLookup>;
     fn text_scores(&self) -> Option<&dyn rtdb_lang::context::TextScores> { None }
     fn functions(&self) -> &rtdb_lang::FunctionCatalog { rtdb_lang::FunctionCatalog::shared_builtins() }

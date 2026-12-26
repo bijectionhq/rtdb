@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use logkeeper_contract::effects::WallClock;
+use bijection_effects::WallClock;
 use rtdb_catalog::PublishRecord;
 use rtdb_cell_membership::membership::Membership;
 use rtdb_cell_records::{errors::WRITER_UNSEEN, records::ControlRecords};

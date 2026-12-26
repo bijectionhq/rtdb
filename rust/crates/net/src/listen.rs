@@ -8,7 +8,7 @@
 
 use std::{future::Future, io, pin::Pin, sync::Arc, sync::atomic::{AtomicU64, Ordering}, task::{Context, Poll}, time::Duration};
 
-use logkeeper_contract::effects::{Monotonic, Pause, Tick};
+use bijection_effects::{Monotonic, Pause, Tick};
 use logkeeper_net::WireStream;
 use rtdb_value::{error::Result, pause::next_pause};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};

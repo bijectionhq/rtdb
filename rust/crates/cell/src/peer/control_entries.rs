@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use logkeeper_contract::effects::{Monotonic, WallClock};
+use bijection_effects::{Monotonic, WallClock};
 use rtdb_cell_membership::membership::Membership;
 use rtdb_cell_records::{records::ControlRecords, timing::wall_millis};
 use rtdb_effects::HeldSince;

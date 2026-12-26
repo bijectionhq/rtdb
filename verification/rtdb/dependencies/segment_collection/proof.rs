@@ -52,7 +52,7 @@ pub type KeyDigest = [u8; 32];
 pub use append_claim::{Digest32, MAX_APPEND_RECORDS};
 pub use batch_wire::BatchSeal;
 pub use positions::Lsn;
-pub use head::{HeadShape, Refusal, prepare_annex, settle_annex, settled_write, settle_unknown_seal, annex_status};
+pub use head::{HeadShape, MAX_HEAD_ANNEX, Refusal, prepare_annex, settle_annex, settled_write, settle_unknown_seal, annex_status};
 pub use segment::CasDecision;
 use head_record::{HeadRecord, HeadVersion};
 mod lease;

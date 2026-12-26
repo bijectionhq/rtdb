@@ -40,9 +40,9 @@ impl HostedCell {
     /// A cell whose keepers start at `[0, 1]`, its writers stamping transactions with `clock`.
     pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
         struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
-        impl logkeeper_contract::effects::WallClock for ClosureWall {
-            fn now(&self) -> logkeeper_contract::effects::WallTime {
-                logkeeper_contract::effects::WallTime::from_micros((self.0)().0)
+        impl bijection_effects::WallClock for ClosureWall {
+            fn now(&self) -> bijection_effects::WallTime {
+                bijection_effects::WallTime::from_micros((self.0)().0)
             }
         }
         let memory = MemoryBudget::new(64 << 20);

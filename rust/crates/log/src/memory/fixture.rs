@@ -180,8 +180,8 @@ impl KeeperCell {
     pub fn simulated(
         quiet: std::time::Duration,
         segment_keys: Arc<dyn SegmentKeys>,
-        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
-        entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
+        monotonic: Arc<dyn bijection_effects::Monotonic>,
+        entropy: Arc<dyn bijection_effects::Entropy>,
     ) -> Result<Self> {
         Self::simulated_cluster(CELL_KEEPERS, CELL_KEEPERS, quiet, segment_keys, monotonic, entropy)
     }
@@ -192,8 +192,8 @@ impl KeeperCell {
         zones: usize,
         quiet: std::time::Duration,
         segment_keys: Arc<dyn SegmentKeys>,
-        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
-        entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
+        monotonic: Arc<dyn bijection_effects::Monotonic>,
+        entropy: Arc<dyn bijection_effects::Entropy>,
     ) -> Result<Self> {
         let wall = Arc::new(std::sync::atomic::AtomicI64::new(0));
         let ports = logkeeper::NodePorts { monotonic, entropy, wall: rtdb_effects::manual::SharedWall::over(wall.clone()) };

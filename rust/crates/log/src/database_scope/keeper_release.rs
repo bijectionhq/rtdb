@@ -6,19 +6,18 @@
 //! that both copies of the key are retired before it drops a record, and only its own signed answer says that the bytes
 //! are gone. A successful `drop_segment` says nothing about them: from another pool it sends the keepers nothing.
 //!
-//! RTDB sends one request to a keeper itself: [`OwnKeepers::ask_empty`], which asks whether a segment whose key may still
-//! live is stored anywhere. `Maintenance::release` sends nothing for such a segment. The request is `Absence`, a read: the
-//! keeper changes nothing to answer it (`law::absence_answer`). Lean `System.LogCalls.Call.askEmpty`.
+//! Logkeeper inspects a member without initiating a drop, including while its key is live.
+//! RTDB owns the deadline and decides which duties an operator's destruction record can settle.
 
 use std::{future::Future, sync::Arc, time::Duration};
 
 use futures::future::{Either, join_all, select};
-use logkeeper::KeeperPort;
+use bijection_effects::Monotonic;
+use logkeeper::{KeeperInspection, KeeperPort, MemberAbsence};
 use logkeeper_contract::{
     D_SEG, DbRef, EndCause, Head, EvidenceVerifier, MAX_WITNESS_STEP, Member, Predecessor, ReadResult, Refusal, ReleaseAnswer,
-    RootBasis, SegmentGenesis, SegmentHeader, SegmentId, SegmentRef, SignedDrop, effects::Monotonic,
+    RootBasis, SegmentGenesis, SegmentHeader, SegmentId, SegmentRef, SignedDrop,
 };
-use logkeeper_proto::{SegReply, SegRequest};
 
 use super::{DatabaseLog, PoolLog, RegionalSegmentDrop, release_step};
 use crate::unread::accounting::{Owes, owes};
@@ -105,36 +104,22 @@ impl Link {
 
 /// The keepers of a node's own pool. The handle is private and has one method, so RTDB can send them nothing else.
 #[derive(Clone)]
-pub(super) struct OwnKeepers(Arc<dyn KeeperPort>);
+pub(super) struct OwnKeepers(KeeperInspection);
 
 impl OwnKeepers {
-    /// Asks `member` whether it stores nothing of `segment`. A store that does signs the answer. One that still holds the
-    /// segment refuses with `Holds`, whatever became of the segment's key, and keeps its records.
-    async fn ask_empty(&self, monotonic: &dyn Monotonic, member: &Member, segment: SegmentId) -> Option<SegReply> {
-        match select(
-            self.0.call_member(member, SegRequest::Absence { segment }), monotonic.sleep(RELEASE_CALL_TIMEOUT),
-        ).await {
-            Either::Left((reply, _)) => reply.ok(),
-            Either::Right(_) => None,
+    async fn ask_empty(
+        &self, monotonic: &dyn Monotonic, member: &Member, segment: SegmentId,
+        issued_by_ms: u64, verifier: &dyn EvidenceVerifier,
+    ) -> MemberAbsence {
+        let inspect = self.0.absence(member, segment, issued_by_ms, verifier.now());
+        match select(Box::pin(inspect), monotonic.sleep(RELEASE_CALL_TIMEOUT)).await {
+            Either::Left((reply, _)) => reply,
+            Either::Right(_) => MemberAbsence::Silent,
         }
     }
 }
 
-/// The one place that decides whether a member's answer to `Absence` says that it stores nothing of the segment: the signed
-/// statement of the exact store that the genesis named, which leaves only once no file of that store holds a record of the
-/// segment. A store that replaced it under the same keeper says nothing about it. Silence and every refusal leave the
-/// member owing: `Holds` of a keeper that has the segment, and `Erasing` of one that dropped it and still has its records
-/// in a file.
-/// Fresh evidence, however old the segment is: a signed drop settles a duty and is always asked for.
-fn gave_up(
-    answer: Option<&SegReply>, member: &Member, segment: SegmentId, issued_by_ms: u64, verifier: &dyn EvidenceVerifier,
-) -> bool {
-    matches!(answer, Some(SegReply::Dropped(signed)) if signed.settles(member, segment, issued_by_ms, verifier.now()))
-}
-
-/// The same judgement over the signed drops that a `Maintenance::release` answered: a member is released only by a
-/// signed drop of its own store.
-/// Fresh evidence, as in [`gave_up`].
+/// A signed drop from the exact store is fresh evidence, even for an old segment.
 fn released_by(dropped: &[SignedDrop], member: &Member, segment: SegmentId, issued_by_ms: u64, verifier: &dyn EvidenceVerifier) -> bool {
     dropped.iter().any(|signed| signed.settles(member, segment, issued_by_ms, verifier.now()))
 }
@@ -151,20 +136,22 @@ fn released_on_record(recorded: Vec<Member>, owing: &[Owing]) -> Vec<MemberRelea
     }).collect()
 }
 
-/// Whether `answer` can come from the exact store of `member`. A signed answer names its store: one that replaced the
-/// member's says that the member's is gone from that keeper, so an operator's record of its destruction still counts.
-fn answered(answer: Option<&SegReply>, member: &Member) -> bool {
-    release_step::answered(match answer {
-        None => release_step::Reply::Silent,
-        Some(SegReply::Dropped(signed)) => release_step::Reply::Signed { same_store: signed.store == member.store },
-        Some(_) => release_step::Reply::Other,
-    })
+/// An authenticated replacement cannot speak for the original store.
+/// Its reply leaves an operator's record of destruction applicable.
+fn owing(member: &Member, answer: MemberAbsence) -> Option<Owing> {
+    let reply = match answer {
+        MemberAbsence::Empty => return None,
+        MemberAbsence::Silent => release_step::Reply::Silent,
+        MemberAbsence::Reported(store) => release_step::Reply::Signed { same_store: store == member.store },
+        MemberAbsence::Answered => release_step::Reply::Other,
+    };
+    Some(Owing { member: member.clone(), answered: release_step::answered(reply) })
 }
 
 impl PoolLog {
     /// Lets this handle ask the keepers of its own pool to release dropped segments. A handle of another pool gets none.
     pub fn with_own_keepers(mut self, port: Arc<dyn KeeperPort>) -> Self {
-        self.own_keepers = Some(OwnKeepers(port));
+        self.own_keepers = Some(OwnKeepers(KeeperInspection::new(port)));
         self
     }
 }
@@ -180,9 +167,8 @@ impl DatabaseLog {
         };
         let (monotonic, verifier) = (self.monotonic.as_ref(), self.verifier.as_ref());
         let answers = join_all(members.iter().map(|member| async move {
-            let reply = keepers.ask_empty(monotonic, member, segment).await;
-            let empty = gave_up(reply.as_ref(), member, segment, issued_by_ms, verifier);
-            (!empty).then(|| Owing { member: member.clone(), answered: answered(reply.as_ref(), member) })
+            let reply = keepers.ask_empty(monotonic, member, segment, issued_by_ms, verifier).await;
+            owing(member, reply)
         })).await;
         Ok(answers.into_iter().flatten().collect())
     }
@@ -308,8 +294,7 @@ impl DatabaseLog {
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_contract::{ClockBounds, DropState, KeeperId, SignedDrop, StoreIncarnation, Zone};
-    use logkeeper_proto::SegRefusal;
+    use logkeeper_contract::{KeeperId, StoreIncarnation, Zone};
 
     use super::*;
 
@@ -323,34 +308,16 @@ mod tests {
     }
 
     #[test]
-    fn a_member_is_released_only_by_its_own_stores_signed_answer_that_nothing_is_left() {
-        let identities = logkeeper_testkit::TestIdentities::new();
-        let (segment, issued_ms) = (SegmentId(9), 1_000);
-        let member = |id| Member { keeper: KeeperId(id), zone: Zone::new("z1").unwrap(), store: StoreIncarnation(id) };
-        let at_us = |ms: u64| i64::try_from(ms * 1_000).unwrap();
-        let life_ms = u64::try_from(D_SEG.as_millis()).unwrap();
-        let signed = |keeper: u128, store: u128, of: u128, state, ms| {
-            let signer = identities.issue(KeeperId(keeper), Zone::new("z1").unwrap());
-            SegReply::Dropped(SignedDrop::sign(
-                &signer, StoreIncarnation(store), SegmentId(of), state, at_us(ms), ClockBounds::DEFAULT,
-            ).unwrap())
-        };
-        let judged = |answer: Option<SegReply>| gave_up(answer.as_ref(), &member(1), segment, issued_ms, &identities);
-        assert!(judged(Some(signed(1, 1, 9, DropState::Dropped, issued_ms))));
-        assert!(judged(Some(signed(1, 1, 9, DropState::Absent, issued_ms + life_ms))));
-        assert!(!judged(Some(signed(1, 1, 9, DropState::Absent, issued_ms + life_ms - 1))), "its genesis can still arrive");
-        assert!(!judged(Some(signed(1, 2, 9, DropState::Dropped, issued_ms))), "a store that replaced the member's");
-        assert!(!judged(Some(signed(2, 1, 9, DropState::Dropped, issued_ms))), "another keeper");
-        assert!(!judged(Some(signed(1, 1, 8, DropState::Dropped, issued_ms))), "another segment");
-        for owing in [
-            SegRefusal::KeyNotRetired, SegRefusal::Erasing, SegRefusal::NotFenced, SegRefusal::NotInScope, SegRefusal::NotFound,
-            SegRefusal::Holds,
+    fn only_a_final_absence_releases_the_member_without_a_destruction_record() {
+        let member = Member { keeper: KeeperId(1), zone: Zone::new("z1").unwrap(), store: StoreIncarnation(1) };
+        assert_eq!(owing(&member, MemberAbsence::Empty), None);
+        for (reply, answered) in [
+            (MemberAbsence::Silent, false),
+            (MemberAbsence::Reported(StoreIncarnation(2)), false),
+            (MemberAbsence::Reported(member.store), true),
+            (MemberAbsence::Answered, true),
         ] {
-            assert!(!judged(Some(SegReply::Refused(owing))));
+            assert_eq!(owing(&member, reply), Some(Owing { member: member.clone(), answered }));
         }
-        assert!(!judged(None), "silence is no answer");
-        assert!(answered(Some(&signed(1, 1, 9, DropState::Absent, issued_ms)), &member(1)));
-        assert!(!answered(Some(&signed(1, 2, 9, DropState::Absent, issued_ms)), &member(1)), "a store that replaced the member's");
-        assert!(!answered(None, &member(1)));
     }
 }

@@ -6,7 +6,8 @@
 use std::{sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
 
 use bytes::Bytes;
-use logkeeper_contract::{BoxFuture, effects::{Monotonic, Tick}};
+use bijection_effects::{Monotonic, Tick};
+use logkeeper_contract::{BoxFuture};
 use logkeeper_proto::{Bucket, BucketListPage, Condition, Objects, RegisterError, Tag, TaggedObject, Versioning};
 use parking_lot::Mutex;
 

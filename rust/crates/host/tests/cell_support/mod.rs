@@ -273,8 +273,8 @@ pub struct Cell {
 #[derive(Default)]
 struct RecordedDraws(std::sync::Mutex<Vec<[u8; 32]>>);
 
-impl logkeeper_contract::effects::Entropy for RecordedDraws {
-    fn fill_bytes(&self, dest: &mut [u8]) -> std::result::Result<(), logkeeper_contract::effects::EntropyFailed> {
+impl bijection_effects::Entropy for RecordedDraws {
+    fn fill_bytes(&self, dest: &mut [u8]) -> std::result::Result<(), bijection_effects::EntropyFailed> {
         rtdb_effects::system::effects().entropy().fill_bytes(dest)?;
         if let Ok(draw) = <[u8; 32]>::try_from(&*dest) { self.0.lock().unwrap().push(draw); }
         Ok(())

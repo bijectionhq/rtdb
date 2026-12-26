@@ -1915,7 +1915,7 @@ impl Collector {
                 let arms = missing.into_iter().take(2).map(|member| {
                     dues.arm_frames(DestroyFrames { issuer, position, member, due: Timestamp(0) })
                 });
-                for result in logkeeper_contract::effects::join_all(arms).await {
+                for result in bijection_effects::join_all(arms).await {
                     result?;
                 }
             } else if let Some(&member) = missing.first() {
@@ -1923,7 +1923,7 @@ impl Collector {
             }
             Ok::<_, Anomaly>((lost, members))
         };
-        let (offered, followed) = logkeeper_contract::effects::join2(offer, self.confirm_recovery(issuer, position, &evidence, turn)).await;
+        let (offered, followed) = bijection_effects::join2(offer, self.confirm_recovery(issuer, position, &evidence, turn)).await;
         let (lost, members) = offered?;
         if !followed? {
             return Ok(false);

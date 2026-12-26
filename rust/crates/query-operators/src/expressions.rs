@@ -15,7 +15,7 @@ use arrow_buffer::NullBuffer;
 use arrow_schema::DataType;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use logkeeper_contract::effects::{Monotonic, Tick};
+use bijection_effects::{Monotonic, Tick};
 use rtdb_eval::{LoweredNode, Program, ProgramNode, RowInput};
 use rtdb_plan::{Expr, NamedExpr, Schema};
 use rtdb_columnar::{

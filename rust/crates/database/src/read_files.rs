@@ -127,7 +127,7 @@ impl DatabaseFiles {
     pub fn analytical_isolated(
         store: Arc<rtdb_unit_store::unit_store::UnitStore>,
         cache_bytes: usize,
-        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+        monotonic: Arc<dyn bijection_effects::Monotonic>,
     ) -> Self {
         Self(Arc::new(BufferPool::new(store, cache_bytes, monotonic)))
     }

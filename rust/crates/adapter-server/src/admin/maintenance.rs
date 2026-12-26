@@ -28,7 +28,7 @@ pub struct Maintenance {
 impl ExtensionProtocol for Maintenance {
     fn alpn(&self) -> &'static str { MAINTENANCE_ALPN }
 
-    async fn serve(&self, own: &PoolAddress, channel: CellChannel, _: &dyn logkeeper_contract::effects::Monotonic) -> rtdb_value::error::Result<()> {
+    async fn serve(&self, own: &PoolAddress, channel: CellChannel, _: &dyn bijection_effects::Monotonic) -> rtdb_value::error::Result<()> {
         let control = channel.peer().clone();
         if !own.is_data() || !self.agent.admits_control(&control).await? { return Err(peer::unauthenticated()); }
         let stream = Connection(channel.into_stream(), control);

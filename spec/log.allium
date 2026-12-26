@@ -414,7 +414,12 @@
 -- Invalid direct updates cannot become seals. Every seal presents its own envelope.
 -- A direct update can carry ordinary standing data only. It cannot select a move, a terminal decision or a resume.
 -- A seal's final bounded control must match its preparation. Each reserved kind excludes the other two.
--- Birth requires Cold at version one with an empty input annex. Added birth roots preserve floor zero and the empty collection section.
+-- Birth requires Cold at version one. Its bounded annex contains only inherited deadline roots and an optional Standing reference.
+-- A Hot successor inherits the old annex after resolving pending deadlines against the certified predecessor end.
+-- The register may refuse a proposal but always stores the exact head that Logkeeper uses for readback and returns.
+-- Saving signed open votes is optional. Before fencing RTDB waits at most 250 ms and retains at most 16 segment entries.
+-- A verified keeper quorum or certified writer commit establishes commitment. A signature alone cannot settle a new decision.
+-- Supplied invalid votes invalidate the proof even if the writer signed a commit.
 -- Every seal advances exactly one version from the selected open head. An ended head cannot reopen.
 -- Seals, control-only writes and restore exposure carry the floor and both collection fields.
 -- Public control edits require the entire matched object to be public and every observed field to equal its decoding.
@@ -449,6 +454,9 @@
 -- A failed comparison costs no revision. Losing the response to an applied write does not refund its revision.
 -- The actual next writer must start there too, excluding a nonempty predecessor.
 -- Only that private writer can park. Parking leaves one version for the End. A parked private image cannot wake again.
+-- RTDB supplies the private turn, envelope and receipt's rootless sealed checkpoint to Logkeeper.
+-- Logkeeper authenticates the retained tip and quorum at the current segment's exact cut and commits the Park by its ordinary seal comparison.
+-- A lost comparison can settle only the identical posted record. This operation never opens a writer.
 -- A seal read at a later version remains available for settling the older request.
 -- The same turn authorizes a private birth under the working genesis and publication of its matched parked image.
 -- The scoped head and Park preparation share one cut prefix. Its descriptor is 128 plus the payload length in eight-byte words.
@@ -687,11 +695,16 @@ entity LogTier {
 }
 
 -- A seated writer can ship a fenced predecessor's original ciphertext.
--- The installed successor's verified quorum fence binds the end and the full ciphertext chain.
+-- RTDB ties the installed successor to the exact predecessor and requests Logkeeper's ciphertext export under its retained fence.
+-- Logkeeper authenticates the bound end and full ciphertext chain before releasing any bytes, then checks each chunk again before delivery.
+-- RTDB chooses the 16-record object layout, checks the extents used by retirement and preserves the exact ciphertext.
 -- Recovery shipping publishes the manifest only after every chain-checked chunk is durable.
--- Recovery shipping checks both segment and successor geneses under the verifier's replication policy, and classifies keeper read refusals (PlainRootMismatch as Corrupted, Busy, quorum NotInScope, minimum advancing Trimmed base, quorum NotFound) without masking them as Unreachable.
+-- Both geneses must fit the verifier's replication policy. Logkeeper classifies keeper read refusals (PlainRootMismatch as Corrupted, Busy, quorum NotInScope, minimum advancing Trimmed base, quorum NotFound) without masking them as Unreachable.
 -- A ciphertext shipper has no key-home observation and retries a keeper tombstone quorum as Unreachable.
 -- One member's trim base or failed check never decides a shipment. The shipper reports Trimmed or Corrupted only on a quorum, and each member leads one attempt before a wrong chain fails it.
+-- Logkeeper inspects member absence under fresh trust and identifies a replacement store only from an authenticated reply.
+-- Only a final signed answer from the original store releases a duty by itself.
+-- RTDB can apply an operator's destruction record when that store is silent, including when a verified replacement answered.
 -- A held terminal Drop requires a matching quorum at the precise batch chain and position in the current Hot genesis.
 -- The terminal head, recovery request and selected control must agree on the complete held batch, including absence.
 -- Its selected annex commits the predecessor and the immutable incident in the same End that retains the fenced checkpoint and last genesis.
@@ -1561,7 +1574,7 @@ invariant DeclaredLossCoversSuffix {
 -- A scheduled turn, cursor advance or listing cannot acknowledge retirement or pay a lease.
 -- An advancing trim or successful read does not prove retirement.
 -- `Punctured` (a retired `K_S`) proves `HistoryRelease::Dropped`, `Lapsed` (a live or absent `K_S`) reports `HistoryLossEvidence::Lapsed`, and a pending retirement arrives as retryable `Unreachable`.
--- Row-deadline settlement (`decided_row_deadline_roots` and `ScopedHeadRegisters::settle_row_deadline_reservation`) preserves `Busy`, `StorageDenied`, and `JudgeRefused("rtdb/history-lost")` across register errors, and retries `Refusal::NotFound` only when the reserved position is genuinely uncommitted on an active segment.
+-- Row-deadline settlement (`decided_row_deadline_roots` and `ScopedHeadRegisters::carry_hot_annex`) preserves `Busy`, `StorageDenied`, and `JudgeRefused("rtdb/history-lost")` across register errors, and retries `Refusal::NotFound` only when the reserved position is genuinely uncommitted on an active segment.
 -- `held_segment` follows `Predecessor::Checkpoint` links and returns `HeldSegment::Undescribed` on an undescribed `Predecessor::Segment`, rather than reporting `Open`.
 -- `probe_parked_retirement` returns best-effort `opened: Some(segment)` when a regionally tombstoned parked segment's genesis is still readable on keepers so callers can inspect older unretired predecessors without blocking recovery when genesis is gone.
 

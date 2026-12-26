@@ -17,7 +17,7 @@ use rtdb_pool_feed::{
     Claim, Continuity, FeedChange, FeedChangeKind, FeedEndKind, FeedHorizons, FeedPageEnd, FeedPollError, FeedPosition,
     HeadSweeps, PoolFeed, PoolFeedVerifier, ResetReason, SealStep, WatchTime,
 };
-use logkeeper_contract::effects::{Monotonic, WallClock};
+use bijection_effects::{Monotonic, WallClock};
 use rtdb_log::{feed_key::FeedInterval, scoped_head::HeadObservation};
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_trust::{

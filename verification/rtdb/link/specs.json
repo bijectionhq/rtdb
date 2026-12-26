@@ -9,7 +9,7 @@
     "logkeeper/law/src/witnessed_time.rs": {
       "witness_before": "Logkeeper.Catalog.Credential.live"
     },
-    "logkeeper/law/src/budget.rs": {
+    "logkeeper/primitives/src/budget.rs": {
       "budget_admits_spec": "Logkeeper.Budget.slots"
     }
   }

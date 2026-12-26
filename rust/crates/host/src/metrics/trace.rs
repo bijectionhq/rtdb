@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use parking_lot::Mutex;
 use prost::Message;
-use logkeeper_contract::effects::{Entropy, Monotonic, Tick, WallClock, WallTime};
+use bijection_effects::{Entropy, Monotonic, Tick, WallClock, WallTime};
 use rtdb_observe::{SpanContext, TraceSpan, TraceValue, Tracer};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 use tokio::sync::Notify;

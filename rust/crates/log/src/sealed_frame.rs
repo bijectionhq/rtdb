@@ -179,7 +179,7 @@ impl SealedFrame {
     }
 
     /// Whether this frame carries a signed commit at or above it, or the votes of a quorum that held it.
-    /// [`CommitProof::commits`] checks them.
+    /// [`CommitProof::verify`] checks them.
     pub fn shows_commit(&self) -> bool {
         self.position().is_ok_and(|at| {
             self.witness.seal.is_some_and(|seal| sealed_frame_step::commit_covers(at.0, seal.commit.0))

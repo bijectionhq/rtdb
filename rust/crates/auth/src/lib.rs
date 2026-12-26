@@ -26,7 +26,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_crypto::{ConnectionProof, KeyDigest};
-use logkeeper_contract::effects::{Monotonic, WallTime};
+use bijection_effects::{Monotonic, WallTime};
 use rtdb_trust::{
     capability::{Chain, RootVersions},
     receipt_namespace,
@@ -78,7 +78,7 @@ pub struct FenceEnrollmentRead {
 }
 
 impl FenceEnrollmentRead {
-    pub fn into_answer_release(self, sampled: logkeeper_contract::effects::Tick, wall: WallTime) -> Result<AnswerRelease> {
+    pub fn into_answer_release(self, sampled: bijection_effects::Tick, wall: WallTime) -> Result<AnswerRelease> {
         match self.capability {
             Some(chain) => AnswerRelease::for_fence_enrollments(chain.observed_roots(wall)?, sampled, wall),
             None => Ok(AnswerRelease::for_configured_read()),
@@ -1684,7 +1684,7 @@ mod tests {
     use std::sync::Mutex;
 
     use rtdb_crypto::{PublicKey, signed::Signed};
-    use logkeeper_contract::effects::Monotonic;
+    use bijection_effects::Monotonic;
     use rtdb_trust::{
         admin::{Held, RootRegisterWrite, SignerRegisterWrite, Successor, TrustRootAdmin},
         capability::{DUE_TICKET_MICROS, Leaf, PoolRoots, PoolSigner, PoolSignerSlot, RootCeiling, RootRule, RootSet, RootTransition, SignerCustody},
@@ -1874,20 +1874,20 @@ mod tests {
 
     struct TestMonotonic;
     impl Monotonic for TestMonotonic {
-        fn now(&self) -> logkeeper_contract::effects::Tick {
-            logkeeper_contract::effects::Tick::from_std((tokio::time::Instant::now()).into_std())
+        fn now(&self) -> bijection_effects::Tick {
+            bijection_effects::Tick::from_std((tokio::time::Instant::now()).into_std())
         }
-        fn sleep_until(&self, deadline: logkeeper_contract::effects::Tick) -> logkeeper_contract::effects::Pause<'_> {
+        fn sleep_until(&self, deadline: bijection_effects::Tick) -> bijection_effects::Pause<'_> {
             Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(deadline.into_std())))
         }
-        fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> {
+        fn yield_now(&self) -> bijection_effects::Pause<'_> {
             Box::pin(tokio::task::yield_now())
         }
-        fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> {
+        fn cooperate(&self) -> bijection_effects::Pause<'_> {
             Box::pin(tokio::task::consume_budget())
         }
         fn through_suspend(&self) -> Option<std::time::Duration> {
-            static BOOT: std::sync::OnceLock<logkeeper_contract::effects::Tick> = std::sync::OnceLock::new();
+            static BOOT: std::sync::OnceLock<bijection_effects::Tick> = std::sync::OnceLock::new();
             Some(self.now().saturating_duration_since(*BOOT.get_or_init(|| self.now())))
         }
     }

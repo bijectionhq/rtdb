@@ -16,7 +16,7 @@ use std::{
 };
 
 use dst_engine::{Broken, Choices, Flow, Look, World};
-use logkeeper_contract::effects::Skew;
+use bijection_effects::Skew;
 use rtdb_auth::{AccountIncarnation, AuthConfig, ROOT_USERNAME};
 use rtdb_columnar::read_value;
 use rtdb_effects::{

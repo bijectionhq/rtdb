@@ -69,7 +69,7 @@ impl ImageSalt {
     #[cfg(any(test, feature = "test-support"))]
     pub const FIXTURE: Self = Self([0x5a; 32]);
 
-    pub fn draw(entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Self> {
+    pub fn draw(entropy: &dyn bijection_effects::Entropy) -> Result<Self> {
         let mut salt = [0; 32];
         entropy.fill_bytes(&mut salt).map_err(rtdb_effects::entropy_failed)?;
         Self::checked(salt).ok_or_else(|| fault("A recovery image object has no salt"))
@@ -772,7 +772,7 @@ impl ImageCapture {
 #[allow(clippy::too_many_arguments)]
 pub async fn prepare_image_shipment<'a>(
     active: &RecoveryActivation, family: &FamilyHead, capture: ImageCapture, prefix: &str, attempt: Uuid,
-    entropy: &dyn logkeeper_contract::effects::Entropy, writer: &dyn Signer, custody: &'a dyn RecoveryCustody,
+    entropy: &dyn bijection_effects::Entropy, writer: &dyn Signer, custody: &'a dyn RecoveryCustody,
     authority: &dyn RecoveryAuthority,
 ) -> Result<CertifiedShipment<'a>> {
     let (through, through_time) = capture.through();

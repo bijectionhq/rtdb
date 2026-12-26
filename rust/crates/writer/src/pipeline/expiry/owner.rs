@@ -1,6 +1,7 @@
 use std::{collections::BTreeMap, num::NonZeroUsize, time::Duration};
 
-use logkeeper_contract::{Refusal as LogRefusal, WriteError, effects::Tick};
+use bijection_effects::Tick;
+use logkeeper_contract::{Refusal as LogRefusal, WriteError};
 use rtdb_fold_persisted::{HeadState, expiry_entries::{expiry_keys, shown_ends}};
 use rtdb_row_deadlines::{ExpiryDeadline, RowDeadlineIndex, RowRemovals};
 use rtdb_history::row_deadline::RowAddress;

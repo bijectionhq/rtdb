@@ -123,13 +123,13 @@ fn segment(name: &str) -> Result<&str> {
 
 /// Delays retries after a conditional write loses. The first attempt has no delay.
 pub struct CasBackoff {
-    clock: std::sync::Arc<dyn logkeeper_contract::effects::Monotonic>,
+    clock: std::sync::Arc<dyn bijection_effects::Monotonic>,
     jitter: u64,
     ceiling_ms: u64,
 }
 
 impl CasBackoff {
-    pub(crate) fn new(clock: std::sync::Arc<dyn logkeeper_contract::effects::Monotonic>, jitter: u64) -> Self {
+    pub(crate) fn new(clock: std::sync::Arc<dyn bijection_effects::Monotonic>, jitter: u64) -> Self {
         Self { clock, jitter, ceiling_ms: 0 }
     }
 

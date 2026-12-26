@@ -4,7 +4,8 @@
 use std::{collections::HashMap, time::Duration};
 
 use futures::StreamExt;
-use logkeeper_contract::{KEY_WATCH, L_KEY, SegmentId, effects::Tick};
+use bijection_effects::Tick;
+use logkeeper_contract::{KEY_WATCH, L_KEY, SegmentId};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::WriterPeer};
 use rtdb_observe::Incident;
 use rtdb_store::register::Db;

@@ -58,7 +58,7 @@ struct Staged {
 
 pub async fn open_placed_write(
     database: &Arc<Database>, options: SubmitOptions, visibility: DecisionVisibility,
-    now: Timestamp, mode: WriteReadMode, monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>, cancellation: &CancellationToken,
+    now: Timestamp, mode: WriteReadMode, monotonic: Arc<dyn bijection_effects::Monotonic>, cancellation: &CancellationToken,
 ) -> Result<OpenWrite> {
     let judgement = HeldJudgement::new(monotonic);
     let driver = database.serving();

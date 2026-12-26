@@ -34,7 +34,7 @@ rtdb-value = { workspace = true, features = ["arrow"] }
 stacker.workspace = true
 
 [dev-dependencies]
-logkeeper-contract.workspace = true
+bijection-effects.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 
 [lints]

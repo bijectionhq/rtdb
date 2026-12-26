@@ -5154,6 +5154,8 @@ class ControlPlaneShellTests(ShellCase):
              "cut::prepare(through.0, private, cut, &attachment)", "cut::prepare(0, private, cut, &attachment)"),
             ("park installs its cut under the same database version and through",
              "registers.prepare_park_cut(&envelope, cut, birth.map(|proof| (&observed.head.value, proof))).await?;", ""),
+            ("park installs its cut under the same database version and through",
+             "Route::ParkFromFence(Box::new(kept.checkpoint().clone()))", "Route::Park"),
             ("publication only takes the parked time at the matching cut",
              "self.open_park_cut(&next.db, current.version, image, &next.annex, register_input).await?",
              "self.open_park_cut(&next.db, next.version, image, &next.annex, register_input).await?"),

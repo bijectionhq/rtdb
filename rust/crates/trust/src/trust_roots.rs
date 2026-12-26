@@ -1,7 +1,7 @@
 use std::{sync::{Arc, Mutex}, time::Duration};
 
 use rtdb_crypto::{KeyDigest, signed::Signed};
-use logkeeper_contract::effects::{Monotonic, Tick, WallTime};
+use bijection_effects::{Monotonic, Tick, WallTime};
 use rtdb_effects::HeldSince;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_domain::admission::{AuthorityPosition};
@@ -757,9 +757,9 @@ mod tests {
         let fresh_until = read.fresh_until().tick();
         let release = read.into_answer_release(&capability, sampled, now).unwrap();
         let [window, roots_window] = release.windows() else { panic!("a read permit releases under exactly its own window and its root freshness") };
-        assert!(matches!(roots_window.clock, logkeeper_contract::effects::SuspendSample::ThroughSuspend(_)));
+        assert!(matches!(roots_window.clock, bijection_effects::SuspendSample::ThroughSuspend(_)));
         assert_eq!(roots_window.sampled.checked_add(roots_window.allowance), Some(fresh_until));
-        assert_eq!((window.sampled, window.clock), (sampled, logkeeper_contract::effects::SuspendSample::Wall(now)));
+        assert_eq!((window.sampled, window.clock), (sampled, bijection_effects::SuspendSample::Wall(now)));
         assert!(window.allowance <= fresh_until.checked_duration_since(sampled).unwrap());
         assert!(window.allowance <= Duration::from_micros(9_999_999));
 
@@ -947,9 +947,9 @@ mod tests {
         struct Suspended(Arc<dyn Monotonic>, AtomicU64);
         impl Monotonic for Suspended {
             fn now(&self) -> Tick { self.0.now() }
-            fn sleep_until(&self, deadline: Tick) -> logkeeper_contract::effects::Pause<'_> { self.0.sleep_until(deadline) }
-            fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { self.0.yield_now() }
-            fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { self.0.cooperate() }
+            fn sleep_until(&self, deadline: Tick) -> bijection_effects::Pause<'_> { self.0.sleep_until(deadline) }
+            fn yield_now(&self) -> bijection_effects::Pause<'_> { self.0.yield_now() }
+            fn cooperate(&self) -> bijection_effects::Pause<'_> { self.0.cooperate() }
             fn through_suspend(&self) -> Option<Duration> {
                 self.0.through_suspend().map(|counted| counted + Duration::from_secs(self.1.load(Ordering::SeqCst)))
             }
@@ -967,7 +967,7 @@ mod tests {
             // The permit was admitted before the suspend: its release counts it from there.
             let release = permit.into_answer_release(monotonic.now(), now).unwrap();
             let [_, roots_window] = release.windows() else { panic!("a release carries its root freshness") };
-            let logkeeper_contract::effects::SuspendSample::ThroughSuspend(judged) = roots_window.clock else {
+            let bijection_effects::SuspendSample::ThroughSuspend(judged) = roots_window.clock else {
                 panic!("root freshness is counted through a suspend")
             };
             assert!(monotonic.through_suspend().unwrap() >= judged + Duration::from_secs(20));

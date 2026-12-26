@@ -24,7 +24,7 @@ mod read_tokens_step;
 /// A database's paging and claim evidence, bound to its [`TokenKeyRing`] port.
 #[derive(Clone)]
 pub struct ReadTokens {
-    entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
+    entropy: Arc<dyn bijection_effects::Entropy>,
     database_id: Uuid,
     keys: Arc<dyn TokenKeyRing>,
     answers: AnswerCustody,
@@ -130,7 +130,7 @@ impl ReadTokens {
     /// the object-name key of the database's lineage.
     pub fn new(
         database_id: Uuid, keys: Arc<dyn TokenKeyRing>, answers: EphemeralCustody,
-        entropy: Arc<dyn logkeeper_contract::effects::Entropy>, names: rtdb_keys::lineage::ObjectNameKey,
+        entropy: Arc<dyn bijection_effects::Entropy>, names: rtdb_keys::lineage::ObjectNameKey,
     ) -> Self {
         Self {
             database_id, keys, entropy,

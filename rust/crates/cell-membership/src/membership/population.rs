@@ -5,7 +5,7 @@
 //! removes. A member missing here is therefore no evidence that its process ended. An operator who knows that a crashed
 //! process ended states it on its record, and it is then listed as ended.
 
-use logkeeper_contract::effects::{Monotonic, WallClock};
+use bijection_effects::{Monotonic, WallClock};
 use rtdb_cell_records::records::{ControlRecords, EndEvidence, MemberCensusRequest, MemberRecord, MemberRole};
 use rtdb_store::register::{Millis, NodeId, Pool, RegisterRead};
 use rtdb_value::error::Result;

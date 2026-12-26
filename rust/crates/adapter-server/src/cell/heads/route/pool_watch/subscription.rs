@@ -9,7 +9,7 @@ use rtdb_log::feed_key::MAX_FEED_KEY;
 
 use super::*;
 use super::head_reads::HeadRead;
-use logkeeper_contract::effects::Tick;
+use bijection_effects::Tick;
 use rtdb_cell::head_access::CommittedEnd;
 use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_value::coord::Version;

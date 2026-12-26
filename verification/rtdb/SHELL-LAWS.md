@@ -2335,7 +2335,7 @@ The selftest controls follow `9e723ac61e` (gate conditional head writes on the b
 
 | Prior law | Disposition | Binding and mutation controls |
 | --- | --- | --- |
-| `row-deadline-head` R73: a birth installs its prospective slots against the exact child root. | MOVED to `birth_annex`. | Mutants pass a zero root or no roots. |
+| `row-deadline-head` R73: a birth installs its prospective slots against the exact child root. | The fork request carries the exact image and prepared annex. | Mutants substitute an empty root or an empty annex. |
 | `restorable-floor`, `inherited-restore`, `terminal-successor`: annex-only and moved-head encodings keep the cut epoch, birth slot, cut and last seal. | MOVED to the fallible `encode_with_birth(…)?`. | Existing mutants re-pointed. |
 | `tenure-fences` R84 G3: marking a ledger stamp compares the observed head version. | MOVED to `open_annex(observed.head)`, whose annex names its head. | The mutant opens the annex of another head. |
 

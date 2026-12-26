@@ -432,7 +432,7 @@ impl HoldFence {
     }
 
     /// Bind once before attempting the first slot CAS. A lost reply or cancelled open must reuse the nonce.
-    fn bind(&self, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<FenceIdentity> {
+    fn bind(&self, entropy: &dyn bijection_effects::Entropy) -> Result<FenceIdentity> {
         if self.nonce.get().is_none() {
             let nonce = super::fresh_uuid(entropy)?.into_bytes();
             self.nonce.get_or_init(|| nonce);

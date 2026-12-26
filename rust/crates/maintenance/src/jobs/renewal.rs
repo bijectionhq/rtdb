@@ -12,7 +12,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::effects::{Monotonic, Tick};
+use bijection_effects::{Monotonic, Tick};
 use rtdb_unit_store::publication::lease::UploadLease;
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 use tokio_util::sync::CancellationToken;

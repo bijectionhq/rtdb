@@ -9,7 +9,7 @@ use std::{
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::{io::DuplexStream, sync::mpsc};
 

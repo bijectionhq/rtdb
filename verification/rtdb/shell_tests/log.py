@@ -1708,6 +1708,8 @@ class LogShellTests(ShellCase):
              ("Route::Recover(held) => envelope.recovering(held),",)),
             ("one call replaces a head, and only the routes with a held batch or a roll source name one",
              "if !route.admits(envelope.next()) { return Err(Refusal::InvalidBasis.into()); }", ("",)),
+            ("one call replaces a head, and only the routes with a held batch or a roll source name one",
+             "self.0.park_from_fence(envelope, fence).await.map(Sealed::Settled)", ("self.0.seal(envelope).await",)),
             ("a successor or split End never rebases the exact evidence predecessor",
              "let envelope = self.prepare_terminal_at(version, crate::terminal::drop_seal(held.last), evidence).await?;",
              ("let envelope = self.prepare_terminal_at(version, crate::terminal::drop_seal(crate::Lsn(0)), evidence).await?;",)),
@@ -1849,6 +1851,14 @@ class LogShellTests(ShellCase):
 
     def test_only_the_listed_functions_judge_kept_evidence(self):
         shell = "kept-evidence"
+        self.check_rejected_replacements(
+            shell, "the shipper consumes authenticated chunks from the exact retained cut",
+            "source.authenticate(CHUNK_RECORDS as u32)", ("source.unchecked(CHUNK_RECORDS as u32)",),
+        )
+        self.check_forbidden_replacements(
+            shell, "the shipper leaves kept evidence verification to Logkeeper",
+            "self.keepers.ciphertext(segment, fence, verifier)", ("fence.check_kept(segment, verifier)",),
+        )
         self.check_forbidden_replacements(
             shell, "only the listed functions judge by the anchors of kept evidence, because a fresh answer under them lets a retired CA act today",
             "certificate.verify(segment, version, verifier.now()).map(|()| Self(()))",
@@ -1903,7 +1913,7 @@ class LogShellTests(ShellCase):
             ("RTDB asks Logkeeper's own client for nothing else",
              "        log.probe_keys(&self.db, segment).await.map_err(crate::write_anomaly)",
              ("        self.native.as_ref().unwrap().drop_orphan_key(&orphan).await.map_err(crate::write_anomaly)",)),
-            ("the head handle has no act beside the four", "        self.0.set_annex(db, expected, annex).await",
+            ("the head handle admits only birth, retirement, sealing, retained parking and annex writes", "        self.0.set_annex(db, expected, annex).await",
              ("        self.0.replace_register(db, expected, annex).await",)),
             ("the head handle never leaves its type", "    pub(super) fn new(heads: Arc<dyn Heads>) -> Self { Self(heads) }",
              ("    pub fn raw(&self) -> &Arc<dyn Heads> { &self.0 }",)),
@@ -1914,7 +1924,7 @@ class LogShellTests(ShellCase):
              "        self.segment_keys.delete(dead).await.map_err(segment_key_error_to_anomaly)",
              ("        self.segment_keys.create(db, segment, version, &key).await.map_err(segment_key_error_to_anomaly)",
               "        self.segment_keys.follow_retirement(domain, db, segment).await.map_err(segment_key_error_to_anomaly)")),
-            ("only the release and the segment shipper send a request to a keeper",
+            ("only the keeper transport sends a request to a keeper",
              "        self.segment_keys.delete(dead).await.map_err(segment_key_error_to_anomaly)",
              ("        self.port.call_member(member, request).await",)),
             ("a head object is written over in five places", "            let tag = self.commit_head(replaced, encoded, &on_record).await?.into_tag();",

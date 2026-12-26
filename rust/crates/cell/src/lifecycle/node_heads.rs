@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use logkeeper_contract::effects::{Monotonic, WallClock};
+use bijection_effects::{Monotonic, WallClock};
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::counter::next_u64;
 use rtdb_value::error::{Anomaly, Result};

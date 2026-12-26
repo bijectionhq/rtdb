@@ -118,7 +118,7 @@ async fn held_statement_reads_follow_their_admitted_database() {
 async fn database_read_permit_checks_full_capability_target() {
     use rtdb_auth::Principal;
     use rtdb_crypto::signed::Signed;
-    use logkeeper_contract::effects::WallTime;
+    use bijection_effects::WallTime;
     use rtdb_session::{admission::ExactReplicaTarget, connection::{Caller, CallerOwner}};
     use rtdb_trust::{
         capability::{

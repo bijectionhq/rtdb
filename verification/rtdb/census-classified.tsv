@@ -13649,10 +13649,10 @@ rust/crates/history/src/change_positions.rs	of	shell	imbl::OrdMap and BinaryHeap
 rust/crates/history/src/change_positions.rs	read	shell	imbl::OrdMap and BinaryHeap posting wrapper delegating range cover to prefix::Prefix::widest
 rust/crates/history/src/change_positions.rs	read_windows	shell	imbl::OrdMap and BinaryHeap posting wrapper delegating range cover to prefix::Prefix::widest
 rust/crates/history/src/change_positions.rs	remove	shell	imbl::OrdMap and BinaryHeap posting wrapper delegating range cover to prefix::Prefix::widest
-rust/crates/history/src/commit_proof.rs	commits	shell	Logkeeper BatchSeal/HeldVotes wire adapter delegating size and commit checks to commitment::commit_proof_sizes_ok and writer_evidence::shown
 rust/crates/history/src/commit_proof.rs	decode	shell	Logkeeper BatchSeal/HeldVotes wire adapter delegating size and commit checks to commitment::commit_proof_sizes_ok and writer_evidence::shown
 rust/crates/history/src/commit_proof.rs	encode	shell	Logkeeper BatchSeal/HeldVotes wire adapter delegating size and commit checks to commitment::commit_proof_sizes_ok and writer_evidence::shown
 rust/crates/history/src/commit_proof.rs	predecessor_end	shell	Logkeeper BatchSeal/HeldVotes wire adapter delegating size and commit checks to commitment::commit_proof_sizes_ok and writer_evidence::shown
+rust/crates/history/src/commit_proof.rs	verify	shell	verifies supplied signatures, delegates commit sufficiency to writer_evidence::shown and reports the verified evidence kind
 rust/crates/history/src/entry.rs	all_in	shell	Schema/UTF-8/Anomaly wrapper delegating admission and wire codec to entry::{validation,placement,wire}
 rust/crates/history/src/entry.rs	any_in	shell	Schema/UTF-8/Anomaly wrapper delegating admission and wire codec to entry::{validation,placement,wire}
 rust/crates/history/src/entry.rs	decode_section	shell	Schema/UTF-8/Anomaly wrapper delegating admission and wire codec to entry::{validation,placement,wire}
@@ -16396,6 +16396,7 @@ rust/crates/log/src/database_scope.rs	open_annex	shell	thin async I/O shell dele
 rust/crates/log/src/database_scope.rs	over	shell	thin log engine shell
 rust/crates/log/src/database_scope.rs	pool	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/database_scope.rs	predecessor_evidence	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	prepare_birth_annex	shell	prepares the immutable standing and encodes the requested row deadline roots
 rust/crates/log/src/database_scope.rs	prepare_seal_annex	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	prepare_seal_over_annex	shell	end_step::needs_its_control decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	prepare_terminal_at	shell	thin async I/O shell delegating to head, segment, or keeper ports
@@ -16564,14 +16565,13 @@ rust/crates/log/src/scoped_head.rs	after_seal	shell	head_step::held_predecessor,
 rust/crates/log/src/scoped_head.rs	base	shell	head_step::seal_over decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	base_of	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	begin_restore	shell	thin async I/O shell delegating to head, segment, or keeper ports
-rust/crates/log/src/scoped_head.rs	bind_fork_birth	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/scoped_head.rs	bind_log	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/scoped_head.rs	birth	shell	thin log engine shell
-rust/crates/log/src/scoped_head.rs	birth_annex	shell	thin predicate/accessor over log state
 rust/crates/log/src/scoped_head.rs	bound_log	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/scoped_head.rs	cancel_fenced_empty_restore	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	cancel_unstarted	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	carried_annex	shell	annex_step::sealed decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	carry_hot_annex	shell	opens the predecessor metadata, delegates to decided_row_deadline_roots at the certified cut and encodes the result
 rust/crates/log/src/scoped_head.rs	check_seal_predecessor	shell	head_step::seal_over decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	cursor_key	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	cut	shell	refusal::judge_code decides; thin async I/O shell over log ports
@@ -16588,7 +16588,6 @@ rust/crates/log/src/scoped_head.rs	decode_head_record	shell	head_step::held_pred
 rust/crates/log/src/scoped_head.rs	decode_restores	shell	refusal::read_elsewhere decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	decode_written_birth	shell	head_step::held_predecessor, refusal::unread_evidence, refusal::read_elsewhere decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	directory_key	shell	thin structural dispatch over log state and verified helpers
-rust/crates/log/src/scoped_head.rs	drop	shell	thin predicate/accessor over log state
 rust/crates/log/src/scoped_head.rs	encode	shell	head_step::seal_over decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	encode_restores	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	encode_with_birth	shell	thin structural dispatch over log state and verified helpers
@@ -16662,7 +16661,6 @@ rust/crates/log/src/scoped_head.rs	seal_read_head	shell	thin predicate/accessor 
 rust/crates/log/src/scoped_head.rs	served_database	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	set_annex	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/scoped_head.rs	settle_ended_node	shell	thin adapter delegating to log contract or runtime primitives
-rust/crates/log/src/scoped_head.rs	settle_row_deadline_reservation	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	shows_restore	shell	refusal::read_elsewhere decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	sim_retirement_last	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	simulate_lost_cursor	shell	thin structural dispatch over log state and verified helpers

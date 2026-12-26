@@ -10,7 +10,7 @@
 use std::sync::Arc;
 
 use arrow_array::RecordBatch;
-use logkeeper_contract::effects::{Monotonic, run_offloaded};
+use bijection_effects::{Monotonic, run_offloaded};
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::io::open_event_input_with_format;

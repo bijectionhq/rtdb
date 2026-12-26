@@ -373,7 +373,7 @@ pub(in crate::pipeline) struct DeadlinePageBeat {
     log: DatabaseLog,
     objects: DeadlineStore,
     memory: Arc<MemoryBudget>,
-    clock: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    clock: Arc<dyn bijection_effects::Monotonic>,
     units: Arc<rtdb_unit_store::unit_store::UnitStore>,
     sweep: Arc<rtdb_row_deadlines::PageSweep>,
 }

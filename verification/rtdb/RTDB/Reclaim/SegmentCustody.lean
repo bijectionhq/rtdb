@@ -25,7 +25,7 @@ The places where a segment could be missed, and what closes each:
   that. The two reads happen at different moments. `forgotten_segment_is_released` allows any steps in between.
 
 What stays a premise: a store that signs a drop holds no record of the segment (Logkeeper `SignedDrop`, which
-`log/src/database_scope/keeper_release.rs` `gave_up` checks for the exact store of the genesis), and an operator records a store as destroyed only when it is.
+`KeeperInspection::absence` checks for the exact store of the genesis before returning `MemberAbsence::Empty`), and an operator records a store as destroyed only when it is.
 A node's own served log has no record and is outside this law. It never ends.
 -/
 

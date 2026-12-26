@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 use logkeeper_contract::{Birth, CellId, DbRef, HeadReads, Heads, Lsn, Next, NodeId, PoolId, SealEnvelope, SegmentId};
 use rtdb_effects::HeldSince;
 use rtdb_value::error::{Anomaly, Result};

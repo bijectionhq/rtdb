@@ -111,7 +111,7 @@ Its `claim` module owns the `ClaimReads` accumulator for one transaction's reads
 `rtdb-budget` owns memory admission, allocation lifetimes and allocation-shaped containers.
 `rtdb-columnar` owns funded batch layouts, cursors, cells and selections, the Arrow schema translation bound (`ipc::schema_translation_bound`), and document normalization (`documents::{Documents, ArrowDocuments}`).
 `rtdb-crypto` owns canonical public keys, deterministic signed envelopes, AES-GCM, AES-SIV and HKDF-SHA256.
-Logkeeper's `logkeeper_contract::effects` owns the one runtime port every core crate takes: timers and waits (`Monotonic`, `Tick`), CPU offload, owned tasks and joins that poll in argument order, randomness draws (`Entropy`), the boot-clock reading that keeps counting through suspend, and host wall readings (`WallClock`, `WallTime`), which decide nothing.
+The shared crate `bijection_effects` owns the one runtime port every core crate takes: timers and waits (`Monotonic`, `Tick`), CPU offload, owned tasks and joins that poll in argument order, randomness draws (`Entropy`), the boot-clock reading that keeps counting through suspend, and host wall readings (`WallClock`, `WallTime`), which decide nothing.
 `rtdb-effects` owns RTDB's assembly of that port: the root-assembled `Effects` bundle, the thread CPU meter (`CpuMeter`), the production bundle (`system`, over Logkeeper's `Host`, the only code that names it), and the paused-runtime builder `DeterministicEffects`.
 Its `actor` module owns the one loop of an Active Object over a pure core: `contract::ActorCore` (one message in, the next state and the effects to start out), `drive`, which holds the state and every running effect, `run_passes`, which drives the `passes` core for work that falls due and is taken up one pass at a time, `exclusive::ExclusiveCore` and `drive_exclusive` for an actor that does one act at a time on what it alone holds, where the state orders the sources it listens to and says which of them end an act early, and for tests `tla`, which writes the transitions of a core as a TLA+ module.
 `rtdb-history` owns the ordered entry sections, passive register contracts, canonical birth, fork selection and authenticated opening, history pins, physical erasure time bounds, row-deadline slots, and the change-position postings shared by persisted and embedded history.
@@ -147,7 +147,7 @@ Deciding crates also deny the methods in the root `clippy.toml`, which resolves 
 A crate that also denies `clippy::unwrap_used`, `expect_used`, `indexing_slicing`, `panic` and `unreachable` there may not panic: a state that should be impossible is a typed refusal, or a narrow allowance names what rules it out.
 Observation recorders and exporters belong at the roots.
 
-**Allowed dependencies.** Foundation only, plus Logkeeper's dependency-free `logkeeper-law` for `rtdb-value`'s `lapse` and `settle` modules, and `logkeeper-contract` for its `effects` port.
+**Allowed dependencies.** Foundation only, plus Logkeeper's pure `logkeeper-law` for `rtdb-value`'s `lapse` and `settle` modules, `bijection-primitives` for budgets and `bijection-effects` for runtime capabilities.
 `lapse` keeps only RTDB's typed adapters (`Timestamp`, `Duration`) over the one copy of each X-7 lease and clock rule.
 `settle` keeps only the `Timestamp` adapter over the one copy of the record that waits for its evidence (`logkeeper_law::record_at`, `Logkeeper.Settlement`).
 
@@ -192,9 +192,9 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 **Allowed dependencies.** Foundation plus these named edges.
 
 - `rtdb-delivery -> rtdb-blob` for held-read authority.
-- `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes, plus Logkeeper's dependency-free `logkeeper-law` for shared tagged mutation settlement and send-doubt rules.
+- `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes, plus Logkeeper's pure `logkeeper-law` for shared tagged mutation settlement and send-doubt rules.
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
-- `rtdb-keys` and `rtdb-store-fs` may use Logkeeper's dependency-free `logkeeper-durable`, whose types give a file its name only after its sync.
+- `rtdb-keys` and `rtdb-store-fs` may use Logkeeper's pure `logkeeper-durable`, whose types give a file its name only after its sync.
 - `rtdb-reclaim -> rtdb-blob` for the object names its decisions judge.
 - `rtdb-keys -> rtdb-history` for the birth statement a certified image carries and the audience digest a regional replacement signs.
 - `rtdb-keys -> rtdb-reclaim` for the concluded disposal verdict that authorizes series retirement.

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use logkeeper_contract::effects::Tick;
+use bijection_effects::Tick;
 use parking_lot::Mutex;
 use rtdb_cell::head_access::Db;
 

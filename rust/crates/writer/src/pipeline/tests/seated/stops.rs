@@ -128,7 +128,7 @@ impl StoppedKeyService {
 impl KeyService for StoppedKeyService {
     fn service_id(&self) -> ServiceId { self.keys.service_id() }
 
-    fn entropy(&self) -> &dyn logkeeper_contract::effects::Entropy { self.keys.entropy() }
+    fn entropy(&self) -> &dyn bijection_effects::Entropy { self.keys.entropy() }
 
     fn qualification(&self) -> Qualification { self.keys.qualification() }
 

@@ -11,7 +11,7 @@ use aws_credential_types::{
     Credentials,
     provider::{ProvideCredentials, SharedCredentialsProvider, future},
 };
-use logkeeper_contract::effects::WallClock;
+use bijection_effects::WallClock;
 use rtdb_effects::{deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Seed};
 use rtdb_s3::credential_port::S3CredentialPort;
 

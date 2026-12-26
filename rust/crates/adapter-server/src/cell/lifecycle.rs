@@ -25,7 +25,7 @@ use prost::Message;
 use rtdb_cell::lifecycle::placement::BirthPlacement;
 use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleDesk};
 use rtdb_cell_records::records::Pool;
-use logkeeper_contract::effects::WallClock;
+use bijection_effects::WallClock;
 use rtdb_wire::admin::v1 as admin;
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_value::error::{Anomaly, BusyKind, IncorrectKind, Kind, NotFoundKind, Result};

@@ -55,8 +55,7 @@ use std::{collections::BTreeMap, future::Future, sync::{Arc, Mutex, OnceLock, We
 use bytes::Bytes;
 use logkeeper::{Condition, FencedPrefix, Log, RegisterError, Objects, Tag};
 use logkeeper::locator::{HEAD_ROOT, head_key};
-use logkeeper::seal_plan::{FenceOutcome, Planned, Recovered, check_planned, successor};
-use sha2::{Digest as _, Sha256};
+use logkeeper::seal_plan::{Planned, Recovered, successor};
 use logkeeper_contract::{
     BatchSeal, Birth, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Ending, Head, HeadRecord,
     Heads, HeadSlot, HeadVersion, Lsn, MembersFit, Next, NodeId, Predecessor, ReadResult, Refusal,
@@ -128,31 +127,9 @@ impl From<RowDeadlineRoots> for BirthAnnex {
     fn from(row_deadlines: RowDeadlineRoots) -> Self { Self { row_deadlines, standing: Bytes::new() } }
 }
 
-/// Births awaiting their create-only head write, keyed by the exact birth (database and root digest).
-/// Logkeeper's `Heads::birth` carries no annex, so whoever bears a database binds what its birth's annex must carry; only a
-/// write of that same birth record reads it.
-#[derive(Default)]
-struct ForkBirths {
-    next_id: u64,
-    pending: Vec<(u64, DbRef, Digest32, BirthAnnex)>,
-}
-
 enum HeadWrite<'a> {
     Direct,
     Seal(&'a SealEnvelope),
-}
-
-/// Releases what was bound for a birth's annex when dropped.
-pub struct ForkBirthGuard {
-    births: Arc<Mutex<ForkBirths>>,
-    id: u64,
-}
-
-impl Drop for ForkBirthGuard {
-    fn drop(&mut self) {
-        let mut births = self.births.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        births.pending.retain(|(id, ..)| *id != self.id);
-    }
 }
 
 /// The pending restore of any caller, both of its heads and its claim from one register read.
@@ -646,7 +623,6 @@ pub struct ScopedHeadRegisters {
     /// The own logs of ended nodes that this node settles, by database ID. A process sees few of them.
     ended_nodes: Mutex<BTreeMap<u128, (DbRef, OwnLog)>>,
     pub(crate) feed_keys: Option<Arc<dyn FeedKeyLookup>>,
-    fork_births: Arc<Mutex<ForkBirths>>,
     loss_askers: Arc<Mutex<replaced_members::LossAskers>>,
     pub(crate) facts: &'static dyn FrameFacts,
     pub(crate) replication: Replication,
@@ -681,6 +657,16 @@ impl Heads for ScopedHeads {
             }
             self.inner.seal(envelope).await
         })
+    }
+
+    fn park_from_fence(
+        &self, envelope: SealEnvelope, fence: Box<logkeeper_contract::Checkpoint>,
+    ) -> BoxFuture<'_, WriteResult<Versioned<Head>>> {
+        match &self.register_input {
+            Some((db, input)) if db == envelope.db() && envelope.register_input() == Some(input) =>
+                self.inner.park_from_fence(envelope, fence),
+            _ => Box::pin(std::future::ready(Err(Refusal::InvalidBasis.into()))),
+        }
     }
 
     fn set_annex<'a>(
@@ -793,7 +779,7 @@ impl BoundLog {
 
 impl ScopedHeadRegisters {
     pub fn new(store: Arc<dyn Objects>) -> Self {
-        Self { store, source: OnceLock::new(), ended_nodes: Mutex::default(), feed_keys: None, fork_births: Arc::default(), loss_askers: Arc::default(), facts: &AlignedFacts,
+        Self { store, source: OnceLock::new(), ended_nodes: Mutex::default(), feed_keys: None, loss_askers: Arc::default(), facts: &AlignedFacts,
             #[cfg(feature = "sim")]
             lost_cursor: Mutex::default(),
             replication: Replication::Standard }
@@ -912,24 +898,10 @@ impl ScopedHeadRegisters {
         Ok(())
     }
 
-    pub(crate) fn bind_fork_birth(&self, db: DbRef, birth: Digest32, annex: BirthAnnex) -> ForkBirthGuard {
-        let mut births = self.fork_births.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        births.next_id = births.next_id.wrapping_add(1);
-        let id = births.next_id;
-        births.pending.push((id, db, birth, annex));
-        ForkBirthGuard { births: Arc::clone(&self.fork_births), id }
-    }
-
     /// Distinguishes these registers from any other set while a seal read borrows them: the borrow outlives the
     /// task-local scope, so no other set can occupy this address within it.
     fn identity(&self) -> usize {
         std::ptr::from_ref(self) as usize
-    }
-
-    fn birth_annex(&self, db: &DbRef, birth: Digest32) -> Option<BirthAnnex> {
-        let births = self.fork_births.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        births.pending.iter().rev().find(|(_, bound, digest, _)| bound == db && *digest == birth)
-            .map(|(.., annex)| annex.clone())
     }
 
     /// The head this task's current keeper evidence read selected, if it selected one through these registers.
@@ -1404,54 +1376,6 @@ impl ScopedHeadRegisters {
         Ok(())
     }
 
-    /// Parks the private head of a restore on the end that its receipt keeps. The fence that a park needs ran before the
-    /// receipt was stored and its signed replies are in `kept`, so Logkeeper's own plan makes the parked head from them, and the
-    /// head passes every check of this register that a park through Logkeeper passes. No keeper is asked, and the segment gets
-    /// no writer: it was closed for good.
-    ///
-    /// The nonce follows from the replaced head and the envelope. Two finishers that prepared one park write one head, so
-    /// either may find the other's.
-    pub(crate) async fn park_on_receipt(
-        &self, envelope: &SealEnvelope, kept: &crate::KeptEnd, verifier: &dyn logkeeper_contract::EvidenceVerifier,
-    ) -> WriteResult<Versioned<Head>> {
-        let turn = RestoreTurn::from_seal(envelope).map_err(read_error)?.filter(|turn| !turn.ends()).ok_or(Refusal::InvalidBasis)?;
-        if !matches!(envelope.next(), Next::Park { .. }) { return Err(Refusal::InvalidBasis.into()); }
-        let key = head_key(envelope.db());
-        let (raw, tag) = self.read_head_slot(&key, Some(&turn), Some(envelope)).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
-        let current = HeadRecord::decode(&raw).ok_or(Refusal::Corrupted)?;
-        if current.version != envelope.expected() || !matches!(current.head, Head::Hot { .. }) {
-            return Err(Refusal::HeadMoved { current: Box::new(current.into()) }.into());
-        }
-        let recovery = kept.recovery().ok_or(Refusal::InvalidFence)?;
-        let fenced = Recovered::Ran(FenceOutcome::Fenced(Box::new(recovery)));
-        let Planned::Commit(head) = successor(&current.clone().into(), envelope.next().clone(), fenced, None)? else {
-            return Err(Refusal::Corrupted.into());
-        };
-        check_planned(&current.db, &head, verifier)?;
-        let mut draw = Sha256::new_with_prefix(b"rtdb/park-on-receipt/v1\0");
-        draw.update(current.nonce.to_be_bytes());
-        draw.update(envelope.digest());
-        let draw = draw.finalize().first_chunk::<16>().map(|bytes| u128::from_be_bytes(*bytes)).ok_or(Refusal::Corrupted)?;
-        let record = HeadRecord {
-            db: current.db.clone(), feed_key: current.feed_key.clone(),
-            version: HeadVersion(rtdb_value::counter::next_u64(current.version.0, || Refusal::Corrupted)?),
-            nonce: current.prepare_nonce(draw).ok_or(Refusal::Unreachable)?,
-            head, annex: envelope.annex_over(&current.annex),
-        };
-        let bytes = Bytes::from(record.bytes());
-        match self.put_head(&key, bytes, Condition::Matches(tag), HeadWrite::Seal(envelope)).await {
-            Ok(_) => Ok(record.into()),
-            Err(RegisterError::Lost) => {
-                let found = self.read(envelope.db(), Some(&turn)).await?.head;
-                if found == Versioned::from(record) { return Ok(found); }
-                Err(Refusal::HeadMoved { current: Box::new(found) }.into())
-            }
-            // The write may have landed. The next settlement finds the parked head, or parks it again.
-            Err(RegisterError::Ambiguous | RegisterError::Failed(_)) => Err(WriteError::unknown(UnknownCause::Register)),
-            Err(error) => Err(read_error(error).into()),
-        }
-    }
-
     /// Publishes an awake restore's evidence into the head register's monotone restore chain.
     pub async fn publish_last_restore(&self, db: &DbRef, last_restore: &LastRestoreEvidence) -> rtdb_value::error::Result<()> {
         let key = head_key(db);
@@ -1721,22 +1645,17 @@ fn evidence_too_large() -> RegisterError {
 }
 
 impl ScopedHeadRegisters {
-    async fn settle_row_deadline_reservation(
-        &self, next: &mut HeadRecord, current: &HeadRecord, register_input: Option<&Bytes>,
-    ) -> Result<bool, RegisterError> {
-        let mut annex = self.open_annex(&next.db, &next.annex).await?;
-        if annex.row_deadline_append.is_none() { return Ok(false); }
-        let through = next.head.recorded();
-        let log = self.source.get().and_then(|bound| bound.client.upgrade()).ok_or_else(malformed)?;
-        let view = register_input.map(|input| log.with_register_input(current.db.clone(), input.clone()))
-            .transpose().map_err(unreadable)?;
-        let active = view.as_ref().unwrap_or(log.as_ref());
-        annex.row_deadlines = decided_row_deadline_roots(
-            active, &current.db, &current.head, Some(through), &annex, self.replication,
-        ).await.map_err(unreadable)?;
-        annex.row_deadline_append = None;
-        next.annex = self.encode_annex(&next.db, &mut annex).await?;
-        Ok(true)
+    /// A birth may carry inherited deadline roots and an immutable Standing.
+    /// No later lifecycle action or collection claim can enter at version one.
+    async fn check_birth_annex(&self, next: &HeadRecord) -> Result<(), RegisterError> {
+        let annex = HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;
+        let control_digest = annex.selected_control(ControlKind::Standing);
+        let allowed = HeadAnnex { row_deadlines: annex.row_deadlines, control_digest, ..HeadAnnex::default() };
+        if allowed != annex { return Err(malformed()); }
+        if let Some(control) = control_digest {
+            self.open_control(&next.db, control).await?;
+        }
+        Ok(())
     }
 
     fn cut_next_kind(head: &Head) -> cut_walk::Next {
@@ -2018,6 +1937,23 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
         self.put_head(key, bytes, condition, HeadWrite::Direct)
     }
 
+    fn carry_hot_annex<'a>(
+        &'a self, current: &'a HeadRecord, through: Lsn, input: Option<&'a Bytes>,
+    ) -> BoxFuture<'a, Result<Bytes, RegisterError>> {
+        Box::pin(async move {
+            let mut annex = self.open_annex(&current.db, &current.annex).await?;
+            if annex.row_deadline_append.is_none() { return Ok(current.annex.clone()); }
+            let log = self.source.get().and_then(|bound| bound.client.upgrade()).ok_or_else(malformed)?;
+            let view = input.map(|bytes| log.with_register_input(current.db.clone(), bytes.clone()))
+                .transpose().map_err(unreadable)?;
+            annex.row_deadlines = decided_row_deadline_roots(
+                view.as_ref().unwrap_or(log.as_ref()), &current.db, &current.head, Some(through), &annex, self.replication,
+            ).await.map_err(unreadable)?;
+            annex.row_deadline_append = None;
+            self.encode_annex(&current.db, &mut annex).await
+        })
+    }
+
     fn put_for_seal<'a>(
         &'a self, key: &'a str, bytes: Bytes, condition: Condition, envelope: &'a SealEnvelope,
     ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
@@ -2082,7 +2018,7 @@ impl ScopedHeadRegisters {
         &'a self, key: &'a str, bytes: Bytes, condition: Condition, write: HeadWrite<'a>,
     ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
         Box::pin(async move {
-            let mut next = match HeadSlot::decode(&bytes).ok_or_else(malformed)? {
+            let next = match HeadSlot::decode(&bytes).ok_or_else(malformed)? {
                 HeadSlot::Head(record) => record,
                 HeadSlot::RetiredUnborn(receipt) => {
                     if key != head_key(&receipt.child) || condition != Condition::Absent
@@ -2095,6 +2031,7 @@ impl ScopedHeadRegisters {
                 if !annex_step::birth(next.version.0, matches!(&next.head, Head::Cold(_)), next.annex.len()) {
                     return Err(malformed());
                 }
+                self.check_birth_annex(&next).await?;
                 self.provision_annex(&next.db).await?;
             }
             let envelope = match write {
@@ -2307,26 +2244,13 @@ impl ScopedHeadRegisters {
                     return Err(RegisterError::Lost);
                 }
             }
-            let born_with = match &next.head {
-                Head::Cold(image) if condition == Condition::Absent =>
-                    self.birth_annex(&next.db, logkeeper_contract::root_digest(&image.root)),
-                _ => None,
-            };
-            let bytes = if let Some((current, ..)) = &before
-                && matches!(current.head, Head::Hot { .. })
-                && matches!(next.head, Head::Hot { .. })
-                && self.settle_row_deadline_reservation(&mut next, current, register_input).await?
+            // The register can reject the exact proposal, never rewrite it.
+            // A pending append must have been resolved at the old segment's end.
+            if matches!(next.head, Head::Hot { .. })
+                && HeadAnnex::decode(&next.annex).ok_or_else(malformed)?.has_pending_row_deadline_append()
             {
-                Bytes::from(next.bytes())
-            } else if let Some(born_with) = born_with {
-                let mut annex = self.open_annex(&next.db, &next.annex).await?;
-                annex.row_deadlines = born_with.row_deadlines;
-                annex.control = born_with.standing;
-                next.annex = self.encode_annex(&next.db, &mut annex).await?;
-                Bytes::from(next.bytes())
-            } else {
-                bytes
-            };
+                return Err(malformed());
+            }
             // A private birth and its parked cut have one comparison.
             // Verify the exact genesis again against the matched head.
             let supplied;

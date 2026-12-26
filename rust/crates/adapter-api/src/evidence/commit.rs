@@ -14,7 +14,7 @@ pub fn to_wire(proof: &CommitProof) -> Option<proto::CommitEvidence> {
     })
 }
 
-/// Decoding verifies nothing: [`CommitProof::commits`] does.
+/// Decoding verifies nothing: [`CommitProof::verify`] does.
 pub fn from_wire(wire: Option<&proto::CommitEvidence>) -> Result<CommitProof, Invalid> {
     wire.map_or_else(|| Ok(CommitProof::default()), |wire| {
         CommitProof::decode(&wire.links, &wire.successor, &wire.successor_seal, &wire.held)

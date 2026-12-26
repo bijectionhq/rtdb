@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 use rtdb_net::{BoundListener, NetAddress, Network, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;

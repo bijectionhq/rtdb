@@ -1,10 +1,10 @@
-//! The production effects: Logkeeper's host port (`logkeeper_contract::effects::Host`: Tokio's timeline, the boot
+//! The production effects: the shared host port (`bijection_effects::Host`: Tokio's timeline, the boot
 //! clock, OS wall time and the OS CSPRNG) and this crate's thread CPU meter (Pass G items 2 and 4; Pass O §3.2:
 //! `MemoryMedia::new(Effects)` and every crate test that needs no virtual time take them from here).
 
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::effects::{Entropy, Host, Monotonic, WallClock};
+use bijection_effects::{Entropy, Host, Monotonic, WallClock};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{CpuMeter, Effects};

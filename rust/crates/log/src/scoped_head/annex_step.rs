@@ -7,13 +7,12 @@ use crate::WitnessedDeadline;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Logkeeper proposes an empty annex for every cold birth. The
-/// adapter can subsequently bind birth evidence and deadline roots.
+/// The full bounded metadata accompanies the initial cold image.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (version == 1 && cold && length == 0),
+    ensures out == (version == 1 && cold && length <= logkeeper_contract::MAX_HEAD_ANNEX),
 ))]
 pub(super) fn birth(version: u64, cold: bool, length: usize) -> bool {
-    version == 1 && cold && length == 0
+    version == 1 && cold && length <= logkeeper_contract::MAX_HEAD_ANNEX
 }
 
 /// A single seal or direct edit always takes the next version of an

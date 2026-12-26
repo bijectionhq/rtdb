@@ -4599,7 +4599,7 @@ mod erase_retirement {
             lineage::record_loss(&cell.store, added, Uuid::from_u128(99), 11, None, lineage::BornOn::default()).await.unwrap();
             frames.release.notify_one();
         };
-        let (answer, ()) = logkeeper_contract::effects::join2(visit.resume_archive(DATABASE, 8, 6), change).await;
+        let (answer, ()) = bijection_effects::join2(visit.resume_archive(DATABASE, 8, 6), change).await;
         assert_eq!(answer.unwrap(), ArchiveVisit::Pending);
         assert_eq!(restart().resume_archive(DATABASE, 8, 7).await.unwrap(), ArchiveVisit::Pending);
         assert_eq!(frames.offers.lock().unwrap().last().unwrap().member, added);

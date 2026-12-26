@@ -234,7 +234,7 @@ const MAX_OBSERVED: usize = 256;
 /// Monitor Object: the node's admission state, which queued requests wait on via a fair per-DB
 /// round-robin wake queue. Every release wakes only the next fair database's front waiter.
 pub struct Admission {
-    monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
     options: AdmissionOptions,
     state: Mutex<State>,
 }
@@ -266,7 +266,7 @@ impl Drop for WaiterGuard<'_> {
 }
 
 impl Admission {
-    pub fn new(options: AdmissionOptions, monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>) -> Self {
+    pub fn new(options: AdmissionOptions, monotonic: Arc<dyn bijection_effects::Monotonic>) -> Self {
         let now = tokio::time::Instant::from_std(monotonic.now().into_std());
         Self {
             monotonic,

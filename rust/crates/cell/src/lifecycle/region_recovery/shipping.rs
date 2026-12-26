@@ -122,7 +122,7 @@ pub trait ImageHolders: Send + Sync {
 
 /// What every serving node of a source Cell ships its held databases through.
 pub struct HeldImagePorts {
-    pub entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
+    pub entropy: Arc<dyn bijection_effects::Entropy>,
     /// The witness barriers each shipment must name.
     pub journal: Arc<RecoveryWitness>,
     pub source: WriterImageSource,

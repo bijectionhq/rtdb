@@ -8,7 +8,7 @@ set_option warningAsError true
 # The commit a writer signs is the one it counted
 
 `RTDB.Log.CommitEvidence.shown_in_journal` takes `Faithful`: what the signatures of a commit proof say of the log. This
-file derives it from what the checks of `CommitProof::commits` (rust/crates/history/src/commit_proof.rs) hand over.
+file derives it from what the checks of `CommitProof::verify` (rust/crates/history/src/commit_proof.rs) hand over.
 
 | `Evidence` | Checked by |
 | --- | --- |

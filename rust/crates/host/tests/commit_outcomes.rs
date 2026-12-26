@@ -15,7 +15,8 @@ use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 use std::time::Duration;
 
 use fixtures::{cell_logs::FaultyAppends, hosted_cell::HostedCell};
-use logkeeper_contract::{Refusal, UnknownCause, WriteError, effects::{WallClock, WallTime}};
+use bijection_effects::{WallClock, WallTime};
+use logkeeper_contract::{Refusal, UnknownCause, WriteError};
 use logkeeper_testkit::LogCall;
 use rtdb_auth::AuthConfig;
 use rtdb_database::{DatabaseHandle, read_selector::ReadSelector, serving::HostedDatabase};

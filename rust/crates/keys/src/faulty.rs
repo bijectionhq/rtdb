@@ -43,7 +43,7 @@ impl FaultyKeyService {
 
 #[async_trait]
 impl KeyService for FaultyKeyService {
-    fn entropy(&self) -> &dyn logkeeper_contract::effects::Entropy { self.inner.entropy() }
+    fn entropy(&self) -> &dyn bijection_effects::Entropy { self.inner.entropy() }
 
     fn service_id(&self) -> ServiceId {
         self.inner.service_id()

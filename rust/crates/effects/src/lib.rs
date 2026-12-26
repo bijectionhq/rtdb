@@ -1,7 +1,7 @@
-//! RTDB's assembly of the runtime port Logkeeper owns (`logkeeper_contract::effects`: `Monotonic`, `WallClock`,
+//! RTDB's assembly of the shared runtime port (`bijection_effects`: `Monotonic`, `WallClock`,
 //! `Entropy`, `Tick`, `WallTime`, offload, owned tasks and ordered joins): the root-assembled [`Effects`] bundle, the
 //! thread CPU meter (`CpuMeter`, `system::ThreadCpu`), the production bundle (`system::effects`, over
-//! `logkeeper_contract::effects::Host`), and the sole paused-runtime builder (`deterministic::DeterministicEffects`).
+//! `bijection_effects::Host`), and the sole paused-runtime builder (`deterministic::DeterministicEffects`).
 //! `cancel` drops a future at each of its awaits, for the tests of what a caller that leaves leaves behind.
 //! [`act`] carries what the runner of a long act asks of it.
 //! [`actor`] owns the loop of an Active Object over a pure core.
@@ -37,7 +37,7 @@ pub mod errors;
 
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::effects::{Entropy, Monotonic, Tick, WallClock, WallTime};
+use bijection_effects::{Entropy, Monotonic, Tick, WallClock, WallTime};
 use rtdb_value::instant_text::Instant as QueryInstant;
 
 pub use cpu::CpuMeter;
@@ -96,7 +96,7 @@ impl Effects {
 
     /// Converts a civil wall deadline into a monotonic [`Tick`] by reading both ports of this effects value.
     pub fn deadline_tick(&self, deadline: WallTime) -> Tick {
-        logkeeper_contract::effects::deadline_tick(self.wall.as_ref(), self.monotonic.as_ref(), deadline)
+        bijection_effects::deadline_tick(self.wall.as_ref(), self.monotonic.as_ref(), deadline)
     }
 }
 
@@ -148,8 +148,8 @@ pub fn query_instant(wall: WallTime) -> QueryInstant {
     QueryInstant::new(seconds, nanos).expect("microsecond remainder is below one second")
 }
 
-/// The anomaly an unreadable entropy source (`logkeeper_contract::effects::EntropyFailed`) raises in RTDB.
-pub fn entropy_failed(_: logkeeper_contract::effects::EntropyFailed) -> rtdb_value::error::Anomaly {
+/// The anomaly an unreadable entropy source (`bijection_effects::EntropyFailed`) raises in RTDB.
+pub fn entropy_failed(_: bijection_effects::EntropyFailed) -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(errors::ENTROPY, "Could not draw random bytes from the entropy source")
 }
 
@@ -178,7 +178,7 @@ mod tests {
         time::{Duration, SystemTime, UNIX_EPOCH},
     };
 
-    use logkeeper_contract::effects::{Skew, Skewed};
+    use bijection_effects::{Skew, Skewed};
 
     use crate::{
         deterministic::{DeterministicEffects, FaultPlan, Seed},

@@ -42,7 +42,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use logkeeper::served_log::{ServedLog, ServedLogError};
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 use logkeeper_contract::{
     BoxFuture, DbId, DbRef, Head, HeadReads, Heads, EvidenceVerifier, Lsn, MAX_LINEAGE_WALK, Member, RevocationIncident, SegmentId, SegmentReads,
     ServedClaim, ServedLedger, ServedRecord, TailEnd,

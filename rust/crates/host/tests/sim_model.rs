@@ -54,7 +54,7 @@ use std::{
 use arrow_array::{Array, Int32Array, Int64Array, RecordBatch, StringArray, TimestampMicrosecondArray};
 
 use rtdb_columnar::read_value;
-use logkeeper_contract::effects::WallTime;
+use bijection_effects::WallTime;
 use rtdb_effects::{buggify::BuggifyConfig, buggify::BuggifyGuard, buggify::BuggifyReport, buggify::BuggifySweepStats, deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Seed};
 use rtdb_log::memory::SimDiskFaults;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};

@@ -152,7 +152,7 @@ impl Seats {
                 let current = self.observe(db).await?.ok_or_else(no_head)?;
                 let ledgers = LedgerReads::of(self.databases.opener());
                 let buffers = self.databases.opener().buffers();
-                let (moving, refusal, kept_root) = logkeeper_contract::effects::join3(
+                let (moving, refusal, kept_root) = bijection_effects::join3(
                     log.require_not_moving(&current.head), ledgers.refusal(db, &current.head.value),
                     rtdb_writer::recovery::keep_parked_root(buffers.object_store(), log.database(), &current.head),
                 ).await;

@@ -148,7 +148,7 @@ fn initial(
     Ghost(run): Ghost<Run>,
 ) -> (ok: bool)
     ensures
-        ok == (version == 1 && shape is Cold && length == 0
+        ok == (version == 1 && shape is Cold && length <= head::MAX_HEAD_ANNEX
             && installed.floor == 0 && installed.collected == 0 && installed.held is None),
         ok ==> version == register(run, 0).version && installed == section(register(run, 0)),
         ok && shape == (head::HeadShape::Cold { through: run.through }) ==>

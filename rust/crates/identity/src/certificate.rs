@@ -2,7 +2,7 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use logkeeper_contract::effects::WallTime;
+use bijection_effects::WallTime;
 use rtdb_net::tls::pem;
 use rtdb_crypto::{KeyDigest, PublicKey};
 use rtdb_value::error::Result;

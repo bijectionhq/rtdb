@@ -37,7 +37,7 @@ use super::{
     StorageDomain,
 };
 use crate::{DataKey, random_key, service::Qualification};
-use logkeeper_contract::effects::{Entropy, Monotonic, run_offloaded};
+use bijection_effects::{Entropy, Monotonic, run_offloaded};
 use logkeeper_durable::{Disk, SyncPolicy, Synced, sync_directory};
 
 const FILE_KMS: &str = "rtdb/file-kms/v1";

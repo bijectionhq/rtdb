@@ -302,22 +302,18 @@ class ReclamationShellTests(ShellCase):
 
     def test_every_change_of_a_keeper_or_a_key_has_one_hand(self):
         shell = "disposal-tombstone"
+        law = "the handle on the keepers sends one question and nothing else"
         self.check_rejected_replacements(
-            shell, "the handle on the keepers sends one question and nothing else",
-            "            Either::Right(_) => None,\n        }\n    }\n}\n\n/// The one place that decides",
-            # A second method, and a handle that others can open.
-            ("            Either::Right(_) => None,\n        }\n    }\n\n"
-             "    async fn fence(&self, member: &Member, order: SegRequest) { let _ = self.0.call_member(member, order).await; }\n"
-             "}\n\n/// The one place that decides",),
+            shell, law, "pub(super) struct OwnKeepers(KeeperInspection);",
+            ("pub(super) struct OwnKeepers(pub(super) KeeperInspection);", "pub(super) struct OwnKeepers(Arc<dyn KeeperPort>);"),
         )
         self.check_rejected_replacements(
-            shell, "the handle on the keepers sends one question and nothing else",
-            "pub(super) struct OwnKeepers(Arc<dyn KeeperPort>);", ("pub(super) struct OwnKeepers(pub(super) Arc<dyn KeeperPort>);",),
+            shell, law, "self.0.absence(member, segment, issued_by_ms, verifier.now())",
+            ("self.0.call_member(member, SegRequest::Fence { segment })", "self.0.absence(member, segment, 0, verifier.now())"),
         )
         self.check_rejected_replacements(
-            shell, "the handle on the keepers sends one question and nothing else",
-            "self.0.call_member(member, SegRequest::Absence { segment })",
-            ("self.0.call_member(member, SegRequest::Fence { segment })", "self.0.call_member(member, SegRequest::Drop { segment })"),
+            shell, law, "Either::Right(_) => MemberAbsence::Silent,",
+            ("Either::Right(_) => MemberAbsence::Empty,",),
         )
         self.check_forbidden_replacements(
             shell, "no other module builds a request that changes a keeper",
@@ -1239,7 +1235,7 @@ class ReclamationShellTests(ShellCase):
             ("if !floors.keys().eq(self.keyrings.iter()) {", "if false {"),
             ("for pair in floors.chunks(2) {", "for pair in floors.chunks(2).take(1) {"),
             ("prioritize_review(&mut floors, turn);", ""),
-            ("logkeeper_contract::effects::join_all(closes).await", "futures::future::try_join_all(closes).await?"),
+            ("bijection_effects::join_all(closes).await", "futures::future::try_join_all(closes).await?"),
             ("Ok(Some(closure)) => receipts.push((ring, generation, closure)),", "Ok(Some(_)) => (),"),
             ("if receipts.len() != floors.len() { return Ok(false); }", ""),
             ("Ok(None) => {}", "Ok(None) => return Ok(false),"),
@@ -1836,8 +1832,9 @@ class ReclamationShellTests(ShellCase):
             ("only a finished proof counts as a loss",
              "Err(Stop::Undecided(_)) => Ok(false),", "Err(Stop::Undecided(_)) => Ok(true),"),
             ("only the signed answer of the store that the genesis named settles its member",
-             "matches!(answer, Some(SegReply::Dropped(signed)) if signed.settles(member, segment, issued_by_ms, verifier.now()))",
-             "matches!(answer, Some(SegReply::Dropped(_) | SegReply::Refused(SegRefusal::NotFound)))"),
+             "MemberAbsence::Empty => return None,", "MemberAbsence::Empty | MemberAbsence::Answered => return None,"),
+            ("only the signed answer of the store that the genesis named settles its member",
+             "same_store: store == member.store", "same_store: false"),
             ("a segment that does not open is told as closed, and never as gone",
              "Err(_) => Opened::Closed(kept),", "Err(_) => retired,"),
             ("a closed segment is gone only by the proof of its keepers",

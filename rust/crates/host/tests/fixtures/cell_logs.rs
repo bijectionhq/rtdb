@@ -33,7 +33,7 @@ const QUIET: Duration = Duration::from_millis(100);
 #[derive(Clone)]
 pub struct CellLogs {
     keepers: KeeperCell,
-    monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
     capacity: Option<Arc<rtdb_log::append_capacity::AppendCapacity>>,
     limits: CellLimits,
     storage: DatabaseOpener,
@@ -72,7 +72,7 @@ impl CellLogs {
         (self, faulty)
     }
 
-    pub fn with_append_capacity(mut self, clock: Arc<dyn logkeeper_contract::effects::Monotonic>) -> Self {
+    pub fn with_append_capacity(mut self, clock: Arc<dyn bijection_effects::Monotonic>) -> Self {
         let config = logkeeper::LogConfig::new(QUIET);
         let depth = std::num::NonZeroUsize::new(config.pipeline_depth).expect("positive keeper pipeline depth");
         self.capacity = Some(Arc::new(rtdb_log::append_capacity::AppendCapacity::new(depth, clock)));
@@ -109,7 +109,7 @@ impl CellLogs {
         storage: DatabaseOpener,
         jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
         store: Arc<UnitStore>,
-        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+        monotonic: Arc<dyn bijection_effects::Monotonic>,
     ) -> Self {
         // A successor can choose another store in a failed keeper's zone.
         let keepers = KeeperCell::simulated_cluster(

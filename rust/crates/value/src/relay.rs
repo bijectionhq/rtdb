@@ -2,7 +2,7 @@
 //!
 //! A relayed answer carries the origin's keeper witness on the wire ([`RelayWitness`]): the witness of a round that
 //! began after the origin received the request, and the delivery deadline capped from its floor. A hop samples its own
-//! clock before it sends the request (its anchor, `logkeeper_contract::effects::RelayAnchor`). At any later instant it judges the
+//! clock before it sends the request (its anchor, `bijection_effects::RelayAnchor`). At any later instant it judges the
 //! witness carried forward by the true time its count since the anchor can stand for ([`elapsed_bound_us`], X-5),
 //! and may deliver only for a count within the true time left ([`hop_allowance`]). No host wall clock is an input:
 //! X-19 is not a premise of the hop's judgement, which rests on the wire carrying the origin's witness.

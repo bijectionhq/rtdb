@@ -2,7 +2,7 @@
 use std::{io, pin::Pin, sync::Arc, task::{Context, Poll}, time::Duration};
 
 use futures::StreamExt;
-use logkeeper_contract::effects::WallClock;
+use bijection_effects::WallClock;
 use rtdb_identity::{OperatorAdmission, OperatorIdentity};
 use rtdb_net::{NetStream, Network, listen::Listening};
 use rtdb_trust::operator::OperatorActor;

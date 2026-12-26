@@ -3,7 +3,7 @@
 use std::{num::NonZeroUsize, sync::Arc};
 
 use aws_credential_types::provider::SharedCredentialsProvider;
-use logkeeper_contract::effects::WallClock;
+use bijection_effects::WallClock;
 use rtdb_outbound::{HttpClient, Infrastructure, NonZeroTimeout};
 use rtdb_value::{error::Result};
 use rtdb_domain::{cell_account::AccountId, names::AvailabilityZoneId};

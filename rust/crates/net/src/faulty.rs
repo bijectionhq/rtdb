@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use logkeeper_net::{SharedFaults, SimWire, WireFaults, WireOp, WireStep};
 use parking_lot::Mutex;
 use rtdb_effects::deterministic::{Consultation, ProcessIdentity, StreamDecision, StreamSite};
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{BoundListener, NetAddress, NetStream, Network};

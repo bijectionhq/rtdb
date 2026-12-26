@@ -39,7 +39,7 @@ def sample():
                   "evidence": {"ref": "refs/logkeeper/evidence", "commit": "6" * 40, "trust_revision": LOGKEEPER,
                                "statement": {**HEAD, "signer": "verifier", "time": "2026-12-01T00:00:00Z"}, "checkpoint": dict(HEAD),
                                "history": {"state": "first-contact", "detail": "no checkpoint", "retained": []}}, "assumptions": [
-            assumption("logkeeper-count-admits-one", "verus/budget", "law/src/budget.rs", "count_admits_one"),
+            assumption("logkeeper-count-admits-one", "verus/budget", "primitives/src/budget.rs", "count_admits_one"),
             assumption("logkeeper-witness-passed", "verus/witnessed_time", "law/src/witnessed_time.rs", "witness_passed"),
         ]},
     }

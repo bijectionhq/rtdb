@@ -329,12 +329,12 @@ impl ReadCall {
 
     /// Checks the interest's scope after the snapshot a page answers from, and mints the release of that page under
     /// the interest's own authority.
-    async fn interest_release_after_snapshot(&self, snapshot: logkeeper_contract::effects::Tick) -> Outcome<AnswerRelease> {
+    async fn interest_release_after_snapshot(&self, snapshot: bijection_effects::Tick) -> Outcome<AnswerRelease> {
         self.interest_scope_after_snapshot(snapshot).await?;
         self.answer_release().await
     }
 
-    async fn interest_scope_after_snapshot(&self, snapshot: logkeeper_contract::effects::Tick) -> Outcome<()> {
+    async fn interest_scope_after_snapshot(&self, snapshot: bijection_effects::Tick) -> Outcome<()> {
         self.attachment().authorize_provisioned(self.principal.tenant_member()).map_err(|error| refusal_of(&error))?;
         self.bound_scope_after_snapshot(snapshot).await
     }
@@ -349,7 +349,7 @@ impl ReadCall {
 
 #[async_trait::async_trait]
 impl ChangeFeedPort for FeedPort {
-    fn monotonic(&self) -> Arc<dyn logkeeper_contract::effects::Monotonic> { Arc::clone(&self.opened.monotonic) }
+    fn monotonic(&self) -> Arc<dyn bijection_effects::Monotonic> { Arc::clone(&self.opened.monotonic) }
 
 
     fn cursor_account(&self, account: &rtdb_adapter_api::typed::FeedPinAccount) -> std::result::Result<rtdb_history::history_pin::PinAccount, proto::refusal::Reason> {

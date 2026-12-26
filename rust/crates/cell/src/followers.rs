@@ -373,7 +373,7 @@ impl PushFollowedReplica {
         step::replica_ended(applied.ended, applied.fault.is_some())
     }
 
-    pub async fn admitted(&self, min_cut: u64, until: logkeeper_contract::effects::Tick) -> Result<rtdb_fold_persisted::head::HeadState> {
+    pub async fn admitted(&self, min_cut: u64, until: bijection_effects::Tick) -> Result<rtdb_fold_persisted::head::HeadState> {
         self.replica.admitted(min_cut, until).await
     }
 

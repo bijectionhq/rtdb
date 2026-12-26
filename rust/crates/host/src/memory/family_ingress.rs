@@ -54,7 +54,7 @@ pub(super) fn hosted_node_spec(media: &MemoryMedia, cache: &std::path::Path, cla
 pub(super) fn assignment_chain(
     signer: &rtdb_trust::capability::PoolSigner, subject_key: rtdb_crypto::KeyDigest,
     coverage: rtdb_trust::capability::Coverage, rights: rtdb_trust::rights::RightSet,
-    access: rtdb_trust::access::Access, now: logkeeper_contract::effects::WallTime,
+    access: rtdb_trust::access::Access, now: bijection_effects::WallTime,
 ) -> rtdb_trust::capability::Chain {
     use rtdb_trust::{
         access::ASSIGNMENT_ROOT,

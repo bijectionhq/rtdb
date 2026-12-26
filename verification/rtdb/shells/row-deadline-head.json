@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/log/src/scoped_head.rs"],
       "require": {
-        "scoped settlement supplies active key custody before clearing the append": "annex\\.row_deadlines = decided_row_deadline_roots\\(\\s+active, \\&current\\.db, \\&current\\.head, Some\\(through\\), \\&annex, self\\.replication,\\s+\\)\\.await\\.map_err\\(unreadable\\)\\?;\\s+annex\\.row_deadline_append = None;\\s+next\\.annex = self\\.encode_annex\\(\\&next\\.db, \\&mut annex\\)\\.await\\?;"
+        "scoped settlement supplies active key custody before clearing the append": "fn carry_hot_annex[\\s\\S]*?annex\\.row_deadlines = decided_row_deadline_roots\\(\\s+view\\.as_ref\\(\\)\\.unwrap_or\\(log\\.as_ref\\(\\)\\), &current\\.db, &current\\.head, Some\\(through\\), &annex, self\\.replication,\\s+\\)\\.await\\.map_err\\(unreadable\\)\\?;\\s+annex\\.row_deadline_append = None;\\s+self\\.encode_annex\\(&current\\.db, &mut annex\\)\\.await"
       }
     },
     {
@@ -71,7 +71,13 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "a birth installs its prospective slots against the exact child root before the create-only put (R73)": "Head::Cold\\(image\\) if condition == Condition::Absent =>\\s*self\\.birth_annex\\(&next\\.db, logkeeper_contract::root_digest\\(&image\\.root\\)\\)[\\s\\S]*?annex\\.row_deadlines = born_with\\.row_deadlines;\\s*annex\\.control = born_with\\.standing;\\s*next\\.annex = self\\.encode_annex\\(&next\\.db, &mut annex\\)\\.await\\?;\\s*Bytes::from\\(next\\.bytes\\(\\)\\)[\\s\\S]*?let encoded = encode_with_birth\\(epoch, cut, &bytes, birth, next\\.version\\)\\?;\\s*let tag = self\\.commit_head\\(replaced, encoded, &on_record\\)\\.await"
+        "the register checks the initial metadata before the create-only put": "self\\.check_birth_annex\\(&next\\)\\.await\\?;[\\s\\S]*?let encoded = encode_with_birth\\(epoch, cut, &bytes, birth, next\\.version\\)\\?;\\s*let tag = self\\.commit_head\\(replaced, encoded, &on_record\\)\\.await"
+      }
+    },
+    {
+      "paths": ["rust/crates/log/src/database_scope.rs"],
+      "require": {
+        "a birth installs its prospective slots against the exact child root before the create-only put (R73)": "let annex = self\\.prepare_birth_annex\\(annex\\.into\\(\\)\\)\\.await\\?;\\s*let cut = fork_child\\(parent, \\*cap\\);\\s*let birth = Birth \\{ image: ColdImage \\{ root, cut, basis \\}, feed_key, annex \\};\\s*self\\.heads\\.birth\\(&self\\.db, birth\\)\\.await"
       }
     },
     {

@@ -45,7 +45,7 @@
 
 use std::{pin::pin, sync::atomic::{AtomicU64, Ordering}, time::Duration};
 
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 use rtdb_cell_records::errors::{DUE_STOPPED, TURN_KEPT};
 use rtdb_effects::act::{ActWatch, Turns};
 use rtdb_value::error::{Anomaly, Result};

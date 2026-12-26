@@ -6,7 +6,7 @@
 use std::{io, num::NonZeroUsize, sync::Arc};
 
 use logkeeper::{AdmissionReader, HintDiscovery, Log, MemberLookup, Objects, RegisterError, TrieCache, keeper_set_ranked, node_hints};
-use logkeeper_contract::effects::WallClock;
+use bijection_effects::WallClock;
 use logkeeper_contract::{CellId, KeeperId, Zone};
 use tokio::sync::Mutex;
 

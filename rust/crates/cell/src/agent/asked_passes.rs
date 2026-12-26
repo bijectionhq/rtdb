@@ -4,7 +4,7 @@
 
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
-use logkeeper_contract::effects::Tick;
+use bijection_effects::Tick;
 use parking_lot::Mutex;
 use rtdb_cell_due::{due_queue::DueKind, due_runner::{MaintenanceWork, limits::STOPPED_AFTER}};
 use rtdb_store::register::Db;

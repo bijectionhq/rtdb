@@ -12,7 +12,8 @@
 
 use std::{collections::HashMap, num::NonZeroU64, sync::Arc, time::Duration};
 
-use logkeeper_contract::{BoxFuture, CellId, ReadResult, Refusal, effects::{Monotonic, RelayAnchor, Tick}};
+use bijection_effects::{Monotonic, RelayAnchor, Tick};
+use logkeeper_contract::{BoxFuture, CellId, ReadResult, Refusal};
 use parking_lot::Mutex;
 use rtdb_keys::family_head::recovery::{RecoveryActivation, cell::{CellCoverageRead, WriterGeneration, WriterJournal, verify_latest_cell_cut}};
 use rtdb_log::{database_scope::RegionCoverage, region_answer::{RegionAnswer, region_answer}};

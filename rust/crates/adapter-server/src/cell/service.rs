@@ -21,7 +21,7 @@ use rtdb_adapter_api::cell_paths;
 use rtdb_adapter_api::evidence::recovery_certificate::CellCoverageRead;
 use rtdb_auth::{Principal, Right};
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
-use logkeeper_contract::effects::{Monotonic, WallClock};
+use bijection_effects::{Monotonic, WallClock};
 use rtdb_auth::chain::ChainAdmission;
 use rtdb_grpc::{
     admission::{Admitted, AdmittedRoutes, PublicCall, Route},

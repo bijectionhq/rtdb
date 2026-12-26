@@ -13,6 +13,7 @@ verify = true
 [features]
 test-support = ["rtdb-effects/deterministic", "rtdb-keys/test-support", "rtdb-log/test-fixtures", "rtdb-log/sim"]
 verus = [
+    "bijection-effects/verus",
     "logkeeper-contract/verus",
     "rtdb-budget/verus",
     "rtdb-columnar/verus",
@@ -29,6 +30,7 @@ verus = [
 ]
 
 [dependencies]
+bijection-effects.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-schema.workspace = true

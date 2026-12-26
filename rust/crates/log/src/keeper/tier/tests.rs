@@ -744,6 +744,9 @@ async fn a_restore_is_parked_from_the_end_that_its_receipt_keeps() {
         assert!(log.kept_end(&segment, at, at, &stored).is_none(), "it follows another position");
         assert!(log.kept_end(&segment, previous, Lsn(at.0 + 1), &stored).is_none(), "it ends at another position");
         assert!(log.kept_end(&segment, previous, at, &stored[..stored.len() - 1]).is_none());
+        let mut altered = kept.checkpoint().clone();
+        altered.chain[0] ^= 1;
+        assert!(log.kept_end(&segment, previous, at, &altered.bytes()).is_none(), "the receipt binds the chain");
         let mut certificate = fence.certificate().clone();
         certificate.replies.truncate(1);
         assert!(private.keep_end(&segment, end, seal, certificate).is_none(), "one reply is no quorum");
@@ -1322,6 +1325,42 @@ fn the_version_ceiling_rises_monotonically_by_cas_and_is_final_on_an_ended_head(
 }
 
 #[test]
+fn a_hot_successor_returns_the_same_settled_deadlines_it_installs() {
+    deterministic(async {
+        use crate::{PoolLog, deadline::{RowDeadlineAppend, RowDeadlineRoots}};
+        use logkeeper_contract::{Lsn, Record};
+
+        let cell = CellId::new("cell").unwrap();
+        let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
+        let pool = logkeeper_testkit::test_pool("pool");
+        let tier = tier(&keepers, &cell, &pool, &cell);
+        let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+            .with_scoped_heads(tier.scoped_heads());
+        let hot = || Next::Hot { checkpoint: None, last_allowed: None };
+        for (db, written) in [(7, false), (8, true)] {
+            let log = logs.database(uuid::Uuid::from_u128(db));
+            let before = RowDeadlineRoots { slots: Some([1; 32]), fired: None };
+            let after = RowDeadlineRoots { slots: Some([2; 32]), fired: None };
+            let born = log.create_with_deadlines(Bytes::from_static(b"root"), before).await.unwrap();
+            assert_eq!(born, log.head().await.unwrap());
+            let Sealed::Hot { head, writer } = log.seal(born.version, hot()).await.unwrap() else { panic!() };
+            let append = RowDeadlineAppend::new(Lsn(1), [3; 32], after).unwrap();
+            let pending = log.reserve_row_deadline_append(head, append).await.unwrap();
+            if written {
+                writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"row"), [3; 32])]).unwrap().await.unwrap();
+            }
+            drop(writer);
+            silence().await;
+            let receipt = log.seal(pending.version, hot()).await.unwrap().into_head();
+            assert_eq!(receipt, log.head().await.unwrap());
+            let annex = log.read_annex(&receipt).await.unwrap();
+            assert_eq!(annex.row_deadline_append, None);
+            assert_eq!(annex.row_deadlines, if written { after } else { before });
+        }
+    });
+}
+
+#[test]
 fn a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame() {
     deterministic(async {
     use crate::{PoolLog, deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots}};
@@ -1833,7 +1872,7 @@ async fn birth_and_unborn_retirement_share_one_domain_slot_across_pools() {
     let db = DbRef { cell: cell.clone(), pool: source.clone(), db: DbId(72) };
     let peer = DbRef { pool: target.clone(), ..db.clone() };
     let birth = || Birth::empty(db.db, Bytes::new());
-    let (initial, feed_key) = birth().initial_head(&db);
+    let (initial, feed_key) = birth().initial_head(&db).unwrap();
     assert_eq!((initial.version, &initial.pool), (HeadVersion(1), &source));
     assert_eq!(from.log().unwrap().birth(&db, birth()).await.unwrap(), initial);
     assert_eq!(to.log().unwrap().birth(&peer, birth()).await, Err(WriteError::Definite(Refusal::Exists)));

@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use crate::{Authenticator, ChainBearer, MethodOutcome, Principal, TrustRootLookup};
 use rtdb_crypto::ConnectionProof;
-use logkeeper_contract::effects::WallTime;
+use bijection_effects::WallTime;
 use rtdb_value::error::Result;
 
 /// Admits capability chains under one node's authenticator and the cell's trust roots.

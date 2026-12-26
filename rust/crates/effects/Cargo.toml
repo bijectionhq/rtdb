@@ -13,11 +13,11 @@ verify = true
 deterministic = ["tokio/test-util"]
 buggify = []
 sancov = []
-verus = ["logkeeper-contract/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "rtdb-value/verus"]
 
 [dependencies]
 fault-sites.workspace = true
-logkeeper-contract = { workspace = true, features = ["host"] }
+bijection-effects = { workspace = true, features = ["host"] }
 libc = "0.2"
 rtdb-value.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }

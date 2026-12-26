@@ -17,9 +17,10 @@ memory = ["dep:rtdb-scratch"]
 # Deterministic simulation and tests enable it; no production build does.
 sim = ["memory", "logkeeper-keeper/sim", "logkeeper/sim"]
 test-fixtures = ["sim", "rtdb-log-release/test-fixtures"]
-verus = ["logkeeper-contract/verus", "logkeeper-law/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-log-release/verus", "rtdb-store/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "logkeeper-contract/verus", "logkeeper-law/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-log-release/verus", "rtdb-store/verus", "rtdb-value/verus"]
 
 [dependencies]
+bijection-effects.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rtdb-blob.workspace = true

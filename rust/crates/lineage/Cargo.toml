@@ -11,9 +11,10 @@ verify = true
 
 [features]
 test-support = []
-verus = ["rtdb-budget/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-store/verus", "rtdb-unit-store/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-store/verus", "rtdb-unit-store/verus", "rtdb-value/verus"]
 
 [dependencies]
+bijection-effects.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 keyhome.workspace = true

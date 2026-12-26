@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use async_trait::async_trait;
-use logkeeper_contract::effects::Pause;
+use bijection_effects::Pause;
 use rtdb_keys::{
     Generation,
     family_head::recovery::{

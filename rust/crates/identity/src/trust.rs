@@ -3,7 +3,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use logkeeper_contract::effects::WallTime;
+use bijection_effects::WallTime;
 use rtdb_net::tls::validation::{PeerAdmission, PeerChainVerifier};
 use rtdb_value::error::Result;
 use rustls::{

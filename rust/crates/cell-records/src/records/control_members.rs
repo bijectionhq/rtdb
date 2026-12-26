@@ -170,7 +170,7 @@ impl ControlRecords {
 impl MemberStanding<'_> {
     pub async fn read(
         &self,
-        wall: &dyn logkeeper_contract::effects::WallClock,
+        wall: &dyn bijection_effects::WallClock,
     ) -> Result<Option<Tagged<MemberRecord, MemberTag>>> {
         if self.pool.as_str() != CONTROL_POOL {
             let held = self.records.read_member(self.pool, self.node).await?;
@@ -259,7 +259,7 @@ impl MemberStanding<'_> {
     /// The first statement stays, and a repeated one answers with it. The control roster keeps no expired replica, so a
     /// control member has no record to settle.
     pub async fn settle_ended(
-        &self, instance: Uuid, evidence: EndEvidence, wall: &dyn logkeeper_contract::effects::WallClock,
+        &self, instance: Uuid, evidence: EndEvidence, wall: &dyn bijection_effects::WallClock,
     ) -> Result<MemberRecord> {
         let key = self.records.member_key(self.pool, self.node)?;
         let unnamed = || Anomaly::from_code(

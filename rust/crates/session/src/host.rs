@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
-use logkeeper_contract::effects::{Monotonic, WallClock};
+use bijection_effects::{Monotonic, WallClock};
 use rtdb_observe::ExecutionObserver;
 
 use crate::node_runtime::Node;

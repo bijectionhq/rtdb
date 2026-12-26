@@ -1592,7 +1592,7 @@ class TrustShellTests(ShellCase):
             (MINT, "relay_owner: Some(Arc::clone(monotonic))", "relay_owner: None"),
             (MINT, "Some(Self::bounded(ReleaseWindow { sampled, clock: SuspendSample::ThroughSuspend(through_suspend), allowance, relay_owner: Some(Arc::clone(monotonic)) }))",
              "Some(Self::for_configured_read())"),
-            (MINT, "SuspendSample::ThroughSuspend(through_suspend)", "SuspendSample::Wall(logkeeper_contract::effects::WallTime::MAX)"),
+            (MINT, "SuspendSample::ThroughSuspend(through_suspend)", "SuspendSample::Wall(bijection_effects::WallTime::MAX)"),
             ("the stream spends a bounded release before admitting a remote cutoff",
              "if release.windows().is_empty() {", "if false {"),
             ("the stream spends a bounded release before admitting a remote cutoff",

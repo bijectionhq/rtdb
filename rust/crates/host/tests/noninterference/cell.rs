@@ -10,7 +10,7 @@ use rtdb_cell::{PoolLogs, head_access::HeadAccess};
 use rtdb_cell_records::records::{NameRecord, NamedRecord};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_crypto::{ConnectionProof, signed::Signed};
-use logkeeper_contract::effects::{WallClock, WallTime};
+use bijection_effects::{WallClock, WallTime};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_trust::{
     capability::{

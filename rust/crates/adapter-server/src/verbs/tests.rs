@@ -1280,7 +1280,7 @@ impl FeedBackend {
 impl change_feed::ChangeFeedPort for FeedBackend {
     type Authority = Vec<u8>;
 
-    fn monotonic(&self) -> Arc<dyn logkeeper_contract::effects::Monotonic> { rtdb_effects::system::monotonic() }
+    fn monotonic(&self) -> Arc<dyn bijection_effects::Monotonic> { rtdb_effects::system::monotonic() }
 
 
     fn cursor_account(&self, account: &rtdb_adapter_api::typed::FeedPinAccount) -> std::result::Result<rtdb_history::history_pin::PinAccount, proto::refusal::Reason> {

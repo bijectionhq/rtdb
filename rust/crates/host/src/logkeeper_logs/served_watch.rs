@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use logkeeper_contract::SegmentId;
-use logkeeper_contract::effects::Monotonic;
+use bijection_effects::Monotonic;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_effects::HeldSince;
 use rtdb_log::served::{Break, Revocations};

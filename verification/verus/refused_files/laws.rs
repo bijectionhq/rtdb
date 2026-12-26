@@ -1,7 +1,7 @@
 //! Two refusals that no file explains take a table apart, but not two of one root. A refusal waits its time and no longer.
 
 use super::refusal_step::{Asked, Blame, Wait, blame};
-use logkeeper_contract::effects::Tick;
+use bijection_effects::Tick;
 use vstd::prelude::*;
 
 verus! {

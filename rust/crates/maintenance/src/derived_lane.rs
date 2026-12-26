@@ -26,7 +26,7 @@ use rtdb_format::trie::proto::ArtefactRecord;
 use rtdb_scratch::{ScratchFile, ScratchRegion};
 use rtdb_unit_store::{HeldView, ReadContext};
 use rtdb_value::{error::Result, id::TableRef};
-use logkeeper_contract::effects::{Monotonic, run_offloaded};
+use bijection_effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
