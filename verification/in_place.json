@@ -93782,6 +93782,8 @@
         "rtdb_typed::read::bound_step::reports_parts": "rust/crates/typed/src/read/bound_step.rs",
         "rtdb_typed::read::empty_range::occupied::first_occupied": "rust/crates/typed/src/read/empty_range/occupied.rs",
         "rtdb_typed::read::empty_range::occupied::first_version": "rust/crates/typed/src/read/empty_range/occupied.rs",
+        "rtdb_typed::read::empty_range::occupied::scope_permits": "rust/crates/typed/src/read/empty_range/occupied.rs",
+        "rtdb_typed::read::empty_range::occupied::witness_after": "rust/crates/typed/src/read/empty_range/occupied.rs",
         "rtdb_typed::read::ended_page::page_told": "rust/crates/typed/src/read/ended_page.rs",
         "rtdb_typed::read::first_expiry::first_expiry_step::confirmed": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
         "rtdb_typed::read::first_expiry::first_expiry_step::key_after": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
@@ -95343,6 +95345,18 @@
           "file": "rust/crates/typed/src/query/staged/admission.rs",
           "find": "    rows == 0 && series == 0\n",
           "replace": "    rows == 0\n"
+        },
+        "empty_range_permits_partial_scope": {
+          "function": "rtdb_typed::read::empty_range::occupied::scope_permits",
+          "file": "rust/crates/typed/src/read/empty_range/occupied.rs",
+          "find": "!absence || unrestricted",
+          "replace": "absence || unrestricted"
+        },
+        "empty_range_retains_an_occupied_interval": {
+          "function": "rtdb_typed::read::empty_range::occupied::witness_after",
+          "file": "rust/crates/typed/src/read/empty_range/occupied.rs",
+          "find": "if occupied.is_none() { Some(after) } else { None }",
+          "replace": "Some(after)"
         },
         "empty_range_skips_the_first_count": {
           "function": "rtdb_typed::read::empty_range::occupied::first_version",

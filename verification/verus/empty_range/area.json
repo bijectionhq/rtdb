@@ -1,12 +1,15 @@
 {
   "summary": "Whether a key range held no row through an interval. The read counts the rows at the first version, nets what each later commit adds and asks first_occupied. A range that is told empty holds no row at any version, the version that is named is the first that holds one, and a refusal means that the count went below zero.",
   "caller_sources": [
+    "rust/crates/typed/src/read.rs",
     "rust/crates/typed/src/read/empty_range.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::occupied::scope_permits": "rust/crates/typed/src/read/empty_range/occupied.rs",
+    "proof::occupied::witness_after": "rust/crates/typed/src/read/empty_range/occupied.rs",
     "proof::occupied::first_version": "rust/crates/typed/src/read/empty_range/occupied.rs",
     "proof::occupied::first_occupied": "rust/crates/typed/src/read/empty_range/occupied.rs",
     "proof::laws::the_initial_count_separates_the_history": "verification/verus/empty_range/laws.rs",
@@ -16,6 +19,40 @@
     "proof::laws::a_refused_count_went_below_zero": "verification/verus/empty_range/laws.rs"
   },
   "controls": {
+    "a_partial_view_claims_absence": {
+      "defect": "A restricted reader can mistake a hidden row for an empty range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/empty_range/occupied.rs",
+          "find": "!absence || unrestricted",
+          "replace": "absence || unrestricted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/empty_range/occupied.rs",
+          "function": "scope_permits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_occupied_range_gets_a_witness": {
+      "defect": "A range that held a row is certified empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/empty_range/occupied.rs",
+          "find": "if occupied.is_none() { Some(after) } else { None }",
+          "replace": "Some(after)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/empty_range/occupied.rs",
+          "function": "witness_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_lower_version_is_counted_again": {
       "defect": "A retraction at the first included version cannot clear a row still present at the excluded version.",
       "mutate": [

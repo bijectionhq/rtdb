@@ -23,6 +23,14 @@ pub struct Negative;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: empty_range = RTDB.Read.SignedCount.witnessAfter
+pub open spec fn witness_after_spec(after: u64, occupied: Option<u64>) -> Option<u64> {
+    match occupied {
+        None => Some(after),
+        Some(_) => None,
+    }
+}
+
 // lean-link: empty_range = RTDB.Read.SignedCount.intervalStart
 pub open spec fn first_in_interval(after: u64, cut: u64, found: Option<u64>) -> bool {
     match found {
@@ -42,6 +50,19 @@ pub open spec fn first_row(commits: Seq<Counted>, out: Result<Option<u64>, Negat
     }
 }
 
+}
+
+/// Only an absence query needs complete row authority at this gate.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(absence && !unrestricted)))]
+// lean-link: empty_range = RTDB.Read.SignedCount.MayInspect
+pub fn scope_permits(absence: bool, unrestricted: bool) -> bool {
+    !absence || unrestricted
+}
+
+/// Keep the excluded lower version, even if the first included version is the cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == witness_after_spec(after, occupied)))]
+pub fn witness_after(after: u64, occupied: Option<u64>) -> Option<u64> {
+    if occupied.is_none() { Some(after) } else { None }
 }
 
 /// The first version of (after, cut]. An empty interval cannot issue an absence witness.
@@ -73,6 +94,18 @@ pub fn first_occupied(commits: &[Counted]) -> Result<Option<u64>, Negative> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_complete_empty_history_holds_the_excluded_bound() {
+        assert!(!scope_permits(true, false));
+        assert!(scope_permits(true, true));
+        assert!(scope_permits(false, false));
+        assert!(scope_permits(false, true));
+        let last = u64::MAX;
+        assert_eq!(witness_after(last - 1, None), Some(last - 1));
+        assert_eq!(witness_after(last - 1, Some(last)), None);
+        assert_eq!(witness_after(0, Some(1)), None);
+    }
 
     #[test]
     fn a_single_included_version_may_be_the_last_representable_one() {

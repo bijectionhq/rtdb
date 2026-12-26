@@ -1520,7 +1520,7 @@ async fn answer_at<S: SectionSource>(
         let mut staged_additions = Vec::with_capacity(queries.len());
         for (query, &defined) in queries.iter().zip(&defined_per_query) {
             query.check(&defined.def).map_err(invalid_predicate)?;
-            if matches!(query.shape, Shape::EmptyRange { .. }) { empty_range::require_full_scope(scope)?; }
+            empty_range::check_scope(&query.shape, scope)?;
             if let Shape::Text { after: Some(after), .. } | Shape::Fuse { after: Some(after), .. }
                 | Shape::Spatial { after: Some(after), .. } | Shape::Vector { after: Some(after), .. } = &query.shape
             {

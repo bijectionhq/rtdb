@@ -4,6 +4,21 @@ from shell_tests.base import ShellCase
 
 
 class ReadShellTests(ShellCase):
+    def test_absence_uses_the_authorized_history_and_keeps_its_lower_version(self):
+        gate = "every validated query passes through the absence authority gate"
+        scope = "only complete row authority permits the empty range shape"
+        held = "the empty range witness holds the admitted index bounds and the excluded version only after the history read"
+        for law, original, mutant in (
+            (gate, "empty_range::check_scope(&query.shape, scope)?;", ""),
+            (scope, "scope == &ReaderScope::Unrestricted", "true"),
+            (held, "source.admit_empty_range_history(&key, &range, after).await?;", ""),
+            (held, "occupied::witness_after(after.0, first_occupied.map(|at| at.0))", "occupied::witness_after(after.0, None)"),
+            (held, "after: Version(lower)", "after: Version(first)"),
+            (held, "bound(upper)?", "bound(lower)?"),
+        ):
+            with self.subTest(original=original):
+                self.check_rejected_replacements("derived-read-footprint", law, original, (mutant,))
+
     def test_whole_row_erase_uses_every_shown_content_above_its_floor(self):
         floor = "shown holds only puts above the latest whole-row erase"
         content = "shown charges new units and holds the newest witness keyed by projected content"

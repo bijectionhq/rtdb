@@ -33851,6 +33851,8 @@ rust/crates/typed/src/read/answer_charge.rs	ordered	shell	forwards the optional 
 rust/crates/typed/src/read/answer_charge.rs	ranked	shell	forwards checked footprint, cursor and metadata charges to the bounded ledger
 rust/crates/typed/src/read/answer_charge.rs	ranked_page	shell	walks the ranked rows and charges each through checked_row_page_bytes
 rust/crates/typed/src/read/answer_charge.rs	vector_report	shell	charges the size of the served vector report through AnswerCharge::hold
+rust/crates/typed/src/read/empty_range.rs	answer	shell	opens the admitted history and maps the signed read through first_version and witness_after to its exact held range
+rust/crates/typed/src/read/empty_range.rs	check_scope	shell	projects query shape and reader scope into scope_permits and maps denial to PermissionDenied
 rust/crates/typed/src/read/held.rs	at	shell	reads the window that held_step::last_start and held_windows::contains find, or lists the selected places in order
 rust/crates/typed/src/read/held.rs	new	shell	refuses sought ranges of which IndexRead::is_sliced denies one
 rust/crates/typed/src/read/held.rs	open	shell	opens the sections of each window in order

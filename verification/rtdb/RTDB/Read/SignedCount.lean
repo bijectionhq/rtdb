@@ -32,6 +32,21 @@ def total {Version : Type} (cut : Nat) : List (Entry Version) → Int
   | [] => 0
   | entry :: rest => weight cut entry + total cut rest
 
+/-- The absence gate imposes no extra restriction on other shapes. -/
+def MayInspect (absence unrestricted : Bool) : Prop :=
+  absence = true → unrestricted = true
+
+/-- Only an answer without an occupied version can issue an absence witness. -/
+def witnessAfter (after : Nat) (occupied : Option Nat) : Option Nat :=
+  if occupied = none then some after else none
+
+theorem held_absence (unrestricted : Bool) (after held : Nat) (occupied : Option Nat)
+    (authorized : MayInspect true unrestricted) :
+    witnessAfter after occupied = some held ↔
+      unrestricted = true ∧ occupied = none ∧ after = held := by
+  have full : unrestricted = true := authorized rfl
+  cases occupied <;> simp [witnessAfter, full]
+
 /-- EmptyRange opens just above the excluded version and includes the answering cut. -/
 def intervalStart (after cut : Nat) (found : Option Nat) : Prop :=
   match found with

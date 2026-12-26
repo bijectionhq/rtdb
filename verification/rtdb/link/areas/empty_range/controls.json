@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_restricted_reader_sees_absence",
+    "file": "rust/crates/typed/src/read/empty_range/occupied.rs",
+    "find": "out == !(absence && !unrestricted)",
+    "replace": "out == !(absence && unrestricted)",
+    "theorem": "link_scope_permits"
+  },
+  {
+    "name": "a_held_interval_loses_its_lower_bound",
+    "file": "rust/crates/typed/src/read/empty_range/occupied.rs",
+    "find": "None => Some(after),",
+    "replace": "None => Some(0),",
+    "theorem": "link_witness_after_spec"
+  },
+  {
     "name": "a_singleton_is_excluded",
     "file": "rust/crates/typed/src/read/empty_range/occupied.rs",
     "find": "Some(first) => first == after + 1 && first <= cut,",

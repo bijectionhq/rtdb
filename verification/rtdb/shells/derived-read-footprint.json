@@ -1,6 +1,19 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/typed/src/read.rs"],
+      "require": {
+        "every validated query passes through the absence authority gate": "for \\(query, &defined\\) in queries\\.iter\\(\\)\\.zip\\(&defined_per_query\\) \\{\\s*query\\.check\\(&defined\\.def\\)\\.map_err\\(invalid_predicate\\)\\?;\\s*empty_range::check_scope\\(&query\\.shape, scope\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/read/empty_range.rs"],
+      "require": {
+        "only complete row authority permits the empty range shape": "if occupied::scope_permits\\(matches!\\(shape, Shape::EmptyRange \\{ \\.\\. \\}\\), scope == &ReaderScope::Unrestricted\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*let kind = Kind::Forbidden\\(ForbiddenKind::PermissionDenied\\);\\s*Err\\(Anomaly::from_code",
+        "the empty range witness holds the admitted index bounds and the excluded version only after the history read": "let first = occupied::first_version\\(after\\.0, cut\\.basis\\.position\\(\\)\\)[\\s\\S]*?let range = \\(bound\\(lower\\)\\?, bound\\(upper\\)\\?\\);\\s*source\\.admit_empty_range_history\\(&key, &range, after\\)\\.await\\?;\\s*let sections = source\\.sections\\(&key, &KeyRanges::from\\(&range\\), &\\[\\], budget\\)\\.await\\?;\\s*let first_occupied = first_occupied\\(&sections\\.read\\(\\), &range, first, budget\\)\\?;\\s*let witness = occupied::witness_after\\(after\\.0, first_occupied\\.map\\(\\|at\\| at\\.0\\)\\);\\s*let footprint = witness\\.map\\(\\|lower\\| ReadFootprint \\{\\s*derived: Some\\(DerivedFootprint::summary\\(key, vec!\\[range\\], SummaryWitness::EmptyRange \\{ after: Version\\(lower\\) \\}\\)\\),\\s*\\.\\.\\(&query\\.predicate\\)\\.into\\(\\)\\s*\\}\\);\\s*Ok\\(\\(Answer::EmptyRange \\{ first_occupied \\}, footprint\\)\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/typed/src/read.rs"
       ],

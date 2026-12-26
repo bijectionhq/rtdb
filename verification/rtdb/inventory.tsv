@@ -8021,6 +8021,7 @@ rust/crates/typed/src/query/window/window_step.rs	w12_qtqtls_steps	verus	keep	r-
 rust/crates/typed/src/read.rs	aggregate_stop	verus	keep	r-w4-query	AGGREGATE-STOP-1: the page after an aggregate page finds the entry that was left, and no key lies between the two pages	design	active
 rust/crates/typed/src/read.rs	answer_footprint	verus	keep	r-w1-core	A held answer keeps the ranges and the instant of its read, and its matcher goes back on them alone (answer_footprint)	design	active
 rust/crates/typed/src/read.rs	cursor_binding	verus	keep	r-w4-query	CURSOR-BINDING-1: a cursor goes on only with the read that made it, at the cut, for the reader and for the request	design	active
+rust/crates/typed/src/read.rs	empty_range	verus	keep	r-w1-core	Every validated query passes its actual shape and reader scope to the absence gate	design	active
 rust/crates/typed/src/read.rs	first_rows	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
 rust/crates/typed/src/read.rs	footprint_cover	verus	keep	r-w1-core	The key ranges of a footprint, their union and each step to fewer of them	inferred	active
 rust/crates/typed/src/read.rs	footprint_touch	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	inferred	active
@@ -8052,7 +8053,7 @@ rust/crates/typed/src/read/arrow_answer_step.rs	w24_c20_steps	verus	keep	r-w1-co
 rust/crates/typed/src/read/batch_cut.rs	batch_cut	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
 rust/crates/typed/src/read/bound_step.rs	w19_c04_steps	verus	keep	r-w1-core	W19-C04: Pure decisions for native query pages, column relayout, decimal float pages, typed read bounds, recovery certificate heads and erased census names. (w19_c04_steps)	design	active
 rust/crates/typed/src/read/empty_range.rs	empty_range	verus	keep	r-w1-core	Initial signed count and subsequent per-commit net changes share the same first-occupation verdict	design	active
-rust/crates/typed/src/read/empty_range/occupied.rs	empty_range	verus	keep	r-w1-core	RTDB.Read.SignedCount.intervalStart and first occupancy or corrupt count over an ordered history (link empty_range)	design	active
+rust/crates/typed/src/read/empty_range/occupied.rs	empty_range	verus	keep	r-w1-core	RTDB.Read.SignedCount.MayInspect, intervalStart and witnessAfter with first occupancy or corrupt count over an ordered history (link empty_range)	design	active
 rust/crates/typed/src/read/ended_page.rs	ended_page	verus	keep	r-w4-query	READ-PAGE-ENDED-1: no refusal of a continuation tells which event ended it	design	active
 rust/crates/typed/src/read/first_expiry.rs	first_expiry	verus	keep	r-w1-core	Expiry reads seek the requested interval, charge each resolved entry and resume only at a known key	design	active
 rust/crates/typed/src/read/first_expiry.rs	w25_c04_steps	verus	keep	r-w1-core	W25-C04: Pure decisions for BM25 term weights, birth-root protection, row placement, stored refusals, first-expiry searches and pool key orders. (w25_c04_steps)	inferred	active

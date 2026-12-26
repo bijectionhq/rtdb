@@ -12,7 +12,7 @@ use rtdb_value::{
 use crate::{
     index_projection::section_key,
     model::{Defined, Value},
-    query::{Answer, Query, ReadFootprint},
+    query::{Answer, Query, ReadFootprint, Shape},
     seek::ordered_prefix,
     summary_witness::SummaryWitness,
 };
@@ -42,15 +42,18 @@ pub(super) async fn answer<S: SectionSource>(
     source.admit_empty_range_history(&key, &range, after).await?;
     let sections = source.sections(&key, &KeyRanges::from(&range), &[], budget).await?;
     let first_occupied = first_occupied(&sections.read(), &range, first, budget)?;
-    let footprint = first_occupied.is_none().then(|| ReadFootprint {
-        derived: Some(DerivedFootprint::summary(key, vec![range], SummaryWitness::EmptyRange { after })),
+    let witness = occupied::witness_after(after.0, first_occupied.map(|at| at.0));
+    let footprint = witness.map(|lower| ReadFootprint {
+        derived: Some(DerivedFootprint::summary(key, vec![range], SummaryWitness::EmptyRange { after: Version(lower) })),
         ..(&query.predicate).into()
     });
     Ok((Answer::EmptyRange { first_occupied }, footprint))
 }
 
-pub(super) fn require_full_scope(scope: &ReaderScope) -> Result<()> {
-    if scope == &ReaderScope::Unrestricted { return Ok(()); }
+pub(super) fn check_scope(shape: &Shape, scope: &ReaderScope) -> Result<()> {
+    if occupied::scope_permits(matches!(shape, Shape::EmptyRange { .. }), scope == &ReaderScope::Unrestricted) {
+        return Ok(());
+    }
     let kind = Kind::Forbidden(ForbiddenKind::PermissionDenied);
     Err(Anomaly::from_code(kind.code(), "An empty-range witness requires complete row authority"))
 }
