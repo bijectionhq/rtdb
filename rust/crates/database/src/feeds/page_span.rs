@@ -29,6 +29,13 @@ pub(crate) open spec fn schema_touch_spec(agreement: Option<bool>) -> bool {
     agreement != Some(true)
 }
 
+// lean-link: feed_delivery = RTDB.Read.FeedPage.sameDeclaration
+pub(crate) open spec fn same_declaration_spec(
+    prior: Option<(u64, bool)>, current: Option<(u64, bool)>, same_visibility: bool,
+) -> bool {
+    prior == current && (prior is None || same_visibility)
+}
+
 /// A page that starts at `start` owes the event. A start at a receipt owes that receipt again.
 pub(crate) open spec fn is_due(start: WriterChangeCursor, at: Version, receipt: Seq<u8>) -> bool {
     at.0 > start.stands_in().0
@@ -187,6 +194,36 @@ pub(super) fn generation_end(start: PageStart, at: u64, generation: u64, end: u6
     if generation == at { start.holds_until(at, end) } else { end }
 }
 
+/// A schema event must be owed at the page start and reached by its end.
+/// The returned cursor lets the caller check the lane against that very receipt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (is_due(start, at, receipt@) && is_reached(end, at, receipt@)),
+    out matches Some(cursor) ==> cursor.stands_in() == at && cursor.taken() == Some(receipt),
+))]
+pub(super) fn schema_receipt(
+    start: WriterChangeCursor, end: WriterChangeCursor, at: Version, receipt: [u8; 32],
+) -> Option<WriterChangeCursor> {
+    if due(start, at, &receipt) && reached(end, at, &receipt) {
+        Some(WriterChangeCursor::event(at, receipt))
+    } else {
+        None
+    }
+}
+
+/// A declaration includes its generation and drop stamp even if its presentation did not change.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == same_declaration_spec(prior, current, same_visibility),
+))]
+pub(super) fn same_declaration(
+    prior: Option<(u64, bool)>, current: Option<(u64, bool)>, same_visibility: bool,
+) -> bool {
+    match (prior, current) {
+        (None, None) => true,
+        (Some((old, dropped)), Some((new, gone))) => old == new && dropped == gone && same_visibility,
+        (Some(_), None) | (None, Some(_)) => false,
+    }
+}
+
 /// Agreement is absent when the two definitions do not show the same rows.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == schema_touch_spec(agreement)))]
 pub(super) fn schema_touch(agreement: Option<bool>) -> bool {
@@ -198,6 +235,7 @@ pub(super) fn schema_touch(agreement: Option<bool>) -> bool {
 
 /// A name absent from the registry is still known during a recorded drop.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (dropped == Some(true))))]
+// lean-link: feed_delivery = RTDB.Read.FeedPage.knownWithoutDefinition
 pub(super) fn known_without_definition(dropped: Option<bool>) -> bool {
     matches!(dropped, Some(true))
 }
@@ -229,6 +267,26 @@ pub(super) fn definition_index<T>(history: &[(u64, T)], version: u64) -> Option<
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_schema_receipt_can_be_shared_at_the_boundary_but_never_crosses_it() {
+        let version = Version(7);
+        let boundary = WriterChangeCursor::event(version, [2; 32]);
+        assert_eq!(schema_receipt(boundary, boundary, version, [1; 32]), None);
+        assert_eq!(schema_receipt(boundary, boundary, version, [2; 32]), Some(boundary));
+        assert_eq!(schema_receipt(boundary, boundary, version, [3; 32]), None);
+        assert_eq!(schema_receipt(WriterChangeCursor::commit(version), boundary, version, [2; 32]), None);
+    }
+
+    #[test]
+    fn a_recreated_or_relabelled_table_tells_the_reader_even_with_the_same_rows() {
+        let original = Some((7, false));
+        for (next, same_visibility) in [(Some((8, false)), true), (Some((7, true)), true), (original, false), (None, true)] {
+            assert!(schema_touch(Some(same_declaration(original, next, same_visibility))));
+        }
+        assert!(!schema_touch(Some(same_declaration(original, original, true))));
+        assert!(!schema_touch(Some(same_declaration(None, None, true))));
+    }
 
     #[test]
     fn a_recreated_table_keeps_the_drop_stamp_without_cutting_the_page_again() {

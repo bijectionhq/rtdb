@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use rtdb_format::event::{StoredOperation, schema_change_key};
 use rtdb_tx::typed::cells;
 use rtdb_typed::{changes::{PutOrigin, WriterChangeCursor}, model::{Defined, TableName, legal_hold_definition}, read::unknown_table};
-use rtdb_value::{coord::Version, error::Result, id::EntityId, labels::ReaderScope};
+use rtdb_value::{coord::Version, error::Result, id::{EntityId, TableRef}, labels::ReaderScope};
 
 use super::{adapter_changes::{AdapterChange, AdapterChangesRequest, AdapterTouch, charge_touch}, page_span, page_start::PageStart};
 use crate::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}, retained_batches::recorded_position};
@@ -61,21 +61,15 @@ pub(super) async fn add_schema_touches(
     let Some(table) = TableName::new(&name.schema, &name.table) else { return Ok(()) };
     let receipt = schema_change_key(name);
     let meta = &head.fold().meta;
-    let commits = meta.index().definition_history(name).map(|(at, _)| at).filter(|&at| {
-        request.retains_event(at.0, receipt) && page_span::reached(through, at, &receipt)
-            && owed(WriterChangeCursor::event(at, receipt))
+    let start = request.stands_at();
+    let commits = meta.index().definition_history(name).filter_map(|(at, _)| {
+        let cursor = page_span::schema_receipt(start, through, at, receipt)?;
+        owed(cursor).then_some(at)
     }).collect::<BTreeSet<_>>();
     if commits.is_empty() { return Ok(()); }
     let registered = Registered::read(head, storage, &table).await?;
-    let declared = |at| meta.definition_at_version(name, at)
-        .map(|definition| (definition.generation, definition.dropped, definition.visibility.as_ref()));
     for at in commits {
-        let before = at.previous_or_first();
-        let same_rows = match (registered.at(before.0), registered.at(at.0)) {
-            (Some(before), Some(after)) => before.def.shows_rows_as(&after.def),
-            _ => false,
-        };
-        if !page_span::schema_touch(same_rows.then(|| declared(before) == declared(at))) { continue; }
+        if !registered.has_schema_touch(head, name, at) { continue; }
         charge_touch(budget, &[], 0)?;
         touches.push(AdapterTouch {
             at: at.0, event_key: receipt, key: Vec::new(), change: AdapterChange::Schema, admission: None,
@@ -91,6 +85,23 @@ pub(super) async fn add_schema_touches(
 struct Registered(Vec<(u64, Option<Defined>)>);
 
 impl Registered {
+    fn has_schema_touch(&self, head: &CapturedHead, name: &TableRef, at: Version) -> bool {
+        let before = at.previous_or_first();
+        let same_rows = match (self.at(before.0), self.at(at.0)) {
+            (Some(before), Some(after)) => before.def.shows_rows_as(&after.def),
+            _ => false,
+        };
+        page_span::schema_touch(same_rows.then(|| {
+            let declared = |at| head.fold().meta.definition_at_version(name, at)
+                .map(|definition| ((definition.generation, definition.dropped), definition.visibility.as_ref()));
+            let (prior, current) = (declared(before), declared(at));
+            page_span::same_declaration(
+                prior.map(|(stamp, _)| stamp), current.map(|(stamp, _)| stamp),
+                prior.map(|(_, visibility)| visibility) == current.map(|(_, visibility)| visibility),
+            )
+        }))
+    }
+
     async fn read(head: &CapturedHead, storage: &DatabaseFiles, table: &TableName) -> Result<Self> {
         let builtin = legal_hold_definition();
         if *table == builtin.table { return Ok(Self(vec![(0, Some(Defined::fresh(builtin)))])); }

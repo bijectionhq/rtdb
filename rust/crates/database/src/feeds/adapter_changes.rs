@@ -155,7 +155,7 @@ impl AdapterChangesRequest {
     }
 
     /// Where the request itself stands, beside any lane.
-    fn stands_at(&self) -> WriterChangeCursor {
+    pub(super) fn stands_at(&self) -> WriterChangeCursor {
         WriterChangeCursor::after(Version(self.after), self.after_event)
     }
 

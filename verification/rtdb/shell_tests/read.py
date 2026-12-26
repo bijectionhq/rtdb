@@ -4,6 +4,20 @@ from shell_tests.base import ShellCase
 
 
 class ReadShellTests(ShellCase):
+    def test_feed_schema_receipt_and_neighbors(self):
+        receipt = "schema events use the requested table receipt at both page and lane boundaries"
+        agreement = "schema agreement compares both neighboring versions and the complete visibility declaration"
+        for law, original, mutant in (
+            (receipt, "schema_receipt(start, through, at, receipt)", "schema_receipt(start, start, at, receipt)"),
+            (receipt, "owed(cursor).then_some(at)", "Some(at)"),
+            (receipt, "charge_touch(budget, &[], 0)?;", ""),
+            (receipt, "visible: true, withheld: false", "visible: false, withheld: true"),
+            (agreement, "declared(before), declared(at)", "declared(at), declared(at)"),
+            (agreement, "definition.generation, definition.dropped", "definition.generation, false"),
+            (agreement, "definition.visibility.as_ref()", "None"),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (mutant,))
+
     def test_strict_scan_window_and_table_binding(self):
         cursor = "the physical cursor keeps the bound cut and the first unexamined cell"
         tables = "the scan binds each unchanged table identity to the original window"

@@ -8,6 +8,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::page_span::schema_receipt": "rust/crates/database/src/feeds/page_span.rs",
+    "proof::page_span::same_declaration": "rust/crates/database/src/feeds/page_span.rs",
+    "proof::laws::an_unchanged_presentation_cannot_hide_a_new_declaration": "verification/verus/page_chain/laws.rs",
+    "proof::laws::a_schema_event_between_whole_commits": "verification/verus/page_chain/laws.rs",
     "proof::page_span::generation_end": "rust/crates/database/src/feeds/page_span.rs",
     "proof::page_span::known_without_definition": "rust/crates/database/src/feeds/page_span.rs",
     "proof::page_span::schema_touch": "rust/crates/database/src/feeds/page_span.rs",
@@ -37,6 +41,60 @@
     "proof::laws::no_erase_is_overwritten": "verification/verus/page_chain/laws.rs"
   },
   "controls": {
+    "feed_schema_skips_start": {
+      "defect": "A schema event from before the page start is repeated.",
+      "mutate": [{
+        "file": "rust/crates/database/src/feeds/page_span.rs",
+        "find": "if due(start, at, &receipt) && reached(end, at, &receipt)",
+        "replace": "if reached(end, at, &receipt)"
+      }],
+      "expect": [{"file": "rust/crates/database/src/feeds/page_span.rs", "function": "schema_receipt", "category": "postcondition not satisfied"}]
+    },
+    "feed_schema_skips_end": {
+      "defect": "A schema event beyond the page end reaches the reader.",
+      "mutate": [{
+        "file": "rust/crates/database/src/feeds/page_span.rs",
+        "find": "if due(start, at, &receipt) && reached(end, at, &receipt)",
+        "replace": "if due(start, at, &receipt)"
+      }],
+      "expect": [{"file": "rust/crates/database/src/feeds/page_span.rs", "function": "schema_receipt", "category": "postcondition not satisfied"}]
+    },
+    "feed_schema_loses_receipt": {
+      "defect": "A lane checks a whole commit instead of the selected schema receipt.",
+      "mutate": [{
+        "file": "rust/crates/database/src/feeds/page_span.rs",
+        "find": "Some(WriterChangeCursor::event(at, receipt))",
+        "replace": "Some(WriterChangeCursor::commit(at))"
+      }],
+      "expect": [{"file": "rust/crates/database/src/feeds/page_span.rs", "function": "schema_receipt", "category": "postcondition not satisfied"}]
+    },
+    "feed_declaration_ignores_generation": {
+      "defect": "A recreated table keeps the old declaration.",
+      "mutate": [{
+        "file": "rust/crates/database/src/feeds/page_span.rs",
+        "find": "old == new && dropped == gone && same_visibility",
+        "replace": "dropped == gone && same_visibility"
+      }],
+      "expect": [{"file": "rust/crates/database/src/feeds/page_span.rs", "function": "same_declaration", "category": "postcondition not satisfied"}]
+    },
+    "feed_declaration_ignores_drop": {
+      "defect": "The reader misses a change of drop status.",
+      "mutate": [{
+        "file": "rust/crates/database/src/feeds/page_span.rs",
+        "find": "old == new && dropped == gone && same_visibility",
+        "replace": "old == new && same_visibility"
+      }],
+      "expect": [{"file": "rust/crates/database/src/feeds/page_span.rs", "function": "same_declaration", "category": "postcondition not satisfied"}]
+    },
+    "feed_declaration_ignores_visibility": {
+      "defect": "A visibility-only change is silently suppressed.",
+      "mutate": [{
+        "file": "rust/crates/database/src/feeds/page_span.rs",
+        "find": "old == new && dropped == gone && same_visibility",
+        "replace": "old == new && dropped == gone"
+      }],
+      "expect": [{"file": "rust/crates/database/src/feeds/page_span.rs", "function": "same_declaration", "category": "postcondition not satisfied"}]
+    },
     "feed_definition_repeats_drop": {
       "defect": "A later definition retaining the generation stamp truncates the page a second time.",
       "mutate": [{

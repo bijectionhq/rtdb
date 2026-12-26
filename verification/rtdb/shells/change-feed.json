@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/database/src/feeds/definitions.rs"
+      ],
+      "require": {
+        "schema events use the requested table receipt at both page and lane boundaries": "(?s)let receipt = schema_change_key\\(name\\);\\s*let meta = &head\\.fold\\(\\)\\.meta;\\s*let start = request\\.stands_at\\(\\);\\s*let commits = meta\\.index\\(\\)\\.definition_history\\(name\\)\\.filter_map\\(\\|\\(at, _\\)\\| \\{\\s*let cursor = page_span::schema_receipt\\(start, through, at, receipt\\)\\?;\\s*owed\\(cursor\\)\\.then_some\\(at\\)\\s*\\}\\)\\.collect::<BTreeSet<_>>\\(\\);.*?let registered = Registered::read\\(head, storage, &table\\)\\.await\\?;\\s*for at in commits \\{\\s*if !registered\\.has_schema_touch\\(head, name, at\\) \\{ continue; \\}\\s*charge_touch\\(budget, &\\[\\], 0\\)\\?;\\s*touches\\.push\\(AdapterTouch \\{\\s*at: at\\.0, event_key: receipt, key: Vec::new\\(\\), change: AdapterChange::Schema,.*?visible: true, withheld: false, latest_erasure: None,\\s*\\}\\);\\s*\\}\\s*touches\\.sort_by_key\\(\\|touch\\| \\(touch\\.at, touch\\.event_key\\)\\);",
+        "schema agreement compares both neighboring versions and the complete visibility declaration": "let before = at\\.previous_or_first\\(\\);\\s*let same_rows = match \\(self\\.at\\(before\\.0\\), self\\.at\\(at\\.0\\)\\) \\{\\s*\\(Some\\(before\\), Some\\(after\\)\\) => before\\.def\\.shows_rows_as\\(&after\\.def\\),\\s*_ => false,\\s*\\};\\s*page_span::schema_touch\\(same_rows\\.then\\(\\|\\| \\{\\s*let declared = \\|at\\| head\\.fold\\(\\)\\.meta\\.definition_at_version\\(name, at\\)\\s*\\.map\\(\\|definition\\| \\(\\(definition\\.generation, definition\\.dropped\\), definition\\.visibility\\.as_ref\\(\\)\\)\\);\\s*let \\(prior, current\\) = \\(declared\\(before\\), declared\\(at\\)\\);\\s*page_span::same_declaration\\(\\s*prior\\.map\\(\\|\\(stamp, _\\)\\| stamp\\), current\\.map\\(\\|\\(stamp, _\\)\\| stamp\\),\\s*prior\\.map\\(\\|\\(_, visibility\\)\\| visibility\\) == current\\.map\\(\\|\\(_, visibility\\)\\| visibility\\),\\s*\\)\\s*\\}\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/changes/page.rs"
       ],
       "require": {

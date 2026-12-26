@@ -35,6 +35,18 @@ theorem link_witness_bound (after invalidated upper : Nat) :
 #print axioms FeedPage.Assembly.witness_prefix
 #print axioms FeedPage.marker_excludes_clear_page
 
+theorem link_known_without_definition (dropped : Option Bool) :
+    known_without_definition dropped ↔ FeedPage.knownWithoutDefinition dropped := by
+  simp [known_without_definition, FeedPage.knownWithoutDefinition]
+
+theorem link_same_declaration_spec (prior current : Option (Nat × Bool)) (sameVisibility : Bool) :
+    same_declaration_spec prior current sameVisibility ↔ FeedPage.sameDeclaration prior current sameVisibility := by
+  cases prior <;> cases current <;> simp [same_declaration_spec, FeedPage.sameDeclaration]
+
+#print axioms link_known_without_definition
+#print axioms link_same_declaration_spec
+#print axioms FeedPage.a_recreation_is_announced
+
 theorem link_scoped_window (raw floor projected after upper : Nat) :
     scoped_window raw floor projected after upper ↔ FeedPage.scopedWindow raw floor projected after upper := by
   simp [scoped_window, FeedPage.scopedWindow, FeedPage.within, and_assoc]

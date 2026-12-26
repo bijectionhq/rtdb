@@ -8891,7 +8891,9 @@ rust/crates/database/src/feeds/adapter_read.rs	whole	shell	thin adapter-read orc
 rust/crates/database/src/feeds/adapter_read.rs	withheld	shell	reads what plan_page_step::withheld decides on
 rust/crates/database/src/feeds/adapter_read.rs	written	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read/strict_scan.rs	scan_binding	shell	Projects selected names, definition changes and catalog entries into scan_oid. The binding carries the original window and maps every missing identity to CERTIFICATE_REQUIRED.
+rust/crates/database/src/feeds/definitions.rs	add_schema_touches	shell	Filters the declaration history by schema_receipt and the caller's lane predicate, then charges and orders one schema event per changed commit.
 rust/crates/database/src/feeds/definitions.rs	at	shell	projects the optional definition at the first qualifying index from definition_index, including an explicit drop
+rust/crates/database/src/feeds/definitions.rs	has_schema_touch	shell	Projects the adjacent definitions through shows_rows_as and passes both stamps and visibility agreement to same_declaration and schema_touch.
 rust/crates/database/src/feeds/definitions.rs	read_applied_feed_definition	shell	passes the applied position to read_feed_definition, which selects the definition and page boundary
 rust/crates/database/src/feeds/definitions.rs	read_feed_definition	shell	folds generation_end over the table history, reads the selected version and maps a missing registration through known_without_definition
 rust/crates/database/src/feeds/feed.rs	after	shell	finds the entity and partitions its sorted history by NewestEvent::covers on the same precedence keys

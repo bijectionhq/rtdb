@@ -284,6 +284,28 @@ def schemaTouch : Option Bool → Prop
   | some true => False
   | _ => True
 
+def knownWithoutDefinition (dropped : Option Bool) : Prop :=
+  dropped = some true
+
+theorem only_a_recorded_drop_can_lack_a_definition (dropped : Option Bool)
+    (known : knownWithoutDefinition dropped) : dropped ≠ none ∧ dropped ≠ some false := by
+  change dropped = some true at known
+  simp [known]
+
+#print axioms only_a_recorded_drop_can_lack_a_definition
+
+/-- Two declarations agree on the generation that owns the rows, its drop state and visibility. -/
+def sameDeclaration (prior current : Option (Nat × Bool)) (sameVisibility : Bool) : Prop :=
+  match prior, current with
+  | none, none => True
+  | some old, some fresh => old = fresh ∧ sameVisibility = true
+  | _, _ => False
+
+theorem a_recreation_is_announced {old fresh : Nat} (different : old ≠ fresh)
+    (dropped gone sameVisibility : Bool) :
+    ¬ sameDeclaration (some (old, dropped)) (some (fresh, gone)) sameVisibility := by
+  simp [sameDeclaration, different]
+
 theorem suppressing_a_schema_event_requires_agreement (agreement : Option Bool) :
     ¬ schemaTouch agreement ↔ agreement = some true := by
   cases agreement with

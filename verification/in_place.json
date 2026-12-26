@@ -26765,7 +26765,9 @@
         "rtdb_database::feeds::page_span::known_without_definition": "rust/crates/database/src/feeds/page_span.rs",
         "rtdb_database::feeds::page_span::last_of_page": "rust/crates/database/src/feeds/page_span.rs",
         "rtdb_database::feeds::page_span::reached": "rust/crates/database/src/feeds/page_span.rs",
+        "rtdb_database::feeds::page_span::same_declaration": "rust/crates/database/src/feeds/page_span.rs",
         "rtdb_database::feeds::page_span::scan_start": "rust/crates/database/src/feeds/page_span.rs",
+        "rtdb_database::feeds::page_span::schema_receipt": "rust/crates/database/src/feeds/page_span.rs",
         "rtdb_database::feeds::page_span::schema_touch": "rust/crates/database/src/feeds/page_span.rs",
         "rtdb_database::feeds::page_span::stands_later": "rust/crates/database/src/feeds/page_span.rs",
         "rtdb_database::feeds::page_start::PageStart::finishes": "rust/crates/database/src/feeds/page_start.rs",
@@ -27359,6 +27361,42 @@
           "file": "rust/crates/database/src/feeds/page_end.rs",
           "find": "else if groups == limit { GroupStep::Resume }",
           "replace": "else if groups > limit { GroupStep::Resume }"
+        },
+        "feed_schema_skips_start": {
+          "function": "rtdb_database::feeds::page_span::schema_receipt",
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "find": "if due(start, at, &receipt) && reached(end, at, &receipt)",
+          "replace": "if reached(end, at, &receipt)"
+        },
+        "feed_schema_skips_end": {
+          "function": "rtdb_database::feeds::page_span::schema_receipt",
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "find": "if due(start, at, &receipt) && reached(end, at, &receipt)",
+          "replace": "if due(start, at, &receipt)"
+        },
+        "feed_schema_loses_receipt": {
+          "function": "rtdb_database::feeds::page_span::schema_receipt",
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "find": "Some(WriterChangeCursor::event(at, receipt))",
+          "replace": "Some(WriterChangeCursor::commit(at))"
+        },
+        "feed_declaration_ignores_generation": {
+          "function": "rtdb_database::feeds::page_span::same_declaration",
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "find": "old == new && dropped == gone && same_visibility",
+          "replace": "dropped == gone && same_visibility"
+        },
+        "feed_declaration_ignores_drop": {
+          "function": "rtdb_database::feeds::page_span::same_declaration",
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "find": "old == new && dropped == gone && same_visibility",
+          "replace": "old == new && same_visibility"
+        },
+        "feed_declaration_ignores_visibility": {
+          "function": "rtdb_database::feeds::page_span::same_declaration",
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "find": "old == new && dropped == gone && same_visibility",
+          "replace": "old == new && dropped == gone"
         },
         "feed_definition_repeats_drop": {
           "function": "rtdb_database::feeds::page_span::generation_end",

@@ -11,6 +11,21 @@ use vstd::std_specs::btree::btree_map_inv;
 
 verus! {
 
+fn an_unchanged_presentation_cannot_hide_a_new_declaration(
+    old: u64, new: u64, dropped: bool, gone: bool, same_visibility: bool,
+) {
+    let same = crate::page_span::same_declaration(Some((old, dropped)), Some((new, gone)), same_visibility);
+    let told = crate::page_span::schema_touch(Some(same));
+    assert(!told <==> old == new && dropped == gone && same_visibility);
+}
+
+fn a_schema_event_between_whole_commits(after: u64, through: u64, at: Version, receipt: [u8; 32]) {
+    let start = WriterChangeCursor::commit(Version(after));
+    let end = WriterChangeCursor::commit(Version(through));
+    let event = crate::page_span::schema_receipt(start, end, at, receipt);
+    assert(event is Some <==> after < at.0 && at.0 <= through);
+}
+
 /// Intersecting the page with two generation boundaries is independent of index iteration order.
 fn drops_commute(start: PageStart, a: u64, b: u64, end: u64) {
     let left = crate::page_span::generation_end(start, a, a, end);
