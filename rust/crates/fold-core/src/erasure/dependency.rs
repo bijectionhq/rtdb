@@ -13,7 +13,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::LazyLock};
 use rtdb_value::{id::{Iid, TableRef}, unit_digest::{RECEIPT_DEPENDENCY as DOMAIN, UnitDigest}};
 use sha2::{Digest, Sha256};
 
-use super::dependency_step::{self, Dependency};
+use super::dependency_step::{self, Coverage, Dependency};
 
 const ANY: u8 = 0;
 const SUBJECT: u8 = 1;
@@ -52,10 +52,7 @@ pub fn withheld_digest() -> [u8; 32] { *WITHHELD_DIGEST }
 
 /// What the entry with this digest names.
 pub(super) fn entry_of(digest: &[u8; 32]) -> Dependency {
-    if *digest == withheld_digest() { Dependency::Withheld }
-    else if *digest == unresolved_digest() { Dependency::Unresolved }
-    else if *digest == any_digest() { Dependency::Any }
-    else { Dependency::Named }
+    dependency_step::classify(digest, &WITHHELD_DIGEST, &UNRESOLVED_DIGEST, &ANY_DIGEST)
 }
 
 pub fn subject_digest(table: &TableRef, iid: Iid) -> [u8; 32] { UnitDigest::of(&named(SUBJECT, table, Some(iid))).0 }
@@ -106,11 +103,13 @@ impl Dependencies {
         } else {
             tables.extend(self.rows.keys());
         }
-        if !dependency_step::lists_tables(self.any, tables.len(), MAX_NAMED) {
-            entries.insert(reserved(ANY));
-        } else if !tables.is_empty() {
-            entries.insert(reserved(UNRESOLVED));
-            entries.extend(tables.into_iter().map(|table| named(AGGREGATE, table, None)));
+        match dependency_step::coverage(self.any, tables.len(), MAX_NAMED) {
+            Coverage::RowsOnly => {}
+            Coverage::Lineage => { entries.insert(reserved(ANY)); }
+            Coverage::TablesAndUnresolved => {
+                entries.insert(reserved(UNRESOLVED));
+                entries.extend(tables.into_iter().map(|table| named(AGGREGATE, table, None)));
+            }
         }
         entries
     }
@@ -121,6 +120,21 @@ mod tests {
     use super::*;
 
     fn iid(row: usize) -> Iid { Iid((row as u128).to_be_bytes()) }
+
+    #[test]
+    fn a_table_dependency_requires_resolution_until_the_lineage_covers_it() {
+        let table = TableRef::new("public", "t");
+        let mut read = Dependencies::default();
+        assert!(read.entries().is_empty());
+        read.aggregate(&table);
+        assert_eq!(read.entries(), BTreeSet::from([reserved(UNRESOLVED), named(AGGREGATE, &table, None)]));
+        assert!(matches!(entry_of(&unresolved_digest()), Dependency::Unresolved));
+        assert!(matches!(entry_of(&aggregate_digest(&table)), Dependency::Named));
+        read.any();
+        assert_eq!(read.entries(), BTreeSet::from([reserved(ANY)]));
+        assert!(matches!(entry_of(&any_digest()), Dependency::Any));
+        assert!(matches!(entry_of(&withheld_digest()), Dependency::Withheld));
+    }
 
     #[test]
     fn a_dependency_names_its_table_and_row_and_widens_past_its_bound() {

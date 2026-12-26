@@ -18698,7 +18698,9 @@
         "rtdb_fold_core::erasure::closed_bounds::row_bound": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
         "rtdb_fold_core::erasure::closes_step::asks": "rust/crates/fold-core/src/erasure/closes_step.rs",
         "rtdb_fold_core::erasure::closes_step::closes": "rust/crates/fold-core/src/erasure/closes_step.rs",
+        "rtdb_fold_core::erasure::dependency_step::classify": "rust/crates/fold-core/src/erasure/dependency_step.rs",
         "rtdb_fold_core::erasure::dependency_step::closes": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+        "rtdb_fold_core::erasure::dependency_step::coverage": "rust/crates/fold-core/src/erasure/dependency_step.rs",
         "rtdb_fold_core::erasure::dependency_step::lists_rows": "rust/crates/fold-core/src/erasure/dependency_step.rs",
         "rtdb_fold_core::erasure::dependency_step::lists_tables": "rust/crates/fold-core/src/erasure/dependency_step.rs",
         "rtdb_fold_core::erasure::held_step::Held::subjects": "rust/crates/fold-core/src/erasure/held_step.rs",
@@ -18903,6 +18905,18 @@
           "file": "rust/crates/fold-core/src/erasure/mask_step.rs",
           "find": "(EventOp::Put, None) => if closed { EventMask::Redact } else { EventMask::Retain },",
           "replace": "(EventOp::Put, None) => EventMask::Retain,"
+        },
+        "the_lineage_is_read_as_a_named_row": {
+          "function": "rtdb_fold_core::erasure::dependency_step::classify",
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "find": "else if *digest == *any { Dependency::Any }",
+          "replace": "else if *digest == *any { Dependency::Named }"
+        },
+        "a_single_table_skips_the_unresolved_marker": {
+          "function": "rtdb_fold_core::erasure::dependency_step::coverage",
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "find": "else if tables == 0 { Coverage::RowsOnly }",
+          "replace": "else if tables <= 1 { Coverage::RowsOnly }"
         },
         "a_closed_unit_waits_for_its_order": {
           "function": "rtdb_fold_core::erasure::dependency_step::closes",

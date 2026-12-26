@@ -19,6 +19,20 @@ pub(super) enum Dependency {
     Named,
 }
 
+/// Read the reserved entries in priority order, even if two reserved names have the same digest.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Withheld) == (*digest == *withheld),
+    (out is Unresolved) == (*digest != *withheld && *digest == *unresolved),
+    (out is Any) == (*digest != *withheld && *digest != *unresolved && *digest == *any),
+    (out is Named) == (*digest != *withheld && *digest != *unresolved && *digest != *any),
+))]
+pub(super) fn classify(digest: &[u8; 32], withheld: &[u8; 32], unresolved: &[u8; 32], any: &[u8; 32]) -> Dependency {
+    if *digest == *withheld { Dependency::Withheld }
+    else if *digest == *unresolved { Dependency::Unresolved }
+    else if *digest == *any { Dependency::Any }
+    else { Dependency::Named }
+}
+
 /// Whether a receipt recorded at `version` is closed by one of its entries. `held`: the masks hold the digest as a closed unit.
 /// `below`: receipts under this version are older than the last erase that reaches the entry. `owes`: an inherited erase still
 /// waits for this member's resolution.
@@ -50,3 +64,21 @@ pub(super) fn lists_rows(rows: usize, bound: usize) -> bool { rows <= bound }
 /// Whether an attachment lists its tables one by one. Otherwise it names the lineage.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!any && tables <= bound)))]
 pub(super) fn lists_tables(any: bool, tables: usize, bound: usize) -> bool { !any && tables <= bound }
+
+/// What to write beside units and individual rows.
+pub(super) enum Coverage {
+    RowsOnly,
+    TablesAndUnresolved,
+    Lineage,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is RowsOnly) == (!any && tables == 0),
+    (out is TablesAndUnresolved) == (!any && 0 < tables <= bound),
+    (out is Lineage) == (any || tables > bound),
+))]
+pub(super) fn coverage(any: bool, tables: usize, bound: usize) -> Coverage {
+    if !lists_tables(any, tables, bound) { Coverage::Lineage }
+    else if tables == 0 { Coverage::RowsOnly }
+    else { Coverage::TablesAndUnresolved }
+}

@@ -12,6 +12,9 @@
     "rust/crates/fold-core/src/erasure/mask.rs"
   ],
   "required_functions": {
+    "proof::dependency_step::classify": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+    "proof::dependency_step::coverage": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+    "proof::laws::an_unresolved_erase_closes_every_aggregate": "verification/verus/receipt_dependency/laws.rs",
     "proof::dependency_step::closes": "rust/crates/fold-core/src/erasure/dependency_step.rs",
     "proof::dependency_step::lists_rows": "rust/crates/fold-core/src/erasure/dependency_step.rs",
     "proof::dependency_step::lists_tables": "rust/crates/fold-core/src/erasure/dependency_step.rs",
@@ -20,6 +23,57 @@
     "proof::laws::an_attachment_is_bounded": "verification/verus/receipt_dependency/laws.rs"
   },
   "controls": {
+    "the_lineage_is_read_as_a_named_row": {
+      "defect": "A receipt widened to the lineage misses a pending erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "find": "else if *digest == *any { Dependency::Any }",
+          "replace": "else if *digest == *any { Dependency::Named }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_single_table_skips_the_unresolved_marker": {
+      "defect": "A fold over one table leaves no marker for an inherited erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "find": "else if tables == 0 { Coverage::RowsOnly }",
+          "replace": "else if tables <= 1 { Coverage::RowsOnly }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "function": "coverage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_marker_ignores_the_pending_erase": {
+      "defect": "A pending erase is treated as settled before the aggregate is read.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_dependency/laws.rs",
+          "find": "let entry = classify(unresolved, withheld, unresolved, lineage);\n            closes(entry, false, version, None, true)",
+          "replace": "let entry = classify(unresolved, withheld, unresolved, lineage);\n            closes(entry, false, version, None, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_dependency/laws.rs",
+          "function": "an_unresolved_erase_closes_every_aggregate",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_receipt_of_the_erase_is_closed": {
       "defect": "The receipt that the erase itself wrote is closed.",
       "mutate": [

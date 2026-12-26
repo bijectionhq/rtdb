@@ -1,6 +1,6 @@
 //! Which receipts an erase closes, and how far an attachment grows.
 
-use crate::dependency_step::{Dependency, closes, lists_rows, lists_tables};
+use crate::dependency_step::{Coverage, Dependency, classify, closes, coverage, lists_rows};
 use vstd::prelude::*;
 
 verus! {
@@ -30,8 +30,33 @@ fn an_attachment_is_bounded(rows: usize, tables: usize, any: bool, bound: usize)
     requires bound < 0x1000_0000,
 {
     let of_rows = if lists_rows(rows, bound) { rows } else { 0 };
-    let of_tables = if !lists_tables(any, tables, bound) { 1 } else if tables == 0 { 0 } else { tables + 1 };
+    let of_tables = match coverage(any, tables, bound) {
+        Coverage::RowsOnly => 0,
+        Coverage::Lineage => 1,
+        Coverage::TablesAndUnresolved => tables + 1,
+    };
     assert(of_rows + of_tables <= 2 * bound + 1);
+}
+
+/// RECEIPT-DEP-4: every aggregate includes a marker that closes the receipt while an inherited erase is unresolved.
+fn an_unresolved_erase_closes_every_aggregate(
+    any: bool, tables: usize, bound: usize, version: u64,
+    withheld: &[u8; 32], unresolved: &[u8; 32], lineage: &[u8; 32],
+)
+    requires any || tables > 0,
+{
+    let closed = match coverage(any, tables, bound) {
+        Coverage::RowsOnly => false,
+        Coverage::TablesAndUnresolved => {
+            let entry = classify(unresolved, withheld, unresolved, lineage);
+            closes(entry, false, version, None, true)
+        },
+        Coverage::Lineage => {
+            let entry = classify(lineage, withheld, unresolved, lineage);
+            closes(entry, false, version, None, true)
+        },
+    };
+    assert(closed);
 }
 
 }
