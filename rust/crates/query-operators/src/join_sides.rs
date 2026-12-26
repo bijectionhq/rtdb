@@ -37,6 +37,7 @@ pub enum KeyFamily {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: join_sides
 pub enum KeyReader {
     Null,
     Bool,
@@ -63,6 +64,7 @@ verus! {
 /// The order rank of every present key a reader yields (`order.rs` `family_rank`: booleans 1, integers and doubles 2,
 /// text 10, binary values 11), or `None` for the NULL column, which yields only NULL. That `ScalarColumn::visit` yields,
 /// for each reader, NULL or a key of this rank is the reading `scalar_key.rs` states beside `ScalarColumn::reader`.
+// lean-link: join_sides
 pub open spec fn reader_rank(reader: KeyReader) -> Option<int> {
     match reader {
         KeyReader::Null => None,
@@ -75,6 +77,7 @@ pub open spec fn reader_rank(reader: KeyReader) -> Option<int> {
 }
 
 /// Whether a value of the family can have order rank `rank`. Lean `RTDB.Query.OuterJoin.inFamily`.
+// lean-link: join_sides
 pub open spec fn in_family(family: KeyFamily, rank: int) -> bool {
     match family {
         KeyFamily::Null => false,
@@ -82,6 +85,14 @@ pub open spec fn in_family(family: KeyFamily, rank: int) -> bool {
         KeyFamily::Signed => rank == 2,
         KeyFamily::Float => rank == 2,
         KeyFamily::Bytes => rank == 10 || rank == 11,
+    }
+}
+
+// lean-link: join_sides = RTDB.Query.OuterJoin.readerFits
+pub open spec fn reader_fits(reader: KeyReader, family: KeyFamily) -> bool {
+    match reader_rank(reader) {
+        Some(rank) => in_family(family, rank),
+        None => family is Null,
     }
 }
 
@@ -240,13 +251,7 @@ impl BuildKeys {
 
 /// The family of the keys a reader yields: every present key it reads lies in the family (Lean
 /// `OuterJoin.equal_keys_share_buckets`'s premise `ranks`), and the NULL column's family is `Null`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        match reader_rank(reader) {
-            Some(rank) => in_family(out, rank),
-            None => out is Null,
-        },
-))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures reader_fits(reader, out)))]
 pub fn reader_family(reader: KeyReader) -> KeyFamily {
     match reader {
         KeyReader::Null => KeyFamily::Null,

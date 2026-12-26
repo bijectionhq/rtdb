@@ -195,6 +195,12 @@ def inFamily : KeyFamily → Nat → Bool
   | .float, rank => rank == 2
   | .bytes, rank => rank == 10 || rank == 11
 
+/-- The NULL reader has no present rank and contributes no candidate.
+Every other reader's present rank must belong to its family. -/
+def readerFits : Option Nat → KeyFamily → Prop
+  | none, family => family = .null
+  | some rank, family => inFamily family rank = true
+
 /-- Whether a build key family and a probe key family share hash buckets. -/
 def sharesBuckets : KeyFamily → KeyFamily → Bool
   | .null, _ => true
@@ -217,6 +223,27 @@ def sharesBuckets : KeyFamily → KeyFamily → Bool
 theorem share_of_common_rank (build probe : KeyFamily) (rank : Nat) (inBuild : inFamily build rank = true)
     (inProbe : inFamily probe rank = true) : sharesBuckets build probe = true := by
   cases build <;> cases probe <;> simp [inFamily, sharesBuckets] at * <;> omega
+
+/-- Direct probing is safe when either reader is NULL-only or both present ranks coincide. -/
+theorem compatible_readers_share (build probe : KeyFamily) (left right : Option Nat)
+    (hb : readerFits left build) (hp : readerFits right probe)
+    (compatible : left = none ∨ right = none ∨ left = right) :
+    sharesBuckets build probe = true := by
+  cases left with
+  | none =>
+    simp [readerFits] at hb
+    subst build
+    rfl
+  | some rank =>
+    cases right with
+    | none =>
+      simp [readerFits] at hp
+      subst probe
+      cases build <;> rfl
+    | some other =>
+      simp at compatible
+      subst other
+      exact share_of_common_rank build probe rank hb hp
 
 /-- Keys equal under the ranked order have the same rank. -/
 theorem ranked_eq_rank {β : Type} (rank : β → Nat) (within : β → β → Ordering) (x y : β)

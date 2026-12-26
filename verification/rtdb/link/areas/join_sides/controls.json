@@ -1,5 +1,26 @@
 [
   {
+    "name": "floats_take_the_text_rank",
+    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "find": "KeyReader::F32 | KeyReader::F64 => Some(2),",
+    "replace": "KeyReader::F32 | KeyReader::F64 => Some(10),",
+    "theorem": "link_reader_fits"
+  },
+  {
+    "name": "binary_loses_its_family",
+    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "find": "KeyFamily::Bytes => rank == 10 || rank == 11,",
+    "replace": "KeyFamily::Bytes => rank == 10,",
+    "theorem": "link_reader_fits"
+  },
+  {
+    "name": "a_null_reader_can_bind_any_family",
+    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "find": "None => family is Null,",
+    "replace": "None => true,",
+    "theorem": "link_reader_fits"
+  },
+  {
     "name": "matched_row_extended",
     "file": "rust/crates/query-operators/src/join_sides.rs",
     "find": "    ensures out == (keeps && !matched),",

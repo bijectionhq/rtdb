@@ -69447,6 +69447,18 @@
           "find": "if end < len { end } else { len }",
           "replace": "if end < len { end } else { end }"
         },
+        "non_numeric_float_reader": {
+          "function": "rtdb_query_operators::join_sides::reader_family",
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "find": "KeyReader::F32 | KeyReader::F64 => KeyFamily::Float,",
+          "replace": "KeyReader::F32 | KeyReader::F64 => KeyFamily::Bytes,"
+        },
+        "null_reader_has_present_keys": {
+          "function": "rtdb_query_operators::join_sides::reader_family",
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "find": "KeyReader::Null => KeyFamily::Null,",
+          "replace": "KeyReader::Null => KeyFamily::Bool,"
+        },
         "matched_row_extended": {
           "function": "rtdb_query_operators::join_sides::extends_probe",
           "file": "rust/crates/query-operators/src/join_sides.rs",
