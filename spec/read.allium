@@ -1,4 +1,9 @@
 -- allium: 3
+-- The same instant-series selector governs execution and admission of the delivered page.
+-- A continuation has one digest, place, series id and instant and agrees with any incoming digest and the final returned sample.
+-- The last representable sample has no finite upper endpoint.
+-- Ranked pages obey their distance ceiling and grouped answers have strictly increasing keys and the requested arities.
+-- The reader checks the representability of every delivered value and decides which origins to disclose.
 -- A fused answer identifies each physical version once and uses each component rank at most once.
 -- A rank requires the requested source, a contributing weight and a position within the reported population.
 -- Repeated rows and columnar transports follow the same rule.

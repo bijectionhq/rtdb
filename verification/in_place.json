@@ -77437,6 +77437,9 @@
         "rtdb_typed::query::resumable::resumable_step::within_window": "rust/crates/typed/src/query/resumable/resumable_step.rs",
         "rtdb_typed::query::row_admission_step::admits_row_boundary": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::primary_cursor_presence_valid": "rust/crates/typed/src/query/row_admission_step.rs",
+        "rtdb_typed::query::row_admission_step::instant_series_cursors_aligned": "rust/crates/typed/src/query/row_admission_step.rs",
+        "rtdb_typed::query::row_admission_step::instant_series_selector_valid": "rust/crates/typed/src/query/row_admission_step.rs",
+        "rtdb_typed::query::row_admission_step::total_answer_valid": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::unit_rows_limit_valid": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::spatial::spatial_step::area_is_region": "rust/crates/typed/src/query/spatial/spatial_step.rs",
         "rtdb_typed::query::spatial::spatial_step::cell_in_leaf_range": "rust/crates/typed/src/query/spatial/spatial_step.rs",
@@ -79353,6 +79356,24 @@
           "file": "rust/crates/typed/src/query/answer_admission.rs",
           "find": "        && (pairs < limit as usize || last_right_non_empty)",
           "replace": "        && true"
+        },
+        "query_admit_step__instant_series_cursors_aligned_ignores_context_match": {
+          "function": "rtdb_typed::query::row_admission_step::instant_series_cursors_aligned",
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "        && (!(has_lower && has_upper) || contexts_match)",
+          "replace": "        && true"
+        },
+        "query_admit_step__instant_series_selector_valid_allows_both_empty": {
+          "function": "rtdb_typed::query::row_admission_step::instant_series_selector_valid",
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "    (ids_empty == has_prefix) && rows_len <= limit",
+          "replace": "    rows_len <= limit"
+        },
+        "query_admit_step__total_answer_valid_allows_nonzero_sum_on_empty": {
+          "function": "rtdb_typed::query::row_admission_step::total_answer_valid",
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "    count != 0 || all_sums_zero",
+          "replace": "    true"
         },
         "query_admit_step__unit_rows_limit_valid_allows_one_over": {
           "function": "rtdb_typed::query::row_admission_step::unit_rows_limit_valid",

@@ -18,6 +18,7 @@ mod aggregate;
 pub mod answer_admission;
 pub mod page_admission;
 pub mod row_admission;
+pub mod series_admission;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod row_admission_step;
 pub mod equijoin;
@@ -558,24 +559,8 @@ impl Query {
         }
     }
 
-    fn instant_series_filter_valid(&self) -> bool {
-        self.predicate.filter.as_ref().is_none_or(|filter| {
-            self.predicate.live_instant().is_some_and(|at| *filter == crate::filter::Filter::live_at(at))
-        })
-    }
-
-    fn instant_series_window_valid(&self) -> bool {
-        !matches!(self.predicate.valid, ValidSelect::Overlaps(window) if window.to.is_some_and(|to| to <= window.from))
-    }
-
     fn check_instant_series(&self, ids: &BTreeSet<Vec<u8>>, prefix: &Option<Vec<u8>>, limit: u32) -> Result<(), String> {
-        let all_ids_valid = ids.iter().all(|id| !id.is_empty() && id.len() <= crate::model::MAX_KEY_BYTES);
-        let prefix_valid = prefix.as_ref().is_none_or(|p| p.len() <= crate::model::MAX_KEY_BYTES);
-        if !query_step::instant_series_shape_valid(
-            ids.is_empty(), prefix.is_some(), limit, MAX_ANSWER_ROWS,
-            all_ids_valid, prefix_valid, self.instant_series_filter_valid(),
-            self.staged.changes().next().is_some(), self.instant_series_window_valid(),
-        ) {
+        if !series_admission::valid_request(&self.predicate, ids, prefix.as_deref(), limit, self.staged.changes().next().is_some()) {
             return Err("Select exactly one series id set or prefix within the page limit, with no filter but the instant its samples are live at".into());
         }
         Ok(())

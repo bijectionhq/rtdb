@@ -105,9 +105,15 @@ impl Seek for &IndexedTimeline {
 
 pub fn selects(query: &Query, place: &[u8], id: &[u8]) -> bool {
     let Shape::InstantSeries { ids, prefix, .. } = &query.shape else { return false };
-    let admitted = query.predicate.admits_place(place);
-    let prefix_match = prefix.as_ref().map(|p| id.starts_with(p));
-    series_step::selected_id(admitted, prefix_match, admitted && prefix.is_none() && ids.contains(id))
+    selects_address(&query.predicate, ids, prefix.as_deref(), place, id)
+}
+
+pub(crate) fn selects_address(
+    predicate: &crate::filter::Predicate, ids: &std::collections::BTreeSet<Vec<u8>>, prefix: Option<&[u8]>,
+    place: &[u8], id: &[u8],
+) -> bool {
+    let admitted = predicate.admits_place(place);
+    series_step::selected_id(admitted, prefix.map(|p| id.starts_with(p)), admitted && prefix.is_none() && ids.contains(id))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -164,10 +170,10 @@ pub fn select<S: Seek>(
     let time = query.predicate.expiry_instant(time);
     let cursor = match after.as_ref().filter(|_| purpose != Purpose::Replay) {
         None => None,
-        Some(Keyset(values)) => match values.as_slice() {
-            [Value::Binary(_), Value::Binary(place), Value::Binary(id), Value::Timestamp(at)]
-                if selects(query, place, id) => Some(((place.clone(), id.clone()), *at)),
-            _ => return Err(cursor_error()),
+        Some(key) => {
+            let (_, (place, id, at)) = crate::query::series_admission::position(key).ok_or_else(cursor_error)?;
+            if !selects(query, place, id) { return Err(cursor_error()); }
+            Some(((place.to_vec(), id.to_vec()), at))
         },
     };
     let mut overlays = BTreeMap::<_, Reduction>::new();

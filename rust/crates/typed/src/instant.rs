@@ -13,6 +13,9 @@ use masks::Start;
 mod instant_step;
 use instant_step::Kept;
 
+/// The final representable instant has no finite exclusive upper endpoint.
+pub(crate) fn sample_end(at: i64) -> Option<i64> { instant_step::next_instant(at) }
+
 use crate::changes::{EditKeeps, EditSeen, edit_keeps};
 use crate::model::{MAX_KEY_BYTES, TableName, admitted_row_units};
 
@@ -40,7 +43,7 @@ impl Sample {
         use crate::model::{Row, ValidTime, Value};
         Row {
             id, place, units: self.units,
-            valid: ValidTime { from: self.at_micros, to: instant_step::next_instant(self.at_micros) }, expires: self.expires_micros,
+            valid: ValidTime { from: self.at_micros, to: sample_end(self.at_micros) }, expires: self.expires_micros,
             columns: BTreeMap::from([
                 ("accepted_micros".into(), self.accepted_micros.map_or(Value::Null, Value::Int64)),
                 ("value".into(), Value::Binary(self.value)),

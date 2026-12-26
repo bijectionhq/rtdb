@@ -86,6 +86,9 @@
     "proof::answer_admission::admits_vector_exactness": "rust/crates/typed/src/query/answer_admission.rs",
     "proof::row_admission_step::admits_row_boundary": "rust/crates/typed/src/query/row_admission_step.rs",
     "proof::row_admission_step::primary_cursor_presence_valid": "rust/crates/typed/src/query/row_admission_step.rs",
+    "proof::row_admission_step::instant_series_cursors_aligned": "rust/crates/typed/src/query/row_admission_step.rs",
+    "proof::row_admission_step::instant_series_selector_valid": "rust/crates/typed/src/query/row_admission_step.rs",
+    "proof::row_admission_step::total_answer_valid": "rust/crates/typed/src/query/row_admission_step.rs",
     "proof::row_admission_step::unit_rows_limit_valid": "rust/crates/typed/src/query/row_admission_step.rs",
     "proof::answer_admission::admits_vector_mode": "rust/crates/typed/src/query/answer_admission.rs",
     "proof::answer_admission::admits_vector_route": "rust/crates/typed/src/query/answer_admission.rs",
@@ -1041,6 +1044,57 @@
         {
           "file": "rust/crates/typed/src/query/answer_admission.rs",
           "function": "admits_vector_exactness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_admit_step__instant_series_cursors_aligned_ignores_context_match": {
+      "defect": "Accept cursors from different histories.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "        && (!(has_lower && has_upper) || contexts_match)",
+          "replace": "        && true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "function": "instant_series_cursors_aligned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_admit_step__instant_series_selector_valid_allows_both_empty": {
+      "defect": "Ignore an ambiguous series selector.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "    (ids_empty == has_prefix) && rows_len <= limit",
+          "replace": "    rows_len <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "function": "instant_series_selector_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_admit_step__total_answer_valid_allows_nonzero_sum_on_empty": {
+      "defect": "Accept nonzero sums without contributors.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "    count != 0 || all_sums_zero",
+          "replace": "    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "function": "total_answer_valid",
           "category": "postcondition not satisfied"
         }
       ]

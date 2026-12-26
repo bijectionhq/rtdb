@@ -11,6 +11,14 @@ An empty read set has an explicit zero maximum.
 
 Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-typed-memory`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
 
+## Admission of projected answers
+
+[Series admission](../../rust/crates/typed/src/query/series_admission.rs) shares selection, cursor parsing and the exclusive sample endpoint with execution.
+A present-time read can cross the horizon once per address, including across pages.
+A client can check the digest pair and last sample, while only the serving database recomputes the digest at the requested cut.
+[Page admission](../../rust/crates/typed/src/query/page_admission.rs) checks rank ceilings, aggregate order, arities and expiry windows.
+A caller supplies value representability and checks issuance and disclosure after projection.
+
 ## Admission of ranked answers
 
 The [native answer rules](../../rust/crates/typed/src/query/answer_admission.rs) govern vector coverage, fused ranks and join continuation.
@@ -2288,3 +2296,32 @@ A decoder without the request can check row identity and rank attribution agains
 A client with the request additionally supplies its projection and staged origin checks.
 Spatial joins use the same validator to bind left rows to their probes, count pairs with checked arithmetic and advance both cursors.
 The host supplies row-level disclosure and evidence for each selected side.
+
+## Pending deadlines on an embedded head
+
+`MemoryDatabase::pending_deadlines` lists fired, unclaimed slots. A host that
+also drives the clock calls `prepare_pending` before changing anything, records
+the witnessed firing only when `may_fire` permits it, and calls `page`. A
+suspended writer uses `suspended_page` with its lower clock bound. A retained
+terminal can only report the frozen fired set. The host enforces the retention
+hold and supplies its writer identity and tickets.
+
+Both execution profiles use `rtdb_typed::pending::PendingScope`. Embedded has
+one owner, Home. Placed rows use their row coordinates and synthetic reaction
+addresses use coordinate zero. Only unrestricted readers can observe reaction
+slots. Ordinary rows must have a live winning put admitted by the reader and
+the family mask. The same selection of visible rows governs `next_deadline_for`.
+A page discloses at most 128 events, defaults to 64 and checks one additional
+visible event for clipping. A named table starts at the selected row or the
+watermark row, then visits slots until the range ends or the page fills.
+This bounds the output and lookahead. Hidden and unarmed rows can require a
+longer scan. There is no separate per-read work quota on this local API.
+
+Embedded offers the live watermark used by the Store scheduler. The token
+seals the database, range, owner, hash window, reader, erase mask, cut and
+last disclosed fired key. Resume is exclusive even when two roles share a
+row. A new firing behind the frontier waits for the next pass. Only a cut
+strictly inside an undone interval returns `Restored`. Restricted readers
+receive the discontinuity without marker coordinates, and no raw page
+progress. Hosted snapshot continuations, external writer seals and multi-owner
+routing remain hosted facilities.

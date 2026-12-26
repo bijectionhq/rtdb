@@ -139,9 +139,85 @@ impl<'a, R> JoinPage<'a, R> {
     }
 }
 
+/// A query's effective distance ceiling applies to continuations as well as visible hits.
+pub enum RankedSelection<'a> {
+    Text,
+    Vector(Option<F64>),
+    Spatial(&'a SpatialArea),
+}
+
+impl RankedSelection<'_> {
+    pub fn admits<'a>(
+        self, limit: u32, after: Option<&'a RankedCursor>,
+        rows: impl ExactSizeIterator<Item = RankedHitKey<'a>>, resume: Option<&RankedCursor>,
+    ) -> bool {
+        let (order, ceiling) = match self {
+            Self::Text => (RankedPageOrder::Text, f64::INFINITY),
+            Self::Vector(within) => (RankedPageOrder::Vector, within.map_or(2.0, |distance| distance.0)),
+            Self::Spatial(area) => (RankedPageOrder::spatial(area), match area {
+                SpatialArea::Within { .. } | SpatialArea::Intersects { .. } => 0.0,
+                SpatialArea::Near { radius_m, .. } => radius_m.0,
+                SpatialArea::Knn { .. } => f64::INFINITY,
+            }),
+        };
+        if rows.len() > order.limit(limit)
+            || after.into_iter().chain(resume).any(|cursor| cursor.position.score.0 > ceiling)
+        { return false; }
+        let mut inside = true;
+        order.admits_page(after, rows.inspect(|hit| inside &= hit.score.0 <= ceiling), resume) && inside
+    }
+}
+
+pub fn groups(width: usize, measures: usize, groups: &[super::Group], values: impl Fn(&[crate::model::Value]) -> bool) -> bool {
+    groups.iter().all(|group| {
+        group.key.len() == width && group.measures.len() == measures && values(&group.key) && values(&group.measures)
+    }) && groups.is_sorted_by(|left, right| left.key < right.key)
+}
+
+pub fn fragments(
+    width: usize, measures: usize, groups: &[super::GroupFragment], values: impl Fn(&[crate::model::Value]) -> bool,
+) -> bool {
+    groups.iter().all(|group| {
+        group.key.len() == width && group.measures.len() == measures && values(&group.key)
+            && group.measures.iter().all(|measure| match measure {
+                super::MeasureFragment::Value(value) => values(std::slice::from_ref(value)),
+                super::MeasureFragment::IntegerSum(_) => true,
+            })
+    }) && groups.is_sorted_by(|left, right| left.key < right.key)
+}
+
+pub fn expiry_window(after: i64, through: Option<i64>, observed: Option<i64>) -> bool {
+    through.is_none_or(|end| after < end)
+        && observed.is_none_or(|at| after < at && through.is_none_or(|end| at <= end))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_distance_bound_applies_to_the_only_visible_hit_too() {
+        let hit = RankedHitKey { score: F64(1.0), table: None, place: b"a", id: b"x", valid_from: 1 };
+        let admits = |distance| RankedSelection::Vector(Some(F64(distance))).admits(1, None, [hit].into_iter(), None);
+        assert!(admits(1.0));
+        assert!(!admits(0.9));
+        let near = SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(0.5) };
+        assert!(!RankedSelection::Spatial(&near).admits(1, None, [hit].into_iter(), None));
+    }
+
+    #[test]
+    fn groups_check_order_arity_and_the_host_value_boundary() {
+        use crate::{model::Value, query::{Group, GroupFragment, MeasureFragment}};
+        let group = |n| Group { key: vec![Value::Int64(n)], measures: vec![Value::Int64(8)] };
+        assert!(groups(1, 1, &[group(1), group(2)], |_| true));
+        assert!(!groups(1, 1, &[group(1), group(1)], |_| true));
+        assert!(!groups(1, 2, &[group(1)], |_| true));
+        assert!(!groups(1, 1, &[group(1)], |v| v != [Value::Int64(8)]));
+        let partial = GroupFragment { key: vec![], measures: vec![MeasureFragment::IntegerSum(i128::MAX)] };
+        assert!(fragments(0, 1, &[partial], |v| v.is_empty()));
+        assert!(expiry_window(1, Some(2), Some(2)));
+        assert!(!expiry_window(1, Some(2), Some(1)));
+    }
 
     #[test]
     fn one_version_per_fusion_and_one_hit_per_component_rank() {
