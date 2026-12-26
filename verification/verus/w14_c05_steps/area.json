@@ -18,6 +18,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::cell_step::manifest_selected": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+    "proof::cell_step::collective_refusal": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
     "proof::cell_step::regional_generation": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
     "proof::cell_step::exposure_bound": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
     "proof::uri_step::scan_byte": "rust/crates/value/src/uri/uri_step.rs",
@@ -102,6 +104,57 @@
     "proof::family_subjects_step::member_served": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs"
   },
   "controls": {
+    "cell_accepts_unpublished": {
+      "defect": "A witness with no selected publication grants coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "Some(held) => held,\n        None => return false,",
+          "replace": "Some(held) => held,\n        None => return true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "function": "manifest_selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_accepts_changed_publication": {
+      "defect": "A mismatched publication still grants coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "proof! { assert(held@[i as int] != candidate@[i as int]); }\n            return false;",
+          "replace": "proof! { assert(held@[i as int] != candidate@[i as int]); }\n            return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "function": "manifest_selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_treats_partial_coverage_as_failure": {
+      "defect": "A later restorable database fails to rescue a refused first cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "proof! { assert(judged@[next as int] is Ok); }\n            return None;",
+          "replace": "proof! { assert(judged@[next as int] is Ok); }\n            return Some(first);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "function": "collective_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "regional_open_cross_number": {
       "defect": "Any generation of the second database opens the regional key.",
       "mutate": [

@@ -247,3 +247,67 @@ pub(crate) fn regional_generation(requested: (u128, u64), left: (u128, u64), rig
     (requested.0 == left.0 && requested.1 == left.1)
         || (requested.0 == right.0 && requested.1 == right.1)
 }
+
+/// Only a nonempty collection of refusals fails the Cell. Return the first refusal in manifest order.
+#[allow(clippy::indexing_slicing, reason = "The first cut exists after the empty check and the loop stays below the length.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (judged@.len() > 0
+        && (forall|i: int| 0 <= i < judged@.len() ==> (#[trigger] judged@[i]) is Err)),
+    out matches Some(first) ==> judged@.len() > 0 && judged@[0] == Err(*first),
+))]
+pub(crate) fn collective_refusal<T, E>(judged: &[Result<T, E>]) -> Option<&E> {
+    if judged.is_empty() {
+        return None;
+    }
+    let first = match &judged[0] {
+        Ok(_) => return None,
+        Err(first) => first,
+    };
+    let mut next = 1usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            1 <= next <= judged@.len(),
+            judged@[0] == Err(*first),
+            forall|i: int| 0 <= i < next ==> (#[trigger] judged@[i]) is Err,
+        decreases judged@.len() - next,
+    ))]
+    while next < judged.len() {
+        if judged[next].is_ok() {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(judged@[next as int] is Ok); }
+            return None;
+        }
+        next += 1;
+    }
+    Some(first)
+}
+
+/// An absent selection authorizes no manifest, even one whose digest is all zeroes.
+#[allow(clippy::indexing_slicing, reason = "Both digests have exactly 32 bytes.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (selected matches Some(held) &&
+        (forall|i: int| 0 <= i < 32 ==> #[trigger] held@[i] == candidate@[i])),
+))]
+pub(crate) fn manifest_selected(selected: Option<&[u8; 32]>, candidate: &[u8; 32]) -> bool {
+    let held = match selected {
+        Some(held) => held,
+        None => return false,
+    };
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= 32,
+            selected == Some(held),
+            forall|j: int| 0 <= j < i ==> #[trigger] held@[j] == candidate@[j],
+        decreases 32 - i,
+    ))]
+    while i < 32 {
+        if held[i] != candidate[i] {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(held@[i as int] != candidate@[i as int]); }
+            return false;
+        }
+        i += 1;
+    }
+    true
+}

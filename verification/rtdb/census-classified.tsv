@@ -16105,7 +16105,12 @@ rust/crates/keys/src/family_head/recovery/replaced.rs	same_losses	shell	compares
 rust/crates/keys/src/family_head/recovery/replaced.rs	sign	shell	checks the statement before it signs it
 rust/crates/keys/src/family_head/recovery/replaced.rs	verify	shell	checks the statement, and then its detached signature
 rust/crates/keys/src/family_head/recovery/replaced.rs	write	shell	decision_fields and decision_tag decide the head of a decision; writes the fields in order
+rust/crates/keys/src/family_head/recovery/verified.rs	certified	shell	Adds the witness time of this view to the verified cut and bucket end returned by entry.
+rust/crates/keys/src/family_head/recovery/verified.rs	database	shell	Projects the cut returned by entry. The other database accessor reads the fenced cut.
+rust/crates/keys/src/family_head/recovery/verified.rs	one_lives	shell	Clones the refusal selected by collective_refusal or returns success.
 rust/crates/keys/src/family_head/recovery/verified.rs	uncovered	shell	constructs IncompleteHistory for a missing database image
+rust/crates/keys/src/family_head/recovery/verified.rs	verify_fenced_database_cut	shell	Checks the requested publication with manifest_selected before asking the writer fence and the verified cut for their proofs.
+rust/crates/keys/src/family_head/recovery/verified.rs	verify_latest_cell_cut	shell	Wraps verify_cell_cut only when manifest_selected confirms its digest against the witness.
 rust/crates/keys/src/family_head/recovery/witness.rs	admit_loss	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/keys/src/family_head/recovery/witness.rs	advance_family_tip	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/keys/src/family_head/recovery/witness.rs	advance_floor	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot

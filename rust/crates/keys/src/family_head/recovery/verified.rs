@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::{
     ClosureLink,
-    cell::{CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, ReaderGrant, WriterFence, buckets_by_database},
+    cell::{CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, ReaderGrant, WriterFence, buckets_by_database, cell_step},
     fault, verify_issuer_interval,
 };
 use crate::errors::KEY_HOME;
@@ -111,9 +111,9 @@ pub(super) fn live_end(cut: &DatabaseCut, held: &BTreeMap<Uuid, Vec<&LiveBucket>
 
 /// Refuses the cuts of a Cell only when none of them restores its database, by the first refusal.
 pub(super) fn one_lives<T>(judged: &[Result<T>]) -> Result<()> {
-    match judged.iter().find_map(|judged| judged.as_ref().err()) {
-        Some(refused) if judged.iter().all(Result::is_err) => Err(refused.clone()),
-        _ => Ok(()),
+    match cell_step::collective_refusal(judged) {
+        Some(refused) => Err(refused.clone()),
+        None => Ok(()),
     }
 }
 
@@ -124,7 +124,7 @@ pub fn verify_cell_cut<'a>(
 ) -> Result<VerifiedCellCut<'a>> {
     let manifest = &certificate.manifest;
     let digest = manifest.digest()?;
-    if !super::cell::cell_step::witness_bound(
+    if !cell_step::witness_bound(
         expected_cell == manifest.cell, view.cell == manifest.cell,
         view.head.issuer.as_u128(), certificate.before.issuer.as_u128(), view.now.0,
     ) {
@@ -149,7 +149,7 @@ pub fn verify_latest_cell_cut<'a>(
     view: &CellRecoveryView,
 ) -> Result<VerifiedCoverage<'a>> {
     let verified = verify_cell_cut(certificate, cell, view)?;
-    if view.latest != Some(verified.digest()) {
+    if !cell_step::manifest_selected(view.latest.as_ref(), &verified.digest()) {
         return Err(fault("Cell coverage is not the latest witnessed publication"));
     }
     Ok(VerifiedCoverage(verified))
@@ -184,7 +184,7 @@ pub fn verify_fenced_database_cut<'a>(
     certificate: &'a CellCertificate, cell: &str, manifest_digest: [u8; 32], database: Uuid, view: &'a CellRecoveryView,
 ) -> Result<FencedDatabaseCut<'a>> {
     let VerifiedCoverage(cut) = verify_latest_cell_cut(certificate, cell, view)?;
-    if cut.digest() != manifest_digest {
+    if !cell_step::manifest_selected(Some(&manifest_digest), &cut.digest()) {
         return Err(Anomaly::from_code(KEY_HOME, "The requested recovery manifest is no longer selected"));
     }
     let fence = view.fence()

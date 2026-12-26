@@ -13,7 +13,7 @@
         "rust/crates/keys/src/family_head/recovery/verified.rs"
       ],
       "require": {
-        "a fenced database cut opens the latest exact manifest and checks the settled generation, judging no time": "(?s)pub fn verify_fenced_database_cut.*?let VerifiedCoverage\\(cut\\) = verify_latest_cell_cut\\(certificate, cell, view\\)\\?;\\s*if cut\\.digest\\(\\) != manifest_digest.*?let fence = view\\.fence\\(\\).*?fence\\.verify\\(&cut, view\\)[^;]*;\\s*let database = cut\\.database\\(database\\).*?Ok\\(FencedDatabaseCut"
+        "a fenced database cut opens the latest exact manifest and checks the settled generation, judging no time": "(?s)pub fn verify_latest_cell_cut.*?let verified = verify_cell_cut\\(certificate, cell, view\\)\\?;\\s*if !cell_step::manifest_selected\\(view\\.latest\\.as_ref\\(\\), &verified\\.digest\\(\\)\\) \\{\\s*return Err\\(.*?pub fn verify_fenced_database_cut.*?let VerifiedCoverage\\(cut\\) = verify_latest_cell_cut\\(certificate, cell, view\\)\\?;\\s*if !cell_step::manifest_selected\\(Some\\(&manifest_digest\\), &cut\\.digest\\(\\)\\) \\{\\s*return Err\\(.*?let fence = view\\.fence\\(\\).*?fence\\.verify\\(&cut, view\\)[^;]*;\\s*let database = cut\\.database\\(database\\).*?Ok\\(FencedDatabaseCut"
       }
     },
     {

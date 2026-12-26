@@ -935,3 +935,25 @@ fn regional_open_cannot_splice_database_and_generation_or_name_escrow() {
     assert!(!listed((8, 1)));
     assert!(!regional_generation((7, 3), (7, 1), (7, 2)));
 }
+
+#[test]
+fn a_manifest_refuses_only_an_entirely_failed_nonempty_set_in_manifest_order() {
+    use super::cell::cell_step::collective_refusal;
+    assert_eq!(collective_refusal::<u64, u8>(&[]), None);
+    assert_eq!(collective_refusal(&[Ok(9), Err(2)]), None);
+    assert_eq!(collective_refusal(&[Err(3), Err(2), Ok(9)]), None);
+    assert_eq!(collective_refusal::<u64, _>(&[Err(3), Err(2)]), Some(&3));
+}
+
+#[test]
+fn manifest_selection_needs_a_publication_matching_every_byte() {
+    use super::cell::cell_step::manifest_selected;
+    let digest = [0; 32];
+    assert!(!manifest_selected(None, &digest));
+    assert!(manifest_selected(Some(&digest), &digest));
+    for at in 0..32 {
+        let mut other = digest;
+        other[at] = 1;
+        assert!(!manifest_selected(Some(&other), &digest));
+    }
+}

@@ -37071,6 +37071,8 @@
         "rust/crates/keys/src/keyrings/ggm/tiles.rs": 1
       },
       "required": {
+        "rtdb_keys::family_head::recovery::cell::cell_step::manifest_selected": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+        "rtdb_keys::family_head::recovery::cell::cell_step::collective_refusal": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
         "rtdb_keys::bucket::bucket_step::is_in_step": "rust/crates/keys/src/bucket/bucket_step.rs",
         "rtdb_keys::bucket::bucket_step::is_plain": "rust/crates/keys/src/bucket/bucket_step.rs",
         "rtdb_keys::bucket::bucket_step::name_fits": "rust/crates/keys/src/bucket/bucket_step.rs",
@@ -37315,6 +37317,24 @@
         "rtdb_keys::pool_lineage::envelope::read": "rust/crates/keys/src/pool_lineage/envelope.rs"
       },
       "controls": {
+        "cell_accepts_unpublished": {
+          "function": "rtdb_keys::family_head::recovery::cell::cell_step::manifest_selected",
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "Some(held) => held,\n        None => return false,",
+          "replace": "Some(held) => held,\n        None => return true,"
+        },
+        "cell_accepts_changed_publication": {
+          "function": "rtdb_keys::family_head::recovery::cell::cell_step::manifest_selected",
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "proof! { assert(held@[i as int] != candidate@[i as int]); }\n            return false;",
+          "replace": "proof! { assert(held@[i as int] != candidate@[i as int]); }\n            return true;"
+        },
+        "cell_treats_partial_coverage_as_failure": {
+          "function": "rtdb_keys::family_head::recovery::cell::cell_step::collective_refusal",
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "proof! { assert(judged@[next as int] is Ok); }\n            return None;",
+          "replace": "proof! { assert(judged@[next as int] is Ok); }\n            return Some(first);"
+        },
         "recovery_exhaustion_as_mismatch": {
           "function": "rtdb_keys::family_head::recovery::bucket_step::generations_match",
           "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
