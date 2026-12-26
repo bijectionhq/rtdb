@@ -2976,6 +2976,8 @@
         "rtdb_adapter_server::protocol::change_feed::change_feed_step::mebibytes": "rust/crates/adapter-server/src/protocol/change_feed_step.rs",
         "rtdb_adapter_server::protocol::change_feed::change_feed_step::message_limit": "rust/crates/adapter-server/src/protocol/change_feed_step.rs",
         "rtdb_adapter_server::protocol::change_feed::change_feed_step::offending_position": "rust/crates/adapter-server/src/protocol/change_feed_step.rs",
+        "rtdb_adapter_server::protocol::change_feed::change_feed_step::raw_feed": "rust/crates/adapter-server/src/protocol/change_feed_step.rs",
+        "rtdb_adapter_server::protocol::change_feed::change_feed_step::requires_release": "rust/crates/adapter-server/src/protocol/change_feed_step.rs",
         "rtdb_adapter_server::protocol::change_feed::change_feed_step::wire_limit": "rust/crates/adapter-server/src/protocol/change_feed_step.rs"
       },
       "controls": {
@@ -5568,6 +5570,18 @@
           "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
           "find": "        PageEnd::Cursor => Some(named_over),\n        PageEnd::Unnamed => None,\n",
           "replace": "        PageEnd::Cursor => Some(passed_over(named_over, trailing)),\n        PageEnd::Unnamed => None,\n"
+        },
+        "raw_feed_exposes_scoped_positions": {
+          "function": "rtdb_adapter_server::protocol::change_feed::change_feed_step::raw_feed",
+          "file": "rust/crates/adapter-server/src/protocol/change_feed_step.rs",
+          "find": "Audience::PublicOnly | Audience::Scoped => false,",
+          "replace": "Audience::PublicOnly => false, Audience::Scoped => true,"
+        },
+        "witness_invalidation_skips_release": {
+          "function": "rtdb_adapter_server::protocol::change_feed::change_feed_step::requires_release",
+          "file": "rust/crates/adapter-server/src/protocol/change_feed_step.rs",
+          "find": "Event::Page | Event::WitnessInvalidated | Event::Restored",
+          "replace": "Event::WitnessInvalidated => false, Event::Page | Event::Restored"
         },
         "w21_c15_change_feed_append_lapse": {
           "function": "rtdb_adapter_server::protocol::change_feed::change_feed_step::append_lapse",

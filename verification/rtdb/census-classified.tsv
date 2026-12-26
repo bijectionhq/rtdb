@@ -34258,9 +34258,9 @@ rust/crates/adapter-server/src/cell/lifecycle/reads.rs	require_reach	shell	lets 
 rust/crates/adapter-server/src/cell/lifecycle/reads.rs	tell_parent	shell	fork_page_step::takes_more decides whether the newer answer stands; a lost parent names its successor
 rust/crates/adapter-server/src/cell/lifecycle/reads.rs	unserved	shell	reads the binding, and gone_answer decides
 rust/crates/adapter-server/src/protocol/change_feed.rs	admit_keyed	shell	returns the unindexed refusal for a port without a keyed implementation
-rust/crates/adapter-server/src/protocol/change_feed.rs	answers	shell	exhaustively maps wire outcomes to the release obligation enforced by released_feed
+rust/crates/adapter-server/src/protocol/change_feed.rs	answers	shell	projects each protobuf outcome to the matching Event before requires_release judges the frame
 rust/crates/adapter-server/src/protocol/change_feed.rs	control	shell	projects the wire frame into control_reply without exposing released data
-rust/crates/adapter-server/src/protocol/change_feed.rs	require_feed_visibility	shell	maps restricted reader scope to the row visibility refusal at the raw feed boundary
+rust/crates/adapter-server/src/protocol/change_feed.rs	require_feed_visibility	shell	projects the reader scope into raw_feed and reports the row visibility feature on refusal
 rust/crates/catalog/src/unit_set.rs	committed_set	shell	decodes a set and asks is_committed of its size
 rust/crates/catalog/src/unit_set.rs	contains	shell	searches the ordered fingerprints
 rust/crates/catalog/src/unit_set.rs	corrupt	shell	formats the fixed refusal of a malformed set

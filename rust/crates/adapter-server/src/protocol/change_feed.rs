@@ -28,7 +28,14 @@ use super::{
 /// 2. An opening with `holds_nothing` passes an erase and passes no lost history, so the two causes come apart.
 /// 3. An end at an erase takes a read, and an end at the floor takes none, so their times differ.
 pub fn require_feed_visibility(scope: &rtdb_value::labels::ReaderScope) -> Outcome<()> {
-    if *scope != rtdb_value::labels::ReaderScope::Unrestricted {
+    use change_feed_step::Audience;
+    use rtdb_value::labels::ReaderScope;
+    let audience = match scope {
+        ReaderScope::PublicOnly => Audience::PublicOnly,
+        ReaderScope::Unrestricted => Audience::Unrestricted,
+        ReaderScope::Scoped { .. } => Audience::Scoped,
+    };
+    if !change_feed_step::raw_feed(audience) {
         return Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_auth::ROW_VISIBILITY.into() }));
     }
     Ok(())
@@ -151,15 +158,29 @@ impl FeedFrame {
 /// Whether `reply` carries rows, a cut, floor evidence or witness state read under the interests' authorities, which only a release
 /// lets into the feed's stream.
 pub fn answers(reply: &proto::ChangesReply) -> bool {
+    use change_feed_step::Event;
     use proto::changes_reply::Outcome;
-    match &reply.outcome {
-        Some(Outcome::Page(_) | Outcome::WitnessInvalidated(_) | Outcome::Restored(_)
-            | Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_)) => true,
-        None | Some(Outcome::Refusal(_) | Outcome::Registered(_) | Outcome::InterestRefused(_)
-            | Outcome::Unregistered(_) | Outcome::Ended(_) | Outcome::CursorPinned(_) | Outcome::CursorPinLapsing(_)
-            | Outcome::CursorAcknowledged(_) | Outcome::AuthorityRegistered(_) | Outcome::AuthorityRenewed(_)
-            | Outcome::AuthorityRefused(_) | Outcome::AuthorityUnregistered(_) | Outcome::AuthorityEnded(_)) => false,
-    }
+    change_feed_step::requires_release(match &reply.outcome {
+        None => Event::Missing,
+        Some(Outcome::Page(_)) => Event::Page,
+        Some(Outcome::Refusal(_)) => Event::Refusal,
+        Some(Outcome::Restored(_)) => Event::Restored,
+        Some(Outcome::Registered(_)) => Event::Registered,
+        Some(Outcome::InterestRefused(_)) => Event::InterestRefused,
+        Some(Outcome::Unregistered(_)) => Event::Unregistered,
+        Some(Outcome::Ended(_)) => Event::Ended,
+        Some(Outcome::FloorsAdvanced(_)) => Event::FloorsAdvanced,
+        Some(Outcome::RetainedFloorAdvanced(_)) => Event::RetainedFloorAdvanced,
+        Some(Outcome::WitnessInvalidated(_)) => Event::WitnessInvalidated,
+        Some(Outcome::CursorPinned(_)) => Event::CursorPinned,
+        Some(Outcome::CursorPinLapsing(_)) => Event::CursorPinLapsing,
+        Some(Outcome::CursorAcknowledged(_)) => Event::CursorAcknowledged,
+        Some(Outcome::AuthorityRegistered(_)) => Event::AuthorityRegistered,
+        Some(Outcome::AuthorityRenewed(_)) => Event::AuthorityRenewed,
+        Some(Outcome::AuthorityRefused(_)) => Event::AuthorityRefused,
+        Some(Outcome::AuthorityUnregistered(_)) => Event::AuthorityUnregistered,
+        Some(Outcome::AuthorityEnded(_)) => Event::AuthorityEnded,
+    })
 }
 
 #[derive(Default)]
@@ -250,4 +271,35 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     async fn retained_floor_for(
         &self, retained: &mut proto::RetainedFloor, interests: &InterestIndex<Self::Authority>, registered: Option<InterestId>,
     ) -> Option<(Vec<InterestId>, AnswerRelease)>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proto::changes_reply::Outcome;
+    use rtdb_value::labels::ReaderScope;
+
+    #[test]
+    fn only_a_database_wide_reader_can_observe_feed_positions() {
+        assert!(require_feed_visibility(&ReaderScope::Unrestricted).is_ok());
+        for scope in [ReaderScope::PublicOnly, ReaderScope::Scoped { labels: Default::default() }] {
+            assert!(matches!(require_feed_visibility(&scope), Err(proto::refusal::Reason::Unsupported(_))));
+        }
+    }
+
+    #[test]
+    fn a_witness_or_floor_observation_needs_the_same_release_as_a_page() {
+        let answer = |outcome| answers(&proto::ChangesReply { outcome, ..Default::default() });
+        for outcome in [
+            Outcome::Page(Default::default()), Outcome::Restored(Default::default()),
+            Outcome::FloorsAdvanced(Default::default()), Outcome::RetainedFloorAdvanced(Default::default()),
+            Outcome::WitnessInvalidated(Default::default()),
+        ] {
+            assert!(answer(Some(outcome)));
+        }
+        assert!(!answer(None));
+        assert!(!answer(Some(Outcome::CursorPinned(Default::default()))));
+        assert!(!answer(Some(Outcome::Refusal(Default::default()))));
+        assert!(!answer(Some(Outcome::AuthorityEnded(Default::default()))));
+    }
 }

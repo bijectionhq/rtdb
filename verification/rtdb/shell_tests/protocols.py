@@ -195,8 +195,10 @@ class ProtocolsShellTests(ShellCase):
 
     def test_feed_visibility_refusal_mutants(self):
         for original, mutant in (
-            ("    if *scope != rtdb_value::labels::ReaderScope::Unrestricted {",
+            ("    if !change_feed_step::raw_feed(audience) {",
              "    if false {"),
+            ("ReaderScope::Scoped { .. } => Audience::Scoped,", "ReaderScope::Scoped { .. } => Audience::Unrestricted,"),
+            ("ReaderScope::PublicOnly => Audience::PublicOnly,", "ReaderScope::PublicOnly => Audience::Unrestricted,"),
             ("return Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_auth::ROW_VISIBILITY.into() }));",
              "return Ok(());"),
             ("/// 1. A `through` that the reader chooses finds the page at which the feed ends.\n",

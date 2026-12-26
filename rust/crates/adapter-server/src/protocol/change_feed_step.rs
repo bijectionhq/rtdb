@@ -8,6 +8,41 @@ use vstd::prelude::*;
 
 pub(crate) enum Frame<T> { Control(T), Released }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Audience { PublicOnly, Unrestricted, Scoped }
+
+/// A feed observes erasures and cuts across the whole database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> audience is Unrestricted))]
+pub(super) fn raw_feed(audience: Audience) -> bool {
+    match audience {
+        Audience::Unrestricted => true,
+        Audience::PublicOnly | Audience::Scoped => false,
+    }
+}
+
+/// The wire outcome without its payload. The stream can send control traffic between released batches.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Event {
+    Missing, Page, Refusal, Restored, Registered, InterestRefused, Unregistered, Ended,
+    FloorsAdvanced, RetainedFloorAdvanced, WitnessInvalidated, CursorPinned, CursorPinLapsing,
+    CursorAcknowledged, AuthorityRegistered, AuthorityRenewed, AuthorityRefused, AuthorityUnregistered, AuthorityEnded,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> event is Page || event is WitnessInvalidated || event is Restored
+        || event is FloorsAdvanced || event is RetainedFloorAdvanced,
+))]
+pub(super) fn requires_release(event: Event) -> bool {
+    match event {
+        Event::Page | Event::WitnessInvalidated | Event::Restored
+        | Event::FloorsAdvanced | Event::RetainedFloorAdvanced => true,
+        Event::Missing | Event::Refusal | Event::Registered | Event::InterestRefused
+        | Event::Unregistered | Event::Ended | Event::CursorPinned | Event::CursorPinLapsing
+        | Event::CursorAcknowledged | Event::AuthorityRegistered | Event::AuthorityRenewed
+        | Event::AuthorityRefused | Event::AuthorityUnregistered | Event::AuthorityEnded => false,
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(crate) open spec fn bytes(mib: int) -> int {

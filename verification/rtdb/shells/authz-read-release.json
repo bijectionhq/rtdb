@@ -75,7 +75,7 @@
         "rust/crates/adapter-server/src/protocol/change_feed.rs"
       ],
       "require": {
-        "rows, cuts, floors and witness state are change feed answers": "match &reply\\.outcome \\{\\s*Some\\(Outcome::Page\\(_\\) \\| Outcome::WitnessInvalidated\\(_\\) \\| Outcome::Restored\\(_\\)\\s*\\| Outcome::FloorsAdvanced\\(_\\) \\| Outcome::RetainedFloorAdvanced\\(_\\)\\) => true,\\s*None \\| Some\\(Outcome::Refusal\\(_\\) \\| Outcome::Registered\\(_\\) \\| Outcome::InterestRefused\\(_\\)\\s*\\| Outcome::Unregistered\\(_\\) \\| Outcome::Ended\\(_\\) \\| Outcome::CursorPinned\\(_\\) \\| Outcome::CursorPinLapsing\\(_\\)\\s*\\| Outcome::CursorAcknowledged\\(_\\) \\| Outcome::AuthorityRegistered\\(_\\) \\| Outcome::AuthorityRenewed\\(_\\)\\s*\\| Outcome::AuthorityRefused\\(_\\) \\| Outcome::AuthorityUnregistered\\(_\\) \\| Outcome::AuthorityEnded\\(_\\)\\) => false,\\s*\\}"
+        "rows, cuts, floors and witness state are change feed answers": "pub fn answers\\(reply: &proto::ChangesReply\\) -> bool \\{\\s*use change_feed_step::Event;\\s*use proto::changes_reply::Outcome;\\s*change_feed_step::requires_release\\(match &reply\\.outcome \\{\\s*None => Event::Missing,\\s*(?:Some\\(Outcome::(?P<event>Page|Refusal|Restored|Registered|InterestRefused|Unregistered|Ended|FloorsAdvanced|RetainedFloorAdvanced|WitnessInvalidated|CursorPinned|CursorPinLapsing|CursorAcknowledged|AuthorityRegistered|AuthorityRenewed|AuthorityRefused|AuthorityUnregistered|AuthorityEnded)\\(_\\)\\) => Event::(?P=event),\\s*){18}\\}\\)\\s*\\}"
       }
     },
     {

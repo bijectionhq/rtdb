@@ -36,6 +36,10 @@
     "proof::change_feed_step::lapse": "rust/crates/adapter-server/src/protocol/change_feed_step.rs",
     "proof::change_feed_step::append_lapse": "rust/crates/adapter-server/src/protocol/change_feed_step.rs",
     "proof::change_feed_step::control_reply": "rust/crates/adapter-server/src/protocol/change_feed_step.rs",
+    "proof::change_feed_step::raw_feed": "rust/crates/adapter-server/src/protocol/change_feed_step.rs",
+    "proof::change_feed_step::requires_release": "rust/crates/adapter-server/src/protocol/change_feed_step.rs",
+    "proof::laws::a_restricted_reader_cannot_open_a_raw_feed": "verification/verus/w21_c15_steps/laws.rs",
+    "proof::laws::observations_never_bypass_release": "verification/verus/w21_c15_steps/laws.rs",
     "proof::terminal_segments_step::no_description": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
     "proof::terminal_segments_step::observed": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
     "proof::terminal_segments_step::named": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
@@ -268,6 +272,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "raw_feed_exposes_scoped_positions": {
+      "defect": "A reader limited to selected labels can observe database-wide cuts.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/change_feed_step.rs","find":"Audience::PublicOnly | Audience::Scoped => false,","replace":"Audience::PublicOnly => false, Audience::Scoped => true,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/change_feed_step.rs","function":"raw_feed","category":"postcondition not satisfied"}]
+    },
+    "witness_invalidation_skips_release": {
+      "defect": "A change in witness state enters the stream as an unguarded control.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/change_feed_step.rs","find":"Event::Page | Event::WitnessInvalidated | Event::Restored","replace":"Event::WitnessInvalidated => false, Event::Page | Event::Restored"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/change_feed_step.rs","function":"requires_release","category":"postcondition not satisfied"}]
+    },
+    "retained_floor_skips_release": {
+      "defect": "The collection boundary is reported without the readers' joint release.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/change_feed_step.rs","find":"| Event::FloorsAdvanced | Event::RetainedFloorAdvanced => true,","replace":"| Event::FloorsAdvanced => true, Event::RetainedFloorAdvanced => false,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/change_feed_step.rs","function":"requires_release","category":"postcondition not satisfied"}]
     },
     "w21_c15_change_feed_mebibytes": {
       "defect": "Counts kibibytes instead of mebibytes.",

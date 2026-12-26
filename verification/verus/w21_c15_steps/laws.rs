@@ -5,6 +5,20 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_restricted_reader_cannot_open_a_raw_feed() {
+    let public = change_feed_step::raw_feed(change_feed_step::Audience::PublicOnly);
+    let scoped = change_feed_step::raw_feed(change_feed_step::Audience::Scoped);
+    let whole = change_feed_step::raw_feed(change_feed_step::Audience::Unrestricted);
+    assert(!public && !scoped && whole);
+}
+
+fn observations_never_bypass_release(event: change_feed_step::Event) {
+    let release = change_feed_step::requires_release(event);
+    assert(!release ==> !(event is Page || event is WitnessInvalidated || event is Restored
+        || event is FloorsAdvanced || event is RetainedFloorAdvanced));
+    assert(event is Refusal || event is CursorAcknowledged || event is AuthorityEnded ==> !release);
+}
+
 fn a_long_padding_run_is_always_scientific(length: usize, scale: i32)
     requires scale - length > 5,
 {

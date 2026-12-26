@@ -219,7 +219,8 @@ rust/crates/adapter-server/src/dispatch.rs	rust/crates/adapter-server	kernel	11	
 rust/crates/adapter-server/src/ingress.rs	rust/crates/adapter-server	kernel+test	25	0	0	0	0	4	1	13	7	0	0	0	-
 rust/crates/adapter-server/src/ingress/family.rs	rust/crates/adapter-server	kernel+test	15	0	0	0	0	5	0	8	2	0	0	0	-
 rust/crates/adapter-server/src/lib.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
-rust/crates/adapter-server/src/protocol/change_feed.rs	rust/crates/adapter-server	kernel	14	0	0	2	0	4	0	6	0	2	0	0	-
+rust/crates/adapter-server/src/protocol/change_feed.rs	rust/crates/adapter-server	kernel+test	16	0	0	2	0	0	0	10	2	2	0	0	-
+rust/crates/adapter-server/src/protocol/change_feed_step.rs	rust/crates/adapter-server	kernel	13	10	0	0	0	0	0	0	0	3	10	0	w21_c15_steps
 rust/crates/adapter-server/src/protocol/charge.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
 rust/crates/adapter-server/src/protocol/charge/size_step.rs	rust/crates/adapter-server	kernel	1	1	0	0	0	0	0	0	0	0	1	0	request_charge
 rust/crates/adapter-server/src/protocol/continuation.rs	rust/crates/adapter-server	kernel+test	5	0	0	0	0	4	0	0	1	0	0	0	-
