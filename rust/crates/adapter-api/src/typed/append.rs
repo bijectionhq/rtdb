@@ -9,7 +9,7 @@ use rtdb_index::read_token::READ_ENVELOPE_BYTES;
 use rtdb_typed::{
     erase::binding::{BindingIntent, BindingRef, BoundUnit},
     model::{MAX_KEY_BYTES, MAX_ROW_UNITS, TableName},
-    submit::SUBMIT_ENVELOPE,
+    submit::{SUBMIT_ENVELOPE, SubmitRecords},
 };
 use rtdb_value::error::Anomaly;
 use tonic::Status;
@@ -367,9 +367,8 @@ pub fn framing(
         .saturating_add(condition_mutations)
         .saturating_add(alternative.map_or(0, |alt| alt.on_false.len()))
         .saturating_sub(observed);
-    if guard_count > SUBMIT_ENVELOPE.max_guards as usize
-        || mutation_count > SUBMIT_ENVELOPE.max_mutations as usize
-    {
+    let records = SubmitRecords { guards: guard_count, mutations: mutation_count };
+    if !records.fits() {
         return Err(AppendEnvelopeError::EnvelopeExceeded);
     }
     let append_bytes = match source {
@@ -491,6 +490,69 @@ pub struct AppendUsage {
     pub guards: usize,
     pub mutations: usize,
     pub bytes: usize,
+}
+
+/// Sender-side measurement holds one bounded allocation budget for the
+/// complete decode. The host backs the allowance for the duration of this
+/// call. Requests without Arrow streams need no decompression allowance.
+pub struct AppendMeter(Arc<MemoryBudget>);
+
+impl AppendMeter {
+    pub fn new(backed_bytes: usize) -> Self {
+        Self(MemoryBudget::new(backed_bytes))
+    }
+
+    pub fn submission(&self, request: &proto::SubmitRequest) -> Result<AppendUsage, AppendEnvelopeError> {
+        measure(request, request.encoded_len(), AppendMode::Submission, &self.0)
+    }
+
+    /// Allow a renewal to carry the digest of the part it replaces.
+    pub fn stage(&self, request: &proto::AdmitPublicationPartRequest) -> Result<AppendUsage, AppendEnvelopeError> {
+        let target = present("stage.target", request.target.as_ref()).map_err(field_refused)?;
+        let part = present("stage.part", request.part.as_ref()).map_err(field_refused)?;
+        let previous = proto::admit_publication_part_request::Replaces::told(request.replaces.as_ref()).map_err(field_refused)?;
+        let renewal = if request.lease_until_micros.is_some() && previous.is_none() { 34 } else { 0 };
+        self.part(target, part, request.encoded_len().saturating_add(renewal))
+    }
+
+    /// The manifest has a fixed width. Check the indivisible terminal part
+    /// with the maximum lease and framing before any part is staged.
+    pub fn publication(&self, request: &proto::PublishRequest, lease_bytes: usize) -> Result<(), AppendEnvelopeError> {
+        require(request.generation_lease.is_empty(), "measure publication before attaching its lease")?;
+        let bytes = request.encoded_len().saturating_add(lease_bytes).saturating_add(8);
+        if bytes > SUBMIT_ENVELOPE.max_bytes as usize { return Err(AppendEnvelopeError::EnvelopeExceeded); }
+        let target = present("publish.target", request.target.as_ref()).map_err(field_refused)?;
+        if let Some(part) = &request.terminal { self.part(target, part, bytes)?; }
+        Ok(())
+    }
+
+    fn part(
+        &self, target: &proto::PublicationTarget, part: &proto::PublicationPart, wire_bytes: usize,
+    ) -> Result<AppendUsage, AppendEnvelopeError> {
+        let request = part.clone().append_at(target)?;
+        measure(&request, wire_bytes, AppendMode::PublicationPart, &self.0)
+    }
+
+    /// Keep a retry on the same route even when its lease, epoch, basis
+    /// and blinding change. Restore all fields on every return path.
+    pub fn inline(
+        &self, request: &mut proto::SubmitRequest, lease_bytes: usize,
+    ) -> Result<AppendUsage, AppendEnvelopeError> {
+        const ATTEMPT_FRAMING: usize = 64;
+        const BLINDING: usize = 35;
+        require(request.generation_lease.len() <= lease_bytes, "a lease exceeds its reserved width")?;
+        let lease = std::mem::take(&mut request.generation_lease);
+        let epoch = request.bound.take();
+        let basis = request.basis_generation.take();
+        let blinding = request.blinding.take();
+        let bytes = request.encoded_len().saturating_add(lease_bytes).saturating_add(ATTEMPT_FRAMING + BLINDING);
+        let measured = measure(request, bytes, AppendMode::Submission, &self.0);
+        request.generation_lease = lease;
+        request.bound = epoch;
+        request.basis_generation = basis;
+        request.blinding = blinding;
+        measured
+    }
 }
 
 /// Measures a whole request in the same envelope as server admission, including referenced rows.
@@ -648,6 +710,38 @@ pub fn binding_refs(bindings: &[proto::UnitBindingRef]) -> Result<Vec<BindingRef
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_codecs_apply_the_same_indivisible_erase_limit() {
+        use rtdb_typed::submit::{EraseUnits, Mutation, SubmissionPlan, Submit};
+        use rtdb_value::{coord::{DatabaseId, LogId}, retry_identity::RetryIdentity};
+        let database = DatabaseId([6; 16]);
+        let erase = |n: u32| Mutation::Erase(EraseUnits {
+            units: [u64::from(n).to_be_bytes().to_vec()].into(), permit: [9; 32], hold: None, requested_at: None,
+        });
+        let mut submit = Submit {
+            database_id: LogId::of(database).bytes(),
+            retry_key: RetryIdentity::perpetual([1; 16]).unwrap(),
+            ops: (0..SUBMIT_ENVELOPE.max_mutations).map(erase).collect(),
+            guards: vec![], alternative: None, within: None, blinding: None, fence_lineage: None,
+        };
+        let meter = AppendMeter::new(0);
+        let wire = |submit: &Submit| crate::typed::submit_to_wire(submit, database, "test", Some(7), None).unwrap();
+        let mut request = wire(&submit);
+        let before = request.clone();
+        let usage = meter.inline(&mut request, 0).unwrap();
+        assert_eq!(request, before);
+        assert_eq!(usage.mutations, submit.records().mutations);
+        assert_eq!(submit.local_plan(false), SubmissionPlan::Inline);
+        submit.ops.push(erase(SUBMIT_ENVELOPE.max_mutations));
+        let mut request = wire(&submit);
+        request.generation_lease = Bytes::from_static(&[7; 16]);
+        request.blinding = Some(Bytes::from_static(&[9; 32]));
+        let before = request.clone();
+        assert!(matches!(meter.inline(&mut request, 16), Err(AppendEnvelopeError::EnvelopeExceeded)));
+        assert_eq!(request, before);
+        assert_eq!(submit.local_plan(false), SubmissionPlan::Exceeded);
+    }
 
     #[test]
     fn undated_binding_references_are_refused_in_every_intent() {

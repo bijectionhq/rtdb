@@ -9,6 +9,7 @@ pub mod decision;
 mod disclosure;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod edit_time;
+mod envelope;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod erase_only;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -41,6 +42,7 @@ use guard_order::{Part as GuardPart, part_of};
 use label_ceiling::Unlabelled;
 use sorts::{Ask, Sort};
 pub use branch::Branch;
+pub use envelope::{SubmissionOrdinals, SubmissionPlan, SubmitRecords};
 pub use columnar::ColumnarSubmitBatch;
 pub use erase_only::erases_only;
 pub use instant::Instant;

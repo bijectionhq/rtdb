@@ -1623,6 +1623,13 @@ entity TypedSubmit {
 -- A TxStatus by key alone never discloses the recorded outcome of a row without comparable body: erasure that removed the body also removed what the outcome disclosed.
 -- An exact comparable retry returns the original receipt and cut after the staged bodies are released, including after Abandon releases a refused manifest.
 -- A changed terminal request under that key conflicts.
+-- Typed and hosted append plans count both arms and their condition together.
+-- Each Observe consumes a guard slot and no mutation slot.
+-- Mixed erases and repartitions require publication. All terminal erases together occupy one indivisible part.
+-- An epoch premise cannot be dropped to admit an oversized request. Replays retain the first order of both arms.
+-- The local profile charges the typed encoding and realizes staged work in one decision without a transport.
+-- The hosted profile measures encoded framing and decoded rows under a separate memory allowance.
+-- Exhausting that allowance is a resource refusal and cannot select a different publication route.
 -- Data.AdmitPublicationPart takes one typed append envelope under an authenticated publication target.
 -- A publication part pays for its full encoded request and each row named by either arm.
 -- A conditionless false arm is admitted only as a publication part and must contain mutations.
