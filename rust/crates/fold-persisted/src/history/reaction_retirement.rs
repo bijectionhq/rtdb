@@ -1,5 +1,8 @@
 //! The owner-only carrier of the firing gate's keyed source retirements.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fields;
+
 use prost::Message;
 use rtdb_domain::{admission::AuthorityPosition, names::CellName};
 use rtdb_typed::{
@@ -44,10 +47,14 @@ pub struct ReactionRetirements {
 
 impl ReactionRetirements {
     fn valid(&self) -> bool {
-        !self.retirements.is_empty() && self.retirements.iter().all(|keyed| {
-            !keyed.retirement.firing.is_nil() && !keyed.retirement.sources.is_empty()
-                && keyed.retirement.sources.keys().all(|cursor| cursor.receipt().is_some())
-        }) && rtdb_value::rows::climbs(&self.retirements, |left, right| left.address < right.address)
+        let valid = self.retirements.iter().all(|keyed| {
+            let lane = &keyed.retirement;
+            fields::valid_lane(
+                lane.firing.as_u128(), lane.sources.len(), lane.sources.keys().all(|cursor| cursor.receipt().is_some()),
+            )
+        });
+        let ascending = rtdb_value::rows::climbs(&self.retirements, |left, right| left.address < right.address);
+        fields::valid_section(self.retirements.len(), valid, ascending)
     }
 }
 
@@ -63,23 +70,28 @@ impl Schema for ReactionRetirements {
             let row = keyed.address.row();
             let (place, reaction) = ReactionAddress::parts(&row.row_key).ok_or_else(|| invalid("Invalid reaction address"))?;
             let LaneGuard { start, layout_generation, revised_at } = keyed.retirement.lane;
+            let (lane_start, layout_generation, revised_at) = fields::write_lane(start, layout_generation.0, revised_at.0);
             Ok(proto::reaction_retirements::Retirement {
                 table_schema: row.table.schema.clone(),
                 table_name: row.table.table.clone(),
                 place: Some(place.to_vec()),
                 reaction: reaction.as_bytes().to_vec(),
-                lane_start: Some(start),
-                layout_generation: Some(layout_generation.0),
-                revised_at: Some(revised_at.0),
+                lane_start,
+                layout_generation,
+                revised_at,
                 firing: keyed.retirement.firing.as_bytes().to_vec(),
-                sources: keyed.retirement.sources.iter().map(|(cursor, &hash)| proto::reaction_retirements::Source {
-                    version: Some(cursor.version().0),
-                    receipt: cursor.receipt().map(|receipt| receipt.to_vec()).unwrap_or_default(),
-                    hash: Some(hash),
-                }).collect(),
+                sources: keyed.retirement.sources.iter().map(|(cursor, &hash)| {
+                    let receipt = cursor.receipt().ok_or_else(|| invalid("Invalid reaction retirement"))?;
+                    Ok(proto::reaction_retirements::Source {
+                        version: Some(cursor.version().0), receipt: receipt.to_vec(), hash: Some(hash),
+                    })
+                }).collect::<Result<_>>()?,
             })
         }).collect::<Result<_>>()?;
         let observation = &self.observation;
+        let (policy_digest, policy_version) = fields::write_policy(
+            observation.policy.map(|policy| (policy.digest.to_vec(), policy.version)),
+        );
         Ok(proto::ReactionRetirements {
             retirements,
             observation: Some(proto::reaction_retirements::Observation {
@@ -88,8 +100,8 @@ impl Schema for ReactionRetirements {
                 source: observation.current.source().to_vec(),
                 incarnation: observation.current.incarnation().to_vec(),
                 version: Some(observation.current.version()),
-                policy_digest: observation.policy.map(|policy| policy.digest.to_vec()),
-                policy_version: observation.policy.map(|policy| policy.version),
+                policy_digest,
+                policy_version,
             }),
         }.encode_to_vec())
     }
@@ -110,14 +122,15 @@ impl Schema for ReactionRetirements {
                     return Err(invalid("A retired source is named twice"));
                 }
             }
+            let (start, layout, revised) = fields::read_lane(
+                SNAPSHOT.required(retirement.lane_start, "the start of a retired lane"),
+                SNAPSHOT.required(retirement.layout_generation, "the layout of a retired lane"),
+                SNAPSHOT.required(retirement.revised_at, "the revision of a retired lane"),
+            )?;
             Ok(KeyedRetirement {
                 address,
                 retirement: LaneRetirement {
-                    lane: LaneGuard {
-                        start: SNAPSHOT.required(retirement.lane_start, "the start of a retired lane")?,
-                        layout_generation: Version(SNAPSHOT.required(retirement.layout_generation, "the layout of a retired lane")?),
-                        revised_at: Version(SNAPSHOT.required(retirement.revised_at, "the revision of a retired lane")?),
-                    },
+                    lane: LaneGuard { start, layout_generation: Version(layout), revised_at: Version(revised) },
                     firing: uuid(&retirement.firing)?,
                     sources,
                 },
@@ -126,13 +139,13 @@ impl Schema for ReactionRetirements {
         let observation = wire.observation.ok_or_else(|| invalid("A retirement records its observation"))?;
         let source: [u8; 32] = observation.source.try_into().map_err(|_| invalid("Invalid observation source"))?;
         let incarnation: [u8; 16] = observation.incarnation.try_into().map_err(|_| invalid("Invalid observation incarnation"))?;
-        let policy = match (observation.policy_digest, observation.policy_version) {
-            (None, None) => None,
-            (Some(digest), Some(version)) => Some(RecordedRevision {
+        let policy = match fields::read_policy(observation.policy_digest, observation.policy_version) {
+            Ok(None) => None,
+            Ok(Some((digest, version))) => Some(RecordedRevision {
                 digest: digest.try_into().map_err(|_| invalid("Invalid recorded policy digest"))?,
                 version,
             }),
-            _ => return Err(invalid("A recorded policy revision names its digest and version")),
+            Err(()) => return Err(invalid("A recorded policy revision names its digest and version")),
         };
         let version = SNAPSHOT.required(observation.version, "the version of a retirement's observation")?;
         let decoded = Self {
@@ -151,7 +164,7 @@ impl Schema for ReactionRetirements {
 }
 
 fn uuid(bytes: &[u8]) -> Result<Uuid> {
-    Uuid::from_slice(bytes).ok().filter(|id| !id.is_nil()).ok_or_else(|| invalid("Invalid reaction identity"))
+    Uuid::from_slice(bytes).ok().filter(|id| fields::named(id.as_u128())).ok_or_else(|| invalid("Invalid reaction identity"))
 }
 
 #[cfg(test)]
@@ -186,6 +199,28 @@ mod tests {
         let mut capability_only = section.clone();
         capability_only.observation.policy = None;
         assert_eq!(ReactionRetirements::try_decode(&capability_only.encode().unwrap()).unwrap(), capability_only);
+    }
+
+    #[test]
+    fn zero_is_a_recorded_revision_and_a_lane_keeps_both_coordinates() {
+        let mut section = retirements();
+        section.observation.policy = Some(RecordedRevision { digest: [0; 32], version: 0 });
+        section.retirements[0].retirement.lane.layout_generation = Version(u64::MAX);
+        let bytes = section.encode().unwrap();
+        assert_eq!(ReactionRetirements::try_decode(&bytes).unwrap(), section);
+        let mut wire = proto::ReactionRetirements::decode(bytes.as_slice()).unwrap();
+        wire.observation.as_mut().unwrap().policy_digest = None;
+        assert!(ReactionRetirements::try_decode(&wire.encode_to_vec()).is_err());
+        wire.observation.as_mut().unwrap().policy_digest = Some(vec![0; 31]);
+        assert!(ReactionRetirements::try_decode(&wire.encode_to_vec()).is_err());
+        let repeated = section.retirements[0].clone();
+        section.retirements.push(repeated);
+        assert!(section.encode().is_err());
+        section.retirements.truncate(1);
+        section.retirements[0].retirement.firing = Uuid::nil();
+        assert!(section.encode().is_err());
+        section.retirements.clear();
+        assert!(section.encode().is_err());
     }
 
     #[test]

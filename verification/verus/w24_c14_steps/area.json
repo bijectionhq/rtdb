@@ -1,8 +1,9 @@
 {
-  "summary": "Pure decisions for BM25 terms, record refusals, read footprints, point routes, staged marker reads and partition bases.",
+  "summary": "Pure decisions for BM25 terms, record refusals, retirement policy and lane fields, read footprints, point routes, staged marker reads and partition bases.",
   "caller_sources": [
     "rust/crates/text/src/score/mod.rs",
     "rust/crates/value/src/record_reader.rs",
+    "rust/crates/fold-persisted/src/history/reaction_retirement.rs",
     "rust/crates/domain/src/claim.rs",
     "rust/crates/fold-persisted/src/persisted/point_routes.rs",
     "rust/crates/tx/src/transact/adapter_resolve/staged.rs",
@@ -16,6 +17,17 @@
     "silent"
   ],
   "required_functions": {
+    "proof::retirement_fields::write_policy": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
+    "proof::retirement_fields::read_policy": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
+    "proof::retirement_fields::write_lane": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
+    "proof::retirement_fields::read_lane": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
+    "proof::retirement_fields::named": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
+    "proof::retirement_fields::valid_lane": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
+    "proof::retirement_fields::valid_section": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
+    "proof::laws::retirement_policy_round_trip": "verification/verus/w24_c14_steps/laws.rs",
+    "proof::laws::retirement_policy_canonical": "verification/verus/w24_c14_steps/laws.rs",
+    "proof::laws::retirement_lane_round_trip": "verification/verus/w24_c14_steps/laws.rs",
+    "proof::laws::retirement_lane_canonical": "verification/verus/w24_c14_steps/laws.rs",
     "proof::score_step::posting_frequency": "rust/crates/text/src/score/score_step.rs",
     "proof::score_step::initial_weight": "rust/crates/text/src/score/score_step.rs",
     "proof::score_step::scored_operand": "rust/crates/text/src/score/score_step.rs",
@@ -73,6 +85,41 @@
     "proof::laws::a_tighter_cap_subsumes_a_looser_one": "verification/verus/w24_c14_steps/laws.rs"
   },
   "controls": {
+    "retirement_forgets_revision": {
+      "defect": "A policy digest is stored without the revision the gate observed.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs","find":"Some((bytes, at)) => (Some(bytes), Some(at))","replace":"Some((bytes, at)) => (Some(bytes), None)"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs","function":"write_policy","category":"postcondition not satisfied"}]
+    },
+    "retirement_downgrades_a_partial_policy": {
+      "defect": "One missing field makes a configured revision look like a capability-only retirement.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs","find":"(None, Some(_)) | (Some(_), None) => Err(())","replace":"(None, Some(_)) | (Some(_), None) => Ok(None)"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs","function":"read_policy","category":"postcondition not satisfied"}]
+    },
+    "retirement_swaps_layout_and_revision": {
+      "defect": "The retired lane's layout and its revision trade places on write.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs","find":"    (Some(start), Some(layout), Some(revised))","replace":"    (Some(start), Some(revised), Some(layout))"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs","function":"write_lane","category":"postcondition not satisfied"}]
+    },
+    "retirement_resets_revision_to_layout": {
+      "defect": "A later revision is lost when the guard is reopened.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs","find":"Ok(at) => Ok((start, layout, at))","replace":"Ok(at) => Ok((start, layout, layout))"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs","function":"read_lane","category":"postcondition not satisfied"}]
+    },
+    "retirement_accepts_nil": {
+      "defect": "The all-zero identity names a reaction or a firing.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs","find":"{ id > 0 }","replace":"{ true }"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs","function":"named","category":"postcondition not satisfied"}]
+    },
+    "retirement_takes_a_whole_commit": {
+      "defect": "A source need no longer identify one receipt.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs","find":"named(firing) && sources != 0 && all_receipted","replace":"named(firing) && sources != 0"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs","function":"valid_lane","category":"postcondition not satisfied"}]
+    },
+    "retirement_allows_a_duplicate_address": {
+      "defect": "Two edits of the same lane may be retired in one section.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs","find":"lanes != 0 && all_valid && ascending","replace":"lanes != 0 && all_valid"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs","function":"valid_section","category":"postcondition not satisfied"}]
+    },
     "w24_c14_score_posting_frequency": {
       "defect": "Scores a posting for a negative term.",
       "mutate": [

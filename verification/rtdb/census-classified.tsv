@@ -12195,6 +12195,9 @@ rust/crates/fold-persisted/src/history/principal_revocations.rs	new	shell	refuse
 rust/crates/fold-persisted/src/history/principal_revocations.rs	receipt	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/principal_revocations.rs	to_wire	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/history/principal_revocations.rs	with_trust_revocations	shell	folds the edit on a copy
+rust/crates/fold-persisted/src/history/reaction_retirement.rs	encode	shell	writes each validated address and receipted source with the fields of write_lane and write_policy
+rust/crates/fold-persisted/src/history/reaction_retirement.rs	uuid	shell	parses the UUID and applies named to its integer identity
+rust/crates/fold-persisted/src/history/reaction_retirement.rs	valid	shell	presents receipt presence, firing identity and address ordering to valid_lane and valid_section
 rust/crates/fold-persisted/src/history/rebuilt.rs	rebuilt	shell	names every register of the head and drops the archive
 rust/crates/fold-persisted/src/history/reservation.rs	book_ops	shell	one closure for each method of the book, by its own name
 rust/crates/fold-persisted/src/history/reservation.rs	charge	shell	gives the lease to the one turn that it names, where it lives

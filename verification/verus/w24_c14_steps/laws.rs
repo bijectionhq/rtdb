@@ -1,6 +1,6 @@
 //! Composition of the production steps at their boundary cases.
 
-use crate::{claim_step, point_evidence, position_step, record_reader_step, score_step, staged_step};
+use crate::{claim_step, point_evidence, position_step, record_reader_step, retirement_fields, score_step, staged_step};
 use vstd::prelude::*;
 
 verus! {
@@ -24,6 +24,42 @@ proof fn absent_fields_keep_the_kind_of_requirement(n: usize)
         record_reader_step::checked::<u8>(None, Some(n)) == Err(record_reader_step::Failure::Width(n)),
         record_reader_step::checked::<u8>(None, None) == Err(record_reader_step::Failure::Missing),
 {
+}
+
+/// M59. Capability-only retirements and configured revisions are disjoint, including revision zero.
+fn retirement_policy_round_trip<D>(policy: Option<(D, u64)>) {
+    let (digest, version) = retirement_fields::write_policy(policy);
+    let read = retirement_fields::read_policy(digest, version);
+    assert(read == Ok(policy));
+}
+
+fn retirement_policy_canonical<D>(digest: Option<D>, version: Option<u64>) {
+    let read = retirement_fields::read_policy(digest, version);
+    assert(read is Err <==> (digest is Some) != (version is Some));
+    if let Ok(revision) = read {
+        let written = retirement_fields::write_policy(revision);
+        assert(written == (digest, version));
+    }
+}
+
+/// The three lane coordinates cross the same required-field decision as the snapshot reader.
+fn retirement_lane_round_trip(start: u32, layout: u64, revised: u64) {
+    let (s, g, r) = retirement_fields::write_lane(start, layout, revised);
+    let read = retirement_fields::read_lane(
+        record_reader_step::required(s), record_reader_step::required(g), record_reader_step::required(r),
+    );
+    assert(read == Ok((start, layout, revised)));
+}
+
+fn retirement_lane_canonical(s: Option<u32>, g: Option<u64>, r: Option<u64>) {
+    let read = retirement_fields::read_lane(
+        record_reader_step::required(s), record_reader_step::required(g), record_reader_step::required(r),
+    );
+    assert(read is Ok <==> s is Some && g is Some && r is Some);
+    if let Ok((start, layout, revised)) = read {
+        let written = retirement_fields::write_lane(start, layout, revised);
+        assert(written == (s, g, r));
+    }
 }
 
 proof fn a_read_of_no_rows_has_no_effect(held: Option<(usize, usize)>, limit: usize)
