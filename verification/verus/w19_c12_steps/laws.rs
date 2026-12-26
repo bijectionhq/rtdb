@@ -1,8 +1,30 @@
 //! Consequences of the contracts used by the production encoders and readers.
 
+use crate::{decoded_schema_step, fetch_step, layout_step, operand_step, reaction_cuts_step};
 use vstd::prelude::*;
 
 verus! {
+
+fn signed_words_identify_the_statistic(left: i128, right: i128) {
+    let a = layout_step::high_word(left);
+    let b = layout_step::low_word(left);
+    let c = layout_step::high_word(right);
+    let d = layout_step::low_word(right);
+    if a == c && b == d {
+        assert(left == right) by (bit_vector)
+            requires ((left as u128) >> 64u128) as u64 == ((right as u128) >> 64u128) as u64,
+                     left as u64 == right as u64;
+    }
+}
+
+fn one_item_consumes_one_ordinal(index: usize, length: usize) {
+    if layout_step::has_item(index, length) {
+        let next = layout_step::after_item(index);
+        let before = layout_step::ordinal_word(index);
+        let after = layout_step::ordinal_word(next);
+        assert(next <= length && after == before + 1);
+    }
+}
 
 proof fn empty_list_covers_no_runs(first: usize, last: usize)
     ensures

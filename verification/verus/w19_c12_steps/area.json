@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::signed_words_identify_the_statistic": "verification/verus/w19_c12_steps/laws.rs",
+    "proof::laws::one_item_consumes_one_ordinal": "verification/verus/w19_c12_steps/laws.rs",
     "proof::decoded_schema_step::next_depth": "rust/crates/format/src/ipc/decoded_schema_step.rs",
     "proof::decoded_schema_step::union_may_be_empty": "rust/crates/format/src/ipc/decoded_schema_step.rs",
     "proof::decoded_schema_step::list_may_be_empty": "rust/crates/format/src/ipc/decoded_schema_step.rs",
@@ -81,6 +83,56 @@
     "proof::fetch_step::stored_answer": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs"
   },
   "controls": {
+    "ranked_layout_bool_tag": {
+      "defect": "The truncation flag is lost.",
+      "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "{ if value { 1 } else { 0 } }", "replace": "{ 0 }"}],
+      "expect": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "function": "bool_tag", "category": "postcondition not satisfied"}]
+    },
+    "ranked_layout_option_tag": {
+      "defect": "An absent field announces a value.",
+      "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "bool_tag(present)", "replace": "bool_tag(!present)"}],
+      "expect": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "function": "option_tag", "category": "postcondition not satisfied"}]
+    },
+    "ranked_layout_origin_tag": {
+      "defect": "A staged row claims a committed origin.",
+      "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "{ if committed { 1 } else { 2 } }", "replace": "{ 1 }"}],
+      "expect": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "function": "origin_tag", "category": "postcondition not satisfied"}]
+    },
+    "ranked_layout_mode_tag": {
+      "defect": "A published corpus appears exact.",
+      "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "bool_tag(published)", "replace": "bool_tag(false)"}],
+      "expect": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "function": "mode_tag", "category": "postcondition not satisfied"}]
+    },
+    "ranked_layout_ordinal_word": {
+      "defect": "Every pair names the first left hit.",
+      "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "{ ordinal as u64 }", "replace": "{ 0 }"}],
+      "expect": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "function": "ordinal_word", "category": "postcondition not satisfied"}]
+    },
+    "ranked_layout_high_word": {
+      "defect": "The lower word is emitted twice.",
+      "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "{ ((value as u128) >> 64) as u64 }", "replace": "{ value as u64 }"}],
+      "expect": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "function": "high_word", "category": "postcondition not satisfied"}]
+    },
+    "ranked_layout_low_word": {
+      "defect": "The lower word of a statistic is dropped.",
+      "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "{ value as u64 }", "replace": "{ 0 }"}],
+      "expect": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "function": "low_word", "category": "postcondition not satisfied"}]
+    },
+    "ranked_layout_has_item": {
+      "defect": "The scan reaches beyond its last item.",
+      "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "{ index < length }", "replace": "{ index <= length }"}],
+      "expect": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "function": "has_item", "category": "postcondition not satisfied"}]
+    },
+    "ranked_layout_after_item": {
+      "defect": "The scan repeats an item.",
+      "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "{ index + 1 }", "replace": "{ index }"}],
+      "expect": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "function": "after_item", "category": "postcondition not satisfied"}]
+    },
+    "ranked_layout_snapshot_tag": {
+      "defect": "A left-only snapshot claims to carry settled pairs.",
+      "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "Shape::JoinedLeft => 5", "replace": "Shape::JoinedLeft => 6"}],
+      "expect": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "function": "snapshot_tag", "category": "postcondition not satisfied"}]
+    },
     "w19_c12_decoded_schema_next_depth": {
       "defect": "Rejects a field at the depth limit.",
       "mutate": [

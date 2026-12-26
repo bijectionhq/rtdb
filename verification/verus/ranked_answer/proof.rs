@@ -2,6 +2,9 @@
 
 extern crate self as rtdb_value;
 
+#[path = "../../../rust/crates/typed/src/maintained/ranked_answer/layout_step.rs"]
+mod layout_step;
+
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 mod big_endian;
 

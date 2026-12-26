@@ -58870,6 +58870,16 @@
         "rtdb_typed::maintained::publication::deltas": "rust/crates/typed/src/maintained/publication.rs",
         "rtdb_typed::maintained::publication::silence_means_no_change": "rust/crates/typed/src/maintained/publication.rs",
         "rtdb_typed::maintained::publication::staged": "rust/crates/typed/src/maintained/publication.rs",
+        "rtdb_typed::maintained::ranked_answer::layout_step::after_item": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+        "rtdb_typed::maintained::ranked_answer::layout_step::bool_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+        "rtdb_typed::maintained::ranked_answer::layout_step::has_item": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+        "rtdb_typed::maintained::ranked_answer::layout_step::high_word": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+        "rtdb_typed::maintained::ranked_answer::layout_step::low_word": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+        "rtdb_typed::maintained::ranked_answer::layout_step::mode_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+        "rtdb_typed::maintained::ranked_answer::layout_step::option_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+        "rtdb_typed::maintained::ranked_answer::layout_step::ordinal_word": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+        "rtdb_typed::maintained::ranked_answer::layout_step::origin_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+        "rtdb_typed::maintained::ranked_answer::layout_step::snapshot_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
         "rtdb_typed::maintained::ranked_key::RankedKey::again": "rust/crates/typed/src/maintained/ranked_key.rs",
         "rtdb_typed::maintained::ranked_key::RankedKey::cmp": "rust/crates/typed/src/maintained/ranked_key.rs",
         "rtdb_typed::maintained::ranked_key::RankedKey::eq": "rust/crates/typed/src/maintained/ranked_key.rs",
@@ -61006,6 +61016,66 @@
           "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
           "find": "    if partner_complete && left_complete && !left_truncated && has_output {\n        JoinedSnapshotMode::Full",
           "replace": "    if partner_complete && left_complete && has_output {\n        JoinedSnapshotMode::Full"
+        },
+        "ranked_layout_after_item": {
+          "function": "rtdb_typed::maintained::ranked_answer::layout_step::after_item",
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "find": "{ index + 1 }",
+          "replace": "{ index }"
+        },
+        "ranked_layout_bool_tag": {
+          "function": "rtdb_typed::maintained::ranked_answer::layout_step::bool_tag",
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "find": "{ if value { 1 } else { 0 } }",
+          "replace": "{ 0 }"
+        },
+        "ranked_layout_has_item": {
+          "function": "rtdb_typed::maintained::ranked_answer::layout_step::has_item",
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "find": "{ index < length }",
+          "replace": "{ index <= length }"
+        },
+        "ranked_layout_high_word": {
+          "function": "rtdb_typed::maintained::ranked_answer::layout_step::high_word",
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "find": "{ ((value as u128) >> 64) as u64 }",
+          "replace": "{ value as u64 }"
+        },
+        "ranked_layout_low_word": {
+          "function": "rtdb_typed::maintained::ranked_answer::layout_step::low_word",
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "find": "{ value as u64 }",
+          "replace": "{ 0 }"
+        },
+        "ranked_layout_mode_tag": {
+          "function": "rtdb_typed::maintained::ranked_answer::layout_step::mode_tag",
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "find": "bool_tag(published)",
+          "replace": "bool_tag(false)"
+        },
+        "ranked_layout_option_tag": {
+          "function": "rtdb_typed::maintained::ranked_answer::layout_step::option_tag",
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "find": "bool_tag(present)",
+          "replace": "bool_tag(!present)"
+        },
+        "ranked_layout_ordinal_word": {
+          "function": "rtdb_typed::maintained::ranked_answer::layout_step::ordinal_word",
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "find": "{ ordinal as u64 }",
+          "replace": "{ 0 }"
+        },
+        "ranked_layout_origin_tag": {
+          "function": "rtdb_typed::maintained::ranked_answer::layout_step::origin_tag",
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "find": "{ if committed { 1 } else { 2 } }",
+          "replace": "{ 1 }"
+        },
+        "ranked_layout_snapshot_tag": {
+          "function": "rtdb_typed::maintained::ranked_answer::layout_step::snapshot_tag",
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "find": "Shape::JoinedLeft => 5",
+          "replace": "Shape::JoinedLeft => 6"
         },
         "ranked_page_gate_ignores_restore": {
           "function": "rtdb_typed::maintained::ranked_state::ranked_state_step::decide_page_gate",

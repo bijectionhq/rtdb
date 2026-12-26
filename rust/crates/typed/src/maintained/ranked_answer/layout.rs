@@ -17,7 +17,7 @@ use rtdb_value::{
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-use super::leaf;
+use super::{layout_step::{self, Shape}, leaf};
 use crate::{
     maintained::{
         fused_top_k::FusedTopEntry,
@@ -586,7 +586,7 @@ pub trait Part: Coded {
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Part for bool {
-    fn put(&self, to: &mut Framing) { to.tag(if *self { 1 } else { 0 }); }
+    fn put(&self, to: &mut Framing) { to.tag(layout_step::bool_tag(*self)); }
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
@@ -606,14 +606,14 @@ impl Part for u64 {
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Part for usize {
-    fn put(&self, to: &mut Framing) { to.word(*self as u64); }
+    fn put(&self, to: &mut Framing) { to.word(layout_step::ordinal_word(*self)); }
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Part for i128 {
     fn put(&self, to: &mut Framing) {
-        to.word(((*self as u128) >> 64) as u64);
-        to.word(*self as u64);
+        to.word(layout_step::high_word(*self));
+        to.word(layout_step::low_word(*self));
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(to@ =~= old(to)@ + self.code()); }
     }
@@ -642,9 +642,9 @@ impl<const N: usize> Part for [u8; N] {
 impl<T: Part> Part for Option<T> {
     fn put(&self, to: &mut Framing) {
         match self {
-            None => to.tag(0),
+            None => to.tag(layout_step::option_tag(false)),
             Some(held) => {
-                to.tag(1);
+                to.tag(layout_step::option_tag(true));
                 held.put(to);
             }
         }
@@ -676,14 +676,14 @@ impl<T: Part> Part for Vec<T> {
                 to@ == old(to)@ + count_layout(self@.len()) + joined_layout(each(self@, one::<T>(), i as nat)),
             decreases self@.len() - i,
         ))]
-        while i < self.len() {
+        while layout_step::has_item(i, self.len()) {
             self[i].put(to);
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 each_push(self@, one::<T>(), i as nat);
                 assert(to@ =~= old(to)@ + count_layout(self@.len()) + joined_layout(each(self@, one::<T>(), i as nat + 1)));
             }
-            i += 1;
+            i = layout_step::after_item(i);
         }
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(to@ =~= old(to)@ + self.code()); }
@@ -694,11 +694,11 @@ impl<T: Part> Part for Vec<T> {
 fn put_origin(to: &mut Framing, origin: &AdapterOrigin) {
     match origin {
         AdapterOrigin::Committed { database, position } => {
-            to.tag(1);
+            to.tag(layout_step::origin_tag(true));
             database.put(to);
             position.put(to);
         }
-        AdapterOrigin::Staged => to.tag(2),
+        AdapterOrigin::Staged => to.tag(layout_step::origin_tag(false)),
     }
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + origin.code()); }
@@ -706,7 +706,7 @@ fn put_origin(to: &mut Framing, origin: &AdapterOrigin) {
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + mode.code()))]
 fn put_mode(to: &mut Framing, mode: &TextCorpusMode) {
-    to.tag(match mode { TextCorpusMode::Exact => 0, TextCorpusMode::PublishedEpoch => 1 });
+    to.tag(layout_step::mode_tag(match mode { TextCorpusMode::Exact => false, TextCorpusMode::PublishedEpoch => true }));
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
@@ -825,30 +825,30 @@ fn put_pairs<R: Part>(
 fn put_answer<R: Part>(to: &mut Framing, answer: &RankedSnapshot<R>) {
     match answer {
         RankedSnapshot::Spatial { entries, truncated } => {
-            to.tag(1);
+            to.tag(layout_step::snapshot_tag(Shape::Spatial));
             put_spatial(to, entries, truncated);
         }
         RankedSnapshot::Vector { entries, truncated, served } => {
-            to.tag(2);
+            to.tag(layout_step::snapshot_tag(Shape::Vector));
             put_vector(to, entries, truncated, served);
         }
         RankedSnapshot::Text { entries, truncated, mode, statistics } => {
-            to.tag(3);
+            to.tag(layout_step::snapshot_tag(Shape::Text));
             put_text(to, entries, truncated, mode, statistics);
         }
         RankedSnapshot::Fused { entries, pre_require_all_truncated, leg_truncated, leg_served } => {
-            to.tag(4);
+            to.tag(layout_step::snapshot_tag(Shape::Fused));
             put_fused(to, entries, pre_require_all_truncated, leg_truncated, leg_served);
         }
         RankedSnapshot::JoinedLeft { left, left_complete } => {
-            to.tag(5);
+            to.tag(layout_step::snapshot_tag(Shape::JoinedLeft));
             put_answer(to, left);
             left_complete.put(to);
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { assert(to@ =~= (old(to)@ + seq![5u8]) + (answer_bytes(**left) + left_complete.code())); }
         }
         RankedSnapshot::Joined { left, pairs, omitted, has_more, left_complete } => {
-            to.tag(6);
+            to.tag(layout_step::snapshot_tag(Shape::Joined));
             put_answer(to, left);
             put_pairs(to, pairs, omitted, has_more, left_complete);
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]

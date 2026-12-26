@@ -179,8 +179,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-          "find": "TextCorpusMode::PublishedEpoch => 1",
-          "replace": "TextCorpusMode::PublishedEpoch => 0"
+          "find": "TextCorpusMode::PublishedEpoch => true",
+          "replace": "TextCorpusMode::PublishedEpoch => false"
         }
       ],
       "expect": [
@@ -247,8 +247,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-          "find": "            to.tag(5);",
-          "replace": "            to.tag(6);"
+          "find": "            to.tag(layout_step::snapshot_tag(Shape::JoinedLeft));",
+          "replace": "            to.tag(layout_step::snapshot_tag(Shape::Joined));"
         }
       ],
       "expect": [
