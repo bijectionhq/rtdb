@@ -4130,8 +4130,8 @@ rust/crates/typed/src/maintained/maintained_step.rs	rust/crates/typed	kernel	12	
 rust/crates/typed/src/maintained/number_sum.rs	rust/crates/typed	kernel+test	11	0	0	0	0	7	0	0	2	2	0	0	-
 rust/crates/typed/src/maintained/prior.rs	rust/crates/typed	kernel+test	15	3	0	0	0	0	0	0	6	6	3	0	ranked_prior
 rust/crates/typed/src/maintained/publication.rs	rust/crates/typed	kernel+test	15	10	0	0	0	0	0	0	3	2	10	0	maintained_total
-rust/crates/typed/src/maintained/ranked_answer/layout.rs	rust/crates/typed	kernel	26	7	0	4	0	14	0	0	0	1	7	0	ranked_answer
-rust/crates/typed/src/maintained/ranked_answer/leaf.rs	rust/crates/typed	kernel	2	0	0	1	0	1	0	0	0	0	0	0	-
+rust/crates/typed/src/maintained/ranked_answer/layout.rs	rust/crates/typed	kernel+test	28	8	0	4	0	14	0	0	1	1	8	0	ranked_answer
+rust/crates/typed/src/maintained/ranked_answer/leaf.rs	rust/crates/typed	kernel	2	0	0	2	0	0	0	0	0	0	0	0	-
 rust/crates/typed/src/maintained/ranked_key.rs	rust/crates/typed	kernel+test	11	8	0	0	0	0	0	0	2	1	8	0	ranked_window
 rust/crates/typed/src/maintained/ranked_plan.rs	rust/crates/typed	kernel	7	4	0	0	0	0	0	0	0	3	4	0	ranked_plan
 rust/crates/typed/src/maintained/ranked_state.rs	rust/crates/typed	kernel+test	235	0	0	13	0	5	0	173	34	10	0	0	-
@@ -4508,7 +4508,7 @@ rust/crates/value/src/extremum.rs	rust/crates/value	kernel+test	5	2	1	0	0	0	0	0	
 rust/crates/value/src/field.rs	rust/crates/value	kernel+test	16	11	0	0	0	0	0	0	4	1	11	0	batch_fragment;batch_frames;bitmap_layout;buffer_layout;byte_fields;byte_reader;cbor_items;column_values;der_form;directory_parts;directory_sections;dod_directory;frame_keys;history_directory;label_lattice;message_place;packed_bits;page_codes;run_header;run_read;run_topology;schema_text;segment_chunks;signed_envelope;sketch_bytes;stamp_page;stored_keyring;ts_column;unit_set;view_overlay;zone_compiled;zone_map_entry
 rust/crates/value/src/flat_truth.rs	rust/crates/value	kernel+test	6	2	2	0	0	0	0	0	2	0	4	0	flat_truth;primary_walk
 rust/crates/value/src/float_as_decimal.rs	rust/crates/value	kernel+test	4	0	0	0	0	2	0	0	2	0	0	0	-
-rust/crates/value/src/float_bits.rs	rust/crates/value	kernel	9	2	7	0	0	0	0	0	0	0	9	0	adapter_submit_judge;cell_scan;change_reach;decimal_coefficient;equal_keys;flat_truth;interval_order;key_reading;native_order;order_key;ordered_selection;primary_walk;ranked_window;scalar_order;settled_keys;shown_sum;sql_key_order;time_order;value_bytes
+rust/crates/value/src/float_bits.rs	rust/crates/value	kernel	9	2	7	0	0	0	0	0	0	0	9	0	adapter_submit_judge;cell_scan;change_reach;decimal_coefficient;equal_keys;flat_truth;interval_order;key_reading;native_order;order_key;ordered_selection;primary_walk;ranked_answer;ranked_window;scalar_order;settled_keys;shown_sum;sql_key_order;time_order;value_bytes
 rust/crates/value/src/float_order.rs	rust/crates/value	kernel+test	7	0	0	6	0	0	0	0	1	0	0	0	-
 rust/crates/value/src/float_text.rs	rust/crates/value	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
 rust/crates/value/src/format_tag.rs	rust/crates/value	kernel+test	6	2	0	0	0	1	0	0	2	1	2	0	format_tag;generation_floor;pool_envelope;stored_key

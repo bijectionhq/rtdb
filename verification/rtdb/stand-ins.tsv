@@ -84,7 +84,7 @@ verification/verus/join_key/proof.rs	model::Value	carrier	crate	The real `Value`
 verification/verus/join_key/proof.rs	model::plain_components	model	crate	Nothing: it has no contract, so no proof takes anything from the numbers of a vector
 verification/verus/plan_properties/proof.rs	read::ExactFallback	carrier	crate	The mounted code only passes the reason on
 verification/verus/ranked_answer/leaf.rs	leaf::Text	model	law	`String` is its bytes
-verification/verus/ranked_answer/leaf.rs	leaf::float	model	law	Every NaN gives the bits of `f64::NAN`, and any other number its own
+verification/verus/ranked_answer/leaf.rs	leaf::bits	model	law	`f64::to_bits` gives all the bits of the score, including NaN payloads
 verification/verus/ranked_answer/leaf.rs	leaf::text	model	law	`str::as_bytes` gives the bytes of the text
 verification/verus/ranked_answer/proof.rs	maintained::fused_top_k::FusedTopEntry	model	crate	The real `ranks` is a type that reads as this list
 verification/verus/ranked_answer/proof.rs	model::F64	model	crate	The real `F64` holds one `f64`, and here its bits

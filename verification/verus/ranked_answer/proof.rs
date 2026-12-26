@@ -5,6 +5,9 @@ extern crate self as rtdb_value;
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 mod big_endian;
 
+#[path = "../../../rust/crates/value/src/float_bits.rs"]
+mod float_bits;
+
 #[path = "../../../rust/crates/value/src/framing.rs"]
 mod framing;
 

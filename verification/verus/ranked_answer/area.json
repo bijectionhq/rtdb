@@ -21,7 +21,10 @@
   ],
   "required_functions": {
     "proof::leaf::text": "verification/verus/ranked_answer/leaf.rs",
-    "proof::leaf::float": "verification/verus/ranked_answer/leaf.rs",
+    "proof::leaf::bits": "verification/verus/ranked_answer/leaf.rs",
+    "proof::float_bits::classes": "rust/crates/value/src/float_bits.rs",
+    "proof::float_bits::canonical": "rust/crates/value/src/float_bits.rs",
+    "proof::layout::score_word": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
     "proof::framing::count_word": "rust/crates/value/src/framing.rs",
     "proof::framing::half_binds": "rust/crates/value/src/framing.rs",
     "proof::framing::framed_ends": "rust/crates/value/src/framing.rs",
@@ -74,7 +77,41 @@
       "expect": [
         {
           "file": "verification/verus/ranked_answer/leaf.rs",
-          "function": "float",
+          "function": "bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nan_payload_retained": {
+      "defect": "The digest distinguishes NaNs with different payloads.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "find": "float_bits::canonical(leaf::bits(value))",
+          "replace": "leaf::bits(value)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "function": "score_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "signed_zero_lost": {
+      "defect": "The digest applies SQL numeric equality and collapses the signed zeros.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "find": "float_bits::canonical(leaf::bits(value))",
+          "replace": "float_bits::numeric(leaf::bits(value))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "function": "score_word",
           "category": "postcondition not satisfied"
         }
       ]

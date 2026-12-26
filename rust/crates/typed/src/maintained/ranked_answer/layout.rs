@@ -7,7 +7,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{framing::Framing, hash::Digest, hashing::Hashing};
+use rtdb_value::{float_bits, framing::Framing, hash::Digest, hashing::Hashing};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::{
     big_endian,
@@ -185,9 +185,12 @@ impl Coded for i128 {
 }
 
 impl Coded for F64 {
-    open spec fn code(self) -> Seq<u8> { word(leaf::one_nan(self)) }
-    open spec fn same(self, other: Self) -> bool { leaf::one_nan(self) == leaf::one_nan(other) }
-    proof fn ends(a: Self, b: Self, x: Seq<u8>, y: Seq<u8>) { big_endian::ends(leaf::one_nan(a), leaf::one_nan(b), x, y); }
+    open spec fn code(self) -> Seq<u8> { word(float_bits::canonical_of(self.0)) }
+    open spec fn same(self, other: Self) -> bool { float_bits::equal(self.0, other.0) }
+    proof fn ends(a: Self, b: Self, x: Seq<u8>, y: Seq<u8>) {
+        big_endian::ends(float_bits::canonical_of(a.0), float_bits::canonical_of(b.0), x, y);
+        float_bits::classes(a.0, b.0);
+    }
 }
 
 impl Coded for leaf::Text {
@@ -616,9 +619,13 @@ impl Part for i128 {
     }
 }
 
+/// Typed scores identify all NaNs and keep the two signed zeros distinct.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == float_bits::canonical_of(value.0)))]
+fn score_word(value: &F64) -> u64 { float_bits::canonical(leaf::bits(value)) }
+
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Part for F64 {
-    fn put(&self, to: &mut Framing) { to.word(leaf::float(self)); }
+    fn put(&self, to: &mut Framing) { to.word(score_word(self)); }
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
@@ -868,4 +875,20 @@ pub(crate) fn digest<R: Part>(domain: &[u8], answer: &RankedSnapshot<R>) -> Dige
     let mut to = Framing::new(domain);
     put_answer(&mut to, answer);
     Hashing::new(to.into_bytes().as_slice()).finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AdapterOrigin, F64, RankedEntry, RankedSnapshot, digest};
+
+    #[test]
+    fn score_digest_unifies_nan_payloads_but_distinguishes_signed_zero() {
+        let scored = |score| {
+            let entry = RankedEntry { row: 1u64, origin: AdapterOrigin::Staged };
+            digest(b"score", &RankedSnapshot::Spatial { entries: vec![(entry, F64(score))], truncated: false })
+        };
+        assert_eq!(scored(f64::from_bits(0xfff0_0000_0000_0001)), scored(f64::NAN));
+        assert_ne!(scored(f64::INFINITY), scored(f64::NAN));
+        assert_ne!(scored(-0.0), scored(0.0));
+    }
 }

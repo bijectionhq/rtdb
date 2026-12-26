@@ -6957,6 +6957,7 @@ rust/crates/value/src/float_bits.rs	page_bounds	verus	keep	r-w2-fold	RTDB.Read.F
 rust/crates/value/src/float_bits.rs	page_choice	verus	keep	r-w2-fold	RTDB.Read.FileReach: which file and page a read of keys or histories may leave out, by what it looks for and what the page records [spec/read.allium]	inferred	active
 rust/crates/value/src/float_bits.rs	percentile	verus	keep	r-w4-query	Shared input of percentile: the equality classes and the order of binary64 values	inferred	active
 rust/crates/value/src/float_bits.rs	primary_walk	verus	keep	r-w4-query	Shared input of primary_walk: the comparison that the bounds of a page are asked about	design	active
+rust/crates/value/src/float_bits.rs	ranked_answer	verus	keep	r-w1-core	READ-PAGE-13: ranked score words separate exactly the typed equality classes	design	active
 rust/crates/value/src/float_bits.rs	ranked_window	verus	keep	r-w1-core	RANKED-WINDOW-5 and WINDOW-KEY-1, the scores and keys that the service gives a window have a lawful order (ranked_window)	design	active
 rust/crates/value/src/float_bits.rs	scalar_order	verus	keep	r-w4-query	RTDB.Query.Relational keyRelation/sqlRelation and numeric_coarsens_key over float_bits numeric_key (the binary64 order)	design	active
 rust/crates/value/src/float_bits.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
