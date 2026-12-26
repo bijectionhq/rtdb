@@ -185,6 +185,46 @@ pub(super) fn split_programs<T>(programs: &[T], width: usize) -> Option<(&[T], &
     if width > programs.len() { None } else { Some(programs.split_at(width)) }
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ColumnCheck { Advance, Complete, Mismatch }
+
+/// Rebinding may change types but cannot permute, add or drop an input column.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Complete <==> (planned is None && runtime is None),
+    out is Advance <==> (planned is Some && planned == runtime),
+    out is Mismatch <==> planned != runtime,
+))]
+pub(super) fn check_column(planned: Option<u32>, runtime: Option<u32>) -> ColumnCheck {
+    match (planned, runtime) {
+        (None, None) => ColumnCheck::Complete,
+        (Some(a), Some(b)) if a == b => ColumnCheck::Advance,
+        _ => ColumnCheck::Mismatch,
+    }
+}
+
+/// Each projected equality remains at the index of its key.
+/// The non-key predicates, if any, contribute a single trailing comparison.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == match theta { None => keys@, Some(predicate) => keys@.push(predicate) },
+))]
+pub(super) fn comparisons<T>(mut keys: Vec<T>, theta: Option<T>) -> Vec<T> {
+    if let Some(predicate) = theta { keys.push(predicate); }
+    keys
+}
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum KeyFailure<E> { Defer(E), Abort(E) }
+
+/// Only row-local errors can be masked by a failed comparison on the other keys.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if row_local { KeyFailure::Defer(error) } else { KeyFailure::Abort(error) },
+))]
+pub(super) fn key_failure<E>(error: E, row_local: bool) -> KeyFailure<E> {
+    if row_local { KeyFailure::Defer(error) } else { KeyFailure::Abort(error) }
+}
+
 /// The gather has one page, with the original row numbers, even after earlier successes are omitted.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match failure {
@@ -224,6 +264,24 @@ pub(super) fn row_cells(keys: usize) -> usize {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matching_columns_advance_until_both_schemas_end() {
+        assert_eq!(check_column(Some(9), Some(9)), ColumnCheck::Advance);
+        assert_eq!(check_column(None, None), ColumnCheck::Complete);
+        assert_eq!(check_column(None, Some(0)), ColumnCheck::Mismatch);
+        assert_eq!(check_column(Some(0), None), ColumnCheck::Mismatch);
+        assert_eq!(check_column(Some(9), Some(10)), ColumnCheck::Mismatch);
+    }
+
+    #[test]
+    fn repeated_keys_precede_the_single_theta_and_system_errors_abort() {
+        assert_eq!(comparisons(vec![3, 1, 3], Some(7)), [3, 1, 3, 7]);
+        assert_eq!(comparisons(vec![3, 1, 3], None), [3, 1, 3]);
+        assert_eq!(comparisons(Vec::new(), Some(7)), [7]);
+        assert_eq!(key_failure("memory", false), KeyFailure::Abort("memory"));
+        assert_eq!(key_failure("row", true), KeyFailure::Defer("row"));
+    }
 
     #[test]
     fn a_keyless_page_still_receives_row_numbers_and_projection_keeps_repeated_keys() {

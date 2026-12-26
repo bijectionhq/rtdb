@@ -18,7 +18,7 @@ use crate::keys::{KeyColumns, KeyHash, Key, KeyWork};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod join_key_step;
-use join_key_step::{HashPage, KeyColumn, key_column, larger_id, layout_bytes, sum_of};
+use join_key_step::{ColumnCheck, HashPage, KeyColumn, KeyFailure, key_column, larger_id, layout_bytes, sum_of};
 
 pub(crate) fn hash_join_row(
     batch: &ColumnBatch, row: usize, positions: &[usize], shape: BatchShape, hashing: KeyHash, context: &dyn KeyWork,
@@ -145,7 +145,15 @@ impl JoinLayout {
 
 impl JoinInput {
     fn resolve_types(&mut self,input: &Schema,_execution: &ExpressionExecution,_scope: &rtdb_budget::allocation::AllocationScope) -> Result<()> {
-        if self.original.fields().iter().map(|field|field.id).ne(input.fields().iter().map(|field|field.id)) { return Err(invalid(crate::errors::JOIN_SCHEMA,"Runtime join columns disagree with the planned layout")); }
+        let mut planned = self.original.fields().iter().map(|field| field.id.0);
+        let mut runtime = input.fields().iter().map(|field| field.id.0);
+        loop {
+            match join_key_step::check_column(planned.next(), runtime.next()) {
+                ColumnCheck::Advance => continue,
+                ColumnCheck::Complete => break,
+                ColumnCheck::Mismatch => return Err(invalid(crate::errors::JOIN_SCHEMA, "Runtime join columns disagree with the planned layout")),
+            }
+        }
         let mut fields = input.fields().to_vec();
         for (field,expression) in self.schema.fields().iter().skip(self.original.len()).zip(&self.expressions) {
             let data_type = expression.data_type();
@@ -241,8 +249,12 @@ impl KeyedBatches {
                 let input = BatchRow { batch, row, admit_dates: true };
                 let value = match execution.evaluate_invocation_row(&scope, key, rtdb_eval::ExpressionRow::Borrowed(&input)).await {
                     Ok(value) => value,
-                    Err(error) if !rtdb_lang::is_of_a_row(&error) => return Err(error),
                     Err(error) => {
+                        let row_local = rtdb_lang::is_of_a_row(&error);
+                        let error = match join_key_step::key_failure(error, row_local) {
+                            KeyFailure::Abort(error) => return Err(error),
+                            KeyFailure::Defer(error) => error,
+                        };
                         context.check_cancelled()?;
                         join_key_step::record_failure(failure, failing, index, error);
                         Value::Null
@@ -285,8 +297,8 @@ fn project_keys(condition: Expr, left: &mut InputBuilder<'_>, right: &mut InputB
         }
         keys.push(conjunct);
     }
-    if let Some(theta) = predicates.into_iter().reduce(|first,second|Expr::binary(BinaryOp::And,first,second)) { keys.push(theta); }
-    Ok(keys)
+    let theta = predicates.into_iter().reduce(|first, second| Expr::binary(BinaryOp::And, first, second));
+    Ok(join_key_step::comparisons(keys, theta))
 }
 
 fn maximum_id(relation: &Relation) -> Option<u32> {

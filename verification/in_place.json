@@ -73663,6 +73663,9 @@
         "rtdb_query_operators::join_filters::join_filters_step::map_bytes": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
         "rtdb_query_operators::join_filters::join_filters_step::plain_decimal": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
         "rtdb_query_operators::join_filters::join_filters_step::unresolved_empty": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+        "rtdb_query_operators::join_key::join_key_step::check_column": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+        "rtdb_query_operators::join_key::join_key_step::comparisons": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+        "rtdb_query_operators::join_key::join_key_step::key_failure": "rust/crates/query-operators/src/join_key/join_key_step.rs",
         "rtdb_query_operators::join_key::join_key_step::failed_row": "rust/crates/query-operators/src/join_key/join_key_step.rs",
         "rtdb_query_operators::join_key::join_key_step::failure_cells": "rust/crates/query-operators/src/join_key/join_key_step.rs",
         "rtdb_query_operators::join_key::join_key_step::first_free_id": "rust/crates/query-operators/src/join_key/join_key_step.rs",
@@ -74608,6 +74611,24 @@
           "file": "rust/crates/query-operators/src/sort/top_rows.rs",
           "find": "types == terms && types == columns\n}",
           "replace": "types == terms\n}"
+        },
+        "join_check_column": {
+          "function": "rtdb_query_operators::join_key::join_key_step::check_column",
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "find": "(Some(a), Some(b)) if a == b => ColumnCheck::Advance,",
+          "replace": "(Some(a), Some(b)) if a <= b => ColumnCheck::Advance,"
+        },
+        "join_comparisons": {
+          "function": "rtdb_query_operators::join_key::join_key_step::comparisons",
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "find": "if let Some(predicate) = theta { keys.push(predicate); }",
+          "replace": "if let Some(predicate) = theta { if keys.is_empty() { keys.push(predicate); } }"
+        },
+        "join_key_failure": {
+          "function": "rtdb_query_operators::join_key::join_key_step::key_failure",
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "find": "    if row_local { KeyFailure::Defer(error) } else { KeyFailure::Abort(error) }\n",
+          "replace": "    KeyFailure::Defer(error)\n"
         },
         "join_compaction_renumbers_failures": {
           "function": "rtdb_query_operators::join_key::join_key_step::failed_row",

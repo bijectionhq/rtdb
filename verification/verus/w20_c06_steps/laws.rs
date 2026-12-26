@@ -134,6 +134,26 @@ proof fn a_refused_group_lacks_what_is_named(live: Option<u64>, key: Option<u64>
 {
 }
 
+/// A deferred error marks its own key, while compaction keeps the earliest error on the source row.
+fn a_deferred_failure_stays_on_its_row(
+    row: usize, first: Option<u32>, error: u32, local: bool, mask: &mut [bool], index: usize,
+) {
+    match join_key_step::key_failure(error, local) {
+        join_key_step::KeyFailure::Abort(fatal) => assert(!local && fatal == error),
+        join_key_step::KeyFailure::Defer(deferred) => {
+            assert(local);
+            let mut seen = first;
+            join_key_step::record_failure(&mut seen, mask, index, deferred);
+            assert(index < mask@.len() ==> mask@[index as int]);
+            let pick = join_key_step::failed_row(row, seen);
+            assert(pick == match first {
+                None => Some(((0usize, row), error)),
+                Some(earlier) => Some(((0usize, row), earlier)),
+            });
+        }
+    }
+}
+
 /// No input column may alias either of two successive fresh keys.
 fn a_key_column_is_new(left: Option<u32>, right: Option<u32>) {
     if let Some(first) = join_key_step::first_free_id(left, right) {

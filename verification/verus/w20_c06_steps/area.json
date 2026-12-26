@@ -16,6 +16,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::join_key_step::check_column": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::comparisons": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::key_failure": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::reply_step::same_database": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "proof::reply_step::unsigned_header": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "proof::submission_time_step::frontier_positions": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
@@ -97,10 +100,31 @@
     "proof::laws::nothing_appended_is_no_denial": "verification/verus/w20_c06_steps/laws.rs",
     "proof::laws::declarations_stand_in_one_order": "verification/verus/w20_c06_steps/laws.rs",
     "proof::laws::a_refused_group_lacks_what_is_named": "verification/verus/w20_c06_steps/laws.rs",
+    "proof::laws::a_deferred_failure_stays_on_its_row": "verification/verus/w20_c06_steps/laws.rs",
     "proof::laws::a_key_column_is_new": "verification/verus/w20_c06_steps/laws.rs",
     "proof::laws::a_resolved_layout_keeps_its_charge": "verification/verus/w20_c06_steps/laws.rs"
   },
   "controls": {
+    "join_compaction_uses_later_error": {
+      "defect": "Compaction is claimed to return the latest error of a row even when an earlier key already failed.",
+      "mutate": [{"file":"verification/verus/w20_c06_steps/laws.rs","find":"Some(earlier) => Some(((0usize, row), earlier)),","replace":"Some(earlier) => Some(((0usize, row), error)),"}],
+      "expect": [{"file":"verification/verus/w20_c06_steps/laws.rs","function":"a_deferred_failure_stays_on_its_row","category":"assertion failed"}]
+    },
+    "join_check_column": {
+      "defect": "Rebinding accepts a larger runtime column id instead of requiring equality.",
+      "mutate": [{"file":"rust/crates/query-operators/src/join_key/join_key_step.rs","find":"(Some(a), Some(b)) if a == b => ColumnCheck::Advance,","replace":"(Some(a), Some(b)) if a <= b => ColumnCheck::Advance,"}],
+      "expect": [{"file":"rust/crates/query-operators/src/join_key/join_key_step.rs","function":"check_column","category":"postcondition not satisfied"}]
+    },
+    "join_comparisons": {
+      "defect": "A residual condition is discarded after projecting the equality keys.",
+      "mutate": [{"file":"rust/crates/query-operators/src/join_key/join_key_step.rs","find":"if let Some(predicate) = theta { keys.push(predicate); }","replace":"if let Some(predicate) = theta { if keys.is_empty() { keys.push(predicate); } }"}],
+      "expect": [{"file":"rust/crates/query-operators/src/join_key/join_key_step.rs","function":"comparisons","category":"postcondition not satisfied"}]
+    },
+    "join_key_failure": {
+      "defect": "An error unrelated to any row is held until a candidate matches.",
+      "mutate": [{"file":"rust/crates/query-operators/src/join_key/join_key_step.rs","find":"    if row_local { KeyFailure::Defer(error) } else { KeyFailure::Abort(error) }\n","replace":"    KeyFailure::Defer(error)\n"}],
+      "expect": [{"file":"rust/crates/query-operators/src/join_key/join_key_step.rs","function":"key_failure","category":"postcondition not satisfied"}]
+    },
     "w20_c06_reply_is_in_scope": {
       "defect": "Admit the right database in a foreign cell.",
       "mutate": [{
