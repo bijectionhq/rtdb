@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_future_sample_counts",
+    "file": "rust/crates/effects/src/recent_counts/window.rs",
+    "find": "stamp <= now && now < stamp + 60",
+    "replace": "now < stamp + 60",
+    "theorem": "link_live_spec"
+  },
+  {
+    "name": "saturation_loses_the_last_unit",
+    "file": "rust/crates/effects/src/recent_counts/window.rs",
+    "find": "{ 18446744073709551615 } else { left + right }",
+    "replace": "{ 18446744073709551614 } else { left + right }",
+    "theorem": "link_add_spec"
+  },
+  {
+    "name": "eviction_starts_one_key_early",
+    "file": "rust/crates/effects/src/recent_counts/window.rs",
+    "find": "keys == 64",
+    "replace": "keys == 63",
+    "theorem": "link_needs_victim_spec"
+  }
+]

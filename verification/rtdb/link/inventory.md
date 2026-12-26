@@ -12,6 +12,7 @@ Area owners can register additional links as the source definitions and projecti
 
 | Verus area | Lean reference and spec surface | Emitter fit and mappings | Foreign contracts or differential |
 | --- | --- | --- | --- |
+| `recent_counts` | `System.RecentCounts.{live, total, full}` over `effects/src/recent_counts/window.rs` | Times and totals use mathematical integers, key counts use naturals. The grouping law uses nonnegative outer counts. | The host supplies monotonic seconds. The shell checks slot replacement, key eviction, saturating folds and ranking. |
 | `arrow_validity` | `Read.ValueColumns.sameExtent` and `noSelection` over `format/src/ipc/validity.rs` `decoded_exact` and `omitted` | The declared and decoded lengths count byte positions as naturals. | Arrow supplies the declared length and the codec supplies the decoded bytes. |
 | `binary_like` | `Query.BinaryLike.{isPercent,consumesByte}` over `lang/src/regex_step.rs` | Tokens and input bytes are `UInt8`. | Verus relates the checkpoint search to arbitrary prefix lengths in `matches_from`. Lean uses list splits in `matchesBytes`. Link translates the token predicates, leaving the index-to-list representation correspondence separate. |
 | `spatial_join` | `Read.JoinPages.cursorRoom` over `typed/src/query/spatial_join/spatial_join_step.rs` | A skip counts the completed left rows. The remaining suffix of a full page must include a row. | The request tests the capacity. The reader still checks that the actual page contains the pending row and that the continuation is bound to the same read. |

@@ -1,0 +1,24 @@
+"""Bindings from rolling demand to the slot, key and count decisions."""
+
+from shell_tests.base import ShellCase
+
+
+class RecentCountShellTests(ShellCase):
+    def test_record_and_observe_use_the_same_window(self):
+        for law, original, mutant in (
+            ("every slot begins with zero demand and an empty key map",
+             "second: 0, total: 0,", "second: 0, total: 1,"),
+            ("a reused slot discards the old keys before counting the full demand",
+             "*bucket = Bucket { second, ..Bucket::default() };", "bucket.second = second;"),
+            ("only a missing key in a full bucket displaces a lightest entry",
+             " && !bucket.keys.contains_key(&key)", ""),
+            ("only a missing key in a full bucket displaces a lightest entry",
+             "min_by_key(|(_, count)| *count)", "max_by_key(|(_, count)| *count)"),
+            ("live totals include evicted demand and retained keys accumulate separately",
+             "window::live(bucket.second, second)", "window::live(second, bucket.second)"),
+            ("live totals include evicted demand and retained keys accumulate separately",
+             "window::add(total, bucket.total)", "window::add(total, bucket.keys.len() as u64)"),
+            ("ties use ascending keys after descending count and the output stays bounded",
+             "left.cmp(right)", "right.cmp(left)"),
+        ):
+            self.check_rejected_replacements("recent-counts", law, original, (mutant,))

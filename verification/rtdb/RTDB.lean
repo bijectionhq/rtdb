@@ -27,6 +27,7 @@ import RTDB.Core.Temporal
 import RTDB.Core.Timeline
 import RTDB.System
 import RTDB.System.RecordEffect
+import RTDB.System.RecentCounts
 import RTDB.System.OrderedRestore
 import RTDB.System.ErasedStays
 import RTDB.System.Controls

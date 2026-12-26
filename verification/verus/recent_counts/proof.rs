@@ -9,7 +9,7 @@ verus! {
 
 /// Overwriting a different second of this slot cannot erase a second still visible on a monotonic clock.
 fn distinct_live_seconds_use_distinct_buckets(earlier: u64, later: u64, now: u64)
-    requires earlier < later, window::recent(earlier as int, now as int), window::recent(later as int, now as int),
+    requires earlier < later, window::live_spec(earlier as int, now as int), window::live_spec(later as int, now as int),
 {
     let first = window::slot(earlier);
     let next = window::slot(later);
@@ -22,8 +22,8 @@ fn distinct_live_seconds_use_distinct_buckets(earlier: u64, later: u64, now: u64
 
 /// Saturation commutes with grouping the observations by second.
 proof fn bucket_totals_can_be_folded_in_batches(a: u64, b: u64, c: u64)
-    ensures window::combined(window::combined(a as int, b as int), c as int)
-        == window::combined(a as int, window::combined(b as int, c as int)),
+    ensures window::add_spec(window::add_spec(a as int, b as int), c as int)
+        == window::add_spec(a as int, window::add_spec(b as int, c as int)),
 {
 }
 
