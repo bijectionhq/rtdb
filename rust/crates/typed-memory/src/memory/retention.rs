@@ -564,8 +564,10 @@ impl MemoryDatabase {
         };
         let mut history = EmbeddedRegistryHistory { database: self, scope, interest, erased: &erased, budget: super::source::Budget::new(budget) };
         let window = indexed_change_window(after, through, expected, &mut history).await?;
-        let page = self.change_page(ChangeCursor::Commit(Version(after)), Some(window.through.basis.position()),
-            limits, window.opening.rows(interest.0), ValidSelect::All, scope)?;
+        let page = self.read_change_page(
+            super::FeedOpening::Sealed(now), ChangeCursor::Commit(Version(after)), Some(window.through.basis.position()),
+            limits, window.opening.rows(interest.0).map(super::FeedSelection::Derived), ValidSelect::All, scope,
+        )?;
         let (through, cursor, mut groups, range_completeness) = match page {
             Changes::Page { through, cursor, groups, range_completeness } => (through, cursor, groups, range_completeness),
             Changes::Expired(ended) => return Ok(IndexedSealedChanges::Expired(ended)),
@@ -627,12 +629,19 @@ impl MemoryDatabase {
         Ok(CursorPin { database: DatabaseId(self.id), name, opened_at, cursor, window })
     }
 
+    fn require_open_register(&self) -> Result<()> {
+        self.require_live()?;
+        if self.is_terminal() { return Err(Anomaly::gone("A terminal image has a frozen pin register")); }
+        Ok(())
+    }
+
     /// Acquires a bounded pin in the read class of the same register as ordinary feed holds (R45, R62), charged to
     /// `account` when the holder names one: a reader composes its enrollments inside the read class as a quota account,
     /// refused by its own quota before the class (`Budget.quotas_compose`).
     pub fn enroll_cursor(
         &mut self, cursor: ChangeCursor, client_id: u64, principal: &[u8], time: Timestamp, account: Option<PinAccount>,
     ) -> Result<CursorPin> {
+        self.require_open_register()?;
         if rtdb_effects::buggify!("typed_memory.retention.eager_expire_pins", 150_000) {
             self.retention.expire();
         }
@@ -655,6 +664,7 @@ impl MemoryDatabase {
 
     /// Move the retained floor forward only when the consumer acknowledges progress.
     pub fn advance_cursor_pin(&mut self, pin: &mut CursorPin, cursor: ChangeCursor, time: Timestamp) -> Result<()> {
+        self.require_open_register()?;
         let held = self.require_cursor_pin(pin)?;
         if !cursor.covers(pin.cursor) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
@@ -701,6 +711,7 @@ impl MemoryDatabase {
     fn held_changes(
         &self, pin: &CursorPin, after: ChangeCursor, read: impl FnOnce() -> Result<Changes>,
     ) -> Result<HeldFeed> {
+        self.require_ordinary_history()?;
         self.require_pinned_database(pin)?;
         let standing = self.retention.live_pin(&pin.name);
         let same = standing.is_some_and(|standing| standing.at == Some(pin.opened_at));
@@ -746,6 +757,7 @@ impl MemoryDatabase {
 
     /// Releases the live pin if the consumer closes the feed before expiry.
     pub fn release_cursor_pin(&mut self, pin: CursorPin, time: Timestamp) -> Result<()> {
+        self.require_open_register()?;
         self.require_cursor_pin(&pin)?;
         let at = self.next_cut(time)?;
         self.retention.remove(&pin.name);
@@ -799,7 +811,7 @@ impl MemoryDatabase {
     pub fn pin_feed(
         &mut self, request: FeedPinRequest, principal: &[u8], terms: PinTerms, time: Timestamp,
     ) -> Result<TimedCut> {
-        self.require_live()?;
+        self.require_open_register()?;
         let name = feed_pin_name(principal, request.client_id);
         if self.retention.closed.rejects(&name, request.until, self.retention.lapse_bound()) {
             return Err(closed_refusal(&name));
@@ -875,7 +887,7 @@ impl MemoryDatabase {
     /// Releases the named hold. Releasing an absent hold records a bounded closed tombstone so a late
     /// out-of-order acquire for that token is refused and never held (`[close, acquire]`).
     pub fn release_feed_pin(&mut self, client_id: u64, principal: &[u8], time: Timestamp) -> Result<()> {
-        self.require_live()?;
+        self.require_open_register()?;
         let name = feed_pin_name(principal, client_id);
         let action = retention_step::release_pin_action(
             self.retention.live_pin(&name).is_some(),

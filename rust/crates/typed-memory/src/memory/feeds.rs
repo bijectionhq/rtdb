@@ -137,7 +137,7 @@ impl MemoryDatabase {
             return Err(ReadError::Admission(InvalidPage::Window));
         }
         let start = ChangeCursor::Commit(after);
-        self.require_live().map_err(ReadError::Source)?;
+        self.require_ordinary_history().map_err(ReadError::Source)?;
         if self.is_feed_expired(after.0) {
             return Ok(FeedSpan::Expired(self.expired_feed(
                 start, scope, rtdb_typed::changes::WhyEnded::Unread { readable: self.retention.floor },
@@ -157,7 +157,7 @@ impl MemoryDatabase {
                 // A witness with no captured destinations still depends on
                 // the whole interval. A restore can also retire the token.
                 // Establish continuity before treating that as a lapse.
-                match self.admit_feed_span(None, start, Some(upper), super::CHANGE_WINDOW,
+                match self.admit_feed_span(super::FeedOpening::Live { empty_at: None }, start, Some(upper), super::CHANGE_WINDOW,
                     witness.0.rows(), scope).map_err(ReadError::Source)?
                 {
                     FeedSpan::Expired(feed) => return Ok(FeedSpan::Expired(feed)),

@@ -1201,6 +1201,23 @@ fn row_id_coordinate(keys: &RowIidKey, change: &RowChange) -> u32 {
     rtdb_value::place::with_row_key(&change.place, &change.id, |key| keys.row_coordinate(&change.table.table_ref(), key))
 }
 
+/// A sealed page cannot claim the erase exemption of a reader opening empty.
+/// Its exact upper bound must fit the hold at this observation.
+#[derive(Clone, Copy)]
+enum FeedOpening {
+    Live { empty_at: Option<u64> },
+    Sealed(Timestamp),
+}
+
+impl FeedOpening {
+    fn empty_at(self) -> Option<u64> {
+        match self {
+            Self::Live { empty_at } => empty_at,
+            Self::Sealed(_) => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum FeedSelection<'a> {
     Ordinary(&'a Selection),
@@ -1360,6 +1377,7 @@ impl MemoryDatabase {
         &self, cut: Cut, records: &[rtdb_typed::submit::GlobalRef], scope: &ReaderScope,
     ) -> Result<rtdb_typed::submit::GlobalGenerationsAt> {
         use rtdb_typed::{fence::FenceIncarnation, submit::GlobalGenerationsAt};
+        self.require_ordinary_history()?;
         match memory_step::gate_global_generations(*scope == ReaderScope::Unrestricted, cut.database_id() == self.id) {
             memory_step::GlobalGenGate::Allowed => {}
             memory_step::GlobalGenGate::Forbidden => {
@@ -1387,7 +1405,7 @@ impl MemoryDatabase {
         &self, keys: &BTreeSet<Vec<u8>>, after: Option<rtdb_typed::submit::global_changes::Cursor>, scope: &ReaderScope,
     ) -> Result<rtdb_typed::submit::global_changes::Page> {
         use rtdb_typed::{fence::FenceIncarnation, submit::global_changes::{Cursor, page, require_scope}};
-        self.require_live()?;
+        self.require_ordinary_history()?;
         require_scope(scope)?;
         let head = Cursor {
             position: Version(self.head),
@@ -1421,6 +1439,20 @@ impl MemoryDatabase {
         if self.member.is_none() {
             let kind = Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound);
             return Err(Anomaly::from_code(kind.code(), "The memory database is dropped"));
+        }
+        Ok(())
+    }
+
+    /// Ordinary queries carry no terminal clock. Only the exact retained
+    /// read and sealed feed can inspect a succeeded or split parent.
+    /// Keep family custody, purge and snapshot maintenance independent.
+    fn require_ordinary_history(&self) -> Result<()> {
+        self.require_live()?;
+        let family = self.erasures.lock().expect("memory erase ledger");
+        if let Some(seal) = family.seal_record(DatabaseId(self.id))
+            && (seal.retention().is_some() || self.head > seal.cut.basis.position())
+        {
+            return Err(Anomaly::gone("A terminal image requires a retained read"));
         }
         Ok(())
     }
@@ -1760,7 +1792,7 @@ impl MemoryDatabase {
                 "An indexed place set is followed through a witnessed interest"))?)
         } else { None };
         let selection = normalized.as_ref().unwrap_or(selection);
-        self.read_change_page(opened, cursor, through, limits, Some(FeedSelection::Ordinary(selection)), ValidSelect::All, scope)
+        self.read_change_page(FeedOpening::Live { empty_at: opened }, cursor, through, limits, Some(FeedSelection::Ordinary(selection)), ValidSelect::All, scope)
     }
 
     /// The original receipts in a key hash range of one logical place.
@@ -1768,7 +1800,7 @@ impl MemoryDatabase {
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &KeyedSelection, scope: &ReaderScope,
     ) -> Result<Changes> {
         self.require_keyed_coverage(selection, cursor)?;
-        self.read_change_page(None, cursor, through, limits,
+        self.read_change_page(FeedOpening::Live { empty_at: None }, cursor, through, limits,
             Some(FeedSelection::Keyed(selection, KeyedAfter::Page(cursor))), ValidSelect::All, scope)
     }
 
@@ -1783,11 +1815,12 @@ impl MemoryDatabase {
                 "The reaction lane is outside the keyed feed range"));
         }
         self.require_keyed_coverage(selection, lane.retained_after())?;
-        self.read_change_page(None, lane.retained_after(), through, limits,
+        self.read_change_page(FeedOpening::Live { empty_at: None }, lane.retained_after(), through, limits,
             Some(FeedSelection::Keyed(selection, KeyedAfter::Lane(lane))), ValidSelect::All, scope)
     }
 
     fn require_keyed_coverage(&self, selection: &KeyedSelection, after: ChangeCursor) -> Result<()> {
+        self.require_ordinary_history()?;
         if let KeySelector::DeclaredColumn(_) = selection.key()
             && !self.state.reactions.enrollments().any(|entry| {
                 entry.interest.table == selection.rows().table
@@ -1805,6 +1838,7 @@ impl MemoryDatabase {
     pub fn latest_rows(
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, rows: &PlaceFamilyRows, scope: &ReaderScope,
     ) -> Result<Changes> {
+        self.require_ordinary_history()?;
         let selection = rows.selection();
         if self.state.tables.get(&selection.table).is_some_and(|table| table.def.def.valid_time()) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
@@ -1872,7 +1906,7 @@ impl MemoryDatabase {
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
         selection: Option<&Selection>, valid: ValidSelect, scope: &ReaderScope,
     ) -> Result<Changes> {
-        self.read_change_page(None, cursor, through, limits, selection.map(FeedSelection::Derived), valid, scope)
+        self.read_change_page(FeedOpening::Live { empty_at: None }, cursor, through, limits, selection.map(FeedSelection::Derived), valid, scope)
     }
 
     /// The slices that a row still holds at the commit `at`, put again beside `told`, the event of the commit as a reader gets
@@ -1999,11 +2033,20 @@ impl MemoryDatabase {
     /// catch-up. Check expiry before selecting a restore, and test its erases
     /// before granting permission to resume after the marker.
     fn admit_feed_span(
-        &self, opened: Option<u64>, cursor: ChangeCursor, through: Option<u64>, window: u64,
+        &self, opening: FeedOpening, cursor: ChangeCursor, through: Option<u64>, window: u64,
         rows: Option<&Selection>, scope: &ReaderScope,
     ) -> Result<FeedSpan<u64>> {
         self.check_fault("changes")?;
-        self.require_live()?;
+        match opening {
+            FeedOpening::Live { .. } => self.require_ordinary_history()?,
+            FeedOpening::Sealed(now) => {
+                self.require_live()?;
+                if !self.terminal().is_some_and(|seal| seal.admits(through.unwrap_or(self.head), now)) {
+                    return Err(Anomaly::gone("No retained terminal image"));
+                }
+            }
+        }
+        let opened = opening.empty_at();
         let after = cursor.version().0;
         let invalid = || Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid change page bound");
         let upper = match memory_step::decide_feed_bounds(
@@ -2047,7 +2090,7 @@ impl MemoryDatabase {
     ) -> Result<FeedSpan<FeedCatalog<'_>>> {
         if opened_empty.is_some_and(|opened| opened.0 > self.head) { return Err(basis_ahead()); }
         let span = self.admit_feed_span(
-            opened_empty.map(|at| at.0), ChangeCursor::Commit(after), through.map(|at| at.0), CHANGE_WINDOW, None, scope,
+            FeedOpening::Live { empty_at: opened_empty.map(|at| at.0) }, ChangeCursor::Commit(after), through.map(|at| at.0), CHANGE_WINDOW, None, scope,
         )?;
         Ok(span.map(|at| {
             let state = &self.history[&at].state;
@@ -2064,7 +2107,7 @@ impl MemoryDatabase {
     ) -> Result<FeedSpan<Option<Version>>> {
         registration.0.evidence.check_context(self.id, self.state.incarnation, scope)?;
         if basis.0 < registration.0.evidence.cut().basis.position() { return Err(DerivedReadToken::invalid()); }
-        let span = |from| self.admit_feed_span(None, ChangeCursor::Commit(Version(from)), Some(cursor.0), u64::MAX, None, scope);
+        let span = |from| self.admit_feed_span(FeedOpening::Live { empty_at: None }, ChangeCursor::Commit(Version(from)), Some(cursor.0), u64::MAX, None, scope);
         let boundary = match span(basis.0)? {
             FeedSpan::Covered(cap) if cap < cursor.0 => span(cap)?,
             other => other,
@@ -2081,13 +2124,13 @@ impl MemoryDatabase {
         }
     }
 
-    /// `opened` is the head at which a reader who held nothing opened its feed.
     #[allow(clippy::too_many_arguments)]
     fn read_change_page(
-        &self, opened: Option<u64>, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
+        &self, opening: FeedOpening, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
         selection: Option<FeedSelection<'_>>, valid: ValidSelect, scope: &ReaderScope,
     ) -> Result<Changes> {
-        let through = match self.admit_feed_span(opened, cursor, through, CHANGE_WINDOW, selection.map(FeedSelection::rows), scope)? {
+        let opened = opening.empty_at();
+        let through = match self.admit_feed_span(opening, cursor, through, CHANGE_WINDOW, selection.map(FeedSelection::rows), scope)? {
             FeedSpan::Covered(through) => through,
             FeedSpan::Restored(LastRestore { cap, at, cap_time }) => return Ok(Changes::Restored { cap, at, cap_time }),
             FeedSpan::Expired(ended) => return Ok(Changes::Expired(ended)),
@@ -2240,12 +2283,14 @@ impl MemoryDatabase {
     }
 
     pub fn next_expiry(&self) -> Option<Timestamp> {
+        self.require_ordinary_history().ok()?;
         self.state.expiries.iter().next().map(|(at, _, _)| Timestamp(*at))
     }
 
     /// One bounded page of the live expiry index at a retained cut, ordered by expiry, table and storage key.
     /// Keep the cut and inclusive witnessed cutoff fixed when continuing after the last returned entry.
     pub fn expired_keys(&self, at: u64, through: Timestamp, after: Option<&ExpiryEntry>) -> Result<Vec<ExpiryEntry>> {
+        self.require_ordinary_history()?;
         use std::ops::Bound::{Excluded, Unbounded};
 
         let state = self.retained(at)?;
@@ -2258,16 +2303,19 @@ impl MemoryDatabase {
     }
 
     pub fn register_witness(&self, sealed: &[u8], scope: &ReaderScope) -> Result<RegisteredWitness> {
+        self.require_ordinary_history()?;
         self.admit_witness_interest(WitnessInterest::new(self.open_witness(sealed)?, None, false), scope)
     }
 
     pub fn register_positioned_witness(&self, sealed: &[u8], scope: &ReaderScope) -> Result<RegisteredWitness> {
+        self.require_ordinary_history()?;
         self.admit_witness_interest(WitnessInterest::new(self.open_witness(sealed)?, None, true), scope)
     }
 
     pub async fn register_indexed_interest(
         &self, selection: IndexedSelection, cursor: ChangeCursor, scope: &ReaderScope, budget: usize, now: Timestamp, positioned: bool,
     ) -> Result<RegisteredWitness> {
+        self.require_ordinary_history()?;
         let at = cursor.version().0.checked_sub(u64::from(cursor.ordinal().is_some())).ok_or_else(DerivedReadToken::invalid)?;
         let state = self.retained(at)?;
         let cut = self.timed_cut(at, state);
@@ -2286,6 +2334,7 @@ impl MemoryDatabase {
     pub fn register_held_witness(
         &self, sealed: &[u8], recipe: Option<&[u8]>, scope: &ReaderScope, positioned: bool,
     ) -> Result<RegisteredWitness> {
+        self.require_ordinary_history()?;
         let sealer = TokenSealer::new(self.id);
         let address = sealer.open::<AnswerReadToken>(0, &self.key, sealed)?;
         let handle = AnswerHandle::from_bytes(&address)?;
@@ -2330,6 +2379,7 @@ impl MemoryDatabase {
 
     /// Judge an existing registration at `now` and, while it holds, name the first instant time alone can invalidate it.
     pub fn witness_verdict(&self, registration: &RegisteredWitness, scope: &ReaderScope, now: Timestamp) -> Result<WitnessVerdict> {
+        self.require_ordinary_history()?;
         let witness = &registration.0.evidence;
         witness.check_context(self.id, self.state.incarnation, scope)?;
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));

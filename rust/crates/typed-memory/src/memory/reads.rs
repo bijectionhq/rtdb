@@ -41,6 +41,7 @@ impl MemoryDatabase {
         scope: &ReaderScope,
         report: &read::ReadReport,
     ) -> Result<rtdb_typed::planning::PlanChoice<Vec<usize>>> {
+        self.require_ordinary_history()?;
         rtdb_typed::planning::validate_join_order_request(request)?;
         let selected = match step::plan_basis(at) {
             step::Basis::Head => BasisSelector::Head,

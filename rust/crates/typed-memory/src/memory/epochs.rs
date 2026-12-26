@@ -11,7 +11,7 @@ use super::*;
 use rtdb_typed::erase::binding;
 use rtdb_value::{
     domain::{DomainBucket, DomainDecl},
-    epochs::{Entry, EpochExpectation, EpochRefusal, ObservedEpochs, StructuralEpochs, StructuralMask},
+    epochs::{Entry, EpochExpectation, EpochRefusal, ObservedEpochs, StructuralMask},
 };
 
 impl State {
@@ -107,13 +107,15 @@ fn gates_erasure(table: &TableName) -> bool {
 
 impl MemoryDatabase {
     /// The structural epochs in force at the head.
-    pub fn structural_epochs(&self) -> &StructuralEpochs { &self.state.epochs }
+    #[cfg(test)]
+    pub(super) fn structural_epochs(&self) -> &rtdb_value::epochs::StructuralEpochs { &self.state.epochs }
 
     /// Checks `expected` against the epochs in force at the retained cut `version`, or at the head when `None`
-    /// ([`StructuralEpochs::check`]). A cut this database does not retain is refused as a read at it is. On a fork child
+    /// ([`rtdb_value::epochs::StructuralEpochs::check`]). A cut this database does not retain is refused as a read at it is. On a fork child
     /// an expectation of erasure is refused Unsupported and a hit observes no erasure epoch, because an ancestor's erase
     /// masks the child without a commit of its own.
     pub fn check_structural_epochs(&self, version: Option<Version>, expected: &EpochExpectation) -> Result<ObservedEpochs, EpochRefusal> {
+        self.require_ordinary_history().map_err(EpochRefusal::Refused)?;
         let state = self.retained(epochs_step::checked_version(version.map(|version| version.0), self.head)).map_err(EpochRefusal::Refused)?;
         let independent = self.erasures.lock().expect("memory erase ledger").independent(DatabaseId(self.id));
         state.epochs.check(expected, independent)

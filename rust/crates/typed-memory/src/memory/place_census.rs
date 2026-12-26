@@ -30,6 +30,7 @@ impl MemoryDatabase {
     }
 
     async fn census_page(&self, request: Request, scope: &ReaderScope, report: &ReadReport) -> Result<ObservedPage> {
+        self.require_ordinary_history()?;
         request.check_limit()?;
         let sealer = TokenSealer::new(self.id);
         let hold = request.hold.map(|name| self.census_hold(name)).transpose()?;

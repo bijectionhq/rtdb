@@ -53,6 +53,38 @@ fn retained_window_follows_the_surviving_prefix_and_never_uses_a_marker_as_a_clo
 }
 
 #[test]
+fn ordinary_history_is_closed_on_a_successor_even_when_its_image_is_still_held() {
+    use super::family::{Families, KeptCopy, transition::TerminalRetention};
+    let scope = ReaderScope::Unrestricted;
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition(), put(1, "body", b"unit/one")]);
+    let mut families = Families::default();
+    families.register_root(&db).unwrap();
+    let cut = db.family_cut();
+    let copy = families.fork(&db, cut.position, KeptCopy { id: [2; 16], token_key: [8; 32] }, ForkShare::Continue).unwrap();
+    families.attach_fork(&copy).unwrap();
+    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: ChangeProjection::Full };
+    let changes = |db: &MemoryDatabase| db.changes(ChangeCursor::Commit(Version(0)), None, ChangeLimits::default(), &selection, &scope);
+    assert!(changes(&db).is_ok());
+    let hold = TerminalRetention::new(Timestamp(10), std::time::Duration::from_micros(5), 5).unwrap();
+    families.seal_successor(&mut db, cut, copy.id, hold).unwrap();
+    assert!(changes(&db).is_err());
+    assert!(db.feed_span(Version(0), None, Some(Version(1)), &scope).is_err());
+    assert!(db.named_global_changes(&BTreeSet::new(), None, &scope).is_err());
+    assert!(db.expired_keys(1, Timestamp(10), None).is_err());
+    assert!(db.enroll_cursor(ChangeCursor::Commit(Version(1)), 4, b"reader", Timestamp(12), None).is_err());
+    assert!(db.release_feed_pin(4, b"reader", Timestamp(12)).is_err());
+    assert_eq!(db.family_cut(), cut);
+    for (time, admitted) in [(14, true), (15, false), (16, false)] {
+        assert_eq!(complete(db.read(&[], Some(1), &scope, 1 << 20, Timestamp(time), None)).is_ok(), admitted);
+    }
+    let mut frozen = MemoryDatabase::create([3; 16], [6; 32]);
+    apply(&mut frozen, 1, vec![definition()]);
+    frozen.seal().unwrap();
+    assert!(changes(&frozen).is_ok());
+}
+
+#[test]
 fn visible_rows_borrow_the_event_until_the_read_shape_changes() {
     use rtdb_typed::model::WRITTEN_COLUMN;
 
@@ -10455,8 +10487,18 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     ).unwrap() else { panic!("expected row changes") };
     assert!(groups.iter().flat_map(|group| &group.events).any(|event| matches!(&event.change.action, ChangeAction::Touched)));
 
-    db.seal().unwrap();
+    let mut families = family::Families::default();
+    families.register_root(&db).unwrap();
+    let cut = db.family_cut();
+    let child = families.fork(&db, cut.position, family::KeptCopy { id: [2; 16], token_key: [8; 32] }, ForkShare::Continue).unwrap();
+    families.attach_fork(&child).unwrap();
+    let hold = family::transition::TerminalRetention::new(Timestamp(8), std::time::Duration::from_micros(3), 3).unwrap();
+    families.seal_successor(&mut db, cut, child.id, hold).unwrap();
+    assert!(db.witness_changes(&raw, &scope, Timestamp(10)).is_err());
     let selection = direct();
+    assert!(complete(db.sealed_indexed_changes(
+        2, None, ChangeLimits::default(), (7, &selection), &scope, 1 << 20, None, Timestamp(11),
+    )).is_err());
     let sealed = |after, digest| complete(db.sealed_indexed_changes(
         after, None, ChangeLimits::default(), (7, &selection), &scope, 1 << 20, digest, Timestamp(10),
     ));
@@ -12751,6 +12793,14 @@ mod costed_join_plan_stats {
         let plan_historical = db.plan_join_order(Some(cut_before_flip), &request, &ReaderScope::PublicOnly).unwrap().choice;
         assert_eq!(plan_historical.plan, vec![1, 0]);
         assert_eq!(plan_historical.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
+        use crate::memory::family::{Families, KeptCopy, transition::TerminalRetention};
+        let mut families = Families::default();
+        families.register_root(&db).unwrap();
+        let closing = db.family_cut();
+        let child = families.fork(&db, closing.position, KeptCopy { id: [13; 16], token_key: [14; 32] }, ForkShare::Continue).unwrap();
+        families.attach_fork(&child).unwrap();
+        families.seal_successor(&mut db, closing, child.id, TerminalRetention::NONE).unwrap();
+        assert!(db.plan_join_order(Some(cut_before_flip), &request, &ReaderScope::PublicOnly).is_err());
     }
 
     #[test]
@@ -15643,7 +15693,7 @@ fn historical_birth_separates_exact_cuts_from_minimums_and_skips_the_parent_root
             assert!(branch.reclaim(Version(15)).is_err());
             assert!(branch.feed_span(Version(15), None, None, &ReaderScope::Unrestricted).is_err());
             assert!(branch.feed_span(Version(cut), Some(Version(15)), None, &ReaderScope::Unrestricted).is_err());
-            assert!(matches!(branch.admit_feed_span(None, ChangeCursor::Commit(Version(cut)), None, 1,
+            assert!(matches!(branch.admit_feed_span(crate::memory::FeedOpening::Live { empty_at: None }, ChangeCursor::Commit(Version(cut)), None, 1,
                 None, &ReaderScope::Unrestricted).unwrap(), FeedSpan::Covered(22)));
         }
         apply(&mut branch, 23, vec![put(23, "branch", b"subject")]);

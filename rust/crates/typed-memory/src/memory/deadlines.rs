@@ -125,7 +125,7 @@ impl MemoryDatabase {
         &self, place: &ReactionDebtSelection, scope: &rtdb_value::labels::ReaderScope,
     ) -> Result<ReactionDebt> {
         rtdb_typed::submit::reaction::require_read_scope(Some(scope))?;
-        self.require_live()?;
+        self.require_ordinary_history()?;
         Ok(self.state.deadlines.reaction_debt(place))
     }
 
@@ -134,7 +134,7 @@ impl MemoryDatabase {
         &self, id: Uuid, principal: Digest, scope: &rtdb_value::labels::ReaderScope,
     ) -> Result<LayoutRead> {
         rtdb_typed::submit::reaction::require_read_scope(Some(scope))?;
-        self.require_live()?;
+        self.require_ordinary_history()?;
         let entry = self.state.reactions.enrollments().find(|entry| entry.interest.id == id)
             .ok_or_else(stale_lane)?;
         entry.require_principal(principal)?;
@@ -156,7 +156,7 @@ impl MemoryDatabase {
     pub fn open_reaction_lane(
         &self, principal: Digest, reaction: Uuid, selection: &KeyedSelection, guard: LaneGuard,
     ) -> Result<Lane<ChangeCursor>> {
-        self.require_live()?;
+        self.require_ordinary_history()?;
         let enrollment = self.state.reactions.enrollments().find(|entry| entry.interest.id == reaction)
             .ok_or_else(stale_lane)?;
         enrollment.require_principal(principal)?;
@@ -179,7 +179,7 @@ impl MemoryDatabase {
     pub fn enrollment_loss(
         &self, firing: &EnrollmentFiring, principal: Digest, scope: &rtdb_value::labels::ReaderScope,
     ) -> Result<Version> {
-        self.require_live()?;
+        self.require_ordinary_history()?;
         rtdb_typed::submit::reaction::require_read_scope(Some(scope))?;
         let entry = self.state.reactions.enrollment(firing.interest());
         firing.admit(entry, principal)?;
@@ -190,7 +190,7 @@ impl MemoryDatabase {
     pub fn reaction_lane_for_firing(
         &self, firing: &ReactionFiring, principal: Digest, scope: &rtdb_value::labels::ReaderScope,
     ) -> Result<ReactionLaneLookup<ChangeCursor>> {
-        self.require_live()?;
+        self.require_ordinary_history()?;
         rtdb_typed::submit::reaction::require_read_scope(Some(scope))?;
         let slot_at = |address: &ReactionAddress| {
             self.state.deadlines.get(address.row()).and_then(|slots| slots.get(REACTION_PURPOSE))
@@ -211,6 +211,11 @@ impl MemoryDatabase {
 
     /// The ordered Submit encoding of a cursor delivered by embedded Changes.
     pub fn writer_change_cursor(&self, cursor: ChangeCursor) -> Result<WriterChangeCursor> {
+        self.require_ordinary_history()?;
+        self.receipt_cursor(cursor)
+    }
+
+    fn receipt_cursor(&self, cursor: ChangeCursor) -> Result<WriterChangeCursor> {
         let version = cursor.version();
         self.retained(version.0)?;
         let Some(ordinal) = cursor.ordinal() else { return Ok(WriterChangeCursor::commit(version)); };
@@ -231,6 +236,12 @@ impl MemoryDatabase {
     /// position is checked by the ensuing feed read. An event must name
     /// the exact receipt still present in this database.
     pub fn embedded_cursor(&self, cursor: WriterChangeCursor) -> Result<ChangeCursor> {
+        self.require_ordinary_history()?;
+        self.local_cursor(cursor)
+    }
+
+    // A submit has already entered the writer under the erase ledger lock.
+    fn local_cursor(&self, cursor: WriterChangeCursor) -> Result<ChangeCursor> {
         if self.birth.excludes(cursor.version().0) { return Err(stale_lane()); }
         let Some(receipt) = cursor.receipt() else { return Ok(ChangeCursor::Commit(cursor.version())); };
         if !is_writer_change_key(&receipt) { return Err(stale_lane()); }
@@ -238,7 +249,7 @@ impl MemoryDatabase {
             .ok_or_else(stale_lane)?;
         let position = ChangeCursor::Event { version: cursor.version(), ordinal };
         // The event is one of the lane's own after its frontier, and each engine that installs the record retains those.
-        if self.writer_change_cursor(position)? != cursor { return Err(stale_lane()); }
+        if self.receipt_cursor(position)? != cursor { return Err(stale_lane()); }
         Ok(position)
     }
 
@@ -973,9 +984,9 @@ fn decode_embedded_lane_commit(
 ) -> Result<LaneCommit<ChangeCursor>> {
     match commit {
         LaneCommit::Advance { through, lost, .. } =>
-            Ok(LaneCommit::Advance { lane: guard, firing, through: db.embedded_cursor(through)?, lost }),
+            Ok(LaneCommit::Advance { lane: guard, firing, through: db.local_cursor(through)?, lost }),
         LaneCommit::CheckFiring { through, .. } =>
-            Ok(LaneCommit::CheckFiring { lane: guard, firing, through: db.embedded_cursor(through)? }),
+            Ok(LaneCommit::CheckFiring { lane: guard, firing, through: db.local_cursor(through)? }),
     }
 }
 

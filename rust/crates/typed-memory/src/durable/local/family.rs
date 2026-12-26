@@ -630,6 +630,7 @@ mod tests {
             assert_eq!(seal.successor(), Some(successor));
             assert_eq!(seal.retention(), Some(hold));
             assert!(seal.forkable(Timestamp(29)));
+            assert!(parent.feed_span(Version(0), None, None, &rtdb_value::labels::ReaderScope::Unrestricted).is_err());
             assert_eq!(parent.fork_cut(0, Timestamp(29)), ForkCut::Open);
             assert!(state.fork(root, 0, copy(5), ForkShare::Branch(None)).is_err());
             state.prepare_fork(root, 0, copy(5), ForkShare::Branch(None), lower(29))?;
@@ -641,6 +642,7 @@ mod tests {
         db.transaction(|| Timestamp(30), |state| {
             let parent = state.member(root).unwrap();
             assert_eq!(parent.fork_cut(0, Timestamp(30)), ForkCut::HoldEnded);
+            assert!(parent.feed_span(Version(0), None, None, &rtdb_value::labels::ReaderScope::Unrestricted).is_err());
             assert!(!parent.terminal().unwrap().readable(Timestamp(30)));
             assert!(!parent.terminal().unwrap().forkable(Timestamp(30)));
             assert!(state.prepare_fork(root, 0, copy(6), ForkShare::Branch(None), lower(30)).is_err());
