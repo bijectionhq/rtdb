@@ -87,14 +87,8 @@ pub(crate) fn meets_ceiling(
     Ok(!super::beyond_ceiling(F64(distance), Some(within)))
 }
 
-pub(crate) fn valid_weights(weights: impl Iterator<Item = F64>) -> bool {
-    let mut positive = false;
-    for weight in weights {
-        let Some(next) = step::weight_state(positive, weight.0.is_finite(), weight.0 < 0.0, weight.0 > 0.0)
-            else { return false };
-        positive = next;
-    }
-    positive
+pub(crate) fn valid_weights(mut weights: impl Iterator<Item = F64>) -> bool {
+    weights.try_fold(false, |seen, weight| step::include_weight(seen, weight.0.to_bits())) == Some(true)
 }
 
 pub type ComponentRanks = Vec<Option<u32>>;
@@ -264,7 +258,7 @@ impl Query {
                     }
                 };
                 if component.weight.0 > 0.0 {
-                    let rank = u32::try_from(position + 1).map_err(|_| invalid())?;
+                    let rank = step::rank_of(position).ok_or_else(invalid)?;
                     *ranks.get_mut(index).ok_or_else(invalid)? = Some(rank);
                 }
             }
@@ -330,6 +324,39 @@ mod tests {
     use rtdb_index::section::SectionKey;
     use rtdb_index_witness::witness::DerivedFootprint;
     use rtdb_value::{coord::Cut, timestamp::Timestamp};
+
+    #[test]
+    fn both_zeros_disable_but_every_positive_finite_weight_contributes() {
+        let valid = |values: &[f64]| valid_weights(values.iter().copied().map(F64));
+        assert!(!valid(&[]));
+        assert!(!valid(&[0.0, -0.0]));
+        assert!(valid(&[-0.0, f64::from_bits(1), 0.0]));
+        assert!(valid(&[f64::MAX, -0.0]));
+        for invalid in [-f64::from_bits(1), -1.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN, -f64::NAN] {
+            assert!(!valid(&[1.0, invalid]));
+            assert!(!valid(&[invalid, 1.0]));
+        }
+    }
+
+    #[test]
+    fn component_and_page_bounds_are_inclusive() {
+        assert!(!step::component_count(1, MAX_FUSE_COMPONENTS));
+        assert!(step::component_count(2, MAX_FUSE_COMPONENTS));
+        assert!(step::component_count(32, MAX_FUSE_COMPONENTS));
+        assert!(!step::component_count(33, MAX_FUSE_COMPONENTS));
+        assert!(step::page_fits(0, MAX_FUSE_WINDOW));
+        assert!(step::page_fits(128, MAX_FUSE_WINDOW));
+        assert!(!step::page_fits(129, MAX_FUSE_WINDOW));
+    }
+
+    #[test]
+    fn rank_and_report_size_have_no_wrapped_value() {
+        assert_eq!(step::rank_of(0), Some(1));
+        assert_eq!(step::rank_of(u32::MAX as usize - 1), Some(u32::MAX));
+        assert_eq!(step::rank_of(u32::MAX as usize), None);
+        assert_eq!(step::report_bytes(usize::MAX - 2, 2), Some(usize::MAX));
+        assert_eq!(step::report_bytes(usize::MAX - 1, 2), None);
+    }
 
     #[test]
     fn even_an_empty_fused_page_charges_all_report_slots_and_flags() {

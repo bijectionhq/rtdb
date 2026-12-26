@@ -16,6 +16,23 @@ pub open spec fn weight_state_rule(positive: bool, finite: bool, negative: bool,
     if finite && !negative { Some(positive || above_zero) } else { None }
 }
 
+// lean-link: fusion_admission = RTDB.Query.FusionAdmission.permitted
+pub open spec fn permitted_weight(bits: u64) -> bool {
+    bits < 9218868437227405312 || bits == 9223372036854775808
+}
+
+// lean-link: fusion_admission = RTDB.Query.FusionAdmission.positive
+pub open spec fn positive_weight(bits: u64) -> bool {
+    0 < bits && bits < 9218868437227405312
+}
+
+// lean-link: fusion_admission = RTDB.Query.FusionAdmission.includeWeight
+pub open spec fn include_weight_spec(seen: bool, bits: u64) -> Option<bool> {
+    if permitted_weight(bits) {
+        if positive_weight(bits) { Some(true) } else { Some(seen) }
+    } else { None }
+}
+
 pub open spec fn contributes_rule(zero: bool, ranked: bool) -> bool {
     ranked && !zero
 }
@@ -57,6 +74,29 @@ pub(crate) fn report_bytes(served: usize, flags: usize) -> Option<usize> {
 ))]
 pub(crate) fn weight_state(positive: bool, finite: bool, negative: bool, above_zero: bool) -> Option<bool> {
     if !finite || negative { None } else { Some(positive || above_zero) }
+}
+
+/// Fold a binary64 weight into the evidence that some component contributes.
+/// Both signed zeros leave it unchanged, and the least positive subnormal enables it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == include_weight_spec(seen, bits),
+))]
+pub(crate) fn include_weight(seen: bool, bits: u64) -> Option<bool> {
+    let sign = bits >= 0x8000_0000_0000_0000;
+    let magnitude = if sign { bits - 0x8000_0000_0000_0000 } else { bits };
+    let finite = magnitude < 0x7ff0_0000_0000_0000;
+    weight_state(seen, finite, sign && magnitude != 0, !sign && magnitude != 0)
+}
+
+/// A zero-based window position becomes a one-based component rank.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Some(rank) => rank == position + 1,
+        None => position >= u32::MAX,
+    },
+))]
+pub(crate) fn rank_of(position: usize) -> Option<u32> {
+    if (position as u64) < u32::MAX as u64 { Some(position as u32 + 1) } else { None }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

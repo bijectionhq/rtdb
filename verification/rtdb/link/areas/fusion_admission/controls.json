@@ -1,0 +1,23 @@
+[
+  {
+    "name": "negative_zero_is_refused",
+    "file": "rust/crates/typed/src/query/fuse_step.rs",
+    "find": "bits < 9218868437227405312 || bits == 9223372036854775808",
+    "replace": "bits < 9218868437227405312",
+    "theorem": "link_permitted_weight"
+  },
+  {
+    "name": "least_subnormal_is_disabled",
+    "file": "rust/crates/typed/src/query/fuse_step.rs",
+    "find": "0 < bits && bits < 9218868437227405312",
+    "replace": "1 < bits && bits < 9218868437227405312",
+    "theorem": "link_positive_weight"
+  },
+  {
+    "name": "late_zero_forgets_earlier_weights",
+    "file": "rust/crates/typed/src/query/fuse_step.rs",
+    "find": "if positive_weight(bits) { Some(true) } else { Some(seen) }",
+    "replace": "if positive_weight(bits) { Some(true) } else { Some(false) }",
+    "theorem": "link_include_weight_spec"
+  }
+]

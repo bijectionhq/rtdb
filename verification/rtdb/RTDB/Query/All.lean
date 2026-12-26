@@ -11,6 +11,7 @@ import RTDB.Query.EncodedText
 import RTDB.Query.Exec
 import RTDB.Query.ExplicitSession
 import RTDB.Query.Failures
+import RTDB.Query.FusionAdmission
 import RTDB.Query.IndexBounds
 import RTDB.Query.KeyHash
 import RTDB.Query.LimitOpen

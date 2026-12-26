@@ -48,6 +48,8 @@
     "proof::decimals_step::discards_value": "rust/crates/format/src/parquet/decimals_step.rs",
     "proof::fuse_step::report_bytes": "rust/crates/typed/src/query/fuse_step.rs",
     "proof::fuse_step::weight_state": "rust/crates/typed/src/query/fuse_step.rs",
+    "proof::fuse_step::include_weight": "rust/crates/typed/src/query/fuse_step.rs",
+    "proof::fuse_step::rank_of": "rust/crates/typed/src/query/fuse_step.rs",
     "proof::fuse_step::contributes": "rust/crates/typed/src/query/fuse_step.rs",
     "proof::fuse_step::has_score": "rust/crates/typed/src/query/fuse_step.rs",
     "proof::fuse_step::component_count": "rust/crates/typed/src/query/fuse_step.rs",
@@ -424,6 +426,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w20_c10_fuse_negative_zero": {
+      "defect": "A signed zero is refused even beside a valid positive component.",
+      "mutate": [{"file": "rust/crates/typed/src/query/fuse_step.rs", "find": "weight_state(seen, finite, sign && magnitude != 0, !sign && magnitude != 0)", "replace": "weight_state(seen, finite, sign, !sign && magnitude != 0)"}],
+      "expect": [{"file": "rust/crates/typed/src/query/fuse_step.rs", "function": "include_weight", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_fuse_infinite_weight": {
+      "defect": "Positive infinity is admitted as a finite weight.",
+      "mutate": [{"file": "rust/crates/typed/src/query/fuse_step.rs", "find": "magnitude < 0x7ff0_0000_0000_0000", "replace": "magnitude <= 0x7ff0_0000_0000_0000"}],
+      "expect": [{"file": "rust/crates/typed/src/query/fuse_step.rs", "function": "include_weight", "category": "postcondition not satisfied"}]
+    },
+    "w20_c10_fuse_zero_based_rank": {
+      "defect": "The top result contributes with rank zero.",
+      "mutate": [{"file": "rust/crates/typed/src/query/fuse_step.rs", "find": "Some(position as u32 + 1)", "replace": "Some(position as u32)"}],
+      "expect": [{"file": "rust/crates/typed/src/query/fuse_step.rs", "function": "rank_of", "category": "postcondition not satisfied"}]
     },
     "w20_c10_fuse_weight_state": {
       "defect": "Forgets a previous positive weight.",

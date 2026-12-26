@@ -65502,8 +65502,10 @@
         "rtdb_typed::query::fuse::fuse_step::contributes": "rust/crates/typed/src/query/fuse_step.rs",
         "rtdb_typed::query::fuse::fuse_step::cursor_allowed": "rust/crates/typed/src/query/fuse_step.rs",
         "rtdb_typed::query::fuse::fuse_step::has_score": "rust/crates/typed/src/query/fuse_step.rs",
+        "rtdb_typed::query::fuse::fuse_step::include_weight": "rust/crates/typed/src/query/fuse_step.rs",
         "rtdb_typed::query::fuse::fuse_step::outer_selection": "rust/crates/typed/src/query/fuse_step.rs",
         "rtdb_typed::query::fuse::fuse_step::page_fits": "rust/crates/typed/src/query/fuse_step.rs",
+        "rtdb_typed::query::fuse::fuse_step::rank_of": "rust/crates/typed/src/query/fuse_step.rs",
         "rtdb_typed::query::fuse::fuse_step::report_bytes": "rust/crates/typed/src/query/fuse_step.rs",
         "rtdb_typed::query::fuse::fuse_step::same_selection": "rust/crates/typed/src/query/fuse_step.rs",
         "rtdb_typed::query::fuse::fuse_step::weight_state": "rust/crates/typed/src/query/fuse_step.rs",
@@ -70656,6 +70658,24 @@
           "file": "rust/crates/typed/src/query/fuse_step.rs",
           "find": "    terms != 0\n",
           "replace": "    terms == 0\n"
+        },
+        "w20_c10_fuse_infinite_weight": {
+          "function": "rtdb_typed::query::fuse::fuse_step::include_weight",
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "find": "magnitude < 0x7ff0_0000_0000_0000",
+          "replace": "magnitude <= 0x7ff0_0000_0000_0000"
+        },
+        "w20_c10_fuse_negative_zero": {
+          "function": "rtdb_typed::query::fuse::fuse_step::include_weight",
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "find": "weight_state(seen, finite, sign && magnitude != 0, !sign && magnitude != 0)",
+          "replace": "weight_state(seen, finite, sign, !sign && magnitude != 0)"
+        },
+        "w20_c10_fuse_zero_based_rank": {
+          "function": "rtdb_typed::query::fuse::fuse_step::rank_of",
+          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "find": "Some(position as u32 + 1)",
+          "replace": "Some(position as u32)"
         },
         "w20_c10_fuse_outer_selection": {
           "function": "rtdb_typed::query::fuse::fuse_step::outer_selection",

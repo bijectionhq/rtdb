@@ -29631,18 +29631,16 @@ rust/crates/typed/src/query/equijoin.rs	unpack_composite_run_keys	shell	thin equ
 rust/crates/typed/src/query/equijoin.rs	validate_composite_batch	shell	thin equijoin wrapper delegating window/page/run bounds, right-column gating, on-match emission, key-run accounting, and measure guards to equijoin_step
 rust/crates/typed/src/query/equijoin.rs	validate_measure_value	shell	thin equijoin wrapper delegating window/page/run bounds, right-column gating, on-match emission, key-run accounting, and measure guards to equijoin_step
 rust/crates/typed/src/query/equijoin.rs	window	shell	thin equijoin wrapper delegating window/page/run bounds, right-column gating, on-match emission, key-run accounting, and measure guards to equijoin_step
-rust/crates/typed/src/query/fuse.rs	check_components	shell	passes component bounds, selection equality and continuation membership to fusion rules
 rust/crates/typed/src/query/fuse.rs	check_fuse	shell	passes component bounds, selection equality and continuation membership to fusion rules
 rust/crates/typed/src/query/fuse.rs	checked_fused_report_bytes	shell	passes both report slice sizes to checked accounting
 rust/crates/typed/src/query/fuse.rs	fuse_ceilings	shell	projects ranked query operands, predicates and vector ceilings from component types
 rust/crates/typed/src/query/fuse.rs	fuse_queries	shell	projects ranked query operands, predicates and vector ceilings from component types
-rust/crates/typed/src/query/fuse.rs	fusion_score	shell	folds weight admission and sums the sorted reciprocal rank terms
 rust/crates/typed/src/query/fuse.rs	index	shell	projects ranked query operands, predicates and vector ceilings from component types
 rust/crates/typed/src/query/fuse.rs	meets_ceiling	shell	reads the row vector and compares the router distance against the ceiling
 rust/crates/typed/src/query/fuse.rs	predicates	shell	projects ranked query operands, predicates and vector ceilings from component types
 rust/crates/typed/src/query/fuse.rs	query	shell	projects ranked query operands, predicates and vector ceilings from component types
 rust/crates/typed/src/query/fuse.rs	shares_fuse_selection	shell	passes component bounds, selection equality and continuation membership to fusion rules
-rust/crates/typed/src/query/fuse.rs	valid_weights	shell	folds weight admission and sums the sorted reciprocal rank terms
+rust/crates/typed/src/query/fuse.rs	valid_weights	shell	Folds include_weight over binary64 words, accepting only the positive terminal state of FusionAdmission.accepts.
 rust/crates/typed/src/query/group_page.rs	admit_group_page_plan	shell	Passes group_page_properties to refine_eligible and propagates both refusals.
 rust/crates/typed/src/query/group_page.rs	invalid	shell	Builds the typed predicate anomaly with the caller's detail.
 rust/crates/typed/src/query/join_chain.rs	base	shell	charges the window before it is built

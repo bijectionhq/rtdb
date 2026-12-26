@@ -12,6 +12,7 @@ Area owners can register additional links as the source definitions and projecti
 
 | Verus area | Lean reference and spec surface | Emitter fit and mappings | Foreign contracts or differential |
 | --- | --- | --- | --- |
+| `fusion_admission` | `Query.FusionAdmission.{permitted,positive,includeWeight}` over `typed/src/query/fuse_step.rs` | Binary64 words are naturals. `admitted_weights` composes the step over the full fold, including both signed zeros. | `valid_weights` supplies each word with `to_bits` and short-circuits on refusal. The sum of reciprocal ranks and its rounding remain separate obligations. |
 | `staged_admission` | `Query.StagedAdmission.{editBudget,storage,lifetime}` over `typed/src/query/staged/admission.rs` | Edit counts and limits are naturals, and lifetime inputs are presence bits. | `Staged::new` counts both input lists before the map coalesces keys. The check on decoded rows sees the storage kind and final counts only. Key splitting, membership and byte accounting remain caller obligations. |
 | `column_charge` | `Read.ColumnCharge.within`, `funded` and `owes` over `columnar/src/charge_step.rs` | Offsets, lengths, capacities and reservations are natural byte counts. An empty view still has a boundary. | `funded::covers_buffer` checks allocation identity. `memory::cover_built` supplies membership in the set of source allocation bases and deduplicates new bases. |
 | `contributor_page` | `Read.Contributors.Cursor.initial`, `through`, `progress` and `spend` | Unsigned cursor counts are naturals. The held count and available budget fit 64 bits. Exact continuation and checked subtraction transfer without truncation. | Verus checks fragment bounds, guarded selection, strict byte and valid-start order and the actual last position. Lean's `redeemed` requires a chain starting at zero, canonical held order and eligible projected rows belonging to that held selection. |
@@ -310,6 +311,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`floor_raise`](areas/floor_raise/Equivalences.lean) | `link_may_raise` |
 | [`fold`](areas/fold/Equivalences.lean) | `link_following`, `link_resume`, `link_admits_checkpoint`, `link_admits_entry`, `link_admits_page_position`, `link_page_limit`, `link_page_start`, `link_observed_head`, `link_after_page`, `link_refusal`, `link_deliver`, `link_after_trim`, `link_retained_span`, `link_retained_next`, `link_retained_retry`, `link_anchor_matches`, `link_publication_positioned`, `link_publication_on_stream`, `link_publication_facts_admit`, `link_publication_lease_within`, `link_may_acknowledge`, `link_readiness_code` |
 | [`frame_address`](areas/frame_address/Equivalences.lean) | `link_located`, `link_names_earlier` |
+| [`fusion_admission`](areas/fusion_admission/Equivalences.lean) | `link_permitted_weight`, `link_positive_weight`, `link_include_weight_spec` |
 | [`grant_step`](areas/grant_step/Equivalences.lean) | `link_granted` |
 | [`head_compaction`](areas/head_compaction/Equivalences.lean) | `link_passing` |
 | [`held_ledger`](areas/held_ledger/Equivalences.lean) | `link_already_holds`, `link_later` |
