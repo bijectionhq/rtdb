@@ -19652,7 +19652,6 @@ rust/crates/plan/src/optimize.rs	select_memberships	shell	rewrites memberships a
 rust/crates/plan/src/optimize.rs	selected_apply	shell	tries a selected mark before the underlying apply rewrite
 rust/crates/plan/src/optimize.rs	stacked_selection	shell	orders deciding predicates before swapping stacked selections
 rust/crates/plan/src/optimize.rs	take_conditions_apart	shell	splits conditions into conjuncts from the leaves
-rust/crates/plan/src/physical.rs	as_str	shell	Renders the join build reason already chosen by the planner as a static label
 rust/crates/plan/src/physical.rs	children	shell	Borrows the fixed input array already held in the physical shape or an empty slice for leaves
 rust/crates/plan/src/physical.rs	name	shell	Renders an existing scan path or physical operator label and delegates mark correlation to physical_step::correlated_mark
 rust/crates/plan/src/physical.rs	planned	shell	Passes claim and point-set presence to access_step::scan_path
