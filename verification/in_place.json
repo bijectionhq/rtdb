@@ -7288,6 +7288,7 @@
         "rtdb_budget::traffic_lane::lanes::LaneConcurrencyLimits::from_total": "rust/crates/budget/src/traffic_lane/lanes.rs",
         "rtdb_budget::traffic_lane::lanes::LaneConcurrencyLimits::from_total_keeping_one": "rust/crates/budget/src/traffic_lane/lanes.rs",
         "rtdb_budget::traffic_lane::lanes::LaneConcurrencyLimits::new": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "rtdb_budget::traffic_lane::lanes::LaneConcurrencySnapshot::active_total": "rust/crates/budget/src/traffic_lane/lanes.rs",
         "rtdb_budget::traffic_lane::lanes::Lanes::counts_add_up": "rust/crates/budget/src/traffic_lane/lanes.rs",
         "rtdb_budget::traffic_lane::lanes::Lanes::counts_make_it_sound": "rust/crates/budget/src/traffic_lane/lanes.rs",
         "rtdb_budget::traffic_lane::lanes::Lanes::give_back": "rust/crates/budget/src/traffic_lane/lanes.rs",
@@ -7324,10 +7325,22 @@
           "replace": "    total\n"
         },
         "a_limit_is_above_its_part": {
-          "function": "rtdb_budget::traffic_lane::lanes::Lanes::new",
+          "function": "rtdb_budget::traffic_lane::lanes::LaneConcurrencyLimits::new",
           "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
           "find": "bulk_max: least(bulk_max, others)",
           "replace": "bulk_max"
+        },
+        "a_full_gate_blames_the_lane": {
+          "function": "rtdb_budget::traffic_lane::lanes::Lanes::take",
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "return Err(Exhausted::Gate);",
+          "replace": "return Err(Exhausted::Lane);"
+        },
+        "a_snapshot_omits_background_work": {
+          "function": "rtdb_budget::traffic_lane::lanes::LaneConcurrencySnapshot::active_total",
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "        self.active_interactive + self.active_bulk + self.active_background\n",
+          "replace": "        self.active_interactive + self.active_bulk\n"
         },
         "a_new_gate_is_in_use": {
           "function": "rtdb_budget::traffic_lane::lanes::Lanes::new",

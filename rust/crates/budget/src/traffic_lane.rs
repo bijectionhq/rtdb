@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use rtdb_value::error::{Anomaly, Overload, Result};
 
 use lanes::{Exhausted, Lanes};
-pub use lanes::{LaneConcurrencyLimits, TrafficLane};
+pub use lanes::{LaneConcurrencyLimits, LaneConcurrencySnapshot, TrafficLane};
 
 use rtdb_value::traffic_lane::{BACKGROUND, BULK, INTERACTIVE};
 
@@ -46,20 +46,6 @@ impl TrafficLane {
 impl fmt::Display for TrafficLane {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
-    }
-}
-
-/// Point-in-time occupancy snapshot of a [`LaneConcurrencyGate`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LaneConcurrencySnapshot {
-    pub active_interactive: usize,
-    pub active_bulk: usize,
-    pub active_background: usize,
-}
-
-impl LaneConcurrencySnapshot {
-    pub const fn active_total(self) -> usize {
-        self.active_interactive + self.active_bulk + self.active_background
     }
 }
 
@@ -101,10 +87,7 @@ impl LaneConcurrencyGate {
         }
     }
 
-    pub fn snapshot(&self) -> LaneConcurrencySnapshot {
-        let (active_interactive, active_bulk, active_background) = self.lanes().used();
-        LaneConcurrencySnapshot { active_interactive, active_bulk, active_background }
-    }
+    pub fn snapshot(&self) -> LaneConcurrencySnapshot { self.lanes().used() }
 }
 
 #[cfg(test)]
@@ -152,6 +135,24 @@ mod tests {
             drop(interactive);
             assert_eq!(gate.snapshot().active_total(), 0);
         }
+    }
+
+    #[test]
+    fn a_refusal_leaves_the_snapshot_and_names_the_saturated_limit() {
+        let gate = LaneConcurrencyGate::new(LaneConcurrencyLimits::new(4, 1, 1, 2));
+        let bulk = gate.try_acquire(TrafficLane::Bulk).unwrap();
+        let background = gate.try_acquire(TrafficLane::Background).unwrap();
+        let interactive = gate.try_acquire(TrafficLane::Interactive).unwrap();
+        let before = gate.snapshot();
+        assert_eq!(before.active_total(), 3);
+        assert_eq!(gate.lanes().take(TrafficLane::Bulk), Err(Exhausted::Lane));
+        assert_eq!(gate.snapshot(), before);
+        let last = gate.try_acquire(TrafficLane::Background).unwrap();
+        assert_eq!(gate.lanes().take(TrafficLane::Bulk), Err(Exhausted::Gate));
+        assert_eq!(gate.snapshot().active_background, 2);
+        assert_eq!(gate.snapshot().active_total(), 4);
+        drop((bulk, background, interactive, last));
+        assert_eq!(gate.snapshot().active_total(), 0);
     }
 
     #[test]

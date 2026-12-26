@@ -2809,6 +2809,7 @@ rust/crates/budget/src/qos.rs	admit_request	shell	wraps the locked RequestSlots:
 rust/crates/budget/src/qos.rs	refusal	shell	formats the two RequestSlots refusal reasons as a connections overload for that database
 rust/crates/budget/src/shares.rs	drop	shell	applies return_place to the locked holder entry and removes it when no place remains
 rust/crates/budget/src/shares.rs	take	shell	forwards the locked holder entry and limit to take_place and stores the grant for the same holder
+rust/crates/budget/src/traffic_lane.rs	try_acquire	shell	wraps the lane admitted by Lanes::take in a permit or formats the gate or lane refusal as an I/O overload
 rust/crates/catalog/src/cold_manifest.rs	corrupt	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
 rust/crates/catalog/src/cold_manifest.rs	covers	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
 rust/crates/catalog/src/cold_manifest.rs	decode	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections

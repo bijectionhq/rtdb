@@ -350,6 +350,22 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("budget-counters", law, original, (mutant,))
 
+    def test_traffic_gate_permits(self):
+        for law, original, mutant in (
+            ("a lane permit belongs to the gate and lane admitted under the lock",
+             "self.lanes().take(lane)", "self.lanes().take(TrafficLane::Interactive)"),
+            ("a lane permit belongs to the gate and lane admitted under the lock",
+             "LanePermit { gate: Arc::clone(self), lane }", "LanePermit { gate: Arc::clone(self), lane: TrafficLane::Bulk }"),
+            ("a lane permit belongs to the gate and lane admitted under the lock",
+             'Exhausted::Gate => format!("The {lane} concurrency budget is exhausted")',
+             'Exhausted::Gate => format!("The {lane} traffic lane concurrency budget is exhausted")'),
+            ("dropping a permit returns exactly its lane to its gate",
+             "self.gate.lanes().give_back(self.lane);", "self.gate.lanes().give_back(TrafficLane::Bulk);"),
+            ("the snapshot reads all lanes from one guard",
+             "{ self.lanes().used() }", "{ self.lanes().used(); self.lanes().used() }"),
+        ):
+            self.check_rejected_replacements("budget-counters", law, original, (mutant,))
+
     def test_budget_holder_places(self):
         for law, original, mutant in (
             ("shared and sole holders start empty with their own limit", "each: holder_limit(total)", "each: total"),

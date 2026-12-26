@@ -17,6 +17,7 @@
     "proof::lanes::LaneConcurrencyLimits::new": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::LaneConcurrencyLimits::from_total": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::LaneConcurrencyLimits::from_total_keeping_one": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::lanes::LaneConcurrencySnapshot::active_total": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::Lanes::new": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::Lanes::used": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::Lanes::take": "rust/crates/budget/src/traffic_lane/lanes.rs",
@@ -24,6 +25,7 @@
     "proof::lanes::Lanes::reserve_and_rest": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::Lanes::counts_add_up": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::Lanes::counts_make_it_sound": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::laws::a_snapshot_counts_every_place": "verification/verus/traffic_lanes/laws.rs",
     "proof::laws::the_reserve_is_for_interactive_work": "verification/verus/traffic_lanes/laws.rs",
     "proof::laws::a_place_comes_back": "verification/verus/traffic_lanes/laws.rs",
     "proof::laws::the_kept_place_is_for_the_others": "verification/verus/traffic_lanes/laws.rs"
@@ -136,14 +138,65 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
-          "find": "{ (self.interactive, self.bulk, self.background) }",
-          "replace": "{ (self.interactive, self.background, self.bulk) }"
+          "find": "active_bulk: self.bulk,\n            active_background: self.background,",
+          "replace": "active_bulk: self.background,\n            active_background: self.bulk,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
           "function": "used",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_snapshot_omits_background_work": {
+      "defect": "The occupancy total ignores active background permits.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "        self.active_interactive + self.active_bulk + self.active_background\n",
+          "replace": "        self.active_interactive + self.active_bulk\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "function": "active_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_gate_blames_the_lane": {
+      "defect": "When every place is taken the refusal blames only the requesting lane.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "return Err(Exhausted::Gate);",
+          "replace": "return Err(Exhausted::Lane);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_lane_stands_for_the_gate": {
+      "defect": "The reported occupancy includes only interactive work.",
+      "mutate": [
+        {
+          "file": "verification/verus/traffic_lanes/laws.rs",
+          "find": "lanes.used().active_total()",
+          "replace": "lanes.used().active_interactive"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/traffic_lanes/laws.rs",
+          "function": "a_snapshot_counts_every_place",
           "category": "postcondition not satisfied"
         }
       ]

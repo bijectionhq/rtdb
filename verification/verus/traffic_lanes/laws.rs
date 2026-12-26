@@ -6,6 +6,14 @@ use crate::lanes::{LaneConcurrencyLimits, Lanes, TrafficLane};
 
 verus! {
 
+/// Every snapshot from a sound gate has a representable total equal to the places in use.
+pub(crate) fn a_snapshot_counts_every_place(lanes: &Lanes) -> (out: usize)
+    requires lanes.sound(),
+    ensures out == lanes.uses_all(),
+{
+    lanes.used().active_total()
+}
+
 // LAW TRAFFIC-LANES-1. Bulk and background work never keep interactive work from its reserve.
 pub(crate) fn the_reserve_is_for_interactive_work(lanes: &mut Lanes) -> (out: bool)
     requires

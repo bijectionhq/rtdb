@@ -43,6 +43,27 @@ pub struct LaneConcurrencyLimits {
     pub(super) background_max: usize,
 }
 
+/// Point-in-time occupancy snapshot of a traffic gate.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct LaneConcurrencySnapshot {
+    pub active_interactive: usize,
+    pub active_bulk: usize,
+    pub active_background: usize,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl LaneConcurrencySnapshot {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.active_interactive + self.active_bulk + self.active_background <= usize::MAX,
+        ensures out == self.active_interactive + self.active_bulk + self.active_background,
+    ))]
+    pub const fn active_total(self) -> usize {
+        self.active_interactive + self.active_bulk + self.active_background
+    }
+}
+
 /// The places in use, by lane.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -233,9 +254,18 @@ impl Lanes {
 
     /// The places that interactive, bulk and background work use.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.0 == self.uses(TrafficLane::Interactive), out.1 == self.uses(TrafficLane::Bulk), out.2 == self.uses(TrafficLane::Background),
+        out.active_interactive == self.uses(TrafficLane::Interactive),
+        out.active_bulk == self.uses(TrafficLane::Bulk),
+        out.active_background == self.uses(TrafficLane::Background),
+        self.sound() ==> out.active_interactive + out.active_bulk + out.active_background <= usize::MAX,
     ))]
-    pub(super) fn used(&self) -> (usize, usize, usize) { (self.interactive, self.bulk, self.background) }
+    pub(super) fn used(&self) -> LaneConcurrencySnapshot {
+        LaneConcurrencySnapshot {
+            active_interactive: self.interactive,
+            active_bulk: self.bulk,
+            active_background: self.background,
+        }
+    }
 
     /// One place for work of `lane`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -243,6 +273,8 @@ impl Lanes {
         ensures
             final(self).sound(),
             out is Ok <==> old(self).admits(lane),
+            out == Err(Exhausted::Gate) <==> old(self).uses_all() == old(self).bounds().spec_total(),
+            out == Err(Exhausted::Lane) <==> !old(self).admits(lane) && old(self).uses_all() < old(self).bounds().spec_total(),
             out is Ok ==> final(self).moves(*old(self), lane, 1),
             out is Err ==> *final(self) == *old(self),
     ))]
