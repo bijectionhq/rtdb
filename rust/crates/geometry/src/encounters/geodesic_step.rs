@@ -1,14 +1,17 @@
-//! The decisions of a geodesic encounter, over comparisons that its caller makes on the measured separations.
+//! Radius admission and decisions over measured separations of a geodesic encounter.
 //!
 //! A neighbour of a cut is `(level, outside)`: its separation is no smaller than that of the cut, and it is outside the radius.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use crate::float::{at_most, is_above};
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// How the two paths pass one piece between neighbouring cuts.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Crossing {
     /// Both ends are outside.
     Outside,
@@ -27,6 +30,12 @@ pub(super) enum Crossing {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+/// The largest permitted radius is 100,000,000 metres. Both zeros qualify.
+// lean-link: spatial_distance = RTDB.Query.Binary64.encounterRadius
+pub open spec fn admits_radius_spec(bits: u64) -> bool {
+    bits <= 4726483295884279808 || bits == 9223372036854775808
+}
+
 pub open spec fn halved(depth: u32, limit: u32, exhausted: bool) -> bool { depth < limit && !exhausted }
 
 /// The cut has this neighbour, which is outside and no closer.
@@ -43,9 +52,38 @@ pub open spec fn capped(n: int) -> int { if n > usize::MAX { usize::MAX as int }
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (finite && in_range)))]
-pub(super) fn admits_radius(finite: bool, in_range: bool) -> bool {
-    finite && in_range
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> admits_radius_spec(bits)))]
+pub(super) fn admits_radius(bits: u64) -> bool {
+    bits <= 0x4197_d784_0000_0000 || bits == 0x8000_0000_0000_0000
+}
+
+/// A neighbouring cut may tie the current distance but must strictly exceed the radius to be outside.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires crate::float::ieee(),
+    ensures
+        out.0 == current.ieee_le(beside),
+        out.1 == crate::float::above(beside, radius),
+))]
+pub(super) fn compare_neighbour(current: f64, beside: f64, radius: f64) -> (bool, bool) {
+    (at_most(current, beside), is_above(beside, radius))
+}
+
+/// Tangent cuts are reported separately, including exact contact at the radius.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires crate::float::ieee(),
+    ensures out == (!touches && measured.ieee_le(radius)),
+))]
+pub(super) fn inside_cut(touches: bool, measured: f64, radius: f64) -> bool {
+    !touches && at_most(measured, radius)
+}
+
+/// An equal minimum belongs to the earlier cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires crate::float::ieee(),
+    ensures out == if first.ieee_le(second) { from } else { to },
+))]
+pub(super) fn closest_cut(from: f64, to: f64, first: f64, second: f64) -> f64 {
+    if at_most(first, second) { from } else { to }
 }
 
 /// Both paths stand on one pole, whatever their longitudes say.

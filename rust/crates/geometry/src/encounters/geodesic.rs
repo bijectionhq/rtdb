@@ -183,7 +183,7 @@ fn zero_contacts(
 }
 
 pub(super) fn validate_radius(within_m: f64) -> Result<(), GeometryRefusal> {
-    if !geodesic_step::admits_radius(within_m.is_finite(), (0.0..=100_000_000.0).contains(&within_m)) {
+    if !geodesic_step::admits_radius(within_m.to_bits()) {
         return Err(crate::invalid(
             "Geodesic encounters require radius 0..100000000 metres",
         ));
@@ -314,7 +314,7 @@ impl Profile {
     /// How a neighbour of the cut at `index` stands to it. None past either end.
     fn neighbour(&self, index: usize, neighbour: Option<usize>) -> Option<(bool, bool)> {
         let beside = *self.distances.get(neighbour?)?;
-        Some((self.distances[index] <= beside, beside > self.within_m))
+        Some(geodesic_step::compare_neighbour(self.distances[index], beside, self.within_m))
     }
 
     fn before(&self, index: usize) -> Option<(bool, bool)> {
@@ -331,7 +331,7 @@ impl Profile {
     }
 
     fn is_inside(&self, index: usize) -> bool {
-        !self.tangent[index] && self.distances[index] <= self.within_m
+        geodesic_step::inside_cut(self.tangent[index], self.distances[index], self.within_m)
     }
 
     /// The part of each piece between two neighbouring cuts that lies within the radius.
@@ -349,7 +349,7 @@ impl Profile {
             let Some((start, end)) = self.span(crossing, from, to, work)? else {
                 continue;
             };
-            let closest = if self.distances[index] <= self.distances[index + 1] { from } else { to };
+            let closest = geodesic_step::closest_cut(from, to, self.distances[index], self.distances[index + 1]);
             pieces.push(Encounter {
                 from: start,
                 to: end,
@@ -435,6 +435,31 @@ fn joined(pieces: Vec<Encounter>) -> Vec<Encounter> {
 mod tests {
     use super::*;
     use crate::predicates::distance_slack;
+
+    #[test]
+    fn encounter_radius_is_closed_at_both_zeros_and_one_hundred_million_metres() {
+        let upper = 100_000_000.0_f64;
+        for value in [0.0, -0.0, f64::from_bits(1), upper] {
+            assert!(validate_radius(value).is_ok());
+        }
+        for value in [-f64::from_bits(1), f64::from_bits(upper.to_bits() + 1), f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            assert!(validate_radius(value).is_err());
+        }
+    }
+
+    #[test]
+    fn a_tangent_is_a_lone_contact_and_equal_minima_keep_the_first_cut() {
+        let tied = geodesic_step::compare_neighbour(1.0, 1.0, 1.0);
+        assert_eq!(tied, (true, false));
+        let next = Some(geodesic_step::compare_neighbour(1.0, 2.0, 1.0));
+        let touches = geodesic_step::is_tangent(next, next, true);
+        assert!(touches);
+        assert!(!geodesic_step::inside_cut(touches, 1.0, 1.0));
+        assert!(geodesic_step::inside_cut(false, 1.0, 1.0));
+        assert!(geodesic_step::is_lone_contact(touches, false, next, next));
+        assert_eq!(geodesic_step::closest_cut(0.25, 0.75, 1.0, 1.0), 0.25);
+        assert_eq!(geodesic_step::closest_cut(0.25, 0.75, 2.0, 1.0), 0.75);
+    }
 
     #[test]
     fn spherical_crossings_and_tangencies_keep_continuous_contacts() -> Result<(), GeometryRefusal>

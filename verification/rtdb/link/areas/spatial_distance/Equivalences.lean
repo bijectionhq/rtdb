@@ -63,6 +63,20 @@ theorem scale_is_a_strictly_positive_distance (bits : Nat) :
     is_positive_spec bits ↔ valid_distance_spec bits ∧ is_north_spec bits := by
   rw [link_is_positive_spec, Binary64.finitePositive_iff, link_valid_distance_spec, link_is_north_spec]
 
+theorem link_admits_radius_spec (bits : Nat) :
+    admits_radius_spec bits ↔ Binary64.encounterRadius bits := by
+  unfold Binary64.encounterRadius
+  rw [← link_valid_measure_spec]
+  unfold admits_radius_spec valid_measure_spec Binary64.magnitude
+  split <;> omega
+
+theorem an_encounter_radius_is_a_finite_distance {bits : Nat} (accepted : admits_radius_spec bits) :
+    valid_distance_spec bits ∧ Binary64.decode bits = .finite bits := by
+  have radius := (link_admits_radius_spec bits).mp accepted
+  exact ⟨(link_valid_distance_spec bits).mpr radius.1, Binary64.encounterRadius_decodes radius⟩
+
+#print axioms link_admits_radius_spec
+#print axioms an_encounter_radius_is_a_finite_distance
 #print axioms link_valid_distance_spec
 #print axioms link_valid_measure_spec
 #print axioms admitted_distance_is_finite

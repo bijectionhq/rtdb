@@ -39,6 +39,10 @@
     "proof::reactions_step::takes_nothing": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
     "proof::reactions_step::observed": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
     "proof::geodesic_step::admits_radius": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+    "proof::geodesic_step::compare_neighbour": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+    "proof::geodesic_step::inside_cut": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+    "proof::geodesic_step::closest_cut": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+    "proof::float::one_is_at_most": "rust/crates/geometry/src/float.rs",
     "proof::geodesic_step::stands_on_pole": "rust/crates/geometry/src/encounters/geodesic_step.rs",
     "proof::geodesic_step::evaluation_steps": "rust/crates/geometry/src/encounters/geodesic_step.rs",
     "proof::geodesic_step::split_depth": "rust/crates/geometry/src/encounters/geodesic_step.rs",
@@ -61,6 +65,8 @@
     "proof::laws::a_signed_address_keeps_its_coordinate": "verification/verus/w22_c08_steps/laws.rs",
     "proof::laws::an_end_is_never_tangent": "verification/verus/w22_c08_steps/laws.rs",
     "proof::laws::a_tangent_cut_is_bounded": "verification/verus/w22_c08_steps/laws.rs",
+    "proof::laws::a_tangent_stays_out_of_the_inside_span": "verification/verus/w22_c08_steps/laws.rs",
+    "proof::laws::the_minimum_is_independent_of_direction": "verification/verus/w22_c08_steps/laws.rs",
     "proof::laws::halving_ends": "verification/verus/w22_c08_steps/laws.rs"
   },
   "controls": {
@@ -443,8 +449,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-          "find": "    finite && in_range\n",
-          "replace": "    finite\n"
+          "find": "bits <= 0x4197_d784_0000_0000",
+          "replace": "bits < 0x7ff0_0000_0000_0000"
         }
       ],
       "expect": [
@@ -454,6 +460,71 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w22_c08_geodesic_neighbour_tie": {
+      "defect": "A neighbouring cut exactly on the radius counts as outside.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+        "find": "is_above(beside, radius)",
+        "replace": "at_most(radius, beside)"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+        "function": "compare_neighbour",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w22_c08_geodesic_inside_tangent": {
+      "defect": "An exact tangency is also reported as an inside endpoint.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+        "find": "!touches && at_most(measured, radius)",
+        "replace": "at_most(measured, radius)"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+        "function": "inside_cut",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w22_c08_geodesic_reverse_minimum": {
+      "defect": "The later cut wins when the earlier one is nearer.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+        "find": "if at_most(first, second) { from } else { to }",
+        "replace": "if at_most(first, second) { to } else { from }"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+        "function": "closest_cut",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w22_c08_geodesic_reuse_forward_distances": {
+      "defect": "Reversing the path does not reverse its paired distance observations.",
+      "mutate": [{
+        "file": "verification/verus/w22_c08_steps/laws.rs",
+        "find": "geodesic::closest_cut(to, from, second, first)",
+        "replace": "geodesic::closest_cut(to, from, first, second)"
+      }],
+      "expect": [{
+        "file": "verification/verus/w22_c08_steps/laws.rs",
+        "function": "the_minimum_is_independent_of_direction",
+        "category": "assertion failed"
+      }]
+    },
+    "w22_c08_geodesic_forgets_tangency": {
+      "defect": "The span test ignores the tangent recorded at the cut.",
+      "mutate": [{
+        "file": "verification/verus/w22_c08_steps/laws.rs",
+        "find": "geodesic::inside_cut(touches, current, radius)",
+        "replace": "geodesic::inside_cut(false, current, radius)"
+      }],
+      "expect": [{
+        "file": "verification/verus/w22_c08_steps/laws.rs",
+        "function": "a_tangent_stays_out_of_the_inside_span",
+        "category": "assertion failed"
+      }]
     },
     "w22_c08_geodesic_stands_on_pole": {
       "defect": "Takes any shared latitude for a pole.",

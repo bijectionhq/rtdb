@@ -112,6 +112,37 @@ proof fn a_tangent_cut_is_bounded(before: Option<(bool, bool)>, after: Option<(b
 {
 }
 
+/// A tangent generates its own contact and cannot also be an inside end of the next piece.
+fn a_tangent_stays_out_of_the_inside_span(
+    before: f64, current: f64, after: f64, radius: f64, near: bool, next_inside: bool,
+)
+    requires crate::float::ieee(),
+{
+    let left = Some(geodesic::compare_neighbour(current, before, radius));
+    let right = Some(geodesic::compare_neighbour(current, after, radius));
+    let touches = geodesic::is_tangent(left, right, near);
+    let inside = geodesic::inside_cut(touches, current, radius);
+    let contact = geodesic::is_lone_contact(touches, false, left, right);
+    let span = geodesic::crossing(inside, next_inside, false, false);
+    if touches {
+        assert(near && contact && !inside);
+        assert(crate::float::above(before, radius) && crate::float::above(after, radius));
+        assert(current.ieee_le(before) && current.ieee_le(after));
+        assert(span is Outside || span is Enters);
+    }
+}
+
+/// Both directions select the same closer cut unless the two distances tie.
+fn the_minimum_is_independent_of_direction(from: f64, to: f64, first: f64, second: f64)
+    requires crate::float::ieee(), crate::float::number(first), crate::float::number(second),
+{
+    proof { crate::float::one_is_at_most(first, second); }
+    let forward = geodesic::closest_cut(from, to, first, second);
+    let reverse = geodesic::closest_cut(to, from, second, first);
+    assert(forward != reverse ==> first.ieee_le(second) && second.ieee_le(first));
+    assert(forward != reverse ==> forward == from && reverse == to);
+}
+
 /// Halving ends: an interval at the deepest level is never halved.
 proof fn halving_ends(limit: u32, exhausted: bool)
     ensures !geodesic::halved(limit, limit, exhausted),

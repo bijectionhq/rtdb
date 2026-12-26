@@ -4,6 +4,21 @@ from shell_tests.base import ShellCase
 
 
 class GeometryShellTests(ShellCase):
+    def test_geodesic_encounters_keep_the_radius_and_the_distance_at_each_cut(self):
+        for law, original, mutant in (
+            ("the geodesic radius guard uses the received word and preserves the refusal",
+             "geodesic_step::admits_radius(within_m.to_bits())", "geodesic_step::admits_radius(within_m.abs().to_bits())"),
+            ("the neighbour comparison uses the current cut and an existing adjacent cut in that order",
+             "compare_neighbour(self.distances[index], beside,", "compare_neighbour(beside, self.distances[index],"),
+            ("the inside decision pairs the tangent tag with the distance of the same cut",
+             "inside_cut(self.tangent[index], self.distances[index]", "inside_cut(false, self.distances[index]"),
+            ("the closer endpoint supplies both the recorded instant and its measured distance",
+             "closest_cut(from, to, self.distances[index]", "closest_cut(to, from, self.distances[index]"),
+            ("the closer endpoint supplies both the recorded instant and its measured distance",
+             "distance(self.left, self.right, closest)", "distance(self.left, self.right, start)"),
+        ):
+            self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
+
     def test_grid_decisions_keep_the_original_zone_hemisphere_and_binary64_words(self):
         for law, original, mutant in (
             ("a positive parameter checks the original bits and keeps the original value",

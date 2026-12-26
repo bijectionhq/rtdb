@@ -2,6 +2,8 @@
 
 #[path = "../../../rust/crates/host/src/metrics/carry_step.rs"]
 mod carry_step;
+#[path = "../../../rust/crates/geometry/src/float.rs"]
+mod float;
 #[path = "../../../rust/crates/geometry/src/encounters/geodesic_step.rs"]
 mod geodesic_step;
 #[path = "../../../rust/crates/typed/src/bound/ledger_step.rs"]

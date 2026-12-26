@@ -139,6 +139,14 @@ theorem finiteNonnegative_decodes {bits : Nat} (valid : finiteNonnegative bits) 
     decode bits = .finite bits := by
   exact decode_finite (Nat.not_lt_of_ge (Nat.le_of_lt valid.1)) (Nat.ne_of_lt valid.1)
 
+/-- The geodesic encounter limit is 100,000,000 metres (binary64 word 0x4197d78400000000). -/
+def encounterRadius (bits : Nat) : Prop :=
+  finiteNonnegative bits ∧ magnitude bits ≤ 4726483295884279808
+
+theorem encounterRadius_decodes {bits : Nat} (valid : encounterRadius bits) :
+    decode bits = .finite bits :=
+  finiteNonnegative_decodes valid.1
+
 theorem minus_zero_is_number : ¬ isNan 9223372036854775808 := by
   unfold isNan magnitude
   decide

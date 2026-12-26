@@ -15678,9 +15678,12 @@ rust/crates/geometry/src/cells.rs	signed	shell	turns the sign of a float where t
 rust/crates/geometry/src/cells.rs	square_of	shell	float arithmetic for the face and the leaf square of a direction
 rust/crates/geometry/src/cells.rs	st_to_uv	shell	one float formula with a branch on the middle
 rust/crates/geometry/src/cells.rs	uv_to_st	shell	one float formula with a branch on the sign
-rust/crates/geometry/src/encounters/geodesic.rs	after	shell	geometry-spatial checks the current index and checked successor passed to neighbour. The comparison in neighbour remains open.
-rust/crates/geometry/src/encounters/geodesic.rs	before	shell	geometry-spatial checks the current index and checked predecessor passed to neighbour. The comparison in neighbour remains open.
+rust/crates/geometry/src/encounters/geodesic.rs	after	shell	geometry-spatial checks the current index and checked successor passed to neighbour
+rust/crates/geometry/src/encounters/geodesic.rs	before	shell	geometry-spatial checks the current index and checked predecessor passed to neighbour
 rust/crates/geometry/src/encounters/geodesic.rs	distance	shell	geometry-spatial checks both endpoint pairs and the shared fraction passed to position_at before point_distance. Interpolation and measurement remain open.
+rust/crates/geometry/src/encounters/geodesic.rs	is_inside	shell	geometry-spatial checks the paired distance and tangent tag passed to inside_cut
+rust/crates/geometry/src/encounters/geodesic.rs	neighbour	shell	geometry-spatial checks lookup and argument order before compare_neighbour compares distances
+rust/crates/geometry/src/encounters/geodesic.rs	validate_radius	shell	geometry-spatial checks conversion to bits and the typed refusal returned when admits_radius fails
 rust/crates/geometry/src/generator.rs	add	shell	writes the boundary that boundary_kind chose
 rust/crates/geometry/src/generator.rs	area_boundary	shell	writes the boundary that boundary_kind chose
 rust/crates/geometry/src/generator.rs	boundary	shell	writes the boundary that boundary_kind chose

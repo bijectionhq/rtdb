@@ -33,5 +33,12 @@
     "find": "bits == 0 || bits == 9223372036854775808",
     "replace": "bits == 0",
     "theorem": "link_is_pole_spec"
+  },
+  {
+    "name": "a_geodesic_encounter_excludes_the_upper_limit",
+    "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+    "find": "bits <= 4726483295884279808 || bits == 9223372036854775808",
+    "replace": "bits < 4726483295884279808 || bits == 9223372036854775808",
+    "theorem": "link_admits_radius_spec"
   }
 ]

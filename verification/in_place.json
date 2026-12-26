@@ -41382,6 +41382,9 @@
         "rtdb_geometry::encounters::encounter_step::pair_count": "rust/crates/geometry/src/encounters/encounter_step.rs",
         "rtdb_geometry::encounters::encounter_step::pair_room": "rust/crates/geometry/src/encounters/encounter_step.rs",
         "rtdb_geometry::encounters::geodesic::geodesic_step::admits_radius": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+        "rtdb_geometry::encounters::geodesic::geodesic_step::closest_cut": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+        "rtdb_geometry::encounters::geodesic::geodesic_step::compare_neighbour": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+        "rtdb_geometry::encounters::geodesic::geodesic_step::inside_cut": "rust/crates/geometry/src/encounters/geodesic_step.rs",
         "rtdb_geometry::encounters::geodesic::geodesic_step::crossing": "rust/crates/geometry/src/encounters/geodesic_step.rs",
         "rtdb_geometry::encounters::geodesic::geodesic_step::evaluation_steps": "rust/crates/geometry/src/encounters/geodesic_step.rs",
         "rtdb_geometry::encounters::geodesic::geodesic_step::is_above_middle": "rust/crates/geometry/src/encounters/geodesic_step.rs",
@@ -43693,9 +43696,27 @@
         "w22_c08_geodesic_admits_radius": {
           "function": "rtdb_geometry::encounters::geodesic::geodesic_step::admits_radius",
           "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-          "find": "    finite && in_range\n",
-          "replace": "    finite\n",
+          "find": "bits <= 0x4197_d784_0000_0000",
+          "replace": "bits < 0x7ff0_0000_0000_0000",
           "defect": "Admits a radius outside the range."
+        },
+        "w22_c08_geodesic_closest_cut": {
+          "function": "rtdb_geometry::encounters::geodesic::geodesic_step::closest_cut",
+          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "find": "if at_most(first, second) { from } else { to }",
+          "replace": "if at_most(first, second) { to } else { from }"
+        },
+        "w22_c08_geodesic_compare_neighbour": {
+          "function": "rtdb_geometry::encounters::geodesic::geodesic_step::compare_neighbour",
+          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "find": "is_above(beside, radius)",
+          "replace": "at_most(radius, beside)"
+        },
+        "w22_c08_geodesic_inside_cut": {
+          "function": "rtdb_geometry::encounters::geodesic::geodesic_step::inside_cut",
+          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "find": "!touches && at_most(measured, radius)",
+          "replace": "at_most(measured, radius)"
         },
         "w22_c08_geodesic_crossing": {
           "function": "rtdb_geometry::encounters::geodesic::geodesic_step::crossing",
