@@ -2,7 +2,7 @@
 
 use crate::counter_step::stands;
 use crate::epoch_timestamp_step::{fits, micros, valid};
-use crate::funding::EmittedFunding;
+use crate::funding::{admission, EmittedFunding};
 use crate::live_step::{coordinates, fields};
 use crate::read_step::{last_step, open_step};
 use crate::record_step::{charge, header, resident};
@@ -71,9 +71,13 @@ proof fn an_opening_covers_the_schema(schema: usize)
 }
 
 /// No output is compared with an input array that nobody pays for.
-proof fn a_compared_input_is_paid_for<A, R>(funding: EmittedFunding<A, R>)
-    ensures compared(funding) is Some ==> payer(funding) is Some,
+fn a_compared_input_is_paid_for<A, R>(funding: EmittedFunding<A, R>) -> (out: (Option<A>, Option<R>, bool))
+    ensures
+        out.0 is Some ==> out.1 is Some && !out.2,
+        out.2 ==> out.1 is Some && out.0 is None,
+        funding matches EmittedFunding::Relayout(source, owner) ==> out == (Some(source), Some(owner), false),
 {
+    admission(funding)
 }
 
 /// Precision below a microsecond cannot change admission or the selected bucket.

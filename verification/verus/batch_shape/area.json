@@ -20,6 +20,16 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::record_shape": "verification/verus/batch_shape/laws.rs",
+    "proof::laws::gathered_cost": "verification/verus/batch_shape/laws.rs",
+    "proof::record_step::one_field_each": "rust/crates/query-operators/src/record_step.rs",
+    "proof::record_step::opening_charge": "rust/crates/query-operators/src/record_step.rs",
+    "proof::record_step::is_carried": "rust/crates/query-operators/src/record_step.rs",
+    "proof::record_step::direct": "rust/crates/query-operators/src/record_step.rs",
+    "proof::record_step::gathered": "rust/crates/query-operators/src/record_step.rs",
+    "proof::record_step::borrowed_charge": "rust/crates/query-operators/src/record_step.rs",
+    "proof::record_step::owned_charge": "rust/crates/query-operators/src/record_step.rs",
+    "proof::record_step::row_count": "rust/crates/query-operators/src/record_step.rs",
     "proof::laws::replay_product": "verification/verus/batch_shape/laws.rs",
     "proof::laws::product_witness": "verification/verus/batch_shape/laws.rs",
     "proof::laws::product_stride": "verification/verus/batch_shape/laws.rs",
@@ -82,6 +92,21 @@
     "proof::batch_shape::key_scratch": "rust/crates/query-operators/src/batch_shape.rs"
   },
   "controls": {
+    "record_counts_columns_as_rows": {
+      "defect": "A zero-column record loses the supplied row count.",
+      "mutate": [{"file":"verification/verus/batch_shape/laws.rs","find":"record_step::row_count(rows)","replace":"record_step::row_count(columns)"}],
+      "expect": [{"file":"verification/verus/batch_shape/laws.rs","function":"record_shape","category":"assertion failed"}]
+    },
+    "gather_loses_lease": {
+      "defect": "The caller treats a gathered vector like a direct one and drops its lease.",
+      "mutate": [{"file":"verification/verus/batch_shape/laws.rs","find":"record_step::borrowed_charge(field, storage)","replace":"record_step::borrowed_charge::<u64>(field, None)"}],
+      "expect": [{"file":"verification/verus/batch_shape/laws.rs","function":"gathered_cost","category":"assertion failed"}]
+    },
+    "relayout_forgets_source": {
+      "defect": "An array retained for a relayout loses its input reservation.",
+      "mutate": [{"file":"verification/verus/batch_shape/laws.rs","find":"funding::relayout(Some((held, owner)))","replace":"funding::relayout::<u64, u64>(None)"}],
+      "expect": [{"file":"verification/verus/batch_shape/laws.rs","function":"gathered_cost","category":"assertion failed"}]
+    },
     "product_restarts_after_success": {
       "defect": "Delivery resets the replay cursor after every left page.",
       "mutate": [{"file":"verification/verus/batch_shape/laws.rs","find":"cross_step::delivered(result, next)","replace":"cross_step::delivered(result, 0)"}],

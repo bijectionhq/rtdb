@@ -8,6 +8,8 @@ mod selection_step;
 mod batches_step;
 #[path = "../../../rust/crates/query-operators/src/cross_step.rs"]
 mod cross_step;
+#[path = "../../../rust/crates/query-operators/src/record_step.rs"]
+mod record_step;
 #[path = "../../../rust/crates/query-operators/src/result/funding.rs"]
 mod funding;
 

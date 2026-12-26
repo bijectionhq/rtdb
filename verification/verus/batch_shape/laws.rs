@@ -2,10 +2,35 @@
 
 use crate::batch_shape::{estimate_distinct, spill_distinct, unnest_run, UnnestRun};
 use crate::batches_step::{child_span, set_progress, set_selection, stream_distinct, SetState};
-use crate::{batch_shape, batches_step, cross_step};
+use crate::{batch_shape, batches_step, cross_step, funding, record_step};
 use vstd::prelude::*;
 
 verus! {
+
+/// Both consumers require one field per column. A zero-width record still carries its entire row count.
+fn record_shape(columns: usize, fields: usize, rows: usize, schema: usize) {
+    let same_width = record_step::one_field_each(columns, fields);
+    let result_width = funding::width_matches(columns, fields);
+    assert(same_width == result_width);
+    let opening = record_step::opening_charge(schema);
+    assert(opening is Some <==> schema + 8192 <= usize::MAX);
+    assert(opening matches Some(bytes) ==> bytes == schema + 8192);
+    let length = record_step::row_count(rows);
+    assert(length == Some(rows));
+}
+
+/// A borrowed gather must retain exactly its scratch. Switching to ownership pays for the array instead.
+fn gathered_cost(vector: u64, scratch: u64, field: usize, array: usize, owner: u64) {
+    let (held, storage) = record_step::gathered(vector, scratch);
+    let borrowed = record_step::borrowed_charge(field, storage);
+    assert(held == vector && borrowed == Some((field, Some(scratch))));
+    let owned = record_step::owned_charge::<u64>(field, array);
+    assert(owned is None <==> field + array > usize::MAX);
+    assert(owned matches Some(pair) ==> pair.0 == field + array && pair.1 is None);
+    let relaid = funding::relayout(Some((held, owner)));
+    let admitted = funding::admission(relaid);
+    assert(admitted == (Some(vector), Some(owner), false));
+}
 
 /// A fresh right page replays from zero. A missing page or a failed expansion cannot advance the cursor.
 fn replay_product(pages: &[u64], at: usize, current: bool, right: Option<u64>, result: Result<u64, u64>) {

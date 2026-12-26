@@ -82,6 +82,13 @@ fn assembled(fields: Vec<Field>, arrays: Vec<ArrayRef>, rows: usize) -> Result<R
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn only_borrowed_fragments_retain_scratch() {
+    assert!(record_step::one_field_each(0, 0));
+    assert!(!record_step::one_field_each(0, 1));
+    assert_eq!(record_step::row_count(23), Some(23));
+    assert_eq!(record_step::opening_charge(usize::MAX - 8192), Some(usize::MAX));
+    assert_eq!(record_step::opening_charge(usize::MAX - 8191), None);
+    let (_, direct) = record_step::direct::<_, u8>(7).unwrap();
+    assert_eq!(record_step::borrowed_charge(13, direct), Some((13, None)));
     let (_, scratch) = record_step::gathered(7, 11);
     assert_eq!(record_step::borrowed_charge(13, scratch), Some((13, Some(11))));
     assert_eq!(record_step::owned_charge::<u8>(13, 17), Some((30, None)));
