@@ -73,9 +73,19 @@
       }
     },
     {
+      "paths": ["rust/crates/geometry/src/encounters.rs"],
+      "require": {
+        "metric validation dispatches the supplied latitude and radius to the declared model": "impl Metric \\{\\s*pub fn validate\\(&self\\) -> Result<\\(\\), GeometryRefusal> \\{\\s*match self \\{\\s*Self::FixedLatitudeEquirectangular \\{\\s*reference_latitude,\\s*within_m,\\s*\\} => validate_fixed_metric\\(\\*reference_latitude, \\*within_m\\),\\s*Self::LinearGeodesic \\{ within_m \\} => geodesic::validate_radius\\(\\*within_m\\),\\s*\\}\\s*\\}",
+        "the fixed metric checks both original words and preserves the refusal": "^fn validate_fixed_metric\\(reference_latitude: f64, within_m: f64\\) -> Result<\\(\\), GeometryRefusal> \\{\\s*if !encounter_step::admits_metric\\(reference_latitude\\.to_bits\\(\\), within_m\\.to_bits\\(\\)\\) \\{\\s*return Err\\(crate::invalid\\(\\s*\"Encounter metric needs a WGS84 reference latitude and radius 0\\.\\.100000000 metres\",\\s*\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}",
+        "fixed metric scales validate their parameters before projection": "^fn metric_scales\\(reference_latitude: f64, within_m: f64\\) -> Result<\\[f64; 2\\], GeometryRefusal> \\{\\s*validate_fixed_metric\\(reference_latitude, within_m\\)\\?;",
+        "fixed metric refinement checks the actual radius before charging and solving": "^pub fn intervals\\(\\s*left: \\[Pos; 2\\],\\s*right: \\[Pos; 2\\],\\s*reference_latitude: f64,\\s*within_m: f64,\\s*work: &mut GeometryWork,\\s*\\) -> Result<Vec<Encounter>, GeometryRefusal> \\{\\s*let \\[east, north\\] = metric_scales\\(reference_latitude, within_m\\)\\?;\\s*work\\.charge\\(128\\)\\?;"
+      }
+    },
+    {
       "paths": ["rust/crates/geometry/src/encounters/geodesic.rs"],
       "require": {
-        "the geodesic radius guard uses the received word and preserves the refusal": "^pub\\(super\\) fn validate_radius\\(within_m: f64\\) -> Result<\\(\\), GeometryRefusal> \\{\\s*if !geodesic_step::admits_radius\\(within_m\\.to_bits\\(\\)\\) \\{\\s*return Err\\(crate::invalid\\(\\s*\"Geodesic encounters require radius 0\\.\\.100000000 metres\",\\s*\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}",
+        "the geodesic radius guard uses the received word and preserves the refusal": "^pub\\(super\\) fn validate_radius\\(within_m: f64\\) -> Result<\\(\\), GeometryRefusal> \\{\\s*if !super::encounter_step::admits_radius\\(within_m\\.to_bits\\(\\)\\) \\{\\s*return Err\\(crate::invalid\\(\\s*\"Geodesic encounters require radius 0\\.\\.100000000 metres\",\\s*\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}",
+        "geodesic refinement checks its supplied radius before charging": "^pub fn intervals\\(\\s*left: \\[Pos; 2\\],\\s*right: \\[Pos; 2\\],\\s*within_m: f64,\\s*work: &mut GeometryWork,\\s*\\) -> Result<Vec<Encounter>, GeometryRefusal> \\{\\s*validate_radius\\(within_m\\)\\?;\\s*work\\.charge\\(128\\)\\?;",
         "the neighbour comparison uses the current cut and an existing adjacent cut in that order": "^    fn neighbour\\(&self, index: usize, neighbour: Option<usize>\\) -> Option<\\(bool, bool\\)> \\{\\s*let beside = \\*self\\.distances\\.get\\(neighbour\\?\\)\\?;\\s*Some\\(geodesic_step::compare_neighbour\\(self\\.distances\\[index\\], beside, self\\.within_m\\)\\)\\s*\\}",
         "the inside decision pairs the tangent tag with the distance of the same cut": "^    fn is_inside\\(&self, index: usize\\) -> bool \\{\\s*geodesic_step::inside_cut\\(self\\.tangent\\[index\\], self\\.distances\\[index\\], self\\.within_m\\)\\s*\\}",
         "the closer endpoint supplies both the recorded instant and its measured distance": "let closest = geodesic_step::closest_cut\\(from, to, self\\.distances\\[index\\], self\\.distances\\[index \\+ 1\\]\\);\\s*pieces\\.push\\(Encounter \\{\\s*from: start,\\s*to: end,\\s*closest,\\s*distance_m: distance\\(self\\.left, self\\.right, closest\\),\\s*\\}\\);",

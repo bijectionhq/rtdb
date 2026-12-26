@@ -37,10 +37,7 @@ impl Metric {
             Self::FixedLatitudeEquirectangular {
                 reference_latitude,
                 within_m,
-            } => {
-                metric_scales(*reference_latitude, *within_m)?;
-                Ok(())
-            },
+            } => validate_fixed_metric(*reference_latitude, *within_m),
             Self::LinearGeodesic { within_m } => geodesic::validate_radius(*within_m),
         }
     }
@@ -113,17 +110,17 @@ pub struct Encounter {
     pub distance_m: f64,
 }
 
-fn metric_scales(reference_latitude: f64, within_m: f64) -> Result<[f64; 2], GeometryRefusal> {
-    if !encounter_step::admits_metric(
-        reference_latitude.is_finite() && reference_latitude.abs() <= 90.0,
-        within_m.is_finite(),
-        within_m < 0.0,
-        within_m > 100_000_000.0,
-    ) {
+fn validate_fixed_metric(reference_latitude: f64, within_m: f64) -> Result<(), GeometryRefusal> {
+    if !encounter_step::admits_metric(reference_latitude.to_bits(), within_m.to_bits()) {
         return Err(crate::invalid(
             "Encounter metric needs a WGS84 reference latitude and radius 0..100000000 metres",
         ));
     }
+    Ok(())
+}
+
+fn metric_scales(reference_latitude: f64, within_m: f64) -> Result<[f64; 2], GeometryRefusal> {
+    validate_fixed_metric(reference_latitude, within_m)?;
     // Metres per degree on the ellipsoid at the reference latitude.
     let phi = reference_latitude.to_radians();
     let north = crate::geodesy::meridional_radius(phi).to_radians();
@@ -406,6 +403,26 @@ pub fn intervals(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_metrics_share_the_closed_radius_range_at_either_pole() {
+        let above = f64::from_bits(100_000_000.0_f64.to_bits() + 1);
+        for within_m in [-0.0, 0.0, 100_000_000.0, above, -f64::from_bits(1), f64::INFINITY, f64::NAN] {
+            let valid = (0.0..=100_000_000.0).contains(&within_m);
+            assert_eq!(Metric::LinearGeodesic { within_m }.validate().is_ok(), valid);
+            for reference_latitude in [-90.0, -0.0, 0.0, 90.0] {
+                let metric = Metric::FixedLatitudeEquirectangular { reference_latitude, within_m };
+                assert_eq!(metric.validate().is_ok(), valid);
+                assert_eq!(metric_scales(reference_latitude, within_m).is_ok(), valid);
+            }
+        }
+        let outside = f64::from_bits(90.0_f64.to_bits() + 1);
+        for reference_latitude in [-outside, outside, f64::NEG_INFINITY, f64::INFINITY, f64::NAN] {
+            let metric = Metric::FixedLatitudeEquirectangular { reference_latitude, within_m: 0.0 };
+            assert!(metric.validate().is_err());
+            assert!(metric_scales(reference_latitude, 0.0).is_err());
+        }
+    }
 
     #[test]
     fn shared_endpoint_yields_one_pair_across_the_seam() -> anyhow::Result<()> {

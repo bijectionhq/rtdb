@@ -1,13 +1,37 @@
-//! Motion admission, wrapped covers and candidate reservation.
+//! Encounter metrics, motion admission, wrapped covers and candidate reservation.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (latitude_ok && radius_finite && !negative && !too_far),
-))]
-pub(super) fn admits_metric(latitude_ok: bool, radius_finite: bool, negative: bool, too_far: bool) -> bool {
-    latitude_ok && radius_finite && !(negative || too_far)
+#[cfg(verus_keep_ghost)]
+verus! {
+/// The largest permitted radius is 100,000,000 metres. Both zeros qualify.
+// lean-link: spatial_distance = RTDB.Query.Binary64.encounterRadius
+pub open spec fn admits_radius_spec(bits: u64) -> bool {
+    bits <= 4726483295884279808 || bits == 9223372036854775808
+}
+
+// lean-link: spatial_distance = RTDB.Query.Binary64.fixedLatitudeMetric
+pub open spec fn admits_metric_spec(latitude: u64, radius: u64) -> bool {
+    admits_radius_spec(radius) && (latitude <= 4636033603912859648
+        || (latitude >= 9223372036854775808 && latitude <= 13859405640767635456))
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> admits_radius_spec(bits)))]
+pub(super) fn admits_radius(bits: u64) -> bool {
+    bits <= 0x4197_d784_0000_0000 || bits == 0x8000_0000_0000_0000
+}
+
+/// At either pole the east scale vanishes. Both endpoints still admit the shared radius range.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> admits_metric_spec(latitude, radius)))]
+pub(super) fn admits_metric(latitude: u64, radius: u64) -> bool {
+    let on_earth = if latitude < 0x8000_0000_0000_0000 {
+        latitude <= 0x4056_8000_0000_0000
+    } else {
+        latitude <= 0xc056_8000_0000_0000
+    };
+    on_earth && admits_radius(radius)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

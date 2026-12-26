@@ -85,6 +85,16 @@ theorem link_admits_radius_spec (bits : Nat) :
   unfold admits_radius_spec valid_measure_spec Binary64.magnitude
   split <;> omega
 
+theorem link_admits_metric_spec (latitude radius : Nat) :
+    admits_metric_spec latitude radius ↔ Binary64.fixedLatitudeMetric latitude radius := by
+  have on_earth : (latitude ≤ 4636033603912859648 ∨
+      (latitude ≥ 9223372036854775808 ∧ latitude ≤ 13859405640767635456)) ↔
+      Binary64.magnitude latitude ≤ 4636033603912859648 := by
+    unfold Binary64.magnitude
+    split <;> omega
+  unfold admits_metric_spec Binary64.fixedLatitudeMetric
+  rw [link_admits_radius_spec, on_earth, and_comm]
+
 theorem an_encounter_radius_is_a_finite_distance {bits : Nat} (accepted : admits_radius_spec bits) :
     valid_distance_spec bits ∧ Binary64.decode bits = .finite bits := by
   have radius := (link_admits_radius_spec bits).mp accepted
@@ -92,6 +102,7 @@ theorem an_encounter_radius_is_a_finite_distance {bits : Nat} (accepted : admits
 
 #print axioms link_canonical_finite_spec
 #print axioms link_admits_radius_spec
+#print axioms link_admits_metric_spec
 #print axioms an_encounter_radius_is_a_finite_distance
 #print axioms link_valid_distance_spec
 #print axioms link_valid_measure_spec

@@ -45,6 +45,13 @@ fn an_image_is_shown_before_the_drop(
         == (reads_table && starts_empty && written < at && same_table && put));
 }
 
+fn both_poles_admit_exactly_the_geodesic_radii(radius: u64) {
+    let geodesic = encounter_step::admits_radius(radius);
+    let north = encounter_step::admits_metric(4636033603912859648, radius);
+    let south = encounter_step::admits_metric(13859405640767635456, radius);
+    assert(north == geodesic && south == geodesic);
+}
+
 /// Candidate pruning retains exactly the closed time spans that refinement can align.
 fn motions_that_meet_overlap(left: [i64; 2], right: [i64; 2])
     requires left@[0] <= left@[1], right@[0] <= right@[1],

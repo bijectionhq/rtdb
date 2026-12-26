@@ -43943,12 +43943,12 @@
         "rtdb_geometry::cells::id::one_of_a_level": "rust/crates/geometry/src/cells/id.rs",
         "rtdb_geometry::cells::id::quarter": "rust/crates/geometry/src/cells/id.rs",
         "rtdb_geometry::encounters::encounter_step::admits_metric": "rust/crates/geometry/src/encounters/encounter_step.rs",
+        "rtdb_geometry::encounters::encounter_step::admits_radius": "rust/crates/geometry/src/encounters/encounter_step.rs",
         "rtdb_geometry::encounters::encounter_step::cover_parts": "rust/crates/geometry/src/encounters/encounter_step.rs",
         "rtdb_geometry::encounters::encounter_step::is_one_place": "rust/crates/geometry/src/encounters/encounter_step.rs",
         "rtdb_geometry::encounters::encounter_step::motion_fault": "rust/crates/geometry/src/encounters/encounter_step.rs",
         "rtdb_geometry::encounters::encounter_step::pair_count": "rust/crates/geometry/src/encounters/encounter_step.rs",
         "rtdb_geometry::encounters::encounter_step::pair_room": "rust/crates/geometry/src/encounters/encounter_step.rs",
-        "rtdb_geometry::encounters::geodesic::geodesic_step::admits_radius": "rust/crates/geometry/src/encounters/geodesic_step.rs",
         "rtdb_geometry::encounters::geodesic::geodesic_step::closest_cut": "rust/crates/geometry/src/encounters/geodesic_step.rs",
         "rtdb_geometry::encounters::geodesic::geodesic_step::compare_neighbour": "rust/crates/geometry/src/encounters/geodesic_step.rs",
         "rtdb_geometry::encounters::geodesic::geodesic_step::inside_cut": "rust/crates/geometry/src/encounters/geodesic_step.rs",
@@ -45922,8 +45922,15 @@
         "w20_c09_admits_metric": {
           "function": "rtdb_geometry::encounters::encounter_step::admits_metric",
           "file": "rust/crates/geometry/src/encounters/encounter_step.rs",
-          "find": "latitude_ok && radius_finite && !(negative || too_far)",
-          "replace": "latitude_ok && !(negative || too_far)"
+          "find": "on_earth && admits_radius(radius)",
+          "replace": "on_earth"
+        },
+        "w20_c09_admits_radius": {
+          "function": "rtdb_geometry::encounters::encounter_step::admits_radius",
+          "file": "rust/crates/geometry/src/encounters/encounter_step.rs",
+          "find": "bits <= 0x4197_d784_0000_0000",
+          "replace": "bits < 0x7ff0_0000_0000_0000",
+          "defect": "Admits a radius outside the range."
         },
         "w20_c09_cover_parts": {
           "function": "rtdb_geometry::encounters::encounter_step::cover_parts",
@@ -45954,6 +45961,12 @@
           "file": "rust/crates/geometry/src/encounters/encounter_step.rs",
           "find": "if possible > maximum { maximum + 1 }",
           "replace": "if possible > maximum { maximum }"
+        },
+        "w20_c09_south_pole": {
+          "function": "rtdb_geometry::encounters::encounter_step::admits_metric",
+          "file": "rust/crates/geometry/src/encounters/encounter_step.rs",
+          "find": "latitude <= 0xc056_8000_0000_0000",
+          "replace": "latitude < 0xc056_8000_0000_0000"
         },
         "w20_c10_measure_closed_ring": {
           "function": "rtdb_geometry::measure::measure_step::closed_ring",
@@ -46272,13 +46285,6 @@
           "file": "rust/crates/geometry/src/trajectory_step.rs",
           "find": "        lowered(delta, 360.0)\n",
           "replace": "        delta\n"
-        },
-        "w22_c08_geodesic_admits_radius": {
-          "function": "rtdb_geometry::encounters::geodesic::geodesic_step::admits_radius",
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-          "find": "bits <= 0x4197_d784_0000_0000",
-          "replace": "bits < 0x7ff0_0000_0000_0000",
-          "defect": "Admits a radius outside the range."
         },
         "w22_c08_geodesic_closest_cut": {
           "function": "rtdb_geometry::encounters::geodesic::geodesic_step::closest_cut",

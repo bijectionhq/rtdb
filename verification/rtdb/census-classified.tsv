@@ -15804,6 +15804,7 @@ rust/crates/geometry/src/cells.rs	signed	shell	turns the sign of a float where t
 rust/crates/geometry/src/cells.rs	square_of	shell	float arithmetic for the face and the leaf square of a direction
 rust/crates/geometry/src/cells.rs	st_to_uv	shell	one float formula with a branch on the middle
 rust/crates/geometry/src/cells.rs	uv_to_st	shell	one float formula with a branch on the sign
+rust/crates/geometry/src/encounters.rs	validate_fixed_metric	shell	geometry-spatial checks admission of both original words and the metric refusal at validation and refinement
 rust/crates/geometry/src/encounters/geodesic.rs	after	shell	geometry-spatial checks the current index and checked successor passed to neighbour
 rust/crates/geometry/src/encounters/geodesic.rs	before	shell	geometry-spatial checks the current index and checked predecessor passed to neighbour
 rust/crates/geometry/src/encounters/geodesic.rs	distance	shell	geometry-spatial checks both endpoint pairs and the shared fraction passed to position_at before point_distance. Interpolation and measurement remain open.

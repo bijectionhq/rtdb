@@ -19,10 +19,27 @@ class GeometryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
 
+    def test_both_metrics_admit_the_actual_parameters_before_refining(self):
+        for law, original, mutant in (
+            ("metric validation dispatches the supplied latitude and radius to the declared model",
+             "validate_fixed_metric(*reference_latitude, *within_m)", "validate_fixed_metric(0.0, *within_m)"),
+            ("metric validation dispatches the supplied latitude and radius to the declared model",
+             "geodesic::validate_radius(*within_m)", "geodesic::validate_radius(0.0)"),
+            ("the fixed metric checks both original words and preserves the refusal",
+             "admits_metric(reference_latitude.to_bits(), within_m.to_bits())",
+             "admits_metric(within_m.to_bits(), reference_latitude.to_bits())"),
+            ("fixed metric scales validate their parameters before projection",
+             "validate_fixed_metric(reference_latitude, within_m)?;", ""),
+            ("fixed metric refinement checks the actual radius before charging and solving",
+             "metric_scales(reference_latitude, within_m)?;", "metric_scales(reference_latitude, 0.0)?;"),
+            ("geodesic refinement checks its supplied radius before charging", "validate_radius(within_m)?;", ""),
+        ):
+            self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
+
     def test_geodesic_encounters_keep_the_radius_and_the_distance_at_each_cut(self):
         for law, original, mutant in (
             ("the geodesic radius guard uses the received word and preserves the refusal",
-             "geodesic_step::admits_radius(within_m.to_bits())", "geodesic_step::admits_radius(within_m.abs().to_bits())"),
+             "encounter_step::admits_radius(within_m.to_bits())", "encounter_step::admits_radius(within_m.abs().to_bits())"),
             ("the neighbour comparison uses the current cut and an existing adjacent cut in that order",
              "compare_neighbour(self.distances[index], beside,", "compare_neighbour(beside, self.distances[index],"),
             ("the inside decision pairs the tangent tag with the distance of the same cut",

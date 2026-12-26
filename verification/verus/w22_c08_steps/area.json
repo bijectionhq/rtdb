@@ -38,7 +38,6 @@
     "proof::reactions_step::takes_place": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
     "proof::reactions_step::takes_nothing": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
     "proof::reactions_step::observed": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
-    "proof::geodesic_step::admits_radius": "rust/crates/geometry/src/encounters/geodesic_step.rs",
     "proof::geodesic_step::compare_neighbour": "rust/crates/geometry/src/encounters/geodesic_step.rs",
     "proof::geodesic_step::inside_cut": "rust/crates/geometry/src/encounters/geodesic_step.rs",
     "proof::geodesic_step::closest_cut": "rust/crates/geometry/src/encounters/geodesic_step.rs",
@@ -440,23 +439,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
           "function": "observed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c08_geodesic_admits_radius": {
-      "defect": "Admits a radius outside the range.",
-      "mutate": [
-        {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-          "find": "bits <= 0x4197_d784_0000_0000",
-          "replace": "bits < 0x7ff0_0000_0000_0000"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-          "function": "admits_radius",
           "category": "postcondition not satisfied"
         }
       ]

@@ -152,13 +152,23 @@ theorem finiteNonnegative_decodes {bits : Nat} (valid : finiteNonnegative bits) 
     decode bits = .finite bits := by
   exact decode_finite (Nat.not_lt_of_ge (Nat.le_of_lt valid.1)) (Nat.ne_of_lt valid.1)
 
-/-- The geodesic encounter limit is 100,000,000 metres (binary64 word 0x4197d78400000000). -/
+/-- Both encounter models limit the radius to 100,000,000 metres (binary64 word 0x4197d78400000000). -/
 def encounterRadius (bits : Nat) : Prop :=
   finiteNonnegative bits ∧ magnitude bits ≤ 4726483295884279808
 
 theorem encounterRadius_decodes {bits : Nat} (valid : encounterRadius bits) :
     decode bits = .finite bits :=
   finiteNonnegative_decodes valid.1
+
+/-- Fixed-latitude separation also limits the absolute reference latitude to 90 degrees. -/
+def fixedLatitudeMetric (latitude radius : Nat) : Prop :=
+  magnitude latitude ≤ 4636033603912859648 ∧ encounterRadius radius
+
+theorem fixedLatitudeMetric_decodes {latitude radius : Nat} (valid : fixedLatitudeMetric latitude radius) :
+    decode latitude = .finite latitude ∧ decode radius = .finite radius := by
+  have finite : magnitude latitude < 9218868437227405312 := Nat.lt_of_le_of_lt valid.1 (by decide)
+  exact ⟨decode_finite (Nat.not_lt_of_ge (Nat.le_of_lt finite)) (Nat.ne_of_lt finite),
+    encounterRadius_decodes valid.2⟩
 
 theorem minus_zero_is_number : ¬ isNan 9223372036854775808 := by
   unfold isNan magnitude

@@ -50,9 +50,23 @@
   },
   {
     "name": "a_geodesic_encounter_excludes_the_upper_limit",
-    "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+    "file": "rust/crates/geometry/src/encounters/encounter_step.rs",
     "find": "bits <= 4726483295884279808 || bits == 9223372036854775808",
     "replace": "bits < 4726483295884279808 || bits == 9223372036854775808",
     "theorem": "link_admits_radius_spec"
+  },
+  {
+    "name": "a_fixed_latitude_metric_discards_the_polar_endpoint",
+    "file": "rust/crates/geometry/src/encounters/encounter_step.rs",
+    "find": "latitude <= 4636033603912859648",
+    "replace": "latitude < 4636033603912859648",
+    "theorem": "link_admits_metric_spec"
+  },
+  {
+    "name": "a_fixed_latitude_metric_always_checks_zero_radius",
+    "file": "rust/crates/geometry/src/encounters/encounter_step.rs",
+    "find": "admits_radius_spec(radius) && (latitude",
+    "replace": "admits_radius_spec(0) && (latitude",
+    "theorem": "link_admits_metric_spec"
   }
 ]

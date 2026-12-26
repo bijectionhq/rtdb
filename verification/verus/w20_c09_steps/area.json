@@ -6,6 +6,7 @@
     "rust/crates/fold-persisted/src/persisted/read_set/believed.rs",
     "rust/crates/typed/src/query/resumable/equality.rs",
     "rust/crates/geometry/src/encounters.rs",
+    "rust/crates/geometry/src/encounters/geodesic.rs",
     "rust/crates/query-operators/src/sort/top_k.rs"
   ],
   "flags": [
@@ -72,6 +73,7 @@
     "proof::equality_step::offered_pairs": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
     "proof::equality_step::accepted_end": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
     "proof::equality_step::is_settled": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+    "proof::encounter_step::admits_radius": "rust/crates/geometry/src/encounters/encounter_step.rs",
     "proof::encounter_step::admits_metric": "rust/crates/geometry/src/encounters/encounter_step.rs",
     "proof::encounter_step::is_one_place": "rust/crates/geometry/src/encounters/encounter_step.rs",
     "proof::encounter_step::motion_fault": "rust/crates/geometry/src/encounters/encounter_step.rs",
@@ -105,6 +107,7 @@
     "proof::laws::an_open_row_reads_the_whole_archive": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::a_fresh_slot_is_anchored": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::a_replay_fits_one_page": "verification/verus/w20_c09_steps/laws.rs",
+    "proof::laws::both_poles_admit_exactly_the_geodesic_radii": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::motions_that_meet_overlap": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::a_paid_pair_always_has_a_slot": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::an_admitted_heap_can_stage_one_more_source": "verification/verus/w20_c09_steps/laws.rs",
@@ -452,9 +455,19 @@
         }
       ]
     },
+    "w20_c09_admits_radius": {
+      "defect": "Admits a radius outside the range.",
+      "mutate": [{"file": "rust/crates/geometry/src/encounters/encounter_step.rs", "find": "bits <= 0x4197_d784_0000_0000", "replace": "bits < 0x7ff0_0000_0000_0000"}],
+      "expect": [{"file": "rust/crates/geometry/src/encounters/encounter_step.rs", "function": "admits_radius", "category": "postcondition not satisfied"}]
+    },
+    "w20_c09_south_pole": {
+      "defect": "Refuses an exact southern polar reference.",
+      "mutate": [{"file": "rust/crates/geometry/src/encounters/encounter_step.rs", "find": "latitude <= 0xc056_8000_0000_0000", "replace": "latitude < 0xc056_8000_0000_0000"}],
+      "expect": [{"file": "rust/crates/geometry/src/encounters/encounter_step.rs", "function": "admits_metric", "category": "postcondition not satisfied"}]
+    },
     "w20_c09_admits_metric": {
       "defect": "Admits an undefined radius.",
-      "mutate": [{"file": "rust/crates/geometry/src/encounters/encounter_step.rs", "find": "latitude_ok && radius_finite && !(negative || too_far)", "replace": "latitude_ok && !(negative || too_far)"}],
+      "mutate": [{"file": "rust/crates/geometry/src/encounters/encounter_step.rs", "find": "on_earth && admits_radius(radius)", "replace": "on_earth"}],
       "expect": [{"file": "rust/crates/geometry/src/encounters/encounter_step.rs", "function": "admits_metric", "category": "postcondition not satisfied"}]
     },
     "w20_c09_is_one_place": {

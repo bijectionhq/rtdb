@@ -183,7 +183,7 @@ fn zero_contacts(
 }
 
 pub(super) fn validate_radius(within_m: f64) -> Result<(), GeometryRefusal> {
-    if !geodesic_step::admits_radius(within_m.to_bits()) {
+    if !super::encounter_step::admits_radius(within_m.to_bits()) {
         return Err(crate::invalid(
             "Geodesic encounters require radius 0..100000000 metres",
         ));

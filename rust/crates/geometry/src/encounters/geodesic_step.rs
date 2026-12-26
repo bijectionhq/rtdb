@@ -1,4 +1,4 @@
-//! Radius admission and decisions over measured separations of a geodesic encounter.
+//! Decisions over measured separations of a geodesic encounter.
 //!
 //! A neighbour of a cut is `(level, outside)`: its separation is no smaller than that of the cut, and it is outside the radius.
 
@@ -30,12 +30,6 @@ pub(super) enum Crossing {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// The largest permitted radius is 100,000,000 metres. Both zeros qualify.
-// lean-link: spatial_distance = RTDB.Query.Binary64.encounterRadius
-pub open spec fn admits_radius_spec(bits: u64) -> bool {
-    bits <= 4726483295884279808 || bits == 9223372036854775808
-}
-
 pub open spec fn halved(depth: u32, limit: u32, exhausted: bool) -> bool { depth < limit && !exhausted }
 
 /// The cut has this neighbour, which is outside and no closer.
@@ -50,11 +44,6 @@ pub open spec fn tangent(before: Option<(bool, bool)>, after: Option<(bool, bool
 
 pub open spec fn capped(n: int) -> int { if n > usize::MAX { usize::MAX as int } else { n } }
 
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> admits_radius_spec(bits)))]
-pub(super) fn admits_radius(bits: u64) -> bool {
-    bits <= 0x4197_d784_0000_0000 || bits == 0x8000_0000_0000_0000
 }
 
 /// A neighbouring cut may tie the current distance but must strictly exceed the radius to be outside.
