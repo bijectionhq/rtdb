@@ -1,17 +1,40 @@
 //! Composition laws for writer turns, keeper identity, spatial reservations and typed reads.
 
+use crate::{expiry_step, keepers_step, spatial_sought, staged_admission};
 use vstd::prelude::*;
 
 verus! {
 
+/// One more accuracy class adds two ranges per cell in both the raw and joined arrays.
+fn each_new_level_reserves_two_ranges_per_cell(known: usize)
+    requires known < 15,
+{
+    let (room, bytes) = spatial_sought::query_reservation(known);
+    let (next_room, next_bytes) = spatial_sought::query_reservation(known + 1);
+    assert(next_room == room + 2 * spatial_sought::MAX_QUERY_CELLS);
+    assert(next_bytes == bytes + 2 * 16 * (next_room - room));
+}
+
+/// On overflow the shape charge saturates while the staged counter refuses the field.
+/// A charge exactly at the limit is still accepted.
+fn spatial_and_staged_reservations_agree_on_overflow(retained: usize) {
+    let shape = spatial_sought::shape_bytes(retained);
+    let keys = spatial_sought::MAX_SHAPE_CELLS * 8;
+    let staged = staged_admission::charge_bytes(Some(retained), keys, usize::MAX);
+    proof {
+        assert((staged is None) == (retained + keys > usize::MAX));
+        match staged {
+            Some(total) => { assert(total == shape); },
+            None => { assert(shape == usize::MAX); },
+        }
+    }
+}
 
 proof fn one_certificate_cannot_name_two_homes(cert: Option<&[u8]>, first: Seq<u8>, second: Seq<u8>)
     requires keepers_step::in_scope(cert, first), keepers_step::in_scope(cert, second),
     ensures keepers_step::agrees(first, second),
 {
 }
-
-
 
 proof fn only_a_selected_invalid_address_refuses(admitted: Option<bool>, place: usize, id: usize)
     ensures

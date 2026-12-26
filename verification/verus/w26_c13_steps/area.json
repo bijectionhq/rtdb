@@ -32,14 +32,16 @@
     "proof::keepers_step::transport_plan": "rust/crates/deploy/src/providers/keepers_step.rs",
     "proof::keepers_step::renewable": "rust/crates/deploy/src/providers/keepers_step.rs",
     "proof::keepers_step::tier_failure": "rust/crates/deploy/src/providers/keepers_step.rs",
-    "proof::spatial_index_step::point_class": "rust/crates/geometry/src/spatial_index_step.rs",
-    "proof::spatial_index_step::shape_key_bytes": "rust/crates/geometry/src/spatial_index_step.rs",
-    "proof::spatial_index_step::shape_charge": "rust/crates/geometry/src/spatial_index_step.rs",
-    "proof::spatial_index_step::has_cover": "rust/crates/geometry/src/spatial_index_step.rs",
-    "proof::spatial_index_step::range_lanes": "rust/crates/geometry/src/spatial_index_step.rs",
-    "proof::spatial_index_step::range_capacity": "rust/crates/geometry/src/spatial_index_step.rs",
-    "proof::spatial_index_step::range_bytes": "rust/crates/geometry/src/spatial_index_step.rs",
-    "proof::spatial_index_step::needs_wider_cover": "rust/crates/geometry/src/spatial_index_step.rs",
+    "proof::spatial_sought::point_class": "rust/crates/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::class_of": "rust/crates/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::shape_bytes": "rust/crates/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::empty_shape_keys": "rust/crates/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::stored_keys": "rust/crates/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::query_reservation": "rust/crates/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::sought_ranges": "rust/crates/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::append_below": "rust/crates/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::wider_reach": "rust/crates/geometry/src/spatial_index/sought.rs",
+    "proof::staged_admission::charge_bytes": "rust/crates/typed/src/query/staged/admission.rs",
     "proof::version_step::marker_length": "rust/crates/lang/src/env/version_step.rs",
     "proof::version_step::marker_bytes": "rust/crates/lang/src/env/version_step.rs",
     "proof::version_step::is_marker": "rust/crates/lang/src/env/version_step.rs",
@@ -71,9 +73,35 @@
     "proof::laws::a_displayed_revision_has_a_nonempty_bounded_prefix": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::only_a_selected_invalid_address_refuses": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::charging_the_parts_preserves_the_budget": "verification/verus/w26_c13_steps/laws.rs",
-    "proof::laws::spatial_and_staged_reservations_saturate_at_the_same_limit": "verification/verus/w26_c13_steps/laws.rs"
+    "proof::laws::spatial_and_staged_reservations_agree_on_overflow": "verification/verus/w26_c13_steps/laws.rs"
   },
   "controls": {
+    "another_class_reuses_the_same_room": {
+      "defect": "The caller allocates no ranges for the additional accuracy class.",
+      "mutate": [{
+        "file": "verification/verus/w26_c13_steps/laws.rs",
+        "find": "spatial_sought::query_reservation(known + 1)",
+        "replace": "spatial_sought::query_reservation(known)"
+      }],
+      "expect": [{
+        "file": "verification/verus/w26_c13_steps/laws.rs",
+        "function": "each_new_level_reserves_two_ranges_per_cell",
+        "category": "assertion failed"
+      }]
+    },
+    "every_cell_is_charged_as_one_byte": {
+      "defect": "The staged charge counts cells but omits their signed key width.",
+      "mutate": [{
+        "file": "verification/verus/w26_c13_steps/laws.rs",
+        "find": "let keys = spatial_sought::MAX_SHAPE_CELLS * 8;",
+        "replace": "let keys = spatial_sought::MAX_SHAPE_CELLS;"
+      }],
+      "expect": [{
+        "file": "verification/verus/w26_c13_steps/laws.rs",
+        "function": "spatial_and_staged_reservations_agree_on_overflow",
+        "category": "assertion failed"
+      }]
+    },
     "w26_c13_deploy_same_length": {
       "defect": "Accepts a certificate domain of a different length.",
       "mutate": [
