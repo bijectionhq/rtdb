@@ -1,5 +1,5 @@
 // What a suspended writer drops: only records that were read as erasure, and records at or below the fence.
-use crate::read_frontier::{drop_limit, needs_scan, read_after, reads_all, release, Release, SuspendedReading};
+use crate::read_frontier::{drop_limit, needs_scan, park, read_after, reads_all, release, Park, Release, SuspendedReading};
 use vstd::prelude::*;
 
 verus! {
@@ -48,6 +48,22 @@ fn a_reading_leaves_no_gap(erasure: Ghost<spec_fn(u64) -> bool>, fence: u64, log
     ensures settled(erasure@, fence, log_floor, from), from >= fence,
 {
     read_after(drop_limit(read, log_floor), fence)
+}
+
+/// A tail without evidence must stay available for retry on both paths.
+fn an_unread_tail_blocks_both_park_and_release(read: u64, through: u64) -> (out: (Park, Release))
+    ensures out.0 == Park::Retain, out.1 == Release::Page,
+{
+    (park(Some(SuspendedReading::Unread)), release(Some(SuspendedReading::Unread), read, through))
+}
+
+/// The parked cut records the exact breach while the log keeps the underlying evidence.
+fn a_breach_survives_in_both_seal_and_log(position: u64, read: u64, through: u64) -> (out: (Park, Release))
+    ensures out.0 == Park::Seal(Some(position)), out.1 == Release::Page,
+{
+    let seal = park(Some(SuspendedReading::NonErase { position }));
+    let segments = release(Some(SuspendedReading::NonErase { position }), read, through);
+    (seal, segments)
 }
 
 }

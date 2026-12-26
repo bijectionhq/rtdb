@@ -15,7 +15,9 @@
     "proof::laws::a_reading_leaves_no_gap": "verification/verus/suspended_drop/laws.rs",
     "proof::read_frontier::park": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
     "proof::read_frontier::release": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
-    "proof::read_frontier::needs_scan": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs"
+    "proof::read_frontier::needs_scan": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+    "proof::laws::an_unread_tail_blocks_both_park_and_release": "verification/verus/suspended_drop/laws.rs",
+    "proof::laws::a_breach_survives_in_both_seal_and_log": "verification/verus/suspended_drop/laws.rs"
   },
   "controls": {
     "an_unread_segment_is_dropped": {
@@ -211,6 +213,50 @@
         {
           "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
           "function": "needs_scan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_seal_an_unread_tail": {
+      "defect": "Code and contract both treat an unread tail as a clean park.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "find": "Some(SuspendedReading::Unread) => out == Park::Retain,",
+          "replace": "Some(SuspendedReading::Unread) => out == Park::Seal(None),"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "find": "Some(SuspendedReading::Unread) => Park::Retain,",
+          "replace": "Some(SuspendedReading::Unread) => Park::Seal(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/suspended_drop/laws.rs",
+          "function": "an_unread_tail_blocks_both_park_and_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_conceal_a_breach": {
+      "defect": "Code and contract both omit the position of a known non-erasure record.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "find": "Some(SuspendedReading::NonErase { position }) => out == Park::Seal(Some(position)),",
+          "replace": "Some(SuspendedReading::NonErase { position }) => out == Park::Seal(None),"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "find": "Some(SuspendedReading::NonErase { position }) => Park::Seal(Some(position)),",
+          "replace": "Some(SuspendedReading::NonErase { position }) => Park::Seal(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/suspended_drop/laws.rs",
+          "function": "a_breach_survives_in_both_seal_and_log",
           "category": "postcondition not satisfied"
         }
       ]
