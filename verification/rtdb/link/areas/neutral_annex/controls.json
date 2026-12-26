@@ -1,0 +1,37 @@
+[
+  {
+    "name": "ignore_an_append_named_by_the_neutral_digest",
+    "file": "rust/crates/log/src/head_annex_step.rs",
+    "find": "ensures out == (inline || neutral == Some(true)),",
+    "replace": "ensures out == (inline || neutral == Some(false)),",
+    "theorem": "link_pending_append"
+  },
+  {
+    "name": "encode_an_append_as_absent",
+    "file": "rust/crates/log/src/head_annex_step.rs",
+    "find": "if present { 1u8 } else { 0u8 }",
+    "replace": "if present { 0u8 } else { 0u8 }",
+    "theorem": "link_append_tag"
+  },
+  {
+    "name": "accept_a_third_append_tag",
+    "file": "rust/crates/log/src/head_annex_step.rs",
+    "find": "else if byte == 1 { Some(true) } else { None }",
+    "replace": "else if byte <= 2 { Some(true) } else { None }",
+    "theorem": "link_read_tag"
+  },
+  {
+    "name": "accept_a_short_namespace",
+    "file": "rust/crates/log/src/head_annex_step.rs",
+    "find": "else if remaining >= 32 { Some(true) } else { None },",
+    "replace": "else if remaining >= 31 { Some(true) } else { None },",
+    "theorem": "link_namespace_chunk"
+  },
+  {
+    "name": "allow_an_empty_neutral_record",
+    "file": "rust/crates/log/src/head_annex_step.rs",
+    "find": "ensures out == (append || namespaces > 0),",
+    "replace": "ensures out == (append || namespaces >= 0),",
+    "theorem": "link_neutral_present"
+  }
+]
