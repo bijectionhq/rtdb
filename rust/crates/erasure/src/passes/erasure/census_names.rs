@@ -23,7 +23,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{id::{EntityId, Iid, TableRef}, place::Selector};
 
 use super::super::collection::current_roots_unbounded;
-use super::{named_rows::{Ended, NamedEnd, asks_live_end, counted_row_stands, holds_erase, identifies_place, retains_name}, *};
+use super::{named_rows::{Ended, NamedEnd, asks_live_end, combine_end, counted_row_stands, counter_needed, holds_erase, identifies_place, retains_name}, *};
 
 /// How many index entries one step of a review holds against their rows.
 const ENTRY_PAGE: usize = 256;
@@ -43,9 +43,9 @@ fn erased_counters<'a>(
     declarations: impl IntoIterator<Item = &'a CensusRegister>, keys: &LineageKeys, erases: Option<&[ErasedSubjects]>,
 ) -> BTreeSet<(&'a str, &'a TableRef, BTreeMap<Iid, Ended>)> {
     declarations.into_iter().flat_map(|declaration| declaration.counters()).filter_map(|counter| {
-        let Some(erases) = erases else { return Some((counter.name.as_str(), &counter.table, BTreeMap::new())) };
-        let erased = ended_of(keys, erases, &counter.table, &counter.key);
-        (!erased.is_empty()).then_some((counter.name.as_str(), &counter.table, erased))
+        let erased = erases.map(|entries| ended_of(keys, entries, &counter.table, &counter.key));
+        let reached = erased.as_ref().map(BTreeMap::len);
+        counter_needed(reached).then(|| (counter.name.as_str(), &counter.table, erased.unwrap_or_default()))
     }).collect()
 }
 
@@ -54,11 +54,12 @@ fn ended_of(keys: &LineageKeys, erases: &[ErasedSubjects], table: &TableRef, key
     let names = keys.row_at_any_place(table, key);
     let mut erased = BTreeMap::new();
     for subjects in erases {
-        for iid in subjects.versions_of(table).into_iter().flat_map(BTreeMap::keys).copied().filter(&names) {
-            erased.entry(iid).or_insert(Ended::Versions);
-        }
-        for iid in subjects.of(table).into_iter().flat_map(BTreeMap::keys).copied().filter(&names) {
-            erased.insert(iid, Ended::Whole);
+        let versions = subjects.versions_of(table).into_iter().flat_map(BTreeMap::keys).copied().filter(&names)
+            .map(|iid| (iid, Ended::Versions));
+        let whole = subjects.of(table).into_iter().flat_map(BTreeMap::keys).copied().filter(&names)
+            .map(|iid| (iid, Ended::Whole));
+        for (iid, more) in versions.chain(whole) {
+            erased.entry(iid).and_modify(|prior| *prior = combine_end(*prior, more)).or_insert(more);
         }
     }
     erased
@@ -404,6 +405,8 @@ mod tests {
                 (vec![whole(iid, 9)], Ended::Whole),
                 (vec![exact(iid, 4)], Ended::Versions),
                 (vec![whole(iid, 9), exact(iid, 4)], Ended::Whole),
+                (vec![exact(iid, 4), whole(iid, 9), exact(iid, 7)], Ended::Whole),
+                (vec![exact(iid, 4), exact(iid, 7)], Ended::Versions),
                 (vec![ErasedSubjects { versions: BTreeMap::new(), ..exact(iid, 4) }, exact(iid, 4)], Ended::Versions),
             ] {
                 assert_eq!(erased_counters([&replaced, &current], &keys, Some(&erases)), [("ada", &table(), [(iid, ended)].into())].into());
@@ -411,6 +414,7 @@ mod tests {
             }
         }
         assert_eq!(erased_counters([&replaced], &keys, None).len(), 2, "nothing says which rows ended");
+        assert!(erased_counters([&replaced], &keys, Some(&[])).is_empty());
     }
 
     /// An erase by unit names each version it ends, so a version it does not name keeps the key, however old.

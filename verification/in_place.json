@@ -26954,7 +26954,9 @@
         "rtdb_erasure::passes::erasure::member_due::review": "rust/crates/erasure/src/passes/erasure/member_due.rs",
         "rtdb_erasure::passes::erasure::member_due::wake": "rust/crates/erasure/src/passes/erasure/member_due.rs",
         "rtdb_erasure::passes::erasure::named_rows::asks_live_end": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+        "rtdb_erasure::passes::erasure::named_rows::combine_end": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::named_rows::counted_row_stands": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+        "rtdb_erasure::passes::erasure::named_rows::counter_needed": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::named_rows::has_its_version": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::named_rows::holds_erase": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::named_rows::identifies_place": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
@@ -27604,6 +27606,20 @@
           "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
           "find": "Some(named) => named, None => true",
           "replace": "Some(named) => named, None => false"
+        },
+        "later_selective_erase_resurrects_a_row": {
+          "function": "rtdb_erasure::passes::erasure::named_rows::combine_end",
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "find": "Ended::Whole => Ended::Whole,",
+          "replace": "Ended::Whole => more,",
+          "defect": "A later single-version erase drops a whole-row obligation."
+        },
+        "unknown_rows_skip_a_counter": {
+          "function": "rtdb_erasure::passes::erasure::named_rows::counter_needed",
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "find": "match reached { Some(count) => count != 0, None => true }",
+          "replace": "match reached { Some(count) => count != 0, None => false }",
+          "defect": "An unknown reach list is treated as empty."
         },
         "named_rows_retains_name": {
           "function": "rtdb_erasure::passes::erasure::named_rows::retains_name",

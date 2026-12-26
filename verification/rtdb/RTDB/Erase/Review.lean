@@ -106,6 +106,23 @@ theorem an_unread_candidate_prevents_a_clean_answer {whole before named judged :
   | false => rfl
   | true => exact False.elim (complete h candidate)
 
+/-- Only a complete listing that reaches no row can rule out a counter. -/
+def CounterNeeded (reached : Option Nat) : Prop :=
+  reached ≠ some 0
+
+/-- Only a live row in the current root can release the name. -/
+def NameRetained (sighting : Option Bool) : Prop :=
+  sighting ≠ some true
+
+theorem a_released_counter_is_excluded_or_live {reached : Option Nat} {sighting : Option Bool}
+    (released : ¬ (CounterNeeded reached ∧ NameRetained sighting)) :
+    reached = some 0 ∨ sighting = some true := by
+  by_cases excluded : reached = some 0
+  · exact Or.inl excluded
+  · by_cases live : sighting = some true
+    · exact Or.inr live
+    · exact False.elim (released ⟨excluded, live⟩)
+
 /-- A missing image or unresolved erase supplies no turn reading. -/
 def RootNeedsWriter (turn : Option Bool) : Prop :=
   turn ≠ some false

@@ -3,10 +3,25 @@
 // Left open: that the caller gives every entry of a reached row, that it asks each end which the erase took, that what an erase reached is what the ledger entries say, and that
 // the read of the newest root shows every version that stands and no other.
 
-use crate::named_rows::{NamedEnd, Reached, RootVersion, holds_erase, is_standing, may_stay};
+use crate::named_rows::{Ended, combine_end, counted_row_stands, counter_needed, retains_name, NamedEnd, Reached, RootVersion, holds_erase, is_standing, may_stay};
 use vstd::prelude::*;
 
 verus! {
+
+fn any_whole_erase_needs_a_later_sighting(left: Ended, right: Ended, reflected: u64, version: u64, shown: bool) {
+    let combined = combine_end(left, right);
+    let reversed = combine_end(right, left);
+    assert(combined == reversed);
+    let live = counted_row_stands(combined, reflected, version, shown);
+    let held = retains_name(Some(live));
+    assert(!held <==> (shown && ((left is Whole || right is Whole) ==> reflected < version)));
+}
+
+fn an_excluded_counter_has_no_reached_row(reached: Option<usize>, sighting: Option<bool>) {
+    let review = counter_needed(reached);
+    let held = retains_name(sighting);
+    assert(!(review && held) ==> (reached == Some(0usize) || sighting == Some(true)));
+}
 
 /// LAW: where the review passes, each entry that it asks belongs to a version that is left, by the end of that version.
 pub(crate) fn a_passed_review_names_no_ended_row(entries: &[NamedEnd], at: usize)

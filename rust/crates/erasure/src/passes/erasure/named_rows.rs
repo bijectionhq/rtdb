@@ -22,6 +22,26 @@ pub(super) enum Ended {
     Whole,
 }
 
+/// An unknown list of reached rows keeps every counter in the review.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == !(reached matches Some(count) && count == 0),
+))]
+// lean-link: erase_review = RTDB.Erase.Review.CounterNeeded
+pub(super) fn counter_needed(reached: Option<usize>) -> bool {
+    match reached { Some(count) => count != 0, None => true }
+}
+
+/// A whole-row erase dominates selected versions, in either journal order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Whole <==> (prior is Whole || more is Whole),
+))]
+pub(super) fn combine_end(prior: Ended, more: Ended) -> Ended {
+    match prior {
+        Ended::Whole => Ended::Whole,
+        Ended::Versions => more,
+    }
+}
+
 /// A version that the newest root has of a counted row.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy)]
@@ -144,7 +164,10 @@ pub(super) fn holds_erase(entries: &[NamedEnd]) -> Option<usize> {
 }
 
 /// Only a positive sighting in the current root releases a counter or a group.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> sighting == Some(true)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == !(sighting matches Some(live) && live),
+))]
+// lean-link: erase_review = RTDB.Erase.Review.NameRetained
 pub(super) fn retains_name(sighting: Option<bool>) -> bool {
     match sighting { Some(live) => !live, None => true }
 }

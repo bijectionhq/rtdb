@@ -84,6 +84,16 @@ theorem link_answers_for_rows (units : Nat) (deferred : Bool) :
     answers_for_rows units deferred ↔ Review.AnswersForRows units deferred := by
   cases deferred <;> simp [answers_for_rows, Review.AnswersForRows]
 
+theorem link_counter_needed (reached : Option Nat) :
+    counter_needed reached ↔ Review.CounterNeeded reached := by
+  cases reached <;> simp [counter_needed, Review.CounterNeeded]
+
+theorem link_retains_name (sighting : Option Bool) :
+    retains_name sighting ↔ Review.NameRetained sighting := by
+  cases sighting with
+  | none => simp [retains_name, Review.NameRetained]
+  | some live => cases live <;> simp [retains_name, Review.NameRetained]
+
 theorem link_needs_writer (turn : Option Bool) :
     needs_writer turn ↔ Review.RootNeedsWriter turn := by
   cases turn with
@@ -198,6 +208,8 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db �
 #print axioms link_owes_reading_spec
 #print axioms link_passed_spec
 #print axioms link_answers_for_rows
+#print axioms link_counter_needed
+#print axioms link_retains_name
 #print axioms link_needs_writer
 #print axioms link_owes_no_resolution
 #print axioms link_needs_evidence

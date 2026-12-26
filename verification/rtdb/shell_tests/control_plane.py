@@ -2182,12 +2182,24 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "a counted row is live only in the present table and under no mask",
-            "!predates_generation((self.generation)(table), Some(version)) && !self.masks.erases(table, iid, time, version, ordinal)",
-            ("!self.masks.erases(table, iid, time, version, ordinal)", "!predates_generation((self.generation)(table), Some(version))"),
+            "!predates_generation((self.generation)(table), Some(version))", ("true",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "a counted row is live only in the present table and under no mask",
+            "current.then(|| self.masks.erases(table, iid, time, version, ordinal))",
+            ("Some(false)", "current.then_some(false)"),
         )
         self.check_rejected_replacements(
             "deadline-copies", "an erase that names single versions of a counted row reaches its counter",
-            "erased.entry(iid).or_insert(Ended::Versions);", ("",),
+            "versions.chain(whole)", ("whole", "versions"),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "an erase that names single versions of a counted row reaches its counter",
+            "combine_end(*prior, more)", ("more", "*prior"),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "unknown counter reach stays distinct from a known empty ledger",
+            "counter_needed(reached)", ("counter_needed(Some(reached.unwrap_or_default()))",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "a member retires its images only once no kept census declaration names an erased row",

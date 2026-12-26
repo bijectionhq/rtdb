@@ -12,6 +12,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::named_rows::combine_end": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+    "proof::named_rows::counter_needed": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+    "proof::laws::any_whole_erase_needs_a_later_sighting": "verification/verus/named_rows/laws.rs",
+    "proof::laws::an_excluded_counter_has_no_reached_row": "verification/verus/named_rows/laws.rs",
     "proof::named_rows::is_standing": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
     "proof::named_rows::has_its_version": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
     "proof::named_rows::holds_erase": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
@@ -26,6 +30,16 @@
     "proof::named_rows::asks_live_end": "rust/crates/erasure/src/passes/erasure/named_rows.rs"
   },
   "controls": {
+    "later_selective_erase_resurrects_a_row": {
+      "defect": "A later single-version erase drops a whole-row obligation.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/named_rows.rs", "find": "Ended::Whole => Ended::Whole,", "replace": "Ended::Whole => more,"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/named_rows.rs", "function": "combine_end", "category": "postcondition not satisfied"}]
+    },
+    "unknown_rows_skip_a_counter": {
+      "defect": "An unknown reach list is treated as empty.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/named_rows.rs", "find": "match reached { Some(count) => count != 0, None => true }", "replace": "match reached { Some(count) => count != 0, None => false }"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/named_rows.rs", "function": "counter_needed", "category": "postcondition not satisfied"}]
+    },
     "the_review_passes_over_named_rows": {
       "defect": "The review passes whatever the indexes name.",
       "mutate": [

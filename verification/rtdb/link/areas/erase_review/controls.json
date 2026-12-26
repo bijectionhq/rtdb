@@ -28,6 +28,20 @@
     "theorem": "link_shared_findings"
   },
   {
+    "name": "one_reached_row_can_be_ignored",
+    "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+    "find": "reached matches Some(count) && count == 0",
+    "replace": "reached matches Some(count) && count <= 1",
+    "theorem": "link_counter_needed"
+  },
+  {
+    "name": "an_absent_row_releases_the_name",
+    "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+    "find": "sighting matches Some(live) && live",
+    "replace": "sighting matches Some(live) && !live",
+    "theorem": "link_retains_name"
+  },
+  {
     "name": "held_turn_releases_the_writer",
     "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
     "find": "ensures out == !(turn matches Some(held) && !held)",

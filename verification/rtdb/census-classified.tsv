@@ -9963,6 +9963,10 @@ rust/crates/erasure/src/passes/erasure/audit.rs	unnamed_files	shell	the verified
 rust/crates/erasure/src/passes/erasure/audit.rs	unnamed_in	shell	is_read of the verified unnamed_step decides for each table and file; open callees: unnamed_rows (this file)
 rust/crates/erasure/src/passes/erasure/audit.rs	unread	shell	gathers the unread rows of each file from a field
 rust/crates/erasure/src/passes/erasure/audit.rs	value_bearing	shell	bears_value of the verified content_step decides
+rust/crates/erasure/src/passes/erasure/census_names.rs	current_root	shell	Opens the newest catalog before reading the lineage masks and builds the read head with those masks under deadline-copies
+rust/crates/erasure/src/passes/erasure/census_names.rs	ended_of	shell	Folds whole-row and individual-version sightings through combine_end by each matching iid
+rust/crates/erasure/src/passes/erasure/census_names.rs	erased_counters	shell	Projects each optional ledger count to counter_needed before collecting identifiers for its live-row check
+rust/crates/erasure/src/passes/erasure/census_names.rs	erased_groups	shell	Enumerates literal selector places and projects those matching the erased-place lookup with their table and name
 rust/crates/erasure/src/passes/erasure/census_names.rs	has_row	shell	Looks up visible versions and passes each sighting to counted_row_stands
 rust/crates/erasure/src/passes/erasure/census_names.rs	judged	shell	constructs a LiveRows view with source masks and table generations and passes it to the supplied judge
 rust/crates/erasure/src/passes/erasure/census_names.rs	shown	shell	Reads mask evidence only for a current generation and delegates to is_unheld
