@@ -10,6 +10,24 @@ from shell_tests.base import ShellCase
 
 
 class HistoryShellTests(ShellCase):
+    def test_owner_counter_settlement_has_no_default_decision(self):
+        for before, after in (
+            ("Wire::Retire(mark) => Action::Retire(mark)", "Wire::Retire(_) => Action::Retire(true)"),
+            ("attempt: retry.attempt", "attempt: 1"),
+            ("if !settlement.valid()", "if false"),
+        ):
+            self.check_rejected_replacements(
+                "fold-subfolds", "the settlement must pass action decoding and typed validation", before, (after,),
+            )
+        for before, after in (
+            ("Some(settlement.serving_owner)", "Some(settlement.address.tenure.owner)"),
+            ("revision: settlement.revision.0", "revision: 0"),
+            ("=> Wire::Park(cause)", "=> Wire::Park(String::new())"),
+        ):
+            self.check_rejected_replacements(
+                "fold-subfolds", "the stored settlement names its exact owner revision and action", before, (after,),
+            )
+
     def test_new_roots_cannot_publish_an_unreadable_page(self):
         for before, after in (
             ("if matches!(writing, Writing::New) { require_whole_reads", "if matches!(writing, Writing::Again) { require_whole_reads"),

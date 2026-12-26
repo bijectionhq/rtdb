@@ -32361,6 +32361,7 @@
         "rtdb_fold_persisted::history::owner_counters::step::has_room": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::next_image": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::pending_time": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+        "rtdb_fold_persisted::history::owner_counters::step::read_action": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::read_image": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::read_total": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::retried": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
@@ -32369,6 +32370,7 @@
         "rtdb_fold_persisted::history::owner_counters::step::snapshot_address": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::stand": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::visit_pending": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+        "rtdb_fold_persisted::history::owner_counters::step::write_action": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::write_edit": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::write_image": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::write_total": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
@@ -33838,6 +33840,18 @@
           "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/window.rs",
           "find": "at > self.through && !erases",
           "replace": "at > self.through"
+        },
+        "counter_false_action": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::read_action",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if mark { Some(Action::Retire(())) } else { None }",
+          "replace": "if !mark { Some(Action::Retire(())) } else { None }"
+        },
+        "counter_retry_resets_attempt": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::write_action",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "Action::Retry { delay_micros, attempt } => Action::Retry { delay_micros, attempt },\n        Action::Park(cause)",
+          "replace": "Action::Retry { delay_micros, attempt: _ } => Action::Retry { delay_micros, attempt: 1 },\n        Action::Park(cause)"
         },
         "a_page_over_the_limit_is_passed_over": {
           "function": "rtdb_fold_persisted::catalog::roots::page_limit::beyond",

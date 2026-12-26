@@ -3,6 +3,7 @@ use rtdb_typed::{fence::FenceActor, owner_counter::Key};
 use rtdb_value::{coord::DatabaseId, schema::SchemaId};
 
 use super::*;
+use super::step::Action;
 use crate::{history::snapshots::{malformed, SNAPSHOT}, proto, schemas::*};
 
 pub fn encode_owner_counter_add(add: &Add) -> proto::OwnerCounterAdd {
@@ -87,16 +88,15 @@ fn decode_address(wire: Option<proto::CounterAddress>) -> Result<Address> {
 
 pub fn encode_owner_counter_settlement(settlement: &Settlement) -> proto::OwnerCounterSettlement {
     use proto::owner_counter_settlement::{Outcome as Wire, Retry};
-    let outcome = match &settlement.outcome {
-        Outcome::Retire => Wire::Retire(true),
-        Outcome::Retry {
-            delay_micros,
-            attempt,
-        } => Wire::Retry(Retry {
-            delay_micros: *delay_micros,
-            attempt: *attempt,
-        }),
-        Outcome::Park { cause } => Wire::Park(cause.clone()),
+    let action = match &settlement.outcome {
+        Outcome::Retire => Action::Retire(()),
+        Outcome::Retry { delay_micros, attempt } => Action::Retry { delay_micros: *delay_micros, attempt: *attempt },
+        Outcome::Park { cause } => Action::Park(cause.clone()),
+    };
+    let outcome = match step::write_action(action) {
+        Action::Retire(mark) => Wire::Retire(mark),
+        Action::Retry { delay_micros, attempt } => Wire::Retry(Retry { delay_micros, attempt }),
+        Action::Park(cause) => Wire::Park(cause),
     };
     proto::OwnerCounterSettlement {
         address: Some(encode_address(&settlement.address)),
@@ -108,16 +108,15 @@ pub fn encode_owner_counter_settlement(settlement: &Settlement) -> proto::OwnerC
 
 pub fn decode_owner_counter_settlement(wire: proto::OwnerCounterSettlement) -> Result<Settlement> {
     use proto::owner_counter_settlement::Outcome as Wire;
-    let outcome = match wire.outcome {
-        Some(Wire::Retire(true)) => Outcome::Retire,
-        Some(Wire::Retry(retry)) => Outcome::Retry {
-            delay_micros: retry.delay_micros,
-            attempt: retry.attempt,
-        },
-        Some(Wire::Park(cause)) => Outcome::Park { cause },
-        Some(Wire::Retire(false)) | None => {
-            return Err(invalid("Missing owner counter settlement outcome"));
-        }
+    let field = wire.outcome.map(|field| match field {
+        Wire::Retire(mark) => Action::Retire(mark),
+        Wire::Retry(retry) => Action::Retry { delay_micros: retry.delay_micros, attempt: retry.attempt },
+        Wire::Park(cause) => Action::Park(cause),
+    });
+    let outcome = match step::read_action(field).ok_or_else(|| invalid("Missing owner counter settlement outcome"))? {
+        Action::Retire(()) => Outcome::Retire,
+        Action::Retry { delay_micros, attempt } => Outcome::Retry { delay_micros, attempt },
+        Action::Park(cause) => Outcome::Park { cause },
     };
     let settlement = Settlement {
         address: decode_address(wire.address)?,

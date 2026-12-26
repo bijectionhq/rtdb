@@ -17,6 +17,30 @@ use vstd::{prelude::*, utf8::encode_utf8};
 
 verus! {
 
+/// M59. A settlement inside the edit retains the complete action and the signed witness.
+fn action_round_trip(action: step::Action<()>, lo: i64) {
+    let stored = step::write_action(action);
+    let fields = step::write_edit(step::Edit::<u8, u8, _>::Settle(stored, lo));
+    let edit = step::edit(fields.0, fields.1, fields.2, fields.3);
+    match edit {
+        Some(step::Edit::Settle(field, witness)) => {
+            let read = step::read_action(Some(field));
+            assert(read == Some(action) && witness == lo);
+        },
+        _ => { assert(false); },
+    }
+}
+
+fn action_canonical(field: Option<step::Action<bool>>) {
+    let read = step::read_action(field);
+    if let Some(action) = read {
+        let written = step::write_action(action);
+        assert(Some(written) == field);
+    } else {
+        assert(field == None || field == Some(step::Action::Retire(false)));
+    }
+}
+
 /// M59 covers the edit envelope, treating the actor, rows and settlement as opaque payloads.
 /// An empty batch cannot become a settlement or a successful no-op.
 fn edit_round_trip<A, R, S>(decision: step::Edit<A, R, S>) -> (out: Option<step::Edit<A, R, S>>)
