@@ -30768,7 +30768,7 @@ rust/crates/tx/src/typed/cells/columnar.rs	decimal	shell	reads the signed coeffi
 rust/crates/tx/src/typed/cells/columnar.rs	event_binary	shell	reads the binary value of an event cell
 rust/crates/tx/src/typed/cells/columnar.rs	event_column_value	shell	decodes a stored cell and substitutes null only for an absent column
 rust/crates/tx/src/typed/cells/columnar.rs	event_expiry	shell	translates expiry reader refusals
-rust/crates/tx/src/typed/cells/columnar.rs	event_units	shell	selects the units column of the event when defined
+rust/crates/tx/src/typed/cells/columnar.rs	event_units	shell	Passes the physical read to units_column and requires list and binary accessors on defined units, retaining each read error
 rust/crates/tx/src/typed/cells/columnar.rs	event_written_basis	shell	decodes the written cut from the system column
 rust/crates/tx/src/typed/cells/columnar.rs	event_written_position	shell	projects the position of the written cut
 rust/crates/tx/src/typed/cells/columnar.rs	plain	shell	checks for extension metadata on the Arrow field
@@ -38906,6 +38906,15 @@ rust/crates/tx/src/text_erase.rs	retire_through	shell	collects the sources of ea
 rust/crates/tx/src/text_erase.rs	select	shell	adds the versions that the effect names, or the erase mark of the row
 rust/crates/tx/src/text_erase.rs	selected_places	shell	resolves the row and the places of each effect and adds it to their selections
 rust/crates/tx/src/text_erase.rs	whole_erases	shell	indexes the staged erases by row, with the version of mark_version
+rust/crates/tx/src/typed/cells/columnar.rs	event_visibility_label	shell	Projects plain, non-null Arrow binary bytes for visible_label to reject empty labels and keep the exact slice
+rust/crates/tx/src/typed/cells/columnar.rs	float64	shell	Downcasts the plain value to Float64 or widens the Float32 slot
+rust/crates/tx/src/typed/cells/columnar.rs	point	shell	Projects the two named coordinates with float64 and requires both reads
+rust/crates/tx/src/typed/cells/columnar.rs	scalar	shell	Projects a declared scalar through the matching Arrow accessor or returns type_mismatch
+rust/crates/tx/src/typed/cells/columnar.rs	value	shell	Dispatches non_null physical cells by declared column type to Arrow decoders and propagates child errors
+rust/crates/tx/src/typed/cells/columnar.rs	vector	shell	Converts the vector_layout-approved sequence element by element, propagating each failed numeric read
+rust/crates/tx/src/typed/cells/common.rs	decimal_value	shell	Converts the scale by checked u8 conversion, then dispatches the reconstructed value to ColumnType::admits
+rust/crates/tx/src/typed/cells/common.rs	invalid	shell	Constructs the typed STORED_ROW anomaly from the supplied message
+rust/crates/tx/src/typed/cells/common.rs	type_mismatch	shell	Formats the declared type for the stored-row anomaly
 rust/crates/typed/src/pending.rs	admits_coordinate	shell	Projects KeyHashRange::contains into the optional coordinate verdict consumed by admits_place.
 rust/crates/typed/src/pending.rs	admits_home	shell	Passes the requested owner and HOME_OWNER to admits_owner.
 rust/crates/typed/src/pending.rs	classify	shell	Projects the position of a present cut exactly once and delegates the cut and evidence flags to open_cut.

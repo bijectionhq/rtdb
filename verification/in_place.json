@@ -92471,11 +92471,17 @@
           "find": "    if !extension { Some(cell) } else { None }\n}",
           "replace": "    if extension { Some(cell) } else { None }\n}"
         },
+        "w21_c11_columnar_lost_units_read": {
+          "function": "rtdb_tx::typed::cells::columnar::columnar_step::units_column",
+          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "find": "Some(Err(error)) => Err(error),",
+          "replace": "Some(Err(_)) => Ok(None),"
+        },
         "w21_c11_columnar_units_column": {
           "function": "rtdb_tx::typed::cells::columnar::columnar_step::units_column",
           "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
-          "find": "    if undefined { None } else { Some(units) }\n}",
-          "replace": "    None\n}"
+          "find": "Some(Ok((false, units))) => Ok(Some(units)),",
+          "replace": "Some(Ok((false, _))) => Ok(None),"
         },
         "w21_c11_columnar_vector_layout": {
           "function": "rtdb_tx::typed::cells::columnar::columnar_step::vector_layout",
@@ -92486,8 +92492,8 @@
         "w21_c11_columnar_visible_label": {
           "function": "rtdb_tx::typed::cells::columnar::columnar_step::visible_label",
           "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
-          "find": "    bytes != 0\n}",
-          "replace": "    bytes == 0\n}"
+          "find": "    if bytes.is_empty() { None } else { Some(bytes) }",
+          "replace": "    Some(bytes)"
         },
         "w21_c12_erasure_above_erase": {
           "function": "rtdb_tx::transact::adapter_resolve::erasure::erasure_step::above_erase",

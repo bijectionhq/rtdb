@@ -36,10 +36,11 @@ fn plain_value(cell: ArrowCell<'_>) -> Option<ArrowCell<'_>> {
 
 pub fn event_visibility_label<'a>(event: &EventRef<'a>, name: &str) -> Option<&'a [u8]> {
     let cell = plain_value(cell(event, name)?)?;
-    match cell.field.data_type() {
-        DataType::FixedSizeBinary(_) => Some(cell.array.as_any().downcast_ref::<FixedSizeBinaryArray>()?.value(cell.row)),
-        _ => cell.binary(),
-    }.filter(|label| step::visible_label(label.len()))
+    let bytes = match cell.field.data_type() {
+        DataType::FixedSizeBinary(_) => cell.array.as_any().downcast_ref::<FixedSizeBinaryArray>()?.value(cell.row),
+        _ => cell.binary()?,
+    };
+    step::visible_label(bytes)
 }
 
 pub fn event_written_basis(event: &EventRef<'_>) -> Option<Basis> {
@@ -53,14 +54,8 @@ pub(crate) fn event_written_position(event: &EventRef<'_>) -> Option<u64> {
 pub(crate) fn event_units<'a>(
     event: &EventRef<'a>, table: &'a TableName,
 ) -> Result<impl Iterator<Item = Result<&'a [u8]>> + 'a> {
-    let Some(units) = cell(event, UNITS) else { return unit_values(None, table); };
-    unit_values(step::units_column(units.is_undefined()?, units), table)
-}
-
-fn unit_values<'a>(
-    units: Option<ArrowCell<'a>>, table: &'a TableName,
-) -> Result<impl Iterator<Item = Result<&'a [u8]>> + 'a> {
-    let list = units.map(|cell| cell.list()
+    let observed = cell(event, UNITS).map(|units| units.is_undefined().map(|undefined| (undefined, units)));
+    let list = step::units_column(observed)?.map(|cell| cell.list()
         .ok_or_else(|| invalid(format!("A row of {table} holds units that are not a list")))).transpose()?;
     Ok(list.into_iter().flatten().map(move |cell| {
         cell.binary().ok_or_else(|| invalid(format!("A row of {table} holds a unit that is not binary")))

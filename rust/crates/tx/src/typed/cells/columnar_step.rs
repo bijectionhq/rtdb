@@ -32,17 +32,26 @@ pub(crate) fn non_null<T>(null: bool, cell: T) -> Option<T> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (bytes > 0),
+    ensures out == if bytes@.len() > 0 { Some(bytes) } else { None },
 ))]
-pub(crate) fn visible_label(bytes: usize) -> bool {
-    bytes != 0
+pub(crate) fn visible_label(bytes: &[u8]) -> Option<&[u8]> {
+    if bytes.is_empty() { None } else { Some(bytes) }
 }
 
+/// A failed physical read cannot stand for a missing units column.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if undefined { None } else { Some(units) },
+    ensures out == match observed {
+        None => Ok(None),
+        Some(Ok((undefined, cell))) => Ok(if undefined { None } else { Some(cell) }),
+        Some(Err(failure)) => Err(failure),
+    },
 ))]
-pub(crate) fn units_column<T>(undefined: bool, units: T) -> Option<T> {
-    if undefined { None } else { Some(units) }
+pub(crate) fn units_column<T, E>(observed: Option<Result<(bool, T), E>>) -> Result<Option<T>, E> {
+    match observed {
+        None | Some(Ok((true, _))) => Ok(None),
+        Some(Ok((false, units))) => Ok(Some(units)),
+        Some(Err(error)) => Err(error),
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -84,4 +93,23 @@ pub(crate) fn coefficient(bytes: &[u8; 32]) -> [u8; 16] {
 ))]
 pub(crate) fn vector_layout(list: bool, fixed: bool) -> bool {
     list || fixed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_damaged_units_column_is_never_an_empty_list() {
+        assert_eq!(units_column::<u8, _>(Some(Err(17))), Err(17));
+        assert_eq!(units_column::<u8, ()>(None), Ok(None));
+        assert_eq!(units_column::<_, ()>(Some(Ok((true, 23)))), Ok(None));
+        assert_eq!(units_column::<_, ()>(Some(Ok((false, 23)))), Ok(Some(23)));
+    }
+
+    #[test]
+    fn a_visibility_label_keeps_every_byte_or_is_absent() {
+        assert_eq!(visible_label(&[]), None);
+        assert_eq!(visible_label(&[0, 5, 0]), Some(&[0, 5, 0][..]));
+    }
 }

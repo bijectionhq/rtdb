@@ -319,8 +319,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
-          "find": "    bytes != 0\n}",
-          "replace": "    bytes == 0\n}"
+          "find": "    if bytes.is_empty() { None } else { Some(bytes) }",
+          "replace": "    Some(bytes)"
         }
       ],
       "expect": [
@@ -336,8 +336,25 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
-          "find": "    if undefined { None } else { Some(units) }\n}",
-          "replace": "    None\n}"
+          "find": "Some(Ok((false, units))) => Ok(Some(units)),",
+          "replace": "Some(Ok((false, _))) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "function": "units_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_columnar_lost_units_read": {
+      "defect": "A damaged physical units column is reported as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",
+          "find": "Some(Err(error)) => Err(error),",
+          "replace": "Some(Err(_)) => Ok(None),"
         }
       ],
       "expect": [
