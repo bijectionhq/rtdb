@@ -37,6 +37,27 @@ pub(super) enum Scalar<'a> {
     Id(&'a [u8]),
 }
 
+/// A storage key is binary even when it has identifier width.
+/// A valid time is a timestamp even when its signed payload is zero.
+#[derive(Clone, Copy)]
+pub(super) enum CursorTerm<'a> {
+    Key(&'a [u8]),
+    Start(i64),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match term {
+        CursorTerm::Key(bytes) => Scalar::Binary(bytes),
+        CursorTerm::Start(time) => Scalar::TimestampMicros(time),
+    },
+))]
+pub(super) fn write_term<'a>(term: CursorTerm<'a>) -> Scalar<'a> {
+    match term {
+        CursorTerm::Key(key) => Scalar::Binary(key),
+        CursorTerm::Start(start) => Scalar::TimestampMicros(start),
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> match (left, right) {
         (Scalar::Null, Scalar::Null) => true,

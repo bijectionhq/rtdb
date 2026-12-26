@@ -2474,11 +2474,11 @@ rust/crates/adapter-server/src/verbs/lifecycle.rs	sealed_version	shell	asks rece
 rust/crates/adapter-server/src/verbs/lifecycle.rs	suspension_receipt	shell	asks receipt_step::key_answers and fence_stands and proves the fence through sealed_version
 rust/crates/adapter-server/src/verbs/lifecycle.rs	terminal_sealed	shell	compares each field of the decision asked and hands the cut to sealed_version
 rust/crates/analytical-client/src/admission.rs	admit_reply	shell	walks and decodes ReadReply, projects envelope, cut, witness, rows and cursor into the admission steps and maps their verdicts to a typed page or refusal
-rust/crates/analytical-client/src/admission.rs	position	shell	projects binary and timestamp values and arity into cursor_position
+rust/crates/analytical-client/src/admission.rs	position	shell	passes the exact arity and first two scalar projections to cursor_position and maps a malformed cursor to a protocol error
 rust/crates/analytical-client/src/admission.rs	primary_keyset_strictly_advances	shell	passes decoded cursor positions to advances and maps refusal to a protocol error
 rust/crates/analytical-client/src/admission.rs	resume	shell	translates binary and timestamp protobuf arms to typed values and reports unsupported arms
 rust/crates/analytical-client/src/lib.rs	eq	shell	delegates equality to same_scalar on the two wire projections
-rust/crates/analytical-client/src/lib.rs	scalar	shell	borrows each typed value under its matching scalar arm and exposes the raw bits of doubles
+rust/crates/analytical-client/src/lib.rs	scalar	shell	passes binary and signed time payloads to write_term, borrows the remaining scalar arms and exposes the raw bits of doubles
 rust/crates/analytical-client/src/refusal.rs	decode	shell	checks and decodes the wire detail and projects refusal_step::status into the public diagnostic with its original message
 rust/crates/analytical-client/src/refusal.rs	encode_busy	shell	passes the diagnostic name and message to the shared anomaly codec
 rust/crates/analytical-client/src/refusal.rs	from	shell	checks the read envelope and owners via refusal_step and projects each recognized protobuf reason and admitted limit into diagnose

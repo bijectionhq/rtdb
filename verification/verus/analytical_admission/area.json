@@ -17,6 +17,9 @@
     "proof::laws::retry_keeps_the_ordinary_bound": "verification/verus/analytical_admission/laws.rs",
     "proof::request_step::required_features": "rust/crates/analytical-client/src/request_step.rs",
     "proof::request_step::same_scalar": "rust/crates/analytical-client/src/request_step.rs",
+    "proof::request_step::write_term": "rust/crates/analytical-client/src/request_step.rs",
+    "proof::laws::resume_round_trip": "verification/verus/analytical_admission/laws.rs",
+    "proof::laws::resume_reencodes": "verification/verus/analytical_admission/laws.rs",
     "proof::laws::projection_preserves_selection": "verification/verus/analytical_admission/laws.rs",
     "proof::laws::distinct_tags": "verification/verus/analytical_admission/laws.rs",
     "proof::reply_step::answer": "rust/crates/analytical-client/src/admission/reply_step.rs",
@@ -47,6 +50,26 @@
     "proof::laws::resume_preserves_shape": "verification/verus/analytical_admission/laws.rs"
   },
   "controls": {
+    "identifier_as_cursor_key": {
+      "defect": "A binary key can be replaced by an identifier with the same bytes.",
+      "mutate": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","find":"Some(Scalar::Binary(bytes)) => bytes,","replace":"Some(Scalar::Binary(bytes)) | Some(Scalar::Id(bytes)) => bytes,"}],
+      "expect": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","function":"cursor_position","category":"postcondition not satisfied"}]
+    },
+    "integer_as_cursor_time": {
+      "defect": "A signed integer passes as an explicit valid time.",
+      "mutate": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","find":"Some(Scalar::TimestampMicros(time)) => Some(time),","replace":"Some(Scalar::TimestampMicros(time)) | Some(Scalar::Int64(time)) => Some(time),"}],
+      "expect": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","function":"cursor_position","category":"postcondition not satisfied"}]
+    },
+    "write_key_as_id": {
+      "defect": "Reissuing a stored cursor changes the key's protobuf arm.",
+      "mutate": [{"file":"rust/crates/analytical-client/src/request_step.rs","find":"CursorTerm::Key(key) => Scalar::Binary(key),","replace":"CursorTerm::Key(key) => Scalar::Id(key),"}],
+      "expect": [{"file":"rust/crates/analytical-client/src/request_step.rs","function":"write_term","category":"postcondition not satisfied"}]
+    },
+    "write_start_as_integer": {
+      "defect": "A signed timestamp becomes a filter integer in the next request.",
+      "mutate": [{"file":"rust/crates/analytical-client/src/request_step.rs","find":"CursorTerm::Start(start) => Scalar::TimestampMicros(start),","replace":"CursorTerm::Start(start) => Scalar::Int64(start),"}],
+      "expect": [{"file":"rust/crates/analytical-client/src/request_step.rs","function":"write_term","category":"postcondition not satisfied"}]
+    },
     "selected_horizon_reset": {
       "defect": "The reader uses genesis to check the observation on a later selected page.",
       "mutate": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","find":"Selection::Exact(position)","replace":"Selection::Exact(0)"}],

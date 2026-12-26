@@ -249,6 +249,33 @@ fn another_cut_unread_fields_and_incomplete_or_ranked_answers_are_refused() {
 }
 
 #[test]
+fn reissuing_a_resume_preserves_the_exact_keyset_and_rejects_payload_aliases() {
+    use wire::typed_value::Value;
+    let key = Bytes::from_static(&[0, 255, 0, 7]);
+    let field = |value| wire::TypedValue { value: Some(value) };
+    for time in [None, Some(i64::MIN), Some(0), Some(i64::MAX)] {
+        let mut values = vec![field(Value::Binary(key.clone()))];
+        values.extend(time.map(|start| field(Value::TimestampMicros(start))));
+        let stated = wire::Keyset { values };
+        let mut page = page(Base(3));
+        rows(&mut page).resume = Some(stated.clone());
+        let mut read = request();
+        read.primary_rows.after = admit(page).unwrap().answer.resume;
+        let encoded = wire::ReadRequest::decode(read.encode_to_vec().as_slice()).unwrap();
+        let Some(wire::query::Shape::PrimaryRows(rows)) = &encoded.queries[0].shape else { panic!() };
+        assert_eq!(rows.after, Some(stated));
+    }
+    for values in [
+        vec![field(Value::Id(key.clone()))],
+        vec![field(Value::Binary(key)), field(Value::Int64(0))],
+    ] {
+        let mut page = page(Base(3));
+        rows(&mut page).resume = Some(wire::Keyset { values });
+        assert_eq!(admit(page), Err(ReadError::Protocol("invalid PrimaryRows resume value")));
+    }
+}
+
+#[test]
 fn an_empty_window_can_advance_by_time_but_cannot_repeat_or_change_key_shape() {
     let cursor = |start: Option<i64>| {
         let mut values = vec![TypedValue::Binary(vec![1])];

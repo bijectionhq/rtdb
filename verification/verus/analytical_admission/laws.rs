@@ -1,6 +1,6 @@
 use crate::{lex, reply_step::{Envelope, Evidence, Selection, advances, envelope, page_evidence, select_cut}};
 use crate::{custody_observation::{Sent, observed}, refusal_step::read_dependency};
-use crate::request_step::{Scalar, required_features, same_scalar};
+use crate::request_step::{CursorTerm, Scalar, required_features, same_scalar, write_term};
 use crate::refusal_step::{Cause, ReadError, diagnose, PAGE_BYTES, MESSAGE_SIZE};
 use vstd::prelude::*;
 
@@ -93,10 +93,38 @@ fn selected_observation(
     }
 }
 
+/// M59. Reopening the exact request fields preserves every key byte and the optional signed time.
+fn resume_round_trip(key: &[u8], start: Option<i64>) {
+    let first = write_term(CursorTerm::Key(key));
+    let (arity, second) = match start {
+        None => (1usize, None),
+        Some(time) => (2usize, Some(write_term(CursorTerm::Start(time)))),
+    };
+    let opened = crate::reply_step::cursor_position(arity, Some(first), second);
+    assert(opened == if key@.len() > 0 { Some((key, start)) } else { None });
+}
+
+/// M59. Reissuing an accepted continuation preserves both oneof tags and the exact field count.
+fn resume_reencodes<'a>(arity: usize, first: Option<Scalar<'a>>, second: Option<Scalar<'a>>) {
+    if let Some((key, start)) = crate::reply_step::cursor_position(arity, first, second) {
+        let head = write_term(CursorTerm::Key(key));
+        assert(first == Some(head));
+        match start {
+            None => assert(arity == 1 && second is None),
+            Some(time) => {
+                let tail = write_term(CursorTerm::Start(time));
+                assert(arity == 2 && second == Some(tail));
+            },
+        }
+    }
+}
+
 /// The next page has the same number of terms even when its key differs.
 fn resume_preserves_shape(a: &[u8], b: &[u8], x: Option<i64>, y: Option<i64>, n: usize, m: usize) {
-    let old = crate::reply_step::cursor_position(n, Some(a), x);
-    let new = crate::reply_step::cursor_position(m, Some(b), y);
+    let left_time = match x { None => None, Some(t) => Some(Scalar::TimestampMicros(t)) };
+    let right_time = match y { None => None, Some(t) => Some(Scalar::TimestampMicros(t)) };
+    let old = crate::reply_step::cursor_position(n, Some(Scalar::Binary(a)), left_time);
+    let new = crate::reply_step::cursor_position(m, Some(Scalar::Binary(b)), right_time);
     if let (Some(left), Some(right)) = (old, new) {
         let forward = advances(left.0, right.0, left.1, right.1);
         proof! { lex::order(a@, b@); }

@@ -7,6 +7,8 @@ use vstd::prelude::*;
 use rtdb_value::{custody_observation::{Sent, observed}, lex};
 use std::cmp::Ordering;
 
+use crate::request_step::Scalar;
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (!too_many && frame <= 67108864 && memory <= 134217728),
 ))]
@@ -243,18 +245,26 @@ fn cursor_shape(arity: usize, length: usize, timed: bool) -> bool {
 /// Only a nonempty binary key, optionally followed by one valid time, can resume a page.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Some <==> (match key {
-            Some(bytes) => bytes@.len() > 0,
-            None => false,
-        }) && ((arity == 1 && start is None) || (arity == 2 && start is Some)),
-        out matches Some(pair) ==> key == Some(pair.0) && pair.1 == start,
+        out is Some <==> (first matches Some(Scalar::Binary(bytes)) && bytes@.len() > 0)
+            && ((arity == 1 && second is None)
+                || (arity == 2 && (second matches Some(Scalar::TimestampMicros(_))))),
+        out matches Some(pair) ==> first == Some(Scalar::Binary(pair.0))
+            && second == match pair.1 {
+                None => None,
+                Some(start) => Some(Scalar::TimestampMicros(start)),
+            },
 ))]
-pub(super) fn cursor_position(
-    arity: usize, key: Option<&[u8]>, start: Option<i64>,
-) -> Option<(&[u8], Option<i64>)> {
-    let bytes = match key {
-        Some(bytes) => bytes,
-        None => return None,
+pub(super) fn cursor_position<'a>(
+    arity: usize, first: Option<Scalar<'a>>, second: Option<Scalar<'a>>,
+) -> Option<(&'a [u8], Option<i64>)> {
+    let bytes = match first {
+        Some(Scalar::Binary(bytes)) => bytes,
+        _ => return None,
+    };
+    let start = match second {
+        Some(Scalar::TimestampMicros(time)) => Some(time),
+        None => None,
+        _ => return None,
     };
     if !cursor_shape(arity, bytes.len(), start.is_some()) {
         return None;

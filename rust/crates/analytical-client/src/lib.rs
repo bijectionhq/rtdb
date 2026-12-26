@@ -66,15 +66,15 @@ pub enum TypedValue {
 
 impl TypedValue {
     fn scalar(&self) -> request_step::Scalar<'_> {
-        use request_step::Scalar;
+        use request_step::{CursorTerm, Scalar, write_term};
         match self {
             Self::Null => Scalar::Null,
             Self::Bool(value) => Scalar::Bool(*value),
             Self::Int64(value) => Scalar::Int64(*value),
             Self::Float64(value) => Scalar::Float64(value.to_bits()),
             Self::Utf8(text) => Scalar::Utf8(text),
-            Self::Binary(bytes) => Scalar::Binary(bytes),
-            Self::TimestampMicros(time) => Scalar::TimestampMicros(*time),
+            Self::Binary(bytes) => write_term(CursorTerm::Key(bytes)),
+            Self::TimestampMicros(time) => write_term(CursorTerm::Start(*time)),
             Self::Id(bytes) => Scalar::Id(bytes),
         }
     }

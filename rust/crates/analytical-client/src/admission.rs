@@ -106,16 +106,11 @@ fn resume(keyset: wire::Keyset) -> Result<TypedKeyset, ReadError> {
 /// A page can end early without a row, but its storage key and optional valid time must advance.
 fn primary_keyset_strictly_advances(previous: Option<&TypedKeyset>, next: &TypedKeyset) -> Result<(), ReadError> {
     fn position(cursor: &TypedKeyset) -> Result<(&[u8], Option<i64>), ReadError> {
-        let key = match cursor.values.first() {
-            Some(TypedValue::Binary(bytes)) => Some(bytes.as_slice()),
-            _ => None,
-        };
-        let start = match cursor.values.get(1) {
-            Some(TypedValue::TimestampMicros(time)) => Some(*time),
-            _ => None,
-        };
-        reply_step::cursor_position(cursor.values.len(), key, start)
-            .ok_or(Protocol("malformed PrimaryRows resume keyset"))
+        reply_step::cursor_position(
+            cursor.values.len(),
+            cursor.values.first().map(TypedValue::scalar),
+            cursor.values.get(1).map(TypedValue::scalar),
+        ).ok_or(Protocol("malformed PrimaryRows resume keyset"))
     }
     let next = position(next)?;
     if let Some(previous) = previous {
@@ -153,6 +148,8 @@ mod tests {
         let accepts = |values| primary_keyset_strictly_advances(None, &TypedKeyset { values }).is_ok();
         assert!(!accepts(vec![]));
         assert!(!accepts(vec![Binary(vec![])]));
+        assert!(!accepts(vec![Id(vec![0])]));
+        assert!(!accepts(vec![key.clone(), Int64(0)]));
         assert!(!accepts(vec![time.clone(), key.clone()]));
         assert!(!accepts(vec![key.clone(), key.clone()]));
         assert!(!accepts(vec![key.clone(), time.clone(), time.clone()]));
