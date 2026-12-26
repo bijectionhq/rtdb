@@ -273,7 +273,7 @@ rust/crates/adapter-server/src/protocol/verb/table.rs	rust/crates/adapter-server
 rust/crates/adapter-server/src/protocol/watch.rs	rust/crates/adapter-server	kernel	4	0	0	1	0	3	0	0	0	0	0	0	-
 rust/crates/adapter-server/src/status_tests.rs	rust/crates/adapter-server	test	3	0	0	0	0	0	0	0	3	0	0	0	-
 rust/crates/adapter-server/src/verbs.rs	rust/crates/adapter-server	kernel	89	0	0	2	0	0	2	79	0	6	0	0	-
-rust/crates/adapter-server/src/verbs/acknowledge_step.rs	rust/crates/adapter-server	kernel	4	2	0	0	0	0	0	0	0	2	2	0	answer_fit;cursor_acknowledgement
+rust/crates/adapter-server/src/verbs/acknowledge_step.rs	rust/crates/adapter-server	kernel	4	2	0	0	0	0	0	0	0	2	2	0	answer_fit;cursor_acknowledgement;w20_c05_steps
 rust/crates/adapter-server/src/verbs/answer_step.rs	rust/crates/adapter-server	kernel+test	16	10	0	0	0	0	0	0	3	3	10	0	answer_fit;w20_c05_steps
 rust/crates/adapter-server/src/verbs/change_step.rs	rust/crates/adapter-server	kernel+test	12	6	0	0	0	0	0	0	5	1	6	0	change_page_fit
 rust/crates/adapter-server/src/verbs/data.rs	rust/crates/adapter-server	kernel	11	0	0	0	0	3	0	8	0	0	0	0	-
