@@ -1,12 +1,11 @@
 {
-  "summary": "Streaming Parquet groups, column batches, relay witnesses, series, fresh reads and retired authorities.",
+  "summary": "Streaming Parquet groups, column batches, relay witnesses, series and retired authorities.",
   "caller_sources": [
     "rust/crates/format/src/parquet/write.rs",
     "rust/crates/query-operators/src/batch_shape.rs",
     "rust/crates/query-operators/src/batches.rs",
     "rust/crates/database/src/delivery.rs",
     "rust/crates/lang/src/series.rs",
-    "rust/crates/writer/src/pipeline/fresh.rs",
     "rust/crates/deploy/src/providers/evidence.rs"
   ],
   "flags": [
@@ -60,16 +59,6 @@
     "proof::series_step::growth": "rust/crates/lang/src/series_step.rs",
     "proof::series_step::valid_index": "rust/crates/lang/src/series_step.rs",
     "proof::series_step::needs_growth": "rust/crates/lang/src/series_step.rs",
-    "proof::fresh_step::bind_probe": "rust/crates/writer/src/pipeline/fresh_step.rs",
-    "proof::fresh_step::held_prefix": "rust/crates/writer/src/pipeline/fresh_step.rs",
-    "proof::fresh_step::hot": "rust/crates/writer/src/pipeline/fresh_step.rs",
-    "proof::fresh_step::cold": "rust/crates/writer/src/pipeline/fresh_step.rs",
-    "proof::fresh_step::needs_ready": "rust/crates/writer/src/pipeline/fresh_step.rs",
-    "proof::fresh_step::position": "rust/crates/writer/src/pipeline/fresh_step.rs",
-    "proof::fresh_step::hot_covers": "rust/crates/writer/src/pipeline/fresh_step.rs",
-    "proof::fresh_step::same_root": "rust/crates/writer/src/pipeline/fresh_step.rs",
-    "proof::fresh_step::can_answer": "rust/crates/writer/src/pipeline/fresh_step.rs",
-    "proof::fresh_step::reader_head": "rust/crates/writer/src/pipeline/fresh_step.rs",
     "proof::evidence_step::retired_only": "rust/crates/deploy/src/providers/evidence_step.rs",
     "proof::evidence_step::retirement_due": "rust/crates/deploy/src/providers/evidence_step.rs",
     "proof::evidence_step::covers": "rust/crates/deploy/src/providers/evidence_step.rs",

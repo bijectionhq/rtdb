@@ -31364,10 +31364,13 @@ rust/crates/writer/src/pipeline/fork/census.rs	new	shell	builds the value from i
 rust/crates/writer/src/pipeline/fork/import.rs	mismatch	shell	Packages an import mismatch as the fixed IncorrectKind::Invalid refusal
 rust/crates/writer/src/pipeline/fresh.rs	certify_leased_read_index	shell	admits the scope and forwards a confirmed lease to read_index_at, preserving absence
 rust/crates/writer/src/pipeline/fresh.rs	certify_read_index	shell	admits the scope, confirms the cut and passes both witnesses to read_index_at
+rust/crates/writer/src/pipeline/fresh.rs	confirm_fresh_read	shell	Requires a probe, awaits its cut and confirmation, then obtains ReceiptsNow from the current applied prefix or refuses
 rust/crates/writer/src/pipeline/fresh.rs	confirmed_head	shell	captures the confirmed prefix and requires a current erasure reading before returning its mark
 rust/crates/writer/src/pipeline/fresh.rs	confirmed_prefix	shell	requires the current prefix and refuses when ReadThrough::held_by rejects its database or applied head
+rust/crates/writer/src/pipeline/fresh.rs	read_fresh	shell	Stores the supplied probe and its own log register together under exclusive access
 rust/crates/writer/src/pipeline/fresh.rs	read_index_at	shell	rechecks append authority and the confirmed prefix before resolving the position through the stream
 rust/crates/writer/src/pipeline/fresh.rs	reader_confirmation	shell	passes ready and retained heads separately to confirm_reader with the round and database
+rust/crates/writer/src/pipeline/fresh.rs	round_of	shell	Exhaustively projects hot targets and cold root positions to confirm_step::Round
 rust/crates/writer/src/pipeline/fresh.rs	unprobed	shell	Constructs FRESH_UNPROBED for a caller that found no probe
 rust/crates/writer/src/pipeline/grant.rs	in_scope	shell	adds the scope to a refusal; open callees: with_context (value/src/error.rs)
 rust/crates/writer/src/pipeline/grant.rs	retired_epoch	shell	Formats the retired epoch in the Gone refusal before the caller adds the current scope

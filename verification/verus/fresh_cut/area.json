@@ -1,11 +1,18 @@
 {
   "summary": "A fresh read answers only from an applied prefix that holds the head its round returned, and a writer only while that head is its own. It shares a round only while nobody has sent it. With no round, a writer answers only under a held lease. A database that shares head refreshes runs one at a time, and a caller joins only a refresh that has yet to start.",
+  "caller_sources": ["rust/crates/writer/src/pipeline/fresh.rs"],
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
     "silent"
   ],
   "required_functions": {
+    "proof::confirm_step::ReadThrough::database": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+    "proof::confirm_step::ReadThrough::through": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+    "proof::laws::hot_reads_need_ready": "verification/verus/fresh_cut/laws.rs",
+    "proof::laws::cold_reads_need_the_same_root": "verification/verus/fresh_cut/laws.rs",
+    "proof::laws::a_reader_rechecks_the_round_after_settlement": "verification/verus/fresh_cut/laws.rs",
+    "proof::laws::a_writer_needs_its_own_hot_head": "verification/verus/fresh_cut/laws.rs",
     "proof::confirm_step::confirm": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
     "proof::confirm_step::leased": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
     "proof::confirm_step::ReadThrough::held_by": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
@@ -23,6 +30,40 @@
     "proof::confirm_step::confirm_reader": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs"
   },
   "controls": {
+    "later_prefix_answers_parked_root": {
+      "defect": "A parked reader accepts a later retained root.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "Some(at) if at == through => Confirm::Answer",
+          "replace": "Some(at) if at >= through => Confirm::Answer"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "function": "confirm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ready_supplants_parked_root": {
+      "defect": "A ready head substitutes for the retained root on a cold round.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "Round::Cold { .. } => prefix,",
+          "replace": "Round::Cold { .. } => ready,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "function": "confirm_reader",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_read_joins_the_first_round": {
       "defect": "A read that must open a round is given round 0.",
       "mutate": [

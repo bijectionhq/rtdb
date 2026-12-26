@@ -1,12 +1,45 @@
 //! A fresh read holds every commit acknowledged before it was asked.
 
-use super::confirm_step::{confirm, leased, Confirm, Round};
+use super::confirm_step::{confirm, confirm_reader, leased, Confirm, Round};
 use super::joining::{join, Join};
 use super::turns::Turns;
 use crate::{cut::DatabaseId, owned::HeadOwnedNow};
 use vstd::prelude::*;
 
 verus! {
+
+/// A retained prefix cannot substitute for a ready reader, even if it is newer than the round.
+fn hot_reads_need_ready(ready: Option<u64>, prefix: Option<u64>, target: u64, database: DatabaseId) {
+    let answer = confirm_reader(ready, prefix, Round::Hot { target }, database);
+    assert((answer is Answer) <==> (ready matches Some(at) && target <= at));
+    assert((answer is CatchUp) <==> !(answer is Answer));
+}
+
+/// A parked database answers at the exact retained root, independently of its ready state.
+fn cold_reads_need_the_same_root(ready: Option<u64>, prefix: Option<u64>, through: u64, database: DatabaseId) {
+    let answer = confirm_reader(ready, prefix, Round::Cold { through }, database);
+    assert((answer is Answer) <==> prefix == Some(through));
+    assert((answer is Parked) <==> !(answer is Answer));
+}
+
+/// Crossing an await preserves the round position, never authority over another database.
+fn a_reader_rechecks_the_round_after_settlement(
+    ready: Option<u64>, prefix: Option<u64>, round: Round, database: DatabaseId, later: DatabaseId, applied: u64,
+) {
+    if let Confirm::Answer(read) = confirm_reader(ready, prefix, round, database) {
+        let owner = read.database();
+        let through = read.through();
+        let held = read.held_by(later, applied);
+        assert(owner == database && through == round.head());
+        assert(held <==> database == later && through <= applied);
+    }
+}
+
+/// A writer cannot borrow another segment's head, even with a covering prefix.
+fn a_writer_needs_its_own_hot_head(owns: bool, applied: Option<u64>, round: Round, database: DatabaseId) {
+    let answer = confirm(Some(owns), applied, round, database);
+    assert((answer is Answer) <==> (owns && round is Hot && (applied matches Some(at) && round.head() <= at)));
+}
 
 /// Every commit acknowledged before the read was invoked lies at or below the head (`RTDB.Read.Fresh.CoversAcks`).
 /// `acknowledged` gives the position acknowledged at each instant.
