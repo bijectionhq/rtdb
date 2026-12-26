@@ -23600,7 +23600,10 @@ rust/crates/query-operators/src/sort/mod.rs	stands_after	shell	passes the succes
 rust/crates/query-operators/src/sort/mod.rs	type_bytes	shell	folds retained sizes into the checked array charge
 rust/crates/query-operators/src/sort/mod.rs	validate	shell	passes each type to sort key validation
 rust/crates/query-operators/src/sort/top_k.rs	absent_source	shell	Constructs the typed missing source page anomaly
+rust/crates/query-operators/src/sort/top_k.rs	cutoff_precedes	shell	Passes the heap root and its borrowed page to the batch cutoff check.
+rust/crates/query-operators/src/sort/top_k.rs	gather_survivors	shell	Reserves gather_charge and gathers the pages and positions selected by gather_slot, reporting missing pages.
 rust/crates/query-operators/src/sort/top_k.rs	offer	shell	Reserves the capacity from selection_capacity before delegating the row choice to top_rows::offer
+rust/crates/query-operators/src/sort/top_k.rs	reserve_source_slot	shell	Extends the lease on a full source table and reserves both vectors by the increments from source_room and source_growth.
 rust/crates/query-operators/src/spill.rs	apply	shell	thin spill wrapper delegating pure framing, scratch-bound, record-header, and fragment decisions to spill_step
 rust/crates/query-operators/src/spill.rs	arrow_stream_length	shell	thin spill wrapper delegating pure framing, scratch-bound, record-header, and fragment decisions to spill_step
 rust/crates/query-operators/src/spill.rs	begin_frame	shell	thin spill wrapper delegating pure framing, scratch-bound, record-header, and fragment decisions to spill_step

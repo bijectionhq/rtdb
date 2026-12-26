@@ -28,6 +28,12 @@
     "proof::top_k_step::batch_fate": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
     "proof::top_k_step::may_compact": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
     "proof::top_k_step::source_room": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_k_step::source_growth": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_k_step::charge_array": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_k_step::gather_charge": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_k_step::gather_slot": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::laws::gathering_a_source_twice": "verification/verus/w21_c12_steps/laws.rs",
+    "proof::laws::one_spare_per_source": "verification/verus/w21_c12_steps/laws.rs",
     "proof::top_k_step::skipped": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
     "proof::top_k_step::released": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
     "proof::top_k_step::remaining_charge": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
@@ -86,6 +92,36 @@
     "proof::laws::one_new_leaf_uses_one_component": "verification/verus/w21_c12_steps/laws.rs"
   },
   "controls": {
+    "top_k_short_free_list": {
+      "defect": "The free list grows from the source capacity instead of its own length.",
+      "mutate": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "find": "Some((slots, target - free, bytes))", "replace": "Some((slots, slots, bytes))"}],
+      "expect": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "function": "source_growth", "category": "postcondition not satisfied"}]
+    },
+    "top_k_loses_prior_charge": {
+      "defect": "A later array overwrites earlier charges.",
+      "mutate": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "find": "prior.saturating_add(count.saturating_mul(width))", "replace": "count.saturating_mul(width)"}],
+      "expect": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "function": "charge_array", "category": "postcondition not satisfied"}]
+    },
+    "top_k_short_slot_map": {
+      "defect": "A gather only charges live slots in the sparse mapping.",
+      "mutate": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "find": "charge_array(fields, slots, word)", "replace": "charge_array(fields, live, word)"}],
+      "expect": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "function": "gather_charge", "category": "postcondition not satisfied"}]
+    },
+    "top_k_remaps_survivor": {
+      "defect": "A second survivor is read from the next page.",
+      "mutate": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "find": "else { (saved, false) }", "replace": "else { (next, false) }"}],
+      "expect": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "function": "gather_slot", "category": "postcondition not satisfied"}]
+    },
+    "top_k_forgets_mapped_source": {
+      "defect": "A caller forgets the first page mapping between survivors.",
+      "mutate": [{"file": "verification/verus/w21_c12_steps/laws.rs", "find": "top_k_step::gather_slot(saved, later)", "replace": "top_k_step::gather_slot(usize::MAX, later)"}],
+      "expect": [{"file": "verification/verus/w21_c12_steps/laws.rs", "function": "gathering_a_source_twice", "category": "assertion failed"}]
+    },
+    "top_k_forgets_spares_in_use": {
+      "defect": "An existing free list is treated as empty during growth.",
+      "mutate": [{"file": "verification/verus/w21_c12_steps/laws.rs", "find": "top_k_step::source_growth(capacity, free, target.unwrap(), width)", "replace": "top_k_step::source_growth(capacity, 0, target.unwrap(), width)"}],
+      "expect": [{"file": "verification/verus/w21_c12_steps/laws.rs", "function": "one_spare_per_source", "category": "assertion failed"}]
+    },
     "top_k_grows_at_limit": {
       "defect": "A full selection grows even when the limit is reached.",
       "mutate": [

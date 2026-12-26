@@ -24,6 +24,28 @@ fn worker_order_is_arrival_order(base: u64, rows: u64, first: u32, second: u32)
     }
 }
 
+/// Intervening pages cannot change which dense slot a second survivor refers to.
+fn gathering_a_source_twice(first: usize, later: usize)
+    requires first < later,
+{
+    let (saved, append) = top_k_step::gather_slot(usize::MAX, first);
+    let (reused, again) = top_k_step::gather_slot(saved, later);
+    assert(append && !again && reused == first);
+}
+
+/// A successful resize leaves room for every source to become vacant, including the incoming page.
+fn one_spare_per_source(capacity: usize, free: usize, limit: usize, width: usize)
+    requires free <= capacity, capacity <= limit, limit < usize::MAX,
+{
+    let target = top_k_step::source_room(capacity, limit);
+    assert(target is Some);
+    if let Some((slots, spares, bytes)) = top_k_step::source_growth(capacity, free, target.unwrap(), width) {
+        assert(capacity < capacity + slots <= limit + 1);
+        assert(free + spares == capacity + slots);
+        assert(bytes == slots * width);
+    }
+}
+
 fn one_retraction_undoes_one_contribution(retained: Option<Contributions>) {
     let staged = union_step::apply_count(retained, Contributions::one());
     if let Some(total) = staged {

@@ -135,6 +135,65 @@ pub(super) fn source_room(capacity: usize, limit: usize) -> Option<usize> {
     if capacity < 2 { Some(4) } else { Some(capacity * 2) }
 }
 
+/// Grow the source table and the free list to the same target.
+/// The lease already covers the old capacity, including the free entries that are currently in use.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (capacity < target && free <= target && (target - capacity) * width <= usize::MAX),
+    out matches Some((slots, spares, bytes)) ==> {
+        &&& capacity + slots == target
+        &&& free + spares == target
+        &&& bytes == slots * width
+    },
+))]
+pub(super) fn source_growth(capacity: usize, free: usize, target: usize, width: usize) -> Option<(usize, usize, usize)> {
+    if target <= capacity || free > target { return None; }
+    let slots = target - capacity;
+    match slots.checked_mul(width) {
+        Some(bytes) => Some((slots, target - free, bytes)),
+        None => None,
+    }
+}
+
+/// Each source appears once in the dense page list, in order of its first surviving row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.1 <==> saved == usize::MAX,
+    out.0 == if saved == usize::MAX { next } else { saved },
+    saved < next ==> out.0 < next && !out.1,
+))]
+pub(super) fn gather_slot(saved: usize, next: usize) -> (usize, bool) {
+    if saved == usize::MAX { (next, true) } else { (saved, false) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if prior + count * width <= usize::MAX { prior + count * width } else { usize::MAX as int },
+))]
+pub(super) fn charge_array(prior: usize, count: usize, width: usize) -> usize {
+    prior.saturating_add(count.saturating_mul(width))
+}
+
+/// Charge one mapping per allocated slot, one reference per live source and one position per survivor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == {
+        let total = columns * word + slots * word + live * reference + kept * position;
+        if total <= usize::MAX { total } else { usize::MAX as int }
+    },
+))]
+pub(super) fn gather_charge(
+    columns: usize, slots: usize, live: usize, kept: usize, word: usize, reference: usize, position: usize,
+) -> usize {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(columns * word >= 0) by (nonlinear_arith) requires columns >= 0, word >= 0;
+        assert(slots * word >= 0) by (nonlinear_arith) requires slots >= 0, word >= 0;
+        assert(live * reference >= 0) by (nonlinear_arith) requires live >= 0, reference >= 0;
+        assert(kept * position >= 0) by (nonlinear_arith) requires kept >= 0, position >= 0;
+    }
+    let fields = charge_array(0, columns, word);
+    let mapping = charge_array(fields, slots, word);
+    let pages = charge_array(mapping, live, reference);
+    charge_array(pages, kept, position)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (kept > 0 && live > 1)))]
 pub(super) fn may_compact(kept: usize, live: usize) -> bool {
     kept != 0 && live >= 2
@@ -191,6 +250,27 @@ mod tests {
         assert_eq!(source_room(9, 8), None);
         assert_eq!(source_room(usize::MAX - 1, usize::MAX - 1), Some(usize::MAX));
         assert_eq!(source_room(0, usize::MAX), None);
+    }
+
+    #[test]
+    fn a_source_pays_for_new_slots_but_reserves_spares_from_their_actual_length() {
+        assert_eq!(source_growth(4, 1, 8, 12), Some((4, 7, 48)));
+        assert_eq!(source_growth(4, 4, 5, usize::MAX), Some((1, 1, usize::MAX)));
+        assert_eq!(source_growth(4, 4, 6, usize::MAX), None);
+        assert_eq!(source_growth(4, 1, 4, 12), None);
+        assert_eq!(source_growth(4, 6, 5, 12), None);
+    }
+
+    #[test]
+    fn a_gather_reuses_each_page_and_charges_vacant_slots() {
+        let (first, append) = gather_slot(usize::MAX, 2);
+        assert_eq!((first, append), (2, true));
+        assert_eq!(gather_slot(first, 5), (2, false));
+        assert_eq!(gather_charge(2, 8, 3, 5, 4, 8, 16), 144);
+        assert_eq!(gather_charge(0, usize::MAX, 0, 0, 2, 8, 16), usize::MAX);
+        assert_eq!(gather_charge(0, 0, 1, 1, 4, usize::MAX - 15, 16), usize::MAX);
+        assert_eq!(charge_array(64, 4, 16), 128);
+        assert_eq!(charge_array(0, 0, usize::MAX), 0);
     }
 
     #[test]

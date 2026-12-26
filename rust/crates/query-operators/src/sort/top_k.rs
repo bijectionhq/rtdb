@@ -201,7 +201,7 @@ impl TopKHeap {
             let cutoff = self.heap.first().copied().filter(|_| step::is_full(self.heap.len(), limit));
             let ranges = config.balanced_morsel_ranges(batch.len, 2, 1);
             let memory = context.memory();
-            let local_bytes = limit.saturating_mul(size_of::<IncomingItem>()).saturating_add(64);
+            let local_bytes = step::charge_array(64, limit, size_of::<IncomingItem>());
 
             struct LocalWorkerHeap {
                 items: Vec<IncomingItem>,
@@ -316,13 +316,13 @@ impl TopKHeap {
         let capacity = self.sources.capacity();
         if self.sources.len() == capacity {
             let target = step::source_room(capacity, self.limit).ok_or_else(sort_size_error)?;
-            let growth = (target - capacity)
-                .checked_mul(size_of::<Option<Source>>() + size_of::<u32>())
-                .ok_or_else(sort_size_error)?;
+            let (slots, spares, growth) = step::source_growth(
+                capacity, self.free_slots.len(), target, size_of::<Option<Source>>() + size_of::<u32>(),
+            ).ok_or_else(sort_size_error)?;
             let lease = crate::sole(&mut self.reservation)?;
             lease.extend(growth)?;
-            self.sources.reserve_exact(target - capacity);
-            self.free_slots.reserve_exact(target - self.free_slots.len());
+            self.sources.reserve_exact(slots);
+            self.free_slots.reserve_exact(spares);
         }
         Ok(())
     }
@@ -384,10 +384,10 @@ impl TopKHeap {
     fn gather_survivors(&self, plan: &SortPlan) -> Result<ColumnBatch> {
         let memory = plan.work.memory();
         let width = plan.schema.len();
-        let scratch = width.saturating_mul(size_of::<usize>())
-            .saturating_add(self.sources.len().saturating_mul(size_of::<usize>()))
-            .saturating_add(self.live_sources.saturating_mul(size_of::<&ColumnBatch>()))
-            .saturating_add(self.heap.len().saturating_mul(size_of::<(usize, usize)>()));
+        let scratch = step::gather_charge(
+            width, self.sources.len(), self.live_sources, self.heap.len(),
+            size_of::<usize>(), size_of::<&ColumnBatch>(), size_of::<(usize, usize)>(),
+        );
         let _charge = memory.reserve(scratch)?;
         let all_cols: Vec<usize> = (0..width).collect();
         let mut slot_map = vec![usize::MAX; self.sources.len()];
@@ -398,11 +398,12 @@ impl TopKHeap {
             let (Some(mapped), Some(Some(source))) = (slot_map.get_mut(src_idx), self.sources.get(src_idx)) else {
                 return Err(absent_source());
             };
-            if *mapped == usize::MAX {
-                *mapped = live_batches.len();
+            let (position, append) = step::gather_slot(*mapped, live_batches.len());
+            if append {
+                *mapped = position;
                 live_batches.push(&source.batch);
             }
-            rows.push((*mapped, item.row as usize));
+            rows.push((position, item.row as usize));
         }
         gather_rows(&live_batches, &rows, &all_cols, GatherCustody::Compact, memory)
     }
@@ -423,8 +424,8 @@ impl TopKHeap {
         for evicted in evicted {
             self.decrement_source(evicted.batch as usize, plan)?;
         }
-        let mut output = context.memory().reserve(kept.len().saturating_mul(
-            size_of::<(usize, usize)>() + size_of::<usize>(),
+        let mut output = context.memory().reserve(step::charge_array(
+            0, kept.len(), size_of::<(usize, usize)>() + size_of::<usize>(),
         ))?;
         let positions: Vec<(usize, usize)> = kept
             .iter()
