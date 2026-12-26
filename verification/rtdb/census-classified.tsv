@@ -8683,6 +8683,7 @@ rust/crates/database/src/delivery/egress.rs	hold	shell	installs the cutoff and k
 rust/crates/database/src/delivery/egress.rs	install	shell	After admits_cutoff, stores the earlier deadline and projects the fresh liveness observation through while_live.
 rust/crates/database/src/delivery/egress.rs	is_live	shell	stands and admits_egress decide; asks each cutoff and grant
 rust/crates/database/src/delivery/egress.rs	routed_answer_cutoff	shell	meeting decides which cutoffs hold; opens the window and joins two
+rust/crates/database/src/delivery/egress.rs	state	shell	Takes the stream mutex. On poison the guard is returned only after setting closed, which both admits_egress and admits_cutoff reject.
 rust/crates/database/src/delivery/egress.rs	transport	shell	formats the supplied transport error as ANSWER_EGRESS
 rust/crates/database/src/delivery/egress/stream.rs	cleared	shell	Checks the supplied custody and uses bounded_by to intersect the local answer window with the consumed release.
 rust/crates/database/src/delivery/egress/stream.rs	lapsed	shell	constructs ANSWER_EGRESS for a lapsed release

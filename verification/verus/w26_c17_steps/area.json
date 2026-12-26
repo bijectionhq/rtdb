@@ -278,6 +278,23 @@
         }
       ]
     },
+    "w26_c17_cleared_reversed": {
+      "defect": "Puts the second answer's custody ahead of the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery/cleared_step.rs",
+          "find": "    left.append(&mut right);\n    left",
+          "replace": "    right.append(&mut left);\n    right"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery/cleared_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w26_c17_cleared_joined": {
       "defect": "Drops the second answer's grants.",
       "mutate": [

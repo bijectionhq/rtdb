@@ -28390,6 +28390,12 @@
           "find": "        (Some(a), None) => Deadline::Ready(Some(a)),\n        (None, b) => Deadline::Ready(b),\n    }\n}",
           "replace": "        (Some(a), None) => Deadline::Ready(None),\n        (None, b) => Deadline::Ready(b),\n    }\n}"
         },
+        "w26_c17_cleared_reversed": {
+          "function": "rtdb_database::delivery::cleared::cleared_step::joined",
+          "file": "rust/crates/database/src/delivery/cleared_step.rs",
+          "find": "    left.append(&mut right);\n    left",
+          "replace": "    right.append(&mut left);\n    right"
+        },
         "w26_c17_cleared_joined": {
           "function": "rtdb_database::delivery::cleared::cleared_step::joined",
           "file": "rust/crates/database/src/delivery/cleared_step.rs",

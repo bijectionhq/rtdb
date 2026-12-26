@@ -5,6 +5,32 @@ namespace RTDB.Link.answer_egress
 
 open RTDB.Read.Changes
 
+theorem link_combined {G : Type} [Nonempty G] (first second : List G) :
+    combined first second = joinedGrants first second := by
+  rfl
+
+theorem link_carried {T G : Type} [Nonempty T] [Nonempty G] (value : T) (grants : List G) :
+    carried value grants = carry value grants := by
+  rfl
+
+#print axioms link_carried
+
+theorem link_cleared_result_spec {T E G : Type} [Nonempty T] [Nonempty E] [Nonempty G]
+    (answer : Except E T) (grants : List G) :
+    cleared_result_spec answer grants = clearedResult answer grants := by
+  cases answer <;> rfl
+
+theorem a_combined_reply_keeps_every_grant {T E G : Type} [Nonempty T] [Nonempty E] [Nonempty G]
+    (value : T) (first second : List G) :
+    cleared_result_spec (Except.ok value : Except E T) (combined first second) =
+      .ok (value, first ++ second) := by
+  simp [link_cleared_result_spec, link_combined, clearedResult, carry, joinedGrants]
+
+#print axioms link_combined
+#print axioms link_cleared_result_spec
+#print axioms a_combined_reply_keeps_every_grant
+#print axioms RTDB.Read.Changes.a_combined_answer_needs_both_grant_sets
+
 theorem link_admits_egress_spec (closed : Bool) (held : Option Nat) (grantsLive : Bool) (now : Nat) :
     admits_egress_spec closed (held.all (fun cutoff => decide (now < cutoff))) grantsLive ↔
       heldAdmits closed held grantsLive now := by

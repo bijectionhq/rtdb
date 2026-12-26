@@ -4,6 +4,19 @@ from shell_tests.base import ShellCase
 
 
 class ReadShellTests(ShellCase):
+    def test_cleared_reply_and_stream_custody(self):
+        grants = "a successful cleared result keeps the grants of both answers and their earliest deadline"
+        poison = "a poisoned stream lock closes both frame and cutoff admission"
+        for law, original, mutant in (
+            (grants, "cleared_step::joined(self.grants, other.grants)", "self.grants"),
+            (grants, "Some(a.earlier(&b))", "Some(b)"),
+            (grants, "cleared_step::transpose(self.value, self.grants)", "cleared_step::transpose(self.value, Vec::new())"),
+            (poison, "let mut state = poisoned.into_inner();\n            state.closed = true;", "let state = poisoned.into_inner();"),
+            (poison, "gate::admits_egress(self.closed, cutoff_live", "gate::admits_egress(false, cutoff_live"),
+            (poison, "gate::admits_cutoff(self.closed, cutoff.is_live()", "gate::admits_cutoff(false, cutoff.is_live()"),
+        ):
+            self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
+
     def test_feed_schema_receipt_and_neighbors(self):
         receipt = "schema events use the requested table receipt at both page and lane boundaries"
         agreement = "schema agreement compares both neighboring versions and the complete visibility declaration"

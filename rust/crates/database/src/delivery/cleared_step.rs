@@ -13,12 +13,22 @@ pub(crate) enum Deadline<T> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: answer_egress = RTDB.Read.Changes.joinedGrants
 pub open spec fn combined<G>(left: Seq<G>, right: Seq<G>) -> Seq<G> {
     left + right
 }
 
+// lean-link: answer_egress = RTDB.Read.Changes.carry
 pub open spec fn carried<T, G>(value: T, grants: Seq<G>) -> (T, Seq<G>) {
     (value, grants)
+}
+
+// lean-link: answer_egress = RTDB.Read.Changes.clearedResult
+pub open spec fn cleared_result_spec<T, E, G>(answer: Result<T, E>, grants: Seq<G>) -> Result<(T, Seq<G>), E> {
+    match answer {
+        Ok(reply) => Ok((reply, grants)),
+        Err(error) => Err(error),
+    }
 }
 }
 
@@ -81,10 +91,15 @@ pub(crate) fn deadline<T>(held: Option<T>, next: Option<T>) -> Deadline<T> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures match answer {
-        Ok(value) => match out { Ok(pair) => (pair.0, pair.1@) == carried(value, grants@), Err(_) => false },
-        Err(error) => out == Err(error),
-    },
+    ensures
+        (match out {
+            Ok((value, kept)) => Ok((value, kept@)),
+            Err(error) => Err(error),
+        }) == cleared_result_spec(answer, grants@),
+        match answer {
+            Ok(value) => match out { Ok(pair) => (pair.0, pair.1@) == carried(value, grants@), Err(_) => false },
+            Err(error) => out == Err(error),
+        },
 ))]
 pub(crate) fn transpose<T, E, G>(answer: Result<T, E>, grants: Vec<G>) -> Result<(T, Vec<G>), E> {
     match answer {

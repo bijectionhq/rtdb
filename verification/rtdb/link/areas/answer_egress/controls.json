@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_combined_reply_loses_the_first_grants",
+    "file": "rust/crates/database/src/delivery/cleared_step.rs",
+    "find": "left + right",
+    "replace": "right",
+    "theorem": "link_combined"
+  },
+  {
+    "name": "a_carried_reply_repeats_its_checks",
+    "file": "rust/crates/database/src/delivery/cleared_step.rs",
+    "find": "    (value, grants)\n}\n\n// lean-link: answer_egress",
+    "replace": "    (value, grants + grants)\n}\n\n// lean-link: answer_egress",
+    "theorem": "link_carried"
+  },
+  {
+    "name": "a_successful_reply_duplicates_its_grants",
+    "file": "rust/crates/database/src/delivery/cleared_step.rs",
+    "find": "Ok(reply) => Ok((reply, grants)),",
+    "replace": "Ok(reply) => Ok((reply, grants + grants)),",
+    "theorem": "link_cleared_result_spec"
+  },
+  {
     "name": "a_live_cutoff_replaces_a_lapsed_grant",
     "file": "rust/crates/database/src/delivery/egress/gate.rs",
     "find": "cutoff_live && grants_live && !closed",

@@ -191,6 +191,15 @@ mod tests {
 
     struct Advanced;
 
+    #[test]
+    fn a_successful_reply_keeps_both_grant_sequences_in_order() {
+        let grants = cleared_step::joined(vec![1, 2], vec![2, 3]);
+        let reply = cleared_step::transpose(Ok::<_, u64>("reply"), grants);
+        assert_eq!(reply, Ok(("reply", vec![1, 2, 2, 3])));
+        let refused = cleared_step::transpose(Err::<u64, _>(17), vec![1, 2]);
+        assert_eq!(refused, Err(17));
+    }
+
     #[async_trait::async_trait]
     impl AdapterReadDelivery for Advanced {
         async fn grant(&self, _: &CancellationToken) -> Result<AdapterReadGrant> {

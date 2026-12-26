@@ -1,6 +1,18 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/database/src/delivery/cleared.rs"],
+      "require": {
+        "a successful cleared result keeps the grants of both answers and their earliest deadline": "(?s)pub fn and\\(self, other: Self\\) -> Self \\{\\s*Self \\{ value: \\(\\), grants: cleared_step::joined\\(self\\.grants, other\\.grants\\) \\}\\s*\\}.*?pub fn transport_deadline\\(&self\\) -> Option<super::DeliveryCutoff> \\{\\s*self\\.grants\\.iter\\(\\)\\.fold\\(None, \\|held, grant\\| \\{\\s*match cleared_step::deadline\\(held, grant\\.transport_deadline\\(\\)\\) \\{\\s*cleared_step::Deadline::Ready\\(deadline\\) => deadline,\\s*cleared_step::Deadline::Compare\\(a, b\\) => Some\\(a\\.earlier\\(&b\\)\\),\\s*\\}\\s*\\}\\)\\s*\\}.*?let \\(value, grants\\) = cleared_step::transpose\\(self\\.value, self\\.grants\\)\\?;\\s*Ok\\(Cleared \\{ value, grants \\}\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/database/src/delivery/egress.rs"],
+      "require": {
+        "a poisoned stream lock closes both frame and cutoff admission": "(?s)self\\.state\\.lock\\(\\)\\.unwrap_or_else\\(\\|poisoned\\| \\{\\s*let mut state = poisoned\\.into_inner\\(\\);\\s*state\\.closed = true;\\s*state\\s*\\}\\).*?gate::admits_egress\\(self\\.closed, cutoff_live, grants_live\\).*?if !gate::admits_cutoff\\(self\\.closed, cutoff\\.is_live\\(\\), prior_live\\) \\{\\s*return Err\\(expired\\(\\)\\);"
+      }
+    },
+    {
       "paths": ["rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"],
       "require": {
         "the sealed reader reopens the same database, pool and scope": "async fn confirm_reader\\(\\s*&self, id: uuid::Uuid, admitted: AdmittedDatabase, pool: &str, scope: &ReaderScope,\\s*\\) -> Reply<\\(\\)> \\{\\s*let \\(current, current_pool, current_scope\\) = self\\.sealed_read_scope\\(id\\)\\.await\\?;\\s*if !page_step::same_reader\\(current == admitted, in_pool\\(&current_pool, pool\\), &current_scope == scope\\) \\{\\s*return Err\\(Reason::Unavailable\\(Empty \\{\\}\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"

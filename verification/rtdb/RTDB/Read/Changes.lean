@@ -513,6 +513,34 @@ def heldCutoff : List Nat → Option Nat
   | [] => none
   | first :: rest => some (rest.foldl min first)
 
+/-- A combined answer keeps the grants of both inputs, including repeated grants. -/
+def joinedGrants {G : Type} (first second : List G) : List G := first ++ second
+
+def carry {T G : Type} (value : T) (grants : List G) := (value, grants)
+
+def clearedResult {T E G : Type} (answer : Except E T) (grants : List G) : Except E (T × List G) :=
+  match answer with
+  | .error error => .error error
+  | .ok value => .ok (carry value grants)
+
+theorem a_cleared_answer_retains_its_checks {T E G : Type} (answer : Except E T) (grants : List G)
+    (value : T) (held : List G) :
+    clearedResult answer grants = .ok (value, held) ↔ answer = .ok value ∧ grants = held := by
+  cases answer <;> simp [clearedResult, carry]
+
+#print axioms a_cleared_answer_retains_its_checks
+
+theorem a_combined_answer_needs_both_grant_sets {G : Type}
+    (live : G → Prop) (first second : List G) :
+    (∀ g ∈ joinedGrants first second, live g) ↔ (∀ g ∈ first, live g) ∧ (∀ g ∈ second, live g) := by
+  simp only [joinedGrants, List.mem_append]
+  constructor
+  · intro both
+    exact ⟨fun g h => both g (.inl h), fun g h => both g (.inr h)⟩
+  · rintro ⟨left, right⟩ g (h | h)
+    · exact left g h
+    · exact right g h
+
 /-- What the gate admits from the held cutoff. -/
 def heldAdmits (closed : Bool) (held : Option Nat) (grantsLive : Bool) (now : Nat) : Prop :=
   closed = false ∧ held.all (fun cutoff => decide (now < cutoff)) = true ∧ grantsLive = true

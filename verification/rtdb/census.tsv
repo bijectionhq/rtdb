@@ -1175,8 +1175,9 @@ rust/crates/database/src/attached/placement.rs	rust/crates/database	kernel	1	1	0
 rust/crates/database/src/attached/tenant_access.rs	rust/crates/database	kernel	4	3	0	0	0	0	0	0	0	1	3	0	attachment_access
 rust/crates/database/src/confirmed_head.rs	rust/crates/database	kernel+test	8	0	0	2	0	0	0	5	1	0	0	0	-
 rust/crates/database/src/delivery.rs	rust/crates/database	kernel+test	35	0	0	11	0	0	0	23	1	0	0	0	-
-rust/crates/database/src/delivery/cleared.rs	rust/crates/database	kernel+test	22	0	0	11	0	3	0	3	3	2	0	0	-
-rust/crates/database/src/delivery/egress.rs	rust/crates/database	kernel+test	22	0	0	1	0	1	1	12	7	0	0	0	-
+rust/crates/database/src/delivery/cleared.rs	rust/crates/database	kernel+test	23	0	0	12	0	0	0	5	4	2	0	0	-
+rust/crates/database/src/delivery/cleared_step.rs	rust/crates/database	kernel	9	3	5	0	0	0	0	0	0	1	8	0	w26_c17_steps
+rust/crates/database/src/delivery/egress.rs	rust/crates/database	kernel+test	22	0	0	1	0	0	1	13	7	0	0	0	-
 rust/crates/database/src/delivery/egress/gate.rs	rust/crates/database	kernel	4	0	4	0	0	0	0	0	0	0	4	0	-
 rust/crates/database/src/delivery/egress/stream.rs	rust/crates/database	kernel+test	9	0	0	2	0	0	0	4	3	0	0	0	-
 rust/crates/database/src/delivery/egress_step.rs	rust/crates/database	kernel	8	6	0	0	0	0	0	0	0	2	6	0	w21_c09_steps
