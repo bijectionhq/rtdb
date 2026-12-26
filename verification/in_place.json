@@ -62510,9 +62510,11 @@
         "rtdb_session::connection::control::show_step::needs_progress_authority": "rust/crates/session/src/connection/control/show_step.rs",
         "rtdb_session::connection::control::show_step::progress_shown": "rust/crates/session/src/connection/control/show_step.rs",
         "rtdb_session::connection::control::show_step::tells_progress": "rust/crates/session/src/connection/control/show_step.rs",
+        "rtdb_session::connection::placed_write::found_step::first_mode": "rust/crates/session/src/connection/placed_write/found_step.rs",
         "rtdb_session::connection::placed_write::found_step::found": "rust/crates/session/src/connection/placed_write/found_step.rs",
         "rtdb_session::connection::placed_write::found_step::resolution_basis": "rust/crates/session/src/connection/placed_write/found_step.rs",
         "rtdb_session::connection::placed_write::found_step::staged_failure": "rust/crates/session/src/connection/placed_write/found_step.rs",
+        "rtdb_session::connection::placed_write::found_step::take_mode": "rust/crates/session/src/connection/placed_write/found_step.rs",
         "rtdb_session::connection::write_retry::write_retry_step::aborted": "rust/crates/session/src/connection/write_retry_step.rs",
         "rtdb_session::connection::write_retry::write_retry_step::comparison": "rust/crates/session/src/connection/write_retry_step.rs",
         "rtdb_session::connection::write_retry::write_retry_step::definite_miss": "rust/crates/session/src/connection/write_retry_step.rs",
@@ -62829,6 +62831,24 @@
           "file": "rust/crates/session/src/txn/basis.rs",
           "find": "-> bool { !shown }",
           "replace": "-> bool { true }"
+        },
+        "session_reopens_staged_locally": {
+          "function": "rtdb_session::connection::placed_write::found_step::first_mode",
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "find": "Start::Staged => WriteReadMode::Linearizable,",
+          "replace": "Start::Staged => WriteReadMode::Optimistic,"
+        },
+        "session_repeats_a_draw": {
+          "function": "rtdb_session::connection::placed_write::found_step::first_mode",
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "find": "if opens_confirmed(false, draws)",
+          "replace": "if opens_confirmed(false, !draws)"
+        },
+        "session_retries_locally": {
+          "function": "rtdb_session::connection::placed_write::found_step::take_mode",
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "find": "*next = WriteReadMode::Linearizable;",
+          "replace": "*next = WriteReadMode::Optimistic;"
         },
         "a_database_cancellation_is_retried": {
           "function": "rtdb_session::connection::placed_write::found_step::staged_failure",

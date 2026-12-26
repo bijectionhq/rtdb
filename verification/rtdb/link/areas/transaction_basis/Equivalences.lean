@@ -1,7 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.Query.ExplicitSession
 
-/-! The contracts in `session/src/txn/basis.rs` describe the read, staged write and commit decisions of
+/-! The contracts in `session/src/txn/basis.rs` and `session/src/connection/placed_write/found_step.rs` describe the read, staged write and commit decisions of
 `RTDB.Query.ExplicitSession`, including which basis a retry may change. -/
 
 namespace RTDB.Link.transaction_basis
@@ -81,6 +81,14 @@ def rowsOf : ExplicitSession.ReadSource → Rows
   | .atTime => .AsOf
   | .newest => .Newest
 
+def startOf : ExplicitSession.AttemptOrigin → Start
+  | .staged => .Staged
+  | .fresh draws => .New draws
+
+def modeOf : ExplicitSession.ReadMode → WriteReadMode
+  | .optimistic => .Optimistic
+  | .linearizable => .Linearizable
+
 theorem link_reads_at (stands : ExplicitSession.Stands) (autoCommit : Bool) :
     reads_at (standsOf stands) autoCommit = readAtOf (ExplicitSession.readsAt stands autoCommit) := by
   cases stands <;> cases autoCommit <;> simp [reads_at, standsOf, readAtOf, ExplicitSession.readsAt]
@@ -129,6 +137,11 @@ theorem link_rows_of (token time clock : Bool) :
     rows_of token time clock = rowsOf (ExplicitSession.readSource token time clock) := by
   cases token <;> cases time <;> cases clock <;> simp [rows_of, rowsOf, ExplicitSession.readSource]
 
+theorem link_mode_of (origin : ExplicitSession.AttemptOrigin) :
+    mode_of (startOf origin) = modeOf (ExplicitSession.freshMode origin) := by
+  rcases origin with _ | ⟨_ | _⟩ <;>
+    simp [mode_of, startOf, modeOf, ExplicitSession.freshMode, ExplicitSession.opensConfirmed]
+
 #print axioms link_reads_at
 #print axioms link_confirms
 #print axioms link_stages
@@ -140,5 +153,6 @@ theorem link_rows_of (token time clock : Bool) :
 #print axioms link_heard
 #print axioms link_zone_moved
 #print axioms link_rows_of
+#print axioms link_mode_of
 
 end RTDB.Link.transaction_basis

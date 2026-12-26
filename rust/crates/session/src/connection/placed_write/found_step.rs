@@ -7,9 +7,70 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::basis::{Found, JudgedAt, judged_at};
+use crate::basis::{Found, JudgedAt, judged_at, opens_confirmed};
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-use crate::txn::basis::{Found, JudgedAt, judged_at};
+use crate::txn::basis::{Found, JudgedAt, judged_at, opens_confirmed};
+
+/// How a session write opens its resolution read.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: transaction_basis
+pub(crate) enum WriteReadMode {
+    /// Resolve against the local seated writer's committed head.
+    /// An empty effect or a retryable failure needs a confirmed read before it can be exposed.
+    Optimistic,
+    /// Confirm the head with a quorum linearizable read before resolving.
+    Linearizable,
+}
+
+/// Only a write without an existing resolution needs a check for draws.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: transaction_basis
+pub(super) enum Start {
+    Staged,
+    New { draws: bool },
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: transaction_basis = RTDB.Query.ExplicitSession.freshMode
+pub(super) open spec fn mode_of(start: Start) -> WriteReadMode {
+    match start {
+        Start::New { draws: false } => WriteReadMode::Optimistic,
+        _ => WriteReadMode::Linearizable,
+    }
+}
+
+}
+
+/// A fresh read after staging is already a retry, even if the staged result was discarded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == mode_of(start),
+    out is Optimistic <==> start == (Start::New { draws: false }),
+))]
+pub(super) fn first_mode(start: Start) -> WriteReadMode {
+    match start {
+        Start::Staged => WriteReadMode::Linearizable,
+        Start::New { draws } => if opens_confirmed(false, draws) {
+            WriteReadMode::Linearizable
+        } else {
+            WriteReadMode::Optimistic
+        },
+    }
+}
+
+/// Consume the attempt before opening its read, including when opening fails or is cancelled.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == *old(next),
+    *final(next) is Linearizable,
+))]
+pub(super) fn take_mode(next: &mut WriteReadMode) -> WriteReadMode {
+    let current = *next;
+    *next = WriteReadMode::Linearizable;
+    current
+}
 
 /// How the resolution ended.
 #[derive(Clone, Copy)]

@@ -7,12 +7,66 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::found_step::first_mode": "rust/crates/session/src/connection/placed_write/found_step.rs",
+    "proof::found_step::take_mode": "rust/crates/session/src/connection/placed_write/found_step.rs",
+    "proof::laws::only_a_new_write_without_draws_can_try_once_locally": "verification/verus/found_writes/laws.rs",
     "proof::found_step::found": "rust/crates/session/src/connection/placed_write/found_step.rs",
     "proof::found_step::resolution_basis": "rust/crates/session/src/connection/placed_write/found_step.rs",
     "proof::found_step::staged_failure": "rust/crates/session/src/connection/placed_write/found_step.rs",
     "proof::laws::nothing_found_on_an_unsettled_basis_is_kept": "verification/verus/found_writes/laws.rs"
   },
   "controls": {
+    "a_staged_write_reopens_locally": {
+      "defect": "A previously staged write can reopen without quorum confirmation.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "find": "Start::Staged => WriteReadMode::Linearizable,",
+          "replace": "Start::Staged => WriteReadMode::Optimistic,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "function": "first_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retry_reuses_the_local_cut": {
+      "defect": "A conflicting append can be followed by a second optimistic resolution.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "find": "*next = WriteReadMode::Linearizable;",
+          "replace": "*next = WriteReadMode::Optimistic;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "function": "take_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_attempt_never_consumes_the_local_read": {
+      "defect": "The caller asks for the first read again instead of taking the next one.",
+      "mutate": [
+        {
+          "file": "verification/verus/found_writes/laws.rs",
+          "find": "let retry = take_mode(&mut next);",
+          "replace": "let retry = first;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/found_writes/laws.rs",
+          "function": "only_a_new_write_without_draws_can_try_once_locally",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_lost_attachment_is_retried": {
       "defect": "A detached staged transaction retries against another attachment.",
       "mutate": [

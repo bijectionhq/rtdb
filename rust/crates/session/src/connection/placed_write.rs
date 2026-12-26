@@ -18,23 +18,13 @@ use crate::txn::Submitting;
 use crate::session::QueryBasis;
 use crate::node_runtime::Database;
 use crate::serving::Attachment;
-use crate::{QueryCapture, TransactionCapture, capture::HeldTransactionRead, txn::basis::{JudgedAt, opens_confirmed, settled}};
+use crate::{QueryCapture, TransactionCapture, capture::HeldTransactionRead, txn::basis::{JudgedAt, settled}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod found_step;
 
-use found_step::{Came, resolution_basis, staged_failure};
-
-/// How a session write opens its resolution read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WriteReadMode {
-    /// Optimistically resolve against the local seated writer's committed head without a pre-write
-    /// quorum RTT; callers must either commit a non-empty Logkeeper append or re-resolve at
-    /// [`Self::Linearizable`] before exposing rows, empty-effect outcomes, or resolution errors.
-    Optimistic,
-    /// Confirm the head with a quorum linearizable read before resolving.
-    Linearizable,
-}
+pub(crate) use found_step::WriteReadMode;
+use found_step::{Came, Start, first_mode, resolution_basis, staged_failure, take_mode};
 
 /// Whether resolving `operation` may draw a value, such as a random number. No is certain.
 pub(crate) fn may_draw(operation: &TxOp) -> bool {
@@ -126,8 +116,7 @@ pub async fn submit_placed_write(
     let intent = WriteIntent::new(operations, fingerprinted(options));
     let memory = &database.memory;
     let fingerprint = intent.fingerprint(memory).map_err(|error| submitting.key().unasked(error))?;
-    let force_linearizable = open.is_some() || opens_confirmed(false, intent.operations.iter().any(may_draw));
-    let first = match open {
+    let (first, start) = match open {
         Some(open) => {
             let settled = open.is_settled();
             let resolved = open.resolve_first(|staged| async move {
@@ -137,13 +126,13 @@ pub async fn submit_placed_write(
                 finish(database.as_ref(), staged.staged, cancellation).await
             }).await;
             match admit_first_attempt(resolved, settled, cancellation) {
-                Ok(first) => first,
+                Ok(first) => (first, Start::Staged),
                 Err(error) => return Err(failed_unsent(&writer, submitting.key(), &namespace, error, cancellation).await),
             }
         }
-        None => FirstAttempt::None,
+        None => (FirstAttempt::None, Start::New { draws: intent.operations.iter().any(may_draw) }),
     };
-    let mut fresh = FreshRead { database, driver, intent: &intent, visibility, now: &now, cancellation, force_linearizable };
+    let mut fresh = FreshRead { database, driver, intent: &intent, visibility, now: &now, cancellation, next: first_mode(start) };
     complete_write(&writer, &mut submitting, &namespace, fingerprint, admitted.as_ref(), first, &mut fresh, clocks, database.interactive_conflicts(), memory, cancellation).await
 }
 
@@ -180,7 +169,7 @@ fn admit_first_attempt(
 }
 
 async fn resolve_with_fallback<FO, FL>(
-    force_linearizable: &mut bool,
+    next: &mut WriteReadMode,
     cancellation: &CancellationToken,
     optimistic: impl FnOnce() -> FO,
     linearizable: impl FnOnce() -> FL,
@@ -189,11 +178,7 @@ where
     FO: std::future::Future<Output = Result<(bool, Result<ClaimedWrite>)>>,
     FL: std::future::Future<Output = Result<ClaimedWrite>>,
 {
-    let must_confirm = *force_linearizable;
-    // Any subsequent attempt (e.g. after an OCC conflict) resolves at a linearizable read so it
-    // waits for any conflicting in-flight append group to commit and confirms seat authority.
-    *force_linearizable = true;
-    if !must_confirm {
+    if let WriteReadMode::Optimistic = take_mode(next) {
         let (confirmed, outcome) = optimistic().await?;
         let came = match &outcome {
             Ok(claimed) => Came::Resolved { empty: claimed.ops.is_empty() },
@@ -211,7 +196,7 @@ struct FreshRead<'a, F> {
     visibility: DecisionVisibility,
     now: &'a F,
     cancellation: &'a CancellationToken,
-    force_linearizable: bool,
+    next: WriteReadMode,
 }
 
 #[async_trait]
@@ -224,7 +209,7 @@ impl<F: Fn() -> Timestamp + Send + Sync> ResolveAttempt for FreshRead<'_, F> {
         let now = self.now;
         let cancellation = self.cancellation;
         resolve_with_fallback(
-            &mut self.force_linearizable,
+            &mut self.next,
             cancellation,
             || async {
                 let staged = open_batch_optimistic(
@@ -319,13 +304,13 @@ mod tests {
 
     #[tokio::test]
     async fn non_empty_optimistic_write_skips_prewrite_linearizable_read() {
-        let mut force_linearizable = false;
+        let mut next = first_mode(Start::New { draws: false });
         let optimistic_calls = AtomicUsize::new(0);
         let linearizable_calls = AtomicUsize::new(0);
         let token = CancellationToken::new();
 
         let claimed = resolve_with_fallback(
-            &mut force_linearizable,
+            &mut next,
             &token,
             || async {
                 optimistic_calls.fetch_add(1, Ordering::SeqCst);
@@ -340,17 +325,17 @@ mod tests {
         assert!(!claimed.ops.is_empty());
         assert_eq!(optimistic_calls.load(Ordering::SeqCst), 1);
         assert_eq!(linearizable_calls.load(Ordering::SeqCst), 0);
-        assert!(force_linearizable, "subsequent OCC retry must use a linearizable read");
+        assert_eq!(next, WriteReadMode::Linearizable);
     }
 
     #[tokio::test]
     async fn empty_effect_dml_on_fenced_writer_confirms_linearizability_and_refuses_stale_noop() {
-        let mut force_linearizable = false;
+        let mut next = first_mode(Start::New { draws: false });
         let linearizable_calls = AtomicUsize::new(0);
         let token = CancellationToken::new();
 
         let error = resolve_with_fallback(
-            &mut force_linearizable,
+            &mut next,
             &token,
             || async { Ok((false, Ok(empty_write()))) },
             || async {
@@ -365,13 +350,13 @@ mod tests {
 
     #[tokio::test]
     async fn resolution_error_on_fenced_writer_confirms_linearizability_instead_of_returning_stale_error() {
-        let mut force_linearizable = false;
+        let mut next = first_mode(Start::New { draws: false });
         let linearizable_calls = AtomicUsize::new(0);
         let token = CancellationToken::new();
         let stale_user_error = Anomaly::from_code(crate::errors::STATEMENT_KIND, "stale assertion failure");
 
         let error = resolve_with_fallback(
-            &mut force_linearizable,
+            &mut next,
             &token,
             || async { Ok((false, Err(stale_user_error))) },
             || async {
@@ -386,13 +371,13 @@ mod tests {
 
     #[tokio::test]
     async fn occ_retry_resolves_at_linearizable_read_without_repeating_optimistic_path() {
-        let mut force_linearizable = true;
+        let mut next = first_mode(Start::Staged);
         let optimistic_calls = AtomicUsize::new(0);
         let linearizable_calls = AtomicUsize::new(0);
         let token = CancellationToken::new();
 
         let claimed = resolve_with_fallback(
-            &mut force_linearizable,
+            &mut next,
             &token,
             || async {
                 optimistic_calls.fetch_add(1, Ordering::SeqCst);
@@ -407,6 +392,25 @@ mod tests {
         assert!(!claimed.ops.is_empty());
         assert_eq!(optimistic_calls.load(Ordering::SeqCst), 0);
         assert_eq!(linearizable_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_draw_or_any_previous_attempt_requires_a_quorum_read() {
+        for start in [Start::Staged, Start::New { draws: true }] {
+            let mut next = first_mode(start);
+            assert_eq!(take_mode(&mut next), WriteReadMode::Linearizable);
+            assert_eq!(take_mode(&mut next), WriteReadMode::Linearizable);
+        }
+        let mut next = first_mode(Start::New { draws: false });
+        let token = CancellationToken::new();
+        let error = resolve_with_fallback(
+            &mut next, &token, || async { Err(fenced_error()) }, || async { Ok(non_empty_write()) },
+        ).await.err().unwrap();
+        assert_eq!(error.code, rtdb_database::errors::DATABASE_NOT_HELD);
+        let claimed = resolve_with_fallback(
+            &mut next, &token, || async { Err(fenced_error()) }, || async { Ok(non_empty_write()) },
+        ).await.unwrap();
+        assert!(!claimed.ops.is_empty());
     }
 
     #[test]

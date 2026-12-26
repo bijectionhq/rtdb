@@ -301,6 +301,18 @@ def opensConfirmed : Bool → Bool → Bool
   | true, _ => true
   | false, draws => draws
 
+inductive AttemptOrigin where
+  | staged
+  | fresh (draws : Bool)
+
+inductive ReadMode where
+  | optimistic
+  | linearizable
+
+def freshMode : AttemptOrigin → ReadMode
+  | .staged => .linearizable
+  | .fresh draws => if opensConfirmed false draws then .linearizable else .optimistic
+
 def basisSettled : Bool → Bool → Bool
   | _, true => true
   | confirmed, false => confirmed
@@ -473,6 +485,11 @@ theorem only_an_unqualified_read_can_use_the_newest_rows (token time clock : Boo
     (readSource token time clock = .namedCut ↔ token = true) := by
   cases token <;> cases time <;> cases clock <;> simp [readSource]
 
+/-- Replacing a staged resolution never starts another optimistic read. -/
+theorem only_a_new_write_without_draws_may_open_locally (origin : AttemptOrigin) :
+    freshMode origin = .optimistic ↔ origin = .fresh false := by
+  rcases origin with _ | ⟨_ | _⟩ <;> simp [freshMode, opensConfirmed]
+
 #print axioms first_query_resolves_pending_and_returns_the_captured_basis
 #print axioms first_dml_resolves_only_an_unspecified_pending_transaction
 #print axioms a_later_query_observes_the_pinned_basis
@@ -497,5 +514,6 @@ theorem only_an_unqualified_read_can_use_the_newest_rows (token time clock : Boo
 #print axioms a_failed_transaction_can_end_but_cannot_submit
 #print axioms staging_a_write_fixes_its_zone
 #print axioms only_an_unqualified_read_can_use_the_newest_rows
+#print axioms only_a_new_write_without_draws_may_open_locally
 
 end RTDB.Query.ExplicitSession

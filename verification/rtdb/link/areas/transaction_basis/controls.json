@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_draw_opens_locally",
+    "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+    "find": "Start::New { draws: false } => WriteReadMode::Optimistic,",
+    "replace": "Start::New { draws: true } => WriteReadMode::Optimistic,",
+    "theorem": "link_mode_of"
+  },
+  {
     "name": "inspection_hides_a_lost_snapshot",
     "file": "rust/crates/session/src/txn/basis.rs",
     "find": "(failed == Some(FailedBy::Statement) && asks is Inspection)",
