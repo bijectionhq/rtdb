@@ -420,6 +420,39 @@ theorem spatialDeclaration_iff (bytes name : List Byte) :
       name.length < 256 ∧ [1] ++ (bigEndian 1 name.length ++ name) = bytes :=
   spatialDeclaration.decode_iff bytes name
 
+/-- The typed registry addresses each definition by the qualified name. -/
+def registryKey (schema table : List UInt8) : List UInt8 := schema ++ (46 :: table)
+
+theorem registry_key_binds_table (schema a b : List UInt8) :
+    registryKey schema a = registryKey schema b ↔ a = b := by
+  constructor
+  · intro h
+    unfold registryKey at h
+    exact (List.cons.inj (List.append_cancel_left h)).2
+  · rintro rfl
+    rfl
+
+/-- The cell has exactly the expected header and the decoder receives its entire suffix. -/
+def registryPayload (front bytes body : List UInt8) : Prop :=
+  bytes.take front.length = front ∧ bytes.drop front.length = body
+
+theorem registry_payload_iff (front bytes body : List UInt8) :
+    registryPayload front bytes body ↔ bytes = front ++ body := by
+  constructor
+  · rintro ⟨header, suffix⟩
+    have joined := List.take_append_drop front.length bytes
+    rw [header, suffix] at joined
+    exact joined.symm
+  · rintro rfl
+    unfold registryPayload
+    rw [List.take_left, List.drop_left]
+    exact ⟨rfl, rfl⟩
+
+theorem registry_reads_back (front body read : List UInt8) :
+    registryPayload front (front ++ body) read ↔ body = read := by
+  rw [registry_payload_iff]
+  exact ⟨fun h => List.append_cancel_left h, congrArg (front ++ ·)⟩
+
 def spatialWidth (columns : Nat) : Prop := columns < 17
 
 def spatialColumn (bytes : Nat) (reserved fresh : Bool) : Prop :=

@@ -3430,8 +3430,8 @@ rust/crates/fold-persisted/src/typed_columns.rs	w24_c10_steps	verus	keep	r-w1-co
 rust/crates/fold-persisted/src/typed_columns/history_step.rs	w24_c10_steps	verus	keep	r-w1-core	W24-C10: Pure steps for gossip answers, publication contributions, derived tags, definition histories and family reads. (w24_c10_steps)	design	active
 rust/crates/fold-persisted/src/typed_columns/visibility.rs	definition_line	verus	keep	r-w7-erase	Typed definitions respect version and time limits, cached coverage and backfills for added columns	design	active
 rust/crates/fold-persisted/src/typed_columns/visibility.rs	w20_c12_steps	verus	keep	r-w1-core	Registry reads intersect both limits and choose earlier generations only after a drop	design	active
-rust/crates/fold-persisted/src/typed_definition.rs	definition_line	verus	keep	r-w2-fold	The typed registry checks the version before decoding the definition	inferred	active
-rust/crates/fold-persisted/src/typed_definition/envelope.rs	definition_line	verus	keep	r-w2-fold	The current registry prefix releases exactly the bytes written after it	design	active
+rust/crates/fold-persisted/src/typed_definition.rs	definition_line	verus	keep	r-w2-fold	The typed registry uses schema and table bytes in order and checks the version before decoding the definition	inferred	active
+rust/crates/fold-persisted/src/typed_definition/envelope.rs	definition_line	verus	keep	r-w2-fold	RTDB.Recovery.StoredRecords (registry_key_binds_table, registry_reads_back). A key binds the table in its schema and the current prefix releases exactly the suffix.	design	active
 rust/crates/fold-persisted/src/unread_cell.rs	masked_row	verus	keep	r-w2-fold	The whole-row reader retains the first refusal with its location until the mask decides	inferred	active
 rust/crates/fold-persisted/src/unread_cell/evidence.rs	masked_row	verus	keep	r-w2-fold	Recovery requires a damaged cell in scope and a shown marker requires a surviving put	design	active
 rust/crates/fold-persisted/src/unread_cell/evidence.rs	w22_c01_steps	verus	keep	r-w2-fold	Projected reads preserve the refusal unless a requested damaged column explains it	design	active

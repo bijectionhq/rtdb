@@ -38185,6 +38185,7 @@
         "rtdb_fold_persisted::typed_columns::visibility::replace_history": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
         "rtdb_fold_persisted::typed_definition::envelope::begin": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
         "rtdb_fold_persisted::typed_definition::envelope::payload": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+        "rtdb_fold_persisted::typed_definition::envelope::registry_key": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
         "rtdb_fold_persisted::unread_cell::evidence::keeps_mark": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
         "rtdb_fold_persisted::unread_cell::evidence::projected": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
         "rtdb_fold_persisted::unread_cell::evidence::recover": "rust/crates/fold-persisted/src/unread_cell/evidence.rs"
@@ -39134,6 +39135,12 @@
           "file": "rust/crates/fold-persisted/src/typed_cell/layout.rs",
           "find": "(DECIMAL_PRECISION, scale as i32, DECIMAL_BIT_WIDTH)",
           "replace": "(37, scale as i32, DECIMAL_BIT_WIDTH)"
+        },
+        "definition_key_uses_a_slash": {
+          "function": "rtdb_fold_persisted::typed_definition::envelope::registry_key",
+          "file": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+          "find": "key.push(b'.');",
+          "replace": "key.push(b'/');"
         },
         "definition_adds_a_second_version": {
           "function": "rtdb_fold_persisted::typed_definition::envelope::begin",

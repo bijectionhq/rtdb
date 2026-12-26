@@ -6,6 +6,31 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    // lean-link: typed_registry = RTDB.Recovery.StoredRecords.registryKey
+    pub(super) open spec fn registry_key_spec(schema: Seq<u8>, table: Seq<u8>) -> Seq<u8> {
+        schema + (seq![46u8] + table)
+    }
+
+    // lean-link: typed_registry = RTDB.Recovery.StoredRecords.registryPayload
+    pub(super) open spec fn payload_spec(front: Seq<u8>, bytes: Seq<u8>, body: Seq<u8>) -> bool {
+        bytes == front + body
+    }
+}
+
+/// The binary entity id of the definition row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == registry_key_spec(schema@, table@)))]
+pub(super) fn registry_key(schema: &[u8], table: &[u8]) -> Vec<u8> {
+    let mut key = Vec::new();
+    key.extend_from_slice(schema);
+    key.push(b'.');
+    key.extend_from_slice(table);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(key@ =~= registry_key_spec(schema@, table@)); }
+    key
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const ENCODING: &[u8; 22] = &[
     b'r', b't', b'd', b'b', b'.', b't', b'y', b'p', b'e', b'd', b'.',
@@ -28,7 +53,7 @@ pub(super) fn begin() -> Vec<u8> {
     out == Err(Invalid::Missing) <==> cell is None,
     cell matches Some(bytes) ==> (out is Ok <==>
         bytes@.len() >= ENCODING@.len() && bytes@.take(ENCODING@.len() as int) == ENCODING@),
-    out matches Ok(rest) ==> cell is Some && cell->0@ == ENCODING@ + rest@,
+    out matches Ok(rest) ==> cell is Some && payload_spec(ENCODING@, cell->0@, rest@),
 ))]
 #[allow(clippy::indexing_slicing, reason = "The complete prefix has been checked.")]
 pub(super) fn payload(cell: Option<&[u8]>) -> Result<&[u8], Invalid> {

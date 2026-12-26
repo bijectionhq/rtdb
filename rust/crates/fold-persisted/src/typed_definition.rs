@@ -10,7 +10,9 @@ pub const DEFINITION_CELL: &str = "def";
 
 pub fn definitions() -> TableRef { TableRef::new("sys", "_tables") }
 
-pub fn definition_id(table: &TableName) -> Vec<u8> { table.to_string().into_bytes() }
+pub fn definition_id(table: &TableName) -> Vec<u8> {
+    envelope::registry_key(table.schema.as_bytes(), table.name.as_bytes())
+}
 
 pub fn encode_definition(defined: &Defined) -> Result<Value> {
     let mut body = envelope::begin();
@@ -40,6 +42,13 @@ fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_registry_key_uses_the_two_names_in_display_order() {
+        let table = TableName { schema: "app".into(), name: "café".into() };
+        assert_eq!(definition_id(&table), "app.café".as_bytes());
+        assert_eq!(definition_id(&table), table.to_string().into_bytes());
+    }
 
     #[test]
     fn the_typed_registry_opens_only_the_current_definition_encoding() {

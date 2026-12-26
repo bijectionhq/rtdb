@@ -1,0 +1,16 @@
+[
+  {
+    "name": "registry_separator_changes",
+    "file": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+    "find": "schema + (seq![46u8] + table)",
+    "replace": "schema + (seq![47u8] + table)",
+    "theorem": "link_registry_key_spec"
+  },
+  {
+    "name": "body_replaces_the_whole_record",
+    "file": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+    "find": "bytes == front + body",
+    "replace": "bytes == body",
+    "theorem": "link_payload_spec"
+  }
+]

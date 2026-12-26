@@ -16,6 +16,8 @@
   "required_functions": {
     "proof::envelope::begin": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
     "proof::envelope::payload": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+    "proof::envelope::registry_key": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+    "proof::laws::registry_key_binds_table": "verification/verus/definition_line/laws.rs",
     "proof::layout::decimal_shape": "rust/crates/fold-persisted/src/typed_cell/layout.rs",
     "proof::layout::keep_struct_field": "rust/crates/fold-persisted/src/typed_cell/layout.rs",
     "proof::laws::registry_round_trip": "verification/verus/definition_line/laws.rs",
@@ -43,6 +45,32 @@
     "proof::line::shown_from": "rust/crates/fold-persisted/src/history/definitions/line.rs"
   },
   "controls": {
+    "registry_key_uses_a_slash": {
+      "defect": "The stored row uses a slash between the two names.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+        "find": "key.push(b'.');",
+        "replace": "key.push(b'/');"
+      }],
+      "expect": [{
+        "file": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+        "function": "registry_key",
+        "category": "assertion failed"
+      }]
+    },
+    "lookup_uses_the_written_name": {
+      "defect": "The lookup repeats the writer's table instead of the requested table.",
+      "mutate": [{
+        "file": "verification/verus/definition_line/laws.rs",
+        "find": "envelope::registry_key(schema, lookup)",
+        "replace": "envelope::registry_key(schema, written)"
+      }],
+      "expect": [{
+        "file": "verification/verus/definition_line/laws.rs",
+        "function": "registry_key_binds_table",
+        "category": "assertion failed"
+      }]
+    },
     "registry_appends_an_extra_version": {
       "defect": "The writer inserts a second version byte before the definition.",
       "mutate": [{

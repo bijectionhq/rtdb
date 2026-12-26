@@ -5,6 +5,20 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A lookup in one schema cannot resolve a different table to the written key.
+fn registry_key_binds_table(schema: &[u8], written: &[u8], lookup: &[u8]) -> (out: (Vec<u8>, Vec<u8>))
+    ensures out.0@ == out.1@ <==> written@ == lookup@,
+{
+    let first = envelope::registry_key(schema, written);
+    let second = envelope::registry_key(schema, lookup);
+    proof {
+        let offset = schema@.len() as int + 1;
+        assert(first@.skip(offset) =~= written@);
+        assert(second@.skip(offset) =~= lookup@);
+    }
+    (first, second)
+}
+
 /// Appending the encoded definition after the writer's prefix gives the reader exactly that definition.
 fn registry_round_trip(body: &[u8]) -> (out: Option<Vec<u8>>)
     ensures out matches Some(read) && read@ == body@,
