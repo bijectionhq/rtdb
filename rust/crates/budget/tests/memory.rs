@@ -95,6 +95,34 @@ fn denied_growth_preserves_lease_and_ancestor_counts_until_capacity_returns() {
 }
 
 #[test]
+fn a_middle_refusal_refunds_every_prior_counter_and_keeps_the_other_tenant() {
+    use rtdb_budget::fair::FairMemoryPool;
+    use rtdb_value::coord::DatabaseId;
+
+    let root = MemoryBudget::new(16);
+    let pool = FairMemoryPool::new(Arc::clone(&root));
+    let tenant = pool.tenant_budget(DatabaseId::from_log_number(1));
+    let sibling = pool.tenant_budget(DatabaseId::from_log_number(2));
+    let narrow = tenant.scope_with_limit(6);
+    let leaf = narrow.scope();
+    let competing = sibling.reserve(8).unwrap();
+    let mut held = leaf.reserve(4).unwrap();
+    assert!(Arc::get_mut(&mut held).unwrap().extend(3).is_err());
+    assert_eq!(held.bytes(), 4);
+    assert_eq!((root.used_bytes(), root.peak_bytes(), root.refused_count()), (12, 15, 0));
+    assert_eq!((tenant.used_bytes(), tenant.peak_bytes(), tenant.refused_count()), (4, 7, 0));
+    assert_eq!((narrow.used_bytes(), narrow.peak_bytes(), narrow.refused_count()), (4, 4, 1));
+    assert_eq!((leaf.used_bytes(), leaf.peak_bytes(), leaf.refused_count()), (4, 4, 0));
+    assert_eq!(sibling.used_bytes(), 8);
+    let rest = tenant.reserve(4).unwrap();
+    assert_eq!(root.used_bytes(), 16);
+    drop((rest, held));
+    assert_eq!((root.used_bytes(), tenant.used_bytes()), (8, 0));
+    drop(competing);
+    assert_eq!(root.used_bytes(), 0);
+}
+
+#[test]
 fn growing_a_lease_rejects_aggregate_overflow_without_releasing_its_original_bytes() {
     let root = MemoryBudget::new(usize::MAX);
     let child = root.scope();

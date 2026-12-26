@@ -1,5 +1,5 @@
 {
-  "summary": "A bounded chain of node, ordinary, shared, overdraft and prepaid memory budgets implements the Account contract used by memory_reservation. Each return is bounded by the holder's charge. The per-caller history preserves coverage during admission, refusal and rollback. At a root, a successful change records one step and a refusal must report usage incompatible with the request. Two disjoint contributions preserve all coverage and settled accounting relations exactly when their combined counts fit at every level. The concrete Books implementations remain assumptions, including atomic exchange, subtraction, share and lock semantics. The decomposition of actual concurrent executions into disjoint contributions remains unproved.",
+  "summary": "A bounded chain of node, ordinary, shared, overdraft and prepaid memory budgets implements the Account contract used by memory_reservation. Each return is bounded by the holder's charge. The per-caller history preserves coverage during admission, refusal and rollback. At a root, a successful change records one step and a refusal must report usage incompatible with the request. Two disjoint contributions preserve all coverage and settled accounting relations exactly when their combined counts fit at every level. On paths of ordinary and shared budgets, each admission and release visits each counter once, and a refusal names the request and compensates exactly the counters reached before it. The concrete Books implementations remain assumptions, including atomic exchange, subtraction, share and lock semantics. The decomposition of actual concurrent executions into disjoint contributions remains unproved.",
   "caller_sources": [
     "rust/crates/budget/src/memory.rs",
     "rust/crates/budget/src/memory/kinds.rs"
@@ -29,9 +29,79 @@
     "proof::laws::a_claim_goes_back_once": "verification/verus/budget_level/laws.rs",
     "proof::laws::a_new_budget_stands": "verification/verus/budget_level/laws.rs",
     "proof::laws::concurrent_snapshots": "verification/verus/budget_level/laws.rs",
+    "proof::laws::paired_changes": "verification/verus/budget_level/laws.rs",
+    "proof::laws::charge_and_return": "verification/verus/budget_level/laws.rs",
     "proof::laws::delayed_root_charge": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "parent_exhaustion_becomes_size_overflow": {
+      "defect": "The child reports an address-space overflow when its parent rejected a feasible machine size.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "            out\n        }\n        Up::Shared(parent, share) => {",
+          "replace": "            match out { Ok(()) => Ok(()), Err(_) => Err(Denied::TooLarge { level, bytes }) }\n        }\n        Up::Shared(parent, share) => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "take_above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refused_share_forgets_the_request": {
+      "defect": "The pool rejects a tenant share, but the refusal blames a zero-byte request.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "let shown = books.shown(level);\n                return Err(Denied::Full { level, bytes, shown });",
+          "replace": "let shown = books.shown(level);\n                return Err(Denied::Full { level, bytes: 0, shown });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "take_above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_release_repeats_the_entire_walk": {
+      "defect": "An extra zero-byte return preserves the final balance but mutates each counter twice on release.",
+      "mutate": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "find": "give_at(level, &mut books, amount);",
+          "replace": "give_at(level, &mut books, amount);\n            give_at(level, &mut books, 0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "charge_and_return",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rollback_forgets_a_share_refund": {
+      "defect": "The count of compensating changes omits the second update to the tenant share.",
+      "mutate": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "find": "paired_changes(*parent, bytes, why, changes - 2);",
+          "replace": "paired_changes(*parent, bytes, why, changes - 1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "paired_changes",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
     "a_refusal_invents_a_larger_count": {
       "defect": "The reported count still explains the refusal but differs from the initial observation that rejected the charge.",
       "mutate": [

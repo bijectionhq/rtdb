@@ -204,4 +204,58 @@ fn delayed_root_charge<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     (books, charged, competing)
 }
 
+/// A refusal of an ordinary or shared chain names the actual request.
+/// The refusing counter was never charged, and all prior charges were cancelled.
+proof fn paired_changes<'a, C, T, E, L>(
+    level: Level<C, T, E, L>, bytes: usize, why: Denied<'a, C, T, E, L>, changes: int,
+)
+    requires counters(level) > 0, rolled_back(level, bytes, why, changes),
+    ensures
+        0 <= changes < 2 * counters(level),
+        changes % 2 == 0,
+        match why {
+            Denied::Full { level: at, bytes: requested, .. } => at.depth <= level.depth && requested == bytes,
+            Denied::TooLarge { .. } | Denied::Lent { .. } => false,
+        },
+    decreases level.depth,
+{
+    if no_room(level, bytes, why) && changes == 2 * (counters(level) - 1) { return; }
+    match level.up {
+        Up::Under(parent) => paired_changes(*parent, bytes, why, changes),
+        Up::Shared(parent, _) => {
+            if rolled_back(*parent, bytes, why, changes - 2) {
+                paired_changes(*parent, bytes, why, changes - 2);
+            }
+        },
+        Up::Root | Up::TooDeep | Up::Beyond(_, _) | Up::Prepaid(_, _) => {},
+    }
+}
+
+/// LEVEL-6: a complete claim and release visit every counter twice, including
+/// the tenant's share. A failed claim visits strictly fewer, also in pairs.
+fn charge_and_return<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
+    level: &'a Level<C, T, E, L>, books: B, amount: usize,
+) -> (out: (B, bool))
+    requires stands(*level, books.sheet()), counters(*level) > 0,
+    ensures
+        stands(*level, out.0.sheet()),
+        out.0.sheet().held[level.depth as int] == books.sheet().held[level.depth as int],
+        (out.0.seen().len() - books.seen().len()) % 2 == 0,
+        out.1 ==> out.0.seen().len() == books.seen().len() + 2 * counters(*level),
+        !out.1 ==> out.0.seen().len() < books.seen().len() + 2 * counters(*level),
+{
+    let ghost start = books.seen().len();
+    let mut books = books;
+    match take_at(level, &mut books, amount) {
+        Ok(()) => {
+            give_at(level, &mut books, amount);
+            (books, true)
+        },
+        Err(why) => {
+            proof { paired_changes(*level, amount, why, books.seen().len() - start); }
+            (books, false)
+        },
+    }
+}
+
 }

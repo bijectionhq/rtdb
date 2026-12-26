@@ -277,6 +277,44 @@ pub open spec fn no_room<'a, C, T, E, L>(
     }
 }
 
+/// Number of counters updated by one admission through ordinary and shared levels.
+/// A share charges a second counter. Overdrafts and prepayments have no fixed cost.
+pub open spec fn counters<C, T, E, L>(level: Level<C, T, E, L>) -> int
+    decreases level.depth,
+{
+    match level.up {
+        Up::Root | Up::TooDeep => 1,
+        Up::Under(parent) | Up::Shared(parent, _) => {
+            if parent.depth + 1 == level.depth {
+                let above = counters(*parent);
+                if above > 0 { above + if level.up is Shared { 2 } else { 1 } } else { 0 }
+            } else { 0 }
+        },
+        Up::Beyond(_, _) | Up::Prepaid(_, _) => 0,
+    }
+}
+
+/// Every counter reached before the refusing one was charged and then refunded.
+/// A share is taken before the parent, but a level's own counter is taken after it.
+pub open spec fn rolled_back<'a, C, T, E, L>(
+    level: Level<C, T, E, L>, bytes: usize, why: Denied<'a, C, T, E, L>, changes: int,
+) -> bool
+    decreases level.depth,
+{
+    ||| no_room(level, bytes, why) && changes == 2 * (counters(level) - 1)
+    ||| match level.up {
+        Up::Under(parent) => parent.depth + 1 == level.depth && rolled_back(*parent, bytes, why, changes),
+        Up::Shared(parent, _) => {
+            ||| changes == 0 && match why {
+                Denied::Full { level: at, bytes: requested, .. } => *at == level && requested == bytes,
+                Denied::TooLarge { .. } | Denied::Lent { .. } => false,
+            }
+            ||| parent.depth + 1 == level.depth && rolled_back(*parent, bytes, why, changes - 2)
+        },
+        Up::Root | Up::TooDeep | Up::Beyond(_, _) | Up::Prepaid(_, _) => false,
+    }
+}
+
 pub proof fn same_above<C, T, E, L>(level: Level<C, T, E, L>, before: Sheet, after: Sheet)
     requires agree(level.depth as int, before, after),
     ensures stands(level, after) == stands(level, before), covered(level, after) == covered(level, before),
@@ -497,6 +535,10 @@ pub(super) fn count<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
         out is Ok ==> ahead(*level, final(books).sheet(), bytes as int),
         out is Err ==> stands(*level, final(books).sheet()),
         above(*level) is None ==> out is Ok && unmoved(*old(books), *final(books)),
+        counters(*level) > 0 ==> match out {
+            Ok(()) => final(books).seen().len() == old(books).seen().len() + counters(*level) - 1,
+            Err(why) => rolled_back(*level, bytes, why, final(books).seen().len() - old(books).seen().len()),
+        },
     decreases level.depth, 1nat,
 ))]
 fn take_above<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
@@ -579,6 +621,7 @@ fn take_above<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     requires ahead(*level, old(books).sheet(), bytes as int), !(level.up is Prepaid),
     ensures
         above(*level) is None ==> unmoved(*old(books), *final(books)),
+        counters(*level) > 0 ==> final(books).seen().len() == old(books).seen().len() + counters(*level) - 1,
         only_above(level.depth as int, old(books).sheet(), final(books).sheet()),
         final(books).sheet().held[level.depth as int] == old(books).sheet().held[level.depth as int],
         watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(), old(books).sheet().held[level.depth as int]),
@@ -753,6 +796,10 @@ fn shrink<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
             Ok(()) => stepped(*old(books), *final(books), holds_more(old(books).sheet(), level.depth as int, bytes as int)),
             Err(why) => unmoved(*old(books), *final(books)) && no_room(*level, bytes, why),
         },
+        counters(*level) > 0 ==> match out {
+            Ok(()) => final(books).seen().len() == old(books).seen().len() + counters(*level),
+            Err(why) => rolled_back(*level, bytes, why, final(books).seen().len() - old(books).seen().len()),
+        },
         only_above(level.depth as int, old(books).sheet(), final(books).sheet()),
         final(books).sheet().held[level.depth as int]
             == old(books).sheet().held[level.depth as int] + if out is Ok { bytes as int } else { 0 },
@@ -808,6 +855,7 @@ pub(super) fn take_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     ensures
         above(*level) is None ==> stepped(*old(books), *final(books),
             holds_more(old(books).sheet(), level.depth as int, -(bytes as int))),
+        counters(*level) > 0 ==> final(books).seen().len() == old(books).seen().len() + counters(*level),
         only_above(level.depth as int, old(books).sheet(), final(books).sheet()),
         final(books).sheet().held[level.depth as int] == old(books).sheet().held[level.depth as int] - bytes,
         watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(),
