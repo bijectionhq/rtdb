@@ -7574,6 +7574,7 @@ rust/crates/typed/src/judge/evidence.rs	adapter_submit_judge	verus	keep	r-w1-cor
 rust/crates/typed/src/judge/fence.rs	fence_claims	verus	keep	r-w1-core	whether every fence claim of a submission stands	inferred	active
 rust/crates/typed/src/judge/fence/claims.rs	fence_claims	verus	keep	r-w1-core	whether every fence claim of a submission stands	design	active
 rust/crates/typed/src/judge/guard_reads.rs	adapter_submit_judge	verus	keep	r-w1-core	Guard selection and history share exactly the claimed basis, including the last representable position	design	active
+rust/crates/typed/src/judge/held_account.rs	hold_cover	verus	keep	r-w1-core	RTDB.Erase.HeldCopy.omitted_exactly_when_closed and put_has_copy bind retained units and each emitted version to the hold account [spec/erasure.allium] (link hold_cover)	design	active
 rust/crates/typed/src/judge/judge_step.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
 rust/crates/typed/src/judge/judge_step.rs	decided_once	verus	keep	r-w1-core	Shared input of decided_once: the steps that judge an adapter submission and its readable window	inferred	active
 rust/crates/typed/src/judge/judge_step.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active

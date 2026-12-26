@@ -92117,6 +92117,8 @@
         "rtdb_typed::judge::guard_reads::registry_at": "rust/crates/typed/src/judge/guard_reads.rs",
         "rtdb_typed::judge::held_account::account": "rust/crates/typed/src/judge/held_account.rs",
         "rtdb_typed::judge::held_account::copy_carries": "rust/crates/typed/src/judge/held_account.rs",
+        "rtdb_typed::judge::held_account::each_version_counts_once": "rust/crates/typed/src/judge/held_account.rs",
+        "rtdb_typed::judge::held_account::put_has_copy": "rust/crates/typed/src/judge/held_account.rs",
         "rtdb_typed::judge::held_account::met": "rust/crates/typed/src/judge/held_account.rs",
         "rtdb_typed::judge::judge_step::any_matches": "rust/crates/typed/src/judge/judge_step.rs",
         "rtdb_typed::judge::judge_step::check_unchanged_basis": "rust/crates/typed/src/judge/judge_step.rs",

@@ -8,6 +8,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::held_account::account": "rust/crates/typed/src/judge/held_account.rs",
+    "proof::held_account::each_version_counts_once": "rust/crates/typed/src/judge/held_account.rs",
+    "proof::held_account::put_has_copy": "rust/crates/typed/src/judge/held_account.rs",
+    "proof::held_account::met": "rust/crates/typed/src/judge/held_account.rs",
+    "proof::held_account::copy_carries": "rust/crates/typed/src/judge/held_account.rs",
     "proof::hold_cover::image_key": "rust/crates/typed/src/erase/hold_cover.rs",
     "proof::hold_cover::copy_identity": "rust/crates/typed/src/erase/hold_cover.rs",
     "proof::hold_cover::copy_attachments": "rust/crates/typed/src/erase/hold_cover.rs",
@@ -27,6 +32,21 @@
     "proof::laws::no_version_is_copied_twice": "verification/verus/hold_cover/laws.rs"
   },
   "controls": {
+    "held_account_trades_lost_for_ahead": {
+      "defect": "The receipt claims a copy stands ahead when it has been lost.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/held_account.rs", "find": "    out\n}", "replace": "    Account { puts: out.puts, ahead: out.lost, lost: out.ahead }\n}"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/held_account.rs", "function": "account", "category": "postcondition not satisfied"}]
+    },
+    "unmet_standing_promises_are_ignored": {
+      "defect": "A missing unit that the hold says must stand no longer refuses the erase.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/held_account.rs", "find": "if standing.len() > 0 { Err(standing) } else { Ok(unfound) }", "replace": "Ok(unfound)"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/held_account.rs", "function": "met", "category": "postcondition not satisfied"}]
+    },
+    "hold_loses_an_ordinary_attachment": {
+      "defect": "Closing a unit strips it from the copy even when it is ordinary.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/held_account.rs", "find": "{ !generation || !closing }", "replace": "{ !closing }"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/held_account.rs", "function": "copy_carries", "category": "postcondition not satisfied"}]
+    },
     "empty_image_key": {
       "defect": "A stored image can omit the source id or place, or name an empty unit.",
       "mutate": [

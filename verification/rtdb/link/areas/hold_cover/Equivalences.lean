@@ -33,6 +33,13 @@ theorem link_identifies (holdWidth : Nat) (sameSource : Bool) :
     identifies holdWidth sameSource ↔ HeldCopy.identifies holdWidth sameSource := by
   simp [identifies, HeldCopy.identifies]
 
+theorem link_copy_carries (generation closing : Bool) :
+    copy_carries generation closing ↔ HeldCopy.carries generation closing := by
+  cases generation <;> cases closing <;> simp [copy_carries, HeldCopy.carries]
+
+#print axioms link_copy_carries
+#print axioms RTDB.Erase.HeldCopy.omitted_exactly_when_closed
+
 theorem link_attached (onlyExpected omittedGenerationsOnly : Bool) :
     attached onlyExpected omittedGenerationsOnly ↔ HeldCopy.attached onlyExpected omittedGenerationsOnly := by
   simp [attached, HeldCopy.attached]

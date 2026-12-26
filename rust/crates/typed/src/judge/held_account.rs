@@ -83,6 +83,35 @@ pub(super) proof fn each_version_counts_once(versions: Seq<Covered>)
     if versions.len() > 0 { each_version_counts_once(versions.drop_last()); }
 }
 
+pub(super) open spec fn owed_copy(versions: Seq<Covered>, at: usize) -> bool {
+    &&& at < versions.len()
+    &&& !versions[at as int].taken
+    &&& !versions[at as int].repeated
+    &&& !versions[at as int].ahead
+}
+
+/// Every put indexes a present, distinct copy that the batch still owes.
+pub(super) proof fn put_has_copy(versions: Seq<Covered>, i: int)
+    requires versions.len() <= usize::MAX, 0 <= i < of_fate(versions, Fate::Put).len(),
+    ensures owed_copy(versions, of_fate(versions, Fate::Put)[i]),
+    decreases versions.len(),
+{
+    if versions.len() > 0 {
+        let prior = versions.drop_last();
+        let puts = of_fate(prior, Fate::Put);
+        let at = of_fate(versions, Fate::Put)[i] as int;
+        if i < puts.len() {
+            put_has_copy(prior, i);
+            assert(at == puts[i] as int);
+            assert(prior[at] == versions[at]);
+        } else {
+            assert(fate(versions.last()) == Fate::Put);
+            assert(at == versions.len() - 1);
+            assert(versions[at] == versions.last());
+        }
+    }
+}
+
 /// The places of the units of the hold that no closed version carries, in order. With `standing`, only of those that the hold
 /// says stand.
 pub(super) open spec fn unmet(units: Seq<HeldOn>, standing: bool) -> Seq<u32>
@@ -102,6 +131,7 @@ pub(super) open spec fn unmet(units: Seq<HeldOn>, standing: bool) -> Seq<u32>
 /// Accounts for every version under the hold.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.puts@ == of_fate(versions@, Fate::Put),
+    forall|i: int| 0 <= i < out.puts@.len() ==> owed_copy(versions@, #[trigger] out.puts@[i]),
     out.ahead == of_fate(versions@, Fate::Ahead).len(),
     out.lost == of_fate(versions@, Fate::Lost).len(),
     out.puts@.len() + out.ahead + out.lost + of_fate(versions@, Fate::Repeated).len() == versions@.len(),
@@ -135,6 +165,9 @@ pub(super) fn account(versions: &[Covered]) -> Account {
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(versions@.take(next as int) =~= versions@);
+        assert forall|i: int| 0 <= i < out.puts@.len() implies owed_copy(versions@, #[trigger] out.puts@[i]) by {
+            put_has_copy(versions@, i);
+        }
         each_version_counts_once(versions@);
     }
     out
@@ -203,13 +236,21 @@ pub(super) fn met(units: &[HeldOn], most: usize) -> Result<Vec<u32>, Vec<u32>> {
 /// Whether the copy of a version carries this unit of its image. The generation of a key that this decision closes stays in the
 /// image alone, since the hold takes custody of the copy.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(generation && closing)))]
+// lean-link: hold_cover = RTDB.Erase.HeldCopy.carries
 pub(super) fn copy_carries(generation: bool, closing: bool) -> bool { !generation || !closing }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Unrun.
+    #[test]
+    fn only_a_closing_generation_stays_in_the_image_alone() {
+        assert!(copy_carries(false, false));
+        assert!(copy_carries(false, true));
+        assert!(copy_carries(true, false));
+        assert!(!copy_carries(true, true));
+    }
+
     #[test]
     fn each_version_under_the_hold_is_copied_or_lost_once() {
         let version = |taken, repeated, ahead| Covered { taken, repeated, ahead };
@@ -219,12 +260,12 @@ mod tests {
         ]), Account { puts: vec![1, 4], ahead: 1, lost: 1 });
     }
 
-    /// Unrun.
     #[test]
     fn a_unit_that_has_to_stand_and_is_met_nowhere_refuses_the_erase() {
         let unit = |stands, carried| HeldOn { stands, carried };
         assert_eq!(met(&[unit(true, true), unit(false, false), unit(false, true), unit(false, false)], 2), Ok(vec![1, 3]));
         assert_eq!(met(&[unit(false, false), unit(true, false), unit(true, false), unit(true, false)], 2), Err(vec![1, 2]));
+        assert_eq!(met(&[unit(true, false), unit(true, false)], 1), Err(vec![0]));
         assert_eq!(met(&[], 2), Ok(vec![]));
     }
 }

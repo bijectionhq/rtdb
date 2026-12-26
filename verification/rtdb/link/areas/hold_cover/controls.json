@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_closed_generation_is_still_carried",
+    "file": "rust/crates/typed/src/judge/held_account.rs",
+    "find": "out == !(generation && closing)",
+    "replace": "out == !(generation && !closing)",
+    "theorem": "link_copy_carries"
+  },
+  {
     "name": "a_truncated_digest_is_public",
     "file": "rust/crates/typed/src/erase/hold_cover.rs",
     "find": "suffix == Some(32usize)",

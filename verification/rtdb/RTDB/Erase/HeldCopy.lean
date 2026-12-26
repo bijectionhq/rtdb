@@ -68,6 +68,13 @@ def keyWidth (width limit : Nat) : Prop := 0 < width ∧ width ≤ limit
 
 def identifies (holdWidth : Nat) (sameSource : Bool) : Prop := 0 < holdWidth ∧ sameSource = true
 
+def carries (generation closing : Bool) : Prop :=
+  generation = false ∨ closing = false
+
+theorem omitted_exactly_when_closed (generation closing : Bool) :
+    ¬ carries generation closing ↔ generation = true ∧ closing = true := by
+  cases generation <;> cases closing <;> simp [carries]
+
 def attached (onlyExpected omittedGenerationsOnly : Bool) : Prop :=
   onlyExpected = true ∧ omittedGenerationsOnly = true
 

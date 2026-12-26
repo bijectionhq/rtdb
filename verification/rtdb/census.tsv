@@ -4592,7 +4592,7 @@ rust/crates/typed/src/judge/evidence.rs	rust/crates/typed	kernel+test	5	1	2	0	0	
 rust/crates/typed/src/judge/fence.rs	rust/crates/typed	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
 rust/crates/typed/src/judge/fence/claims.rs	rust/crates/typed	kernel	3	2	0	0	0	0	0	0	0	1	2	0	fence_claims
 rust/crates/typed/src/judge/guard_reads.rs	rust/crates/typed	kernel+test	5	0	2	0	0	0	0	0	1	2	2	0	-
-rust/crates/typed/src/judge/held_account.rs	rust/crates/typed	kernel+test	5	0	0	0	0	3	0	0	2	0	0	0	-
+rust/crates/typed/src/judge/held_account.rs	rust/crates/typed	kernel+test	6	2	1	0	0	0	0	0	3	0	3	0	hold_cover
 rust/crates/typed/src/judge/judge_step.rs	rust/crates/typed	kernel+test	30	13	2	0	0	0	0	0	7	8	15	0	adapter_submit_judge;decided_once;receipt_lifetime;receipt_visibility
 rust/crates/typed/src/judge/own_write.rs	rust/crates/typed	kernel	3	1	0	0	0	0	0	0	0	2	1	0	write_licence
 rust/crates/typed/src/judge/removals.rs	rust/crates/typed	kernel+test	8	4	0	0	0	0	0	0	2	2	4	0	w25_c01_steps
