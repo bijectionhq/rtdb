@@ -104,19 +104,22 @@ pub async fn records_transaction(
 ) -> Result<bool> {
     let (cap, head) = (snapshot.system_time_cap().map(|cap| cap.0), snapshot.tx_basis().map(|head| head.tx_id.0));
     let Some(pos) = asked::asked(snapshot.has_overlays(), basis.tx_id.0, basis.system_time.0, cap, head) else { return Ok(false) };
-    if let Some(&recorded) = snapshot.live().batch_times().get(&pos) {
-        return Ok(asked::confirms(Some(recorded.0), basis.system_time.0));
-    }
+    let requested = basis.system_time.0;
+    let live = snapshot.live().batch_times().get(&pos).map(|time| time.0);
+    if let Some(answer) = asked::after_live(live, requested) { return Ok(answer); }
     let table = batches_table();
     let target = batch_iid(pos);
-    for segment in snapshot.iter_segments(&table) {
+    let mut found = asked::Evidence::Missing;
+    'segments: for segment in snapshot.iter_segments(&table) {
         for row in segment.ordered_events()? {
             if row.header.iid == target {
                 let event = row.source.event()?;
-                return Ok(asked::confirms(event_batch_time(&event.operation), basis.system_time.0));
+                found = asked::Evidence::Row(event_batch_time(&event.operation));
+                break 'segments;
             }
         }
     }
+    if let Some(answer) = asked::after_segments(found, requested) { return Ok(answer); }
     // The key proves itself: a row counts only where both its position and its time are the asked ones. So the cap of a file
     // does not matter here, and this lookup never says what time a version has.
     if let Some(entry) = snapshot.table_entry(&table) {
@@ -124,11 +127,11 @@ pub async fn records_transaction(
             if let Some(event) = trie_predecessor(storage, memory, cancellation, &entry.slug, trie, target).await?
                 && event.iid == target
             {
-                return Ok(asked::confirms(event_batch_time(&event.operation), basis.system_time.0));
+                return Ok(asked::after_files(asked::Evidence::Row(event_batch_time(&event.operation)), requested));
             }
         }
     }
-    Ok(false)
+    Ok(asked::after_files(asked::Evidence::Missing, requested))
 }
 
 fn event_batch_time(operation: &StoredOperation) -> Option<i64> {

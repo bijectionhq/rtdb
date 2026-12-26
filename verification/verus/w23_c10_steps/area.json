@@ -16,14 +16,15 @@
     "silent"
   ],
   "required_functions": {
-    "proof::batch_times_step::precedes_batches": "rust/crates/fold-persisted/src/persisted/batch_times_step.rs",
-    "proof::batch_times_step::reads_alone": "rust/crates/fold-persisted/src/persisted/batch_times_step.rs",
-    "proof::batch_times_step::lookup_limits": "rust/crates/fold-persisted/src/persisted/batch_times_step.rs",
-    "proof::batch_times_step::is_recorded_at": "rust/crates/fold-persisted/src/persisted/batch_times_step.rs",
-    "proof::batch_times_step::stored_time": "rust/crates/fold-persisted/src/persisted/batch_times_step.rs",
-    "proof::batch_times_step::after_live": "rust/crates/fold-persisted/src/persisted/batch_times_step.rs",
-    "proof::batch_times_step::after_segments": "rust/crates/fold-persisted/src/persisted/batch_times_step.rs",
-    "proof::batch_times_step::after_files": "rust/crates/fold-persisted/src/persisted/batch_times_step.rs",
+    "proof::asked::has_predecessor_range": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+    "proof::asked::shared_basis": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+    "proof::asked::asked": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+    "proof::asked::confirms": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+    "proof::asked::recorded_time": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+    "proof::asked::after_live": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+    "proof::asked::after_segments": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+    "proof::asked::after_files": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+    "proof::laws::only_absence_reaches_an_older_file": "verification/verus/w23_c10_steps/laws.rs",
     "proof::encoding_step::length_word": "rust/crates/index/src/encoding_step.rs",
     "proof::encoding_step::key_arity": "rust/crates/index/src/encoding_step.rs",
     "proof::encoding_step::reads_more": "rust/crates/index/src/encoding_step.rs",
@@ -83,6 +84,21 @@
     "proof::laws::a_grown_charge_covers_the_need": "verification/verus/w23_c10_steps/laws.rs"
   },
   "controls": {
+    "w23_live_time_mismatch_falls_through": {
+      "defect": "A live batch leaves an older timestamp eligible.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/batch_times/asked.rs","find":"Some(time) => Some(confirms(Some(time), requested))","replace":"Some(time) => if time == requested { Some(true) } else { None }"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/batch_times/asked.rs","function":"after_live","category":"postcondition not satisfied"}]
+    },
+    "w23_malformed_segment_falls_through": {
+      "defect": "An exact row without a time exposes an older file.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/batch_times/asked.rs","find":"Evidence::Row(time) => Some(confirms(time, requested))","replace":"Evidence::Row(time) => if time.is_none() { None } else { Some(confirms(time, requested)) }"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/batch_times/asked.rs","function":"after_segments","category":"postcondition not satisfied"}]
+    },
+    "w23_absence_confirms_a_transaction": {
+      "defect": "A search that never found the key confirms the request.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/batch_times/asked.rs","find":"Some(answer) => answer,\n        None => false","replace":"Some(answer) => answer,\n        None => true"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/batch_times/asked.rs","function":"after_files","category":"postcondition not satisfied"}]
+    },
     "w23_c10_encoding_length_word": {
       "defect": "Hashes every field with the same length.",
       "mutate": [

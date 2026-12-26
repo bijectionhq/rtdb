@@ -29904,6 +29904,9 @@
         "rtdb_fold_persisted::partition::partition_step::share_catalog": "rust/crates/fold-persisted/src/partition_step.rs",
         "rtdb_fold_persisted::partition::partition_step::unchanged": "rust/crates/fold-persisted/src/partition_step.rs",
         "rtdb_fold_persisted::partition::partition_step::with_root": "rust/crates/fold-persisted/src/partition_step.rs",
+        "rtdb_fold_persisted::persisted::batch_times::asked::after_files": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+        "rtdb_fold_persisted::persisted::batch_times::asked::after_live": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+        "rtdb_fold_persisted::persisted::batch_times::asked::after_segments": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
         "rtdb_fold_persisted::persisted::batch_times::asked::asked": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
         "rtdb_fold_persisted::persisted::batch_times::asked::cached_answer": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
         "rtdb_fold_persisted::persisted::batch_times::asked::confirms": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
@@ -30537,6 +30540,24 @@
           "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
           "find": "TimeUnit::Nanosecond => None,",
           "replace": "TimeUnit::Nanosecond => Some(ticks),"
+        },
+        "a_live_hit_is_a_miss": {
+          "function": "rtdb_fold_persisted::persisted::batch_times::asked::after_live",
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "find": "Some(time) => Some(confirms(Some(time), requested))",
+          "replace": "Some(_) => None"
+        },
+        "a_segment_row_is_skipped": {
+          "function": "rtdb_fold_persisted::persisted::batch_times::asked::after_segments",
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "find": "Evidence::Row(time) => Some(confirms(time, requested))",
+          "replace": "Evidence::Row(_) => None"
+        },
+        "a_missing_file_confirms_a_transaction": {
+          "function": "rtdb_fold_persisted::persisted::batch_times::asked::after_files",
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "find": "Some(answer) => answer,\n        None => false",
+          "replace": "Some(answer) => answer,\n        None => true"
         },
         "a_batch_confirms_a_later_time": {
           "function": "rtdb_fold_persisted::persisted::batch_times::asked::confirms",

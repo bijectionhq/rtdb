@@ -78,6 +78,44 @@ pub(super) fn confirms(recorded: Option<i64>, requested: i64) -> bool {
     match recorded { Some(time) => time == requested, None => false }
 }
 
+/// A row without a usable time is still a hit. It must not expose an older source.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Evidence {
+    Missing,
+    Row(Option<i64>),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match live { None => None, Some(time) => Some(time == requested) },
+))]
+pub(super) fn after_live(live: Option<i64>, requested: i64) -> Option<bool> {
+    match live {
+        None => None,
+        Some(time) => Some(confirms(Some(time), requested)),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match found { Evidence::Missing => None, Evidence::Row(time) => Some(time == Some(requested)) },
+))]
+pub(super) fn after_segments(found: Evidence, requested: i64) -> Option<bool> {
+    match found {
+        Evidence::Missing => None,
+        Evidence::Row(time) => Some(confirms(time, requested)),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> found == Evidence::Row(Some(requested)),
+))]
+pub(super) fn after_files(found: Evidence, requested: i64) -> bool {
+    match after_segments(found, requested) {
+        Some(answer) => answer,
+        None => false,
+    }
+}
+
 /// Version zero is the empty history bound, even though transaction zero can be looked up by key.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> version > 0))]
 pub(super) fn has_predecessor_range(version: u64) -> bool {
@@ -137,6 +175,17 @@ pub(super) fn written_at(first: Option<u64>, cut: u64) -> u64 {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_missing_row_leaves_an_older_source_to_try() {
+        assert_eq!(after_live(Some(41), 42), Some(false));
+        assert_eq!(after_live(None, 42), None);
+        assert_eq!(after_segments(Evidence::Row(None), 42), Some(false));
+        assert_eq!(after_segments(Evidence::Missing, 42), None);
+        assert!(!after_files(Evidence::Missing, 42));
+        assert!(!after_files(Evidence::Row(None), 42));
+        assert!(after_files(Evidence::Row(Some(42)), 42));
+    }
 
     #[test]
     fn a_stored_batch_only_confirms_its_own_microsecond() {

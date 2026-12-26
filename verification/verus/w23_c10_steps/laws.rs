@@ -2,10 +2,31 @@
 
 use std::cmp::Ordering;
 
+use crate::{asked::{self, Evidence}, encoding_step, entity_history_step, rank_step, token_keys_step};
 use vstd::prelude::*;
 
 verus! {
 
+fn a_live_time_settles_the_search(time: i64, requested: i64) {
+    let answer = asked::after_live(Some(time), requested);
+    assert(answer == Some(time == requested));
+}
+
+fn a_row_of_the_segments_settles_the_search(time: Option<i64>, requested: i64) {
+    let live = asked::after_live(None, requested);
+    let answer = asked::after_segments(Evidence::Row(time), requested);
+    let file = asked::after_files(Evidence::Row(time), requested);
+    assert(live is None);
+    assert(answer == Some(time == Some(requested)));
+    assert(answer == Some(file));
+}
+
+fn only_absence_reaches_an_older_file(requested: i64) {
+    let missed = asked::after_segments(Evidence::Missing, requested);
+    let malformed = asked::after_segments(Evidence::Row(None), requested);
+    let absent = asked::after_files(Evidence::Missing, requested);
+    assert(missed is None && malformed == Some(false) && !absent);
+}
 
 /// A walk that met an absent key reads nothing more and keeps the key that it stood at.
 proof fn an_absent_key_ends_a_walk<K>(walk: token_keys_step::Walk<K>, next: u64)
