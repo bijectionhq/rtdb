@@ -56,6 +56,8 @@
     "proof::relay_step::checked_us": "rust/crates/value/src/relay_step.rs",
     "proof::relay_step::on_overflow": "rust/crates/value/src/relay_step.rs",
     "proof::relay_step::counted_us": "rust/crates/value/src/relay_step.rs",
+    "proof::relay_step::after_handoff": "rust/crates/value/src/relay_step.rs",
+    "proof::relay_step::positive": "rust/crates/value/src/relay_step.rs",
     "proof::fences_step::digit": "rust/crates/adapter-server/src/protocol/fences_step.rs",
     "proof::fences_step::uppercase": "rust/crates/adapter-server/src/protocol/fences_step.rs",
     "proof::fences_step::lowercase": "rust/crates/adapter-server/src/protocol/fences_step.rs",
@@ -73,6 +75,7 @@
     "proof::laws::a_direct_leaf_needs_both_scans_and_a_typed_crossing": "verification/verus/w25_c12_steps/laws.rs",
     "proof::laws::an_extra_nanosecond_at_a_second_boundary_rounds_up": "verification/verus/w25_c12_steps/laws.rs",
     "proof::laws::overflow_never_shortens_a_relay_observation": "verification/verus/w25_c12_steps/laws.rs",
+    "proof::laws::handoff_reserves_one_millisecond_and_delivery_requires_a_count": "verification/verus/w25_c12_steps/laws.rs",
     "proof::laws::a_wire_name_contains_only_ascii": "verification/verus/w25_c12_steps/laws.rs",
     "proof::laws::a_larger_limit_preserves_an_accepted_name": "verification/verus/w25_c12_steps/laws.rs"
   },
@@ -620,6 +623,33 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w25_c12_relay_handoff": {
+      "defect": "Spends the true handoff reserve on delivery.",
+      "mutate": [{
+        "file": "rust/crates/value/src/relay_step.rs",
+        "find": "Some(true_us - HANDOFF_US)",
+        "replace": "Some(true_us)"
+      }],
+      "expect": [{"file": "rust/crates/value/src/relay_step.rs", "function": "after_handoff", "category": "postcondition not satisfied"}]
+    },
+    "w25_c12_relay_equal_handoff": {
+      "defect": "Rejects the measurable zero remainder at exact equality.",
+      "mutate": [{
+        "file": "rust/crates/value/src/relay_step.rs",
+        "find": "if true_us < HANDOFF_US",
+        "replace": "if true_us <= HANDOFF_US"
+      }],
+      "expect": [{"file": "rust/crates/value/src/relay_step.rs", "function": "after_handoff", "category": "postcondition not satisfied"}]
+    },
+    "w25_c12_relay_zero": {
+      "defect": "Accepts a zero count after rate conversion.",
+      "mutate": [{
+        "file": "rust/crates/value/src/relay_step.rs",
+        "find": "if counted > 0 { Some(counted) } else { None }",
+        "replace": "Some(counted)"
+      }],
+      "expect": [{"file": "rust/crates/value/src/relay_step.rs", "function": "positive", "category": "postcondition not satisfied"}]
     },
     "w25_c12_relay_whole_us": {
       "defect": "Counts milliseconds as microseconds.",

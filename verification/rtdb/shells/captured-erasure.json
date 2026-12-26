@@ -423,10 +423,12 @@
         "rust/crates/value/src/relay.rs"
       ],
       "require": {
-        "the hop reserves a millisecond before rate conversion": "const HANDOFF_US: u64 = 1_000;[\\s\\S]*?logkeeper_law::counted_within_us\\(true_us\\.checked_sub\\(HANDOFF_US\\)\\?, HOST_SLOWEST_RATE_PPM\\)",
-        "the relay release counts only a positive joint margin": "counted_within\\(witness\\.release_margin_us\\(elapsed_bound_us\\(counted\\)\\?, fence_us\\)\\?\\)\\.filter\\(\\|allowance\\| !allowance\\.is_zero\\(\\)\\)",
-        "a relay hop judges the carried keeper witness and counts only the time left within it at the slowest clock rate": "counted_within\\(witness\\.left_us\\(elapsed_bound_us\\(counted\\)\\?\\)\\?\\)\\.filter\\(\\|allowance\\| !allowance\\.is_zero\\(\\)\\)",
-        "a relay hop carries the witness forward by the most true time its count can stand for": "logkeeper_law::rate_max_elapsed_us\\(micros_up\\(counted\\), HOST_SLOWEST_RATE_PPM\\)",
+        "the relay rounds both parts of the measured duration": "fn micros_up\\(counted: Duration\\) -> u64 \\{\\s*step::counted_us\\(counted\\.as_secs\\(\\), counted\\.subsec_nanos\\(\\)\\)\\s*\\}",
+        "the hop reserves a millisecond before rate conversion": "fn available_us\\(true_us: u64\\) -> Option<u64> \\{\\s*logkeeper_law::counted_within_us\\(step::after_handoff\\(true_us\\)\\?, HOST_SLOWEST_RATE_PPM\\)\\s*\\}",
+        "the public count preserves the converted duration including zero": "pub fn counted_within\\(true_us: u64\\) -> Option<Duration> \\{\\s*available_us\\(true_us\\)\\.map\\(Duration::from_micros\\)\\s*\\}",
+        "the relay release counts only a positive joint margin": "pub fn release_allowance\\(witness: &RelayWitness, counted: Duration, fence_us: i64\\) -> Option<Duration> \\{\\s*let joint = witness\\.release_margin_us\\(elapsed_bound_us\\(counted\\)\\?, fence_us\\)\\?;\\s*step::positive\\(available_us\\(joint\\)\\?\\)\\.map\\(Duration::from_micros\\)\\s*\\}",
+        "a relay hop judges the carried keeper witness and counts only the time left within it at the slowest clock rate": "pub fn hop_allowance\\(witness: &RelayWitness, counted: Duration\\) -> Option<Duration> \\{\\s*let remaining = witness\\.left_us\\(elapsed_bound_us\\(counted\\)\\?\\)\\?;\\s*step::positive\\(available_us\\(remaining\\)\\?\\)\\.map\\(Duration::from_micros\\)\\s*\\}",
+        "a relay hop carries the witness forward by the most true time its count can stand for": "pub fn elapsed_bound_us\\(counted: Duration\\) -> Option<u64> \\{\\s*logkeeper_law::rate_max_elapsed_us\\(micros_up\\(counted\\), HOST_SLOWEST_RATE_PPM\\)\\s*\\}",
         "the slowest clock rate X-5 admits is just under two thirds of true time": "pub const HOST_SLOWEST_RATE_PPM: u32 = 333_334;"
       }
     },

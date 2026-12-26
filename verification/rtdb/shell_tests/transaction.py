@@ -369,6 +369,11 @@ class TransactionShellTests(ShellCase):
     def test_derived_entries_take_their_base_rows_cell_through_one_placer(self):
         shell = "one-placer"
         for law, original, mutants in (
+            ("the placement check and row routing use the same iid and place",
+             "cell_step::cell_of(place, iid.cell())",
+             ("cell_step::cell_of(place, 0)", "cell_step::cell_of(Place::Home, iid.cell())")),
+            ("the placement check and row routing use the same iid and place",
+             "cell_step::at_place(&iid.0, place)", ("cell_step::at_place(&iid.0, Place::Home)",)),
             ("a rejected range reports exactly the start passed for validation",
              'Self::checked(start, end).map_err(|error| error.with_context("start", start.into()))',
              ('Self::checked(start, None).map_err(|error| error.with_context("start", start.into()))',

@@ -74,6 +74,16 @@ proof fn overflow_never_shortens_a_relay_observation(seconds: u64, nanos: u32)
 {
 }
 
+/// The rate conversion belongs to Logkeeper. These are its exact input and output checks.
+fn handoff_reserves_one_millisecond_and_delivery_requires_a_count(margin: u64, counted: u64) {
+    let remaining = relay::after_handoff(margin);
+    let allowance = relay::positive(counted);
+    assert((remaining is Some) == (margin >= 1_000));
+    assert((remaining == Some(0u64)) == (margin == 1_000));
+    assert((allowance is Some) == (counted > 0));
+    assert(allowance matches Some(us) ==> us == counted && us > 0);
+}
+
 proof fn a_wire_name_contains_only_ascii(bytes: Seq<u8>, limit: usize, i: int)
     requires wire::accepted(bytes, limit), 0 <= i < bytes.len(),
     ensures bytes[i] < 128,

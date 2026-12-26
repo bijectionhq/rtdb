@@ -79,3 +79,25 @@ pub(crate) fn on_overflow(count: Option<u64>) -> u64 {
 pub(crate) fn counted_us(seconds: u64, nanos: u32) -> u64 {
     on_overflow(checked_us(total_us(seconds, nanos)))
 }
+
+/// True microseconds from the last observation through effective handoff, including endpoint quantization.
+/// This deployment bound is independent of X-5 and the peer's signed rate.
+#[cfg_attr(verus_keep_ghost, verus_spec)]
+const HANDOFF_US: u64 = 1_000;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> true_us < 1_000,
+        out matches Some(remaining) ==> remaining + 1_000 == true_us,
+))]
+pub(crate) fn after_handoff(true_us: u64) -> Option<u64> {
+    if true_us < HANDOFF_US { None } else { Some(true_us - HANDOFF_US) }
+}
+
+/// Conversion can round a nonempty margin to zero. Neither a hop nor a release can use that count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if counted == 0 { None } else { Some(counted) },
+))]
+pub(crate) fn positive(counted: u64) -> Option<u64> {
+    if counted > 0 { Some(counted) } else { None }
+}

@@ -4935,7 +4935,7 @@ rust/crates/value/src/aligned.rs	rust/crates/value	kernel+test	22	0	0	2	0	5	0	7	
 rust/crates/value/src/aligned/layout.rs	rust/crates/value	kernel	7	3	3	0	0	0	0	0	0	1	6	0	aligned_frame
 rust/crates/value/src/aligned_step.rs	rust/crates/value	kernel	13	13	0	0	0	0	0	0	0	0	13	0	aligned_frame;w22_c20_steps
 rust/crates/value/src/bare_variant.rs	rust/crates/value	kernel+test	3	0	0	0	0	1	0	0	2	0	0	0	-
-rust/crates/value/src/big_endian.rs	rust/crates/value	kernel	4	4	0	0	0	0	0	0	0	0	4	0	adapter_submit_judge;backfill_span;batch_key;byte_fields;byte_reader;cbor_items;change_reach;codec;cut_line;decided_once;decision_encoding;der_form;domain_epoch;entity_handle;epoch_mask;event_page;event_time;frame_keys;generation_floor;group_steps;header_image;key_reading;key_state;keyed_message;ordered_selection;own_cut;owner_counter_step;placement_intervals;ranked_answer;reaction_key;receipt_lifetime;reply_inputs;restore_pages;restore_spans;retained_watch_ack;retry_identity;root_frame;row_identity;run_read;schema_text;sealed_place;segment_collection;signed_envelope;staged_payload;stored_keyring;stored_values;system_time;timeline_tree;token_place;unit_set;value_bytes;value_identity;view_overlay;w19_c05_steps;w20_c03_steps;w20_c16_steps;w21_c02_steps;w21_c03_steps;w22_c10_steps;w24_c16_steps
+rust/crates/value/src/big_endian.rs	rust/crates/value	kernel	4	4	0	0	0	0	0	0	0	0	4	0	adapter_submit_judge;backfill_span;batch_key;byte_fields;byte_reader;cbor_items;change_reach;codec;cut_line;decided_once;decision_encoding;der_form;domain_epoch;entity_handle;epoch_mask;event_page;event_time;frame_keys;generation_floor;group_steps;header_image;key_reading;key_state;keyed_message;ordered_selection;own_cut;owner_counter_step;placement_intervals;ranked_answer;reaction_key;receipt_lifetime;reply_inputs;restore_pages;restore_spans;retained_watch_ack;retry_identity;root_frame;row_identity;run_read;schema_text;sealed_place;segment_collection;signed_envelope;staged_payload;stored_keyring;stored_values;system_time;timeline_tree;token_place;unit_set;value_bytes;value_identity;view_overlay;w19_c05_steps;w20_c03_steps;w20_c16_steps;w21_c02_steps;w21_c03_steps;w22_c10_steps;w24_c16_steps;w25_c09_steps
 rust/crates/value/src/bin_start.rs	rust/crates/value	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	bin_start;time_bins
 rust/crates/value/src/built_in_schema.rs	rust/crates/value	kernel	2	0	0	0	0	1	0	0	0	1	0	0	-
 rust/crates/value/src/byte_difference.rs	rust/crates/value	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	-
@@ -4951,9 +4951,10 @@ rust/crates/value/src/canonical.rs	rust/crates/value	kernel	2	2	0	0	0	0	0	0	0	0	
 rust/crates/value/src/canonical_size.rs	rust/crates/value	kernel+test	19	0	0	0	0	10	0	6	2	1	0	0	-
 rust/crates/value/src/canonical_size/size_step.rs	rust/crates/value	kernel	9	7	0	0	0	0	0	0	0	2	7	0	w21_c04_steps
 rust/crates/value/src/cbor_record.rs	rust/crates/value	kernel+test	2	0	0	0	0	1	0	0	1	0	0	0	-
-rust/crates/value/src/cell.rs	rust/crates/value	kernel+test	8	0	0	0	0	4	0	0	4	0	0	0	-
-rust/crates/value/src/cell/number.rs	rust/crates/value	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	placement_intervals;w21_c02_steps;w21_c03_steps
-rust/crates/value/src/cell/routing.rs	rust/crates/value	kernel	7	6	0	0	0	0	0	0	0	1	6	0	placement_intervals;w21_c02_steps;w21_c03_steps
+rust/crates/value/src/cell.rs	rust/crates/value	kernel+test	8	0	0	0	0	0	0	4	4	0	0	0	-
+rust/crates/value/src/cell/number.rs	rust/crates/value	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	placement_intervals;w21_c02_steps;w21_c03_steps;w25_c09_steps
+rust/crates/value/src/cell/routing.rs	rust/crates/value	kernel	7	6	0	0	0	0	0	0	0	1	6	0	placement_intervals;w21_c02_steps;w21_c03_steps;w25_c09_steps
+rust/crates/value/src/cell_step.rs	rust/crates/value	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w25_c09_steps
 rust/crates/value/src/claim.rs	rust/crates/value	kernel+test	17	0	0	1	0	4	0	3	8	1	0	0	-
 rust/crates/value/src/claim/limits.rs	rust/crates/value	kernel	4	4	0	0	0	0	0	0	0	0	4	0	claim_limits;w24_c18_steps;w25_c15_steps
 rust/crates/value/src/claim/range.rs	rust/crates/value	kernel	4	3	0	0	0	0	0	0	0	1	3	0	w25_c15_steps
@@ -5054,7 +5055,7 @@ rust/crates/value/src/id/entity.rs	rust/crates/value	kernel	15	8	4	1	0	0	0	0	0	2
 rust/crates/value/src/id/handle.rs	rust/crates/value	kernel	4	3	0	0	0	0	0	0	0	1	3	0	entity_handle;row_identity
 rust/crates/value/src/id/id_step.rs	rust/crates/value	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w15_c10_steps
 rust/crates/value/src/id/iid.rs	rust/crates/value	kernel	6	4	0	1	0	0	0	0	0	1	4	0	bound_erases;closed_bounds;keyed_index;left_entries;missed_erases;named_versions;page_chain;row_identity;write_touch
-rust/crates/value/src/id/place.rs	rust/crates/value	kernel	2	1	0	0	0	0	0	0	0	1	1	0	decided_once;placement_intervals;receipt_lifetime;receipt_visibility;row_identity;row_placing;w21_c02_steps;w21_c03_steps
+rust/crates/value/src/id/place.rs	rust/crates/value	kernel	2	1	0	0	0	0	0	0	0	1	1	0	decided_once;placement_intervals;receipt_lifetime;receipt_visibility;row_identity;row_placing;w21_c02_steps;w21_c03_steps;w25_c09_steps
 rust/crates/value/src/id/placed.rs	rust/crates/value	kernel	2	2	0	0	0	0	0	0	0	0	2	0	bound_erases;closed_bounds;keyed_index;left_entries;missed_erases;named_versions;page_chain;placed_address;placement_intervals;row_identity;write_touch
 rust/crates/value/src/id/placement_class.rs	rust/crates/value	kernel	5	4	0	0	0	0	0	0	0	1	4	0	row_identity;row_placing
 rust/crates/value/src/id/placement_rule.rs	rust/crates/value	kernel	8	6	0	1	0	0	0	0	0	1	6	0	row_identity
@@ -5158,7 +5159,8 @@ rust/crates/value/src/proto_field.rs	rust/crates/value	kernel+test	14	2	7	0	0	1	
 rust/crates/value/src/record_field.rs	rust/crates/value	kernel+test	4	2	0	0	0	0	0	0	2	0	2	0	generation_floor;header_image;owner_counter_step;record_field;staged_payload;stored_words;timeline_tree;w19_c05_steps;w20_c16_steps
 rust/crates/value/src/record_reader.rs	rust/crates/value	kernel+test	8	0	0	1	0	2	0	4	1	0	0	0	-
 rust/crates/value/src/record_reader_step.rs	rust/crates/value	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w24_c14_steps
-rust/crates/value/src/relay.rs	rust/crates/value	kernel+test	9	0	0	0	0	4	0	0	5	0	0	0	-
+rust/crates/value/src/relay.rs	rust/crates/value	kernel+test	13	0	0	0	0	0	0	6	7	0	0	0	-
+rust/crates/value/src/relay_step.rs	rust/crates/value	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w25_c12_steps
 rust/crates/value/src/retry_identity.rs	rust/crates/value	kernel+test	36	0	0	3	0	0	0	22	9	2	0	0	-
 rust/crates/value/src/retry_identity/ledger.rs	rust/crates/value	kernel	32	28	0	0	0	0	0	0	0	4	28	0	decided_once;receipt_lifetime;reply_inputs;retained_watch_ack;retry_identity
 rust/crates/value/src/retry_identity/minted_step.rs	rust/crates/value	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w16_c03_steps
@@ -5212,7 +5214,8 @@ rust/crates/value/src/unit_digest.rs	rust/crates/value	kernel+test	35	0	0	8	0	0	
 rust/crates/value/src/unit_digest/generation_name.rs	rust/crates/value	kernel	2	0	2	0	0	0	0	0	0	0	2	0	-
 rust/crates/value/src/unit_digest/held_form.rs	rust/crates/value	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
 rust/crates/value/src/unit_digest/unit_digest_step.rs	rust/crates/value	kernel	7	6	0	0	0	0	0	0	0	1	6	0	w16_c06_steps
-rust/crates/value/src/unit_evidence.rs	rust/crates/value	kernel+test	7	0	0	0	0	4	0	0	1	2	0	0	-
+rust/crates/value/src/unit_evidence.rs	rust/crates/value	kernel+test	7	4	0	0	0	0	0	0	1	2	4	0	w25_c13_steps
+rust/crates/value/src/unit_evidence_step.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w25_c13_steps
 rust/crates/value/src/uri.rs	rust/crates/value	kernel	43	0	0	3	0	0	0	37	0	3	0	0	-
 rust/crates/value/src/uri/uri_step.rs	rust/crates/value	kernel	20	16	0	0	0	0	0	0	0	4	16	0	w14_c05_steps
 rust/crates/value/src/utf8.rs	rust/crates/value	kernel+test	2	0	0	0	0	1	0	0	1	0	0	0	-

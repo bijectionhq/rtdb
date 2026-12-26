@@ -2,6 +2,7 @@
 
 use crate::admission_rule::{identifier_bytes, route_identifier};
 use crate::unit_evidence::unit_evidence_step as unit;
+use crate::{disposal_step, kernel_step, ledger_loss_step, list_collection_step, tracing_step, unit_evidence};
 use vstd::prelude::*;
 
 verus! {
@@ -76,6 +77,13 @@ proof fn completed_damage_never_requests_another_read(damaged: bool)
 {
 }
 
-
+fn only_an_unanswered_read_blocks_writes_without_settling(met: unit_evidence::Met) {
+    let evidence = unit_evidence::evidence(met);
+    let writes_held = unit_evidence::holds_writes(evidence);
+    let settled = unit_evidence::settles(evidence);
+    assert((writes_held && !settled) == (met is NoAnswer));
+    assert(!writes_held == (met is Damaged));
+    assert(settled == (met is Units));
+}
 
 }

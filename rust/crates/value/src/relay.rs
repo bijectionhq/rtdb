@@ -33,21 +33,21 @@ pub fn elapsed_bound_us(counted: Duration) -> Option<u64> {
     logkeeper_law::rate_max_elapsed_us(micros_up(counted), HOST_SLOWEST_RATE_PPM)
 }
 
-/// True microseconds reserved for the last observation through effective
-/// handoff, including endpoint quantization. This is a deployment bound,
-/// independent of X-5, never inferred from the peer's signed rate.
-const HANDOFF_US: u64 = 1_000;
+fn available_us(true_us: u64) -> Option<u64> {
+    logkeeper_law::counted_within_us(step::after_handoff(true_us)?, HOST_SLOWEST_RATE_PPM)
+}
 
 /// The longest count after reserving the final pause in true time.
 pub fn counted_within(true_us: u64) -> Option<Duration> {
-    logkeeper_law::counted_within_us(true_us.checked_sub(HANDOFF_US)?, HOST_SLOWEST_RATE_PPM).map(Duration::from_micros)
+    available_us(true_us).map(Duration::from_micros)
 }
 
 /// The one hop judgement: `witness` carried forward by what `counted` since the hop's anchor can stand for, judged by
 /// Logkeeper's rule ([`RelayWitness::judge`]), and the count the hop may still deliver for. `None` unless the verdict
 /// is `NotYet` (`Relay.relay_notYet_sound`): a past, undetermined or unreadable judgement delivers nothing.
 pub fn hop_allowance(witness: &RelayWitness, counted: Duration) -> Option<Duration> {
-    counted_within(witness.left_us(elapsed_bound_us(counted)?)?).filter(|allowance| !allowance.is_zero())
+    let remaining = witness.left_us(elapsed_bound_us(counted)?)?;
+    step::positive(available_us(remaining)?).map(Duration::from_micros)
 }
 
 /// A catalog `Credential` held across the hop (Lean `Logkeeper.Catalog.Credential.relay_use_precedes_end`): a lease
@@ -56,12 +56,24 @@ pub fn hop_allowance(witness: &RelayWitness, counted: Duration) -> Option<Durati
 /// within both the answer window and the largest margin it is live by, counted at the slowest rate X-5 admits.
 /// A zero count or either expired end refuses release.
 pub fn release_allowance(witness: &RelayWitness, counted: Duration, fence_us: i64) -> Option<Duration> {
-    counted_within(witness.release_margin_us(elapsed_bound_us(counted)?, fence_us)?).filter(|allowance| !allowance.is_zero())
+    let joint = witness.release_margin_us(elapsed_bound_us(counted)?, fence_us)?;
+    step::positive(available_us(joint)?).map(Duration::from_micros)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exactly_one_handoff_leaves_no_delivery_window() {
+        assert_eq!(step::after_handoff(999), None);
+        assert_eq!(step::after_handoff(1_000), Some(0));
+        assert_eq!(step::after_handoff(1_001), Some(1));
+        assert_eq!(step::after_handoff(u64::MAX), Some(u64::MAX - 1_000));
+        assert_eq!(step::positive(0), None);
+        assert_eq!(step::positive(1), Some(1));
+        assert_eq!(step::positive(u64::MAX), Some(u64::MAX));
+    }
 
     #[test]
     fn relay_rounding_agrees_with_lease_precision_at_carries_and_overflow() {

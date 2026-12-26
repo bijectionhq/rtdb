@@ -73,6 +73,7 @@
     "proof::laws::a_list_charge_covers_its_view": "verification/verus/w25_c13_steps/laws.rs",
     "proof::laws::only_a_pending_read_both_blocks_and_fails_to_settle": "verification/verus/w25_c13_steps/laws.rs",
     "proof::laws::completed_damage_never_requests_another_read": "verification/verus/w25_c13_steps/laws.rs",
+    "proof::laws::only_an_unanswered_read_blocks_writes_without_settling": "verification/verus/w25_c13_steps/laws.rs",
     "proof::laws::a_wrong_width_request_is_redirected_to_the_bound_database": "verification/verus/w25_c13_steps/laws.rs",
     "proof::laws::a_redirected_request_is_admitted_when_reissued": "verification/verus/w25_c13_steps/laws.rs",
     "proof::admission_rule::route_identifier": "rust/crates/wire/src/admission_rule.rs",

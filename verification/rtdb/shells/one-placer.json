@@ -21,6 +21,12 @@
       }
     },
     {
+      "paths": ["rust/crates/value/src/cell.rs"],
+      "require": {
+        "the placement check and row routing use the same iid and place": "pub fn of\\(place: Place, iid: &Iid\\) -> Self \\{\\s*debug_assert!\\(cell_step::at_place\\(&iid\\.0, place\\), \"a placed iid starts with its place\"\\);\\s*cell_step::cell_of\\(place, iid\\.cell\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/domain/src/cell.rs"],
       "require": {
         "a rejected range reports exactly the start passed for validation": "pub fn new\\(start: u64, end: Option<u64>\\) -> Result<Self> \\{\\s*Self::checked\\(start, end\\)\\.map_err\\(\\|error\\| error\\.with_context\\(\"start\", start\\.into\\(\\)\\)\\)\\s*\\}",

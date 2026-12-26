@@ -38628,13 +38628,14 @@ rust/crates/unit-store/src/page_view.rs	patch_key	shell	reads a key as text and 
 rust/crates/unit-store/src/page_view.rs	patched_pages	shell	named_patch decides; gives each page the key of its patch
 rust/crates/value/src/cell.rs	cell	shell	reads the first eight bytes of the iid as a big-endian number (shells/one-placer.json)
 rust/crates/value/src/cell.rs	derived	shell	joins the cell of the base row and eight bytes of the digest (shells/one-placer.json)
-rust/crates/value/src/cell.rs	of	shell	gives the place and the first eight bytes of the iid to cell_of
+rust/crates/value/src/cell.rs	of	shell	one-placer checks that the place and the same iid reach both prefix checking and cell routing
 rust/crates/value/src/cell.rs	unit_prefix	shell	the prefix of Home or the number of the cell (shells/home-unit-prefix.json)
-rust/crates/value/src/relay.rs	counted_within	shell	reserves the handoff interval before converting the remaining budget
-rust/crates/value/src/relay.rs	elapsed_bound_us	shell	passes the rounded duration and host rate to the elapsed bound
-rust/crates/value/src/relay.rs	hop_allowance	shell	passes the remaining witness window to the count conversion and rejects zero
-rust/crates/value/src/relay.rs	micros_up	shell	passes duration components to counted_us
-rust/crates/value/src/relay.rs	release_allowance	shell	passes the joint credential and witness margin to the count conversion and rejects zero
+rust/crates/value/src/relay.rs	available_us	shell	captured-erasure checks that Logkeeper receives the post-handoff time and the X-5 rate
+rust/crates/value/src/relay.rs	counted_within	shell	captured-erasure checks that converted microseconds become the public duration unchanged
+rust/crates/value/src/relay.rs	elapsed_bound_us	shell	captured-erasure checks the rounded duration and host rate passed to Logkeeper
+rust/crates/value/src/relay.rs	hop_allowance	shell	captured-erasure checks that the remaining witness window reaches the count conversion and positive count check
+rust/crates/value/src/relay.rs	micros_up	shell	captured-erasure checks that both duration components reach counted_us
+rust/crates/value/src/relay.rs	release_allowance	shell	captured-erasure checks that the joint credential and witness margin reaches the count conversion and positive count check
 rust/crates/writer/src/exact_mirror.rs	capture	shell	captures the mask evidence and applied head together after a ledger reading
 rust/crates/writer/src/exact_mirror.rs	ledgers_unchanged	shell	delegates the freshness check to the captured masking evidence
 rust/crates/writer/src/exact_mirror.rs	probe	shell	checks the captured database and cut under the guard and projects the retained head after releasing it
