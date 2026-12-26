@@ -17,7 +17,7 @@ use crate::{
 };
 use crate::member_cursor::{Coordinate, Header as MemberHeader};
 use crate::family_cursor::CursorHeader as FamilyCursor;
-use crate::durable_headers::{CheckpointSequence, FamilyRecordHeader};
+use crate::durable_headers::{CheckpointSequence, FamilyDeltaRun, FamilyDeltaSize, FamilyRecordHeader};
 use crate::cold_root::{EmptyBirth, ForkBirth, ImportedBirth, OwedErase, Position};
 use crate::tree_records::{DirectoryCommitment, PageLeaf, RowLeaf, TreeRoot};
 use crate::restored_arming::RestoredArming;
@@ -357,6 +357,40 @@ pub fn family_record_preserves_body(
     }
     a_written_record_reads_back(header);
     a_header_ends_where_it_was_written(header, stored, Ghost(body));
+}
+
+/// A present empty record still writes the decoded length before its empty run list.
+pub fn family_delta_preserves_runs(
+    size: &FamilyDeltaSize, stored: &[u8], Ghost(runs): Ghost<Seq<u8>>,
+)
+    requires stored@ == size.ahead(runs),
+{
+    proof {
+        reveal(FamilyDeltaSize::__codec_pack);
+        assert(size.fits());
+        assert(size.ahead(runs) == size.decoded@ + runs);
+        assert(stored@.len() == 4 + runs.len());
+    }
+    a_written_record_reads_back(size);
+    a_header_ends_where_it_was_written(size, stored, Ghost(runs));
+}
+
+/// A copy leaves the next run and a literal leaves the bytes it names.
+pub fn family_run_preserves_tail(
+    run: &FamilyDeltaRun, stored: &[u8], Ghost(tail): Ghost<Seq<u8>>,
+)
+    requires stored@ == run.ahead(tail),
+{
+    proof {
+        reveal(FamilyDeltaRun::__codec_pack);
+        reveal(Pair::__fits);
+        reveal(Pair::__ahead);
+        assert(run.fits());
+        assert(run.ahead(tail) == run.source@ + (run.count@ + tail));
+        assert(stored@.len() == 8 + tail.len());
+    }
+    a_written_record_reads_back(run);
+    a_header_ends_where_it_was_written(run, stored, Ghost(tail));
 }
 
 /// The checksum and sequence follow the WAL fields.

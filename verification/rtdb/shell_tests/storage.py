@@ -153,6 +153,14 @@ class StorageShellTests(ShellCase):
 
     def test_embedded_wal_effects(self):
         for law, original, mutant in (
+            ("the delta starts with the decoded output size",
+             "decoded: (new.len() as u32)", "decoded: (old.len() as u32)"),
+            ("a delta run commits the little endian source and count",
+             "source: at.to_le_bytes()", "source: at.to_be_bytes()"),
+            ("replay reads the actual decoded size before allocation",
+             "u32::from_le_bytes(size.decoded)", "u32::from_be_bytes(size.decoded)"),
+            ("each decoded run advances the header before charging its output",
+             "u32::from_le_bytes(header.count)", "u32::from_le_bytes(header.source)"),
             ("the retained image charges the complete header",
              "const FIXED: usize = 25 + 4;", "const FIXED: usize = 25;"),
             ("the decoded limit applies to the actual manifest root",

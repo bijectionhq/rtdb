@@ -34,6 +34,19 @@ pub struct FamilyRecordHeader {
     pub size: [u8; 4],
 }
 
+/// The decoded length is present even when the delta contains no runs.
+#[derive(CanonicalCodec)]
+pub struct FamilyDeltaSize {
+    pub decoded: [u8; 4],
+}
+
+/// The literal marker occupies the same word as a predecessor offset.
+#[derive(CanonicalCodec)]
+pub struct FamilyDeltaRun {
+    pub source: [u8; 4],
+    pub count: [u8; 4],
+}
+
 /// This byte precedes the five borrowed fields of a journal decision.
 #[derive(Clone, Copy, CanonicalCodec)]
 pub enum DecisionKind {

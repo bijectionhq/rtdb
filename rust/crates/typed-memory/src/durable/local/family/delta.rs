@@ -3,29 +3,32 @@
 //! earlier member grew. Lookup hints never participate in recovery.
 use std::{collections::BTreeMap, io};
 
+use rtdb_value::{codec::{CanonicalCodec, Committed}, framing::Framing};
+
+use crate::durable::stored::{FamilyDeltaRun, FamilyDeltaSize};
 use super::{family_step, invalid};
 
 const BLOCK: usize = 512;
 const ANCHOR: usize = 32;
 const LITERAL: u32 = u32::MAX;
 
-fn run(bytes: &mut Vec<u8>, at: u32, length: usize) {
+fn run(bytes: &mut Framing, at: u32, length: usize) {
     // All images are admitted below u32::MAX by the publication owner.
-    bytes.extend_from_slice(&at.to_le_bytes());
-    bytes.extend_from_slice(&(length as u32).to_le_bytes());
+    FamilyDeltaRun { source: at.to_le_bytes(), count: (length as u32).to_le_bytes() }.commit(bytes);
 }
 
-fn literal(bytes: &mut Vec<u8>, data: &[u8]) {
+fn literal(bytes: &mut Framing, data: &[u8]) {
     if !data.is_empty() {
         run(bytes, LITERAL, data.len());
-        bytes.extend_from_slice(data);
+        bytes.fixed(data);
     }
 }
 
 /// Index one anchor per block, then find exact matches of arbitrary length.
 /// Include a common prefix and suffix even for small metadata-only turns.
 pub(super) fn encode(old: &[u8], new: &[u8]) -> Vec<u8> {
-    let mut bytes = (new.len() as u32).to_le_bytes().to_vec();
+    let mut bytes = Framing::new(&[]);
+    FamilyDeltaSize { decoded: (new.len() as u32).to_le_bytes() }.commit(&mut bytes);
     let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
     let suffix = old[prefix..].iter().rev().zip(new[prefix..].iter().rev())
         .take_while(|(a, b)| a == b).count();
@@ -55,25 +58,22 @@ pub(super) fn encode(old: &[u8], new: &[u8]) -> Vec<u8> {
     }
     literal(&mut bytes, &new[pending..end]);
     if suffix != 0 { run(&mut bytes, (old.len() - suffix) as u32, suffix); }
-    bytes
-}
-
-fn word(bytes: &mut &[u8]) -> io::Result<u32> {
-    let (value, rest) = bytes.split_first_chunk().ok_or_else(|| invalid("short family delta"))?;
-    *bytes = rest;
-    Ok(u32::from_le_bytes(*value))
+    bytes.into_bytes()
 }
 
 /// Validate every span before copying. The output cap is independent of
 /// compression ratio, and neither input nor output may have a trailing gap.
-pub(super) fn apply(old: &[u8], mut bytes: &[u8], limit: usize) -> io::Result<Vec<u8>> {
-    let length = word(&mut bytes)? as usize;
+pub(super) fn apply(old: &[u8], bytes: &[u8], limit: usize) -> io::Result<Vec<u8>> {
+    let (size, mut bytes) = FamilyDeltaSize::restore(bytes).map_err(|_| invalid("short family delta"))?;
+    let length = u32::from_le_bytes(size.decoded) as usize;
     require!(length <= limit, "oversize family image");
     let mut new = Vec::new();
     new.try_reserve_exact(length).map_err(|_| invalid("family image allocation failed"))?;
     while !bytes.is_empty() {
-        let at = word(&mut bytes)?;
-        let count = word(&mut bytes)? as usize;
+        let (header, rest) = FamilyDeltaRun::restore(bytes).map_err(|_| invalid("short family delta"))?;
+        bytes = rest;
+        let at = u32::from_le_bytes(header.source);
+        let count = u32::from_le_bytes(header.count) as usize;
         require!(family_step::delta_extent(new.len(), count, length), "invalid family delta extent");
         let span = if at == LITERAL {
             let (literal, rest) = bytes.split_at_checked(count).ok_or_else(|| invalid("short family literal"))?;
@@ -92,6 +92,22 @@ pub(super) fn apply(old: &[u8], mut bytes: &[u8], limit: usize) -> io::Result<Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copy_and_literal_headers_end_exactly_at_the_next_field() {
+        let bytes = encode(b"ac", b"abc");
+        assert_eq!(bytes, [
+            3, 0, 0, 0,
+            0, 0, 0, 0, 1, 0, 0, 0,
+            255, 255, 255, 255, 1, 0, 0, 0, b'b',
+            1, 0, 0, 0, 1, 0, 0, 0,
+        ]);
+        assert_eq!(apply(b"ac", &bytes, 3).unwrap(), b"abc");
+        for end in 0..bytes.len() {
+            assert!(apply(b"ac", &bytes[..end], 3).is_err());
+        }
+        assert_eq!(encode(b"ac", b""), [0; 4]);
+    }
 
     #[test]
     fn shifted_members_reuse_the_predecessor_and_bound_their_output() {

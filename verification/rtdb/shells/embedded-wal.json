@@ -1,6 +1,15 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/typed-memory/src/durable/local/family/delta.rs"],
+      "require": {
+        "the delta starts with the decoded output size": "let mut bytes = Framing::new\\(&\\[\\]\\);\\s+FamilyDeltaSize \\{ decoded: \\(new\\.len\\(\\) as u32\\)\\.to_le_bytes\\(\\) \\}\\.commit\\(&mut bytes\\);",
+        "a delta run commits the little endian source and count": "FamilyDeltaRun \\{ source: at\\.to_le_bytes\\(\\), count: \\(length as u32\\)\\.to_le_bytes\\(\\) \\}\\.commit\\(bytes\\);",
+        "replay reads the actual decoded size before allocation": "let \\(size, mut bytes\\) = FamilyDeltaSize::restore\\(bytes\\)\\.map_err\\([^;]+;\\s+let length = u32::from_le_bytes\\(size\\.decoded\\) as usize;\\s+require!\\(length <= limit, [^;]+;",
+        "each decoded run advances the header before charging its output": "let \\(header, rest\\) = FamilyDeltaRun::restore\\(bytes\\)\\.map_err\\([^;]+;\\s+bytes = rest;\\s+let at = u32::from_le_bytes\\(header\\.source\\);\\s+let count = u32::from_le_bytes\\(header\\.count\\) as usize;\\s+require!\\(family_step::delta_extent\\(new\\.len\\(\\), count, length\\), [^;]+;"
+      }
+    },
+    {
       "paths": ["rust/crates/typed-memory/src/durable/local/family/manifest.rs"],
       "require": {
         "the retained image charges the complete header": "const FIXED: usize = 25 \\+ 4;",
