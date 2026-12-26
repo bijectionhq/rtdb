@@ -40,12 +40,15 @@ ENUMS = {
     "Order": ("Ordering", (), {
         "Less": (".lt", ()), "Equal": (".eq", ()), "Greater": (".gt", ()),
     }),
-    "Lookup": ("RTDB.Query.Scoping.Lookup", (), {
-        "Found": (".found", ()), "Missing": (".missing", ()), "Ambiguous": (".ambiguous", ()),
+    "Lookup": ("RTDB.Query.Scoping.Answer", ("T",), {
+        "Found": (".found", (ty("T"),)), "Missing": (".missing", ()), "Ambiguous": (".ambiguous", ()),
         "Ungrouped": (".ungrouped", ()),
     }),
-    "Scoping": ("RTDB.Query.Scoping.Scoping", (), {
-        "Next": (".next", ()), "Resolve": (".resolve", ()), "Refuse": (".refuse", ()),
+    "ScopeError": ("RTDB.Query.Scoping.ScopeError", (), {
+        "Ambiguous": (".ambiguous", ()), "Ungrouped": (".ungrouped", ()),
+    }),
+    "Scoping": ("RTDB.Query.Scoping.Decision", ("T",), {
+        "Next": (".next", ()), "Resolve": (".resolve", (ty("T"),)), "Refuse": (".refuse", (ty("ScopeError"),)),
     }),
     "NullEquality": ("RTDB.Query.Operators.NullEquality", (), {
         "Unknown": (".unknown", ()), "Grouped": (".grouped", ()),

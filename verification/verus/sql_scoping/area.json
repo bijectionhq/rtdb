@@ -14,20 +14,20 @@
   "controls": {
     "ungrouped_escapes_outward": {
       "defect": "A grouped query captures a column from an outer scope despite a local grouping error.",
-      "mutate": [{"file": "rust/crates/sql/src/scoping.rs", "find": "Lookup::Ambiguous | Lookup::Ungrouped => Scoping::Refuse,", "replace": "Lookup::Ambiguous => Scoping::Refuse, Lookup::Ungrouped => Scoping::Next,"}],
+      "mutate": [{"file": "rust/crates/sql/src/scoping.rs", "find": "Lookup::Ungrouped => Scoping::Refuse(ScopeError::Ungrouped),\n        Lookup::Ambiguous =>", "replace": "Lookup::Ungrouped => Scoping::Next,\n        Lookup::Ambiguous =>"}],
       "expect": [{"file": "rust/crates/sql/src/scoping.rs", "function": "scoping", "category": "postcondition not satisfied"}]
     },
     "missing_blocks_correlation": {
       "defect": "A scope without the name prevents a correlated reference.",
-      "mutate": [{"file": "rust/crates/sql/src/scoping.rs", "find": "Lookup::Missing => Scoping::Next,\n        Lookup::Ambiguous |", "replace": "Lookup::Missing => Scoping::Refuse,\n        Lookup::Ambiguous |"}],
+      "mutate": [{"file": "rust/crates/sql/src/scoping.rs", "find": "Lookup::Missing => Scoping::Next,\n        Lookup::Ungrouped =>", "replace": "Lookup::Missing => Scoping::Refuse(ScopeError::Ambiguous),\n        Lookup::Ungrouped =>"}],
       "expect": [{"file": "rust/crates/sql/src/scoping.rs", "function": "scoping", "category": "postcondition not satisfied"}]
     },
     "ambiguity_escapes_outward": {
       "defect": "An ambiguous name goes on to an outer scope, which may resolve it to a column the query cannot mean.",
       "mutate": [{
         "file": "rust/crates/sql/src/scoping.rs",
-        "find": "        Lookup::Missing => Scoping::Next,\n        Lookup::Ambiguous | Lookup::Ungrouped => Scoping::Refuse,",
-        "replace": "        Lookup::Missing | Lookup::Ambiguous => Scoping::Next,\n        Lookup::Ungrouped => Scoping::Refuse,"
+        "find": "        Lookup::Ungrouped => Scoping::Refuse(ScopeError::Ungrouped),\n        Lookup::Ambiguous => Scoping::Refuse(ScopeError::Ambiguous),",
+        "replace": "        Lookup::Ungrouped => Scoping::Refuse(ScopeError::Ungrouped),\n        Lookup::Ambiguous => Scoping::Next,"
       }],
       "expect": [{
         "file": "rust/crates/sql/src/scoping.rs",
@@ -39,14 +39,19 @@
       "defect": "A found name still searches outward.",
       "mutate": [{
         "file": "rust/crates/sql/src/scoping.rs",
-        "find": "        Lookup::Found => Scoping::Resolve,\n        Lookup::Missing => Scoping::Next,\n        Lookup::Ambiguous | Lookup::Ungrouped",
-        "replace": "        Lookup::Found => Scoping::Next,\n        Lookup::Missing => Scoping::Next,\n        Lookup::Ambiguous | Lookup::Ungrouped"
+        "find": "Lookup::Found(field) => Scoping::Resolve(field),",
+        "replace": "Lookup::Found(_) => Scoping::Next,"
       }],
       "expect": [{
         "file": "rust/crates/sql/src/scoping.rs",
         "function": "scoping",
         "category": "postcondition not satisfied"
       }]
+    },
+    "refusal_cause_is_lost": {
+      "defect": "An ungrouped name is reported as an ambiguity.",
+      "mutate": [{"file": "rust/crates/sql/src/scoping.rs", "find": "Lookup::Ungrouped => Scoping::Refuse(ScopeError::Ungrouped),\n        Lookup::Ambiguous =>", "replace": "Lookup::Ungrouped => Scoping::Refuse(ScopeError::Ambiguous),\n        Lookup::Ambiguous =>"}],
+      "expect": [{"file": "rust/crates/sql/src/scoping.rs", "function": "scoping", "category": "postcondition not satisfied"}]
     }
   }
 }

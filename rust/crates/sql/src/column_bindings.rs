@@ -5,7 +5,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::bind::error;
 use crate::plan_ids::PlanIds;
-use crate::scoping::{Lookup, Scoping, scoping};
+use crate::scoping::{Lookup, ScopeError, Scoping, scoping};
 
 #[path = "column_bindings_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -99,26 +99,20 @@ impl ColumnBindings {
     /// Scopes are searched from `schema` outward, and the first that has the name settles it (`scoping`):
     /// an inner column shadows every outer one, and an ambiguous or ungrouped name is an error.
     pub(crate) fn resolve_column(&mut self, names: &[Identifier], schema: &Schema, group_input: Option<&Schema>, ids: &mut PlanIds) -> Result<Option<Expr>> {
-        let (lookup, field) = self.lookup(names, schema, group_input)?;
-        match scoping(lookup) {
-            Scoping::Resolve => {
-                let field = field.ok_or_else(|| error("A found name has no column"))?;
+        match scoping(self.lookup(names, schema, group_input)?) {
+            Scoping::Resolve(field) => {
                 self.record_column_demand(field.id);
                 return Ok(Some(field.expression()));
             }
-            Scoping::Refuse => return Err(refusal(lookup, names)),
+            Scoping::Refuse(reason) => return Err(refusal(reason, names)),
             Scoping::Next => {}
         }
         let mut before = self.outer_scopes.len();
         while let Some((scope, outer)) = self.next_scope(before) {
             before = scope;
-            let (lookup, field) = self.lookup(names, &outer.schema, outer.group_input.as_ref())?;
-            match scoping(lookup) {
-                Scoping::Resolve => {
-                    let field = field.ok_or_else(|| error("A found name has no column"))?;
-                    return self.capture_outer(scope, &field, ids).map(Some);
-                }
-                Scoping::Refuse => return Err(refusal(lookup, names)),
+            match scoping(self.lookup(names, &outer.schema, outer.group_input.as_ref())?) {
+                Scoping::Resolve(field) => return self.capture_outer(scope, &field, ids).map(Some),
+                Scoping::Refuse(reason) => return Err(refusal(reason, names)),
                 Scoping::Next => {}
             }
         }
@@ -127,17 +121,17 @@ impl ColumnBindings {
 
     /// What one scope says about `names`: `schema` holds its visible columns and `group_input` the input it groups.
     /// Internal columns are invisible in both.
-    fn lookup(&self, names: &[Identifier], schema: &Schema, group_input: Option<&Schema>) -> Result<(Lookup, Option<Field>)> {
+    fn lookup(&self, names: &[Identifier], schema: &Schema, group_input: Option<&Schema>) -> Result<Lookup<Field>> {
         let visible = self.named_columns(schema)?;
         Ok(match visible.lookup(names) {
-            Ok(field) => (Lookup::Found, Some(field.clone())),
-            Err(Unresolved::Ambiguous) => (Lookup::Ambiguous, None),
-            Err(Unresolved::Missing) => (self.lookup_grouped(names, group_input), None),
+            Ok(field) => Lookup::Found(field.clone()),
+            Err(Unresolved::Ambiguous) => Lookup::Ambiguous,
+            Err(Unresolved::Missing) => self.lookup_grouped(names, group_input),
         })
     }
 
     /// What a scope says about `names` that only its grouped input can have.
-    fn lookup_grouped(&self, names: &[Identifier], group_input: Option<&Schema>) -> Lookup {
+    fn lookup_grouped(&self, names: &[Identifier], group_input: Option<&Schema>) -> Lookup<Field> {
         let input = match group_input.map(|input| input.lookup(names)) {
             Some(Ok(field)) => GroupedInput::Has(self.hidden(field.id)),
             Some(Err(Unresolved::Ambiguous)) => GroupedInput::Ambiguous,
@@ -225,12 +219,12 @@ fn wildcard_fields(schema: &Schema, qualifier: Option<&str>, excludes: &BTreeSet
 }
 
 /// The error of a name that a scope refuses.
-fn refusal(lookup: Lookup, names: &[Identifier]) -> Anomaly {
-    match lookup {
-        Lookup::Ungrouped => {
+fn refusal(reason: ScopeError, names: &[Identifier]) -> Anomaly {
+    match reason {
+        ScopeError::Ungrouped => {
             let name = names.iter().map(Identifier::normalized).collect::<Vec<_>>().join(".");
             error(format!("Column {name} must appear in GROUP BY or be used in an aggregate"))
         }
-        _ => Unresolved::Ambiguous.into_anomaly(names),
+        ScopeError::Ambiguous => Unresolved::Ambiguous.into_anomaly(names),
     }
 }

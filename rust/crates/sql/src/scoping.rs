@@ -15,9 +15,9 @@ use vstd::prelude::*;
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum Lookup {
+pub enum Lookup<T> {
     /// Exactly one visible column has the name.
-    Found,
+    Found(T),
     /// No column has it, here or in the grouped input.
     Missing,
     /// Several visible columns have it.
@@ -26,29 +26,35 @@ pub enum Lookup {
     Ungrouped,
 }
 
+/// The two reasons a scope can stop a name search without producing a field.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum ScopeError { Ambiguous, Ungrouped }
+
 /// Where the search for a name goes after one scope.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum Scoping {
+pub enum Scoping<T> {
     /// To the next scope outward.
     Next,
     /// Nowhere: the scope's column is the name's.
-    Resolve,
+    Resolve(T),
     /// Nowhere: the name is an error.
-    Refuse,
+    Refuse(ScopeError),
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
 // lean-link: sql_scoping
-pub open spec fn scoping_rule(lookup: Lookup) -> Scoping {
+pub open spec fn scoping_rule<T>(lookup: Lookup<T>) -> Scoping<T> {
     match lookup {
-        Lookup::Found => Scoping::Resolve,
+        Lookup::Found(column) => Scoping::Resolve(column),
         Lookup::Missing => Scoping::Next,
-        Lookup::Ambiguous => Scoping::Refuse,
-        Lookup::Ungrouped => Scoping::Refuse,
+        Lookup::Ambiguous => Scoping::Refuse(ScopeError::Ambiguous),
+        Lookup::Ungrouped => Scoping::Refuse(ScopeError::Ungrouped),
     }
 }
 
@@ -58,11 +64,22 @@ pub open spec fn scoping_rule(lookup: Lookup) -> Scoping {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == scoping_rule(lookup),
 ))]
-// lean-link: sql_scoping = RTDB.Query.Scoping.scoping
-pub fn scoping(lookup: Lookup) -> Scoping {
+// lean-link: sql_scoping = RTDB.Query.Scoping.decision
+pub fn scoping<T>(lookup: Lookup<T>) -> Scoping<T> {
     match lookup {
-        Lookup::Found => Scoping::Resolve,
+        Lookup::Found(field) => Scoping::Resolve(field),
         Lookup::Missing => Scoping::Next,
-        Lookup::Ambiguous | Lookup::Ungrouped => Scoping::Refuse,
+        Lookup::Ungrouped => Scoping::Refuse(ScopeError::Ungrouped),
+        Lookup::Ambiguous => Scoping::Refuse(ScopeError::Ambiguous),
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_scope_returns_the_owned_field_or_its_specific_refusal() {
+    let field = String::from("inner");
+    assert_eq!(scoping(Lookup::Found(field)), Scoping::Resolve(String::from("inner")));
+    assert_eq!(scoping(Lookup::<String>::Missing), Scoping::Next);
+    assert_eq!(scoping(Lookup::<String>::Ambiguous), Scoping::Refuse(ScopeError::Ambiguous));
+    assert_eq!(scoping(Lookup::<String>::Ungrouped), Scoping::Refuse(ScopeError::Ungrouped));
 }

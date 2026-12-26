@@ -58,6 +58,35 @@ def Answer.kind {C : Type} : Answer C → Lookup
   | .ambiguous => .ambiguous
   | .ungrouped => .ungrouped
 
+inductive ScopeError where
+  | ambiguous
+  | ungrouped
+
+/-- A binding carries its column and a refusal carries its reason. -/
+inductive Decision (C : Type) where
+  | next
+  | resolve (column : C)
+  | refuse (reason : ScopeError)
+
+def decision {C : Type} : Answer C → Decision C
+  | .found column => .resolve column
+  | .missing => .next
+  | .ambiguous => .refuse .ambiguous
+  | .ungrouped => .refuse .ungrouped
+
+def Decision.kind {C : Type} : Decision C → Scoping
+  | .next => .next
+  | .resolve _ => .resolve
+  | .refuse _ => .refuse
+
+theorem decision_kind {C : Type} (answer : Answer C) :
+    (decision answer).kind = scoping answer.kind := by
+  cases answer <;> rfl
+
+theorem decision_resolves_iff {C : Type} (answer : Answer C) (column : C) :
+    decision answer = .resolve column ↔ answer = .found column := by
+  cases answer <;> simp [decision]
+
 /-- How a name resolves: to a column, to nothing, or to an error. -/
 inductive Resolution (C : Type) where
   | column (c : C)

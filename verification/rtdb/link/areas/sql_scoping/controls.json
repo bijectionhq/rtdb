@@ -1,23 +1,37 @@
 [
   {
+    "name": "local_binding_lost",
+    "file": "rust/crates/sql/src/scoping.rs",
+    "find": "Lookup::Found(column) => Scoping::Resolve(column),",
+    "replace": "Lookup::Found(column) => Scoping::Next,",
+    "theorem": "link_scoping"
+  },
+  {
+    "name": "wrong_grouping_diagnostic",
+    "file": "rust/crates/sql/src/scoping.rs",
+    "find": "        Lookup::Ambiguous => Scoping::Refuse(ScopeError::Ambiguous),\n        Lookup::Ungrouped => Scoping::Refuse(ScopeError::Ungrouped),",
+    "replace": "        Lookup::Ambiguous => Scoping::Refuse(ScopeError::Ambiguous),\n        Lookup::Ungrouped => Scoping::Refuse(ScopeError::Ambiguous),",
+    "theorem": "link_scoping"
+  },
+  {
     "name": "ambiguity_goes_outward",
     "file": "rust/crates/sql/src/scoping.rs",
-    "find": "        Lookup::Ambiguous => Scoping::Refuse,",
-    "replace": "        Lookup::Ambiguous => Scoping::Next,",
+    "find": "        Lookup::Ambiguous => Scoping::Refuse(ScopeError::Ambiguous),\n        Lookup::Ungrouped =>",
+    "replace": "        Lookup::Ambiguous => Scoping::Next,\n        Lookup::Ungrouped =>",
     "theorem": "link_scoping"
   },
   {
     "name": "ungrouped_goes_outward",
     "file": "rust/crates/sql/src/scoping.rs",
-    "find": "        Lookup::Ungrouped => Scoping::Refuse,",
-    "replace": "        Lookup::Ungrouped => Scoping::Next,",
+    "find": "        Lookup::Ambiguous => Scoping::Refuse(ScopeError::Ambiguous),\n        Lookup::Ungrouped => Scoping::Refuse(ScopeError::Ungrouped),",
+    "replace": "        Lookup::Ambiguous => Scoping::Refuse(ScopeError::Ambiguous),\n        Lookup::Ungrouped => Scoping::Next,",
     "theorem": "link_scoping"
   },
   {
     "name": "missing_blocks_correlation",
     "file": "rust/crates/sql/src/scoping.rs",
     "find": "        Lookup::Missing => Scoping::Next,\n        Lookup::Ambiguous =>",
-    "replace": "        Lookup::Missing => Scoping::Refuse,\n        Lookup::Ambiguous =>",
+    "replace": "        Lookup::Missing => Scoping::Refuse(ScopeError::Ambiguous),\n        Lookup::Ambiguous =>",
     "theorem": "link_scoping"
   }
 ]
