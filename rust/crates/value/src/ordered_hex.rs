@@ -4,7 +4,7 @@ use crate::error::{Anomaly, Result};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod fixed;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod shortest;
+pub(crate) mod shortest;
 
 pub use shortest::lex_hex;
 

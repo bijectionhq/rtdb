@@ -1,6 +1,16 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/value/src/object.rs"],
+      "require": {
+        "physical object names keep the checked UUID bytes and sequence": "fn from_str\\(key: &str\\) -> Result<Self> \\{\\s*let \\(database, sequence\\) = physical::read_key\\(key\\.as_bytes\\(\\)\\)\\.ok_or_else\\(\\|\\| invalid_storage_key\\(key\\)\\)\\?;\\s*Ok\\(Self \\{ database_id: Uuid::from_bytes\\(database\\), sequence \\}\\)\\s*\\}",
+        "object names write the exact root, simple database and shortest sequence": "impl fmt::Display for PhysicalObjectName \\{\\s*fn fmt\\(&self, formatter: &mut fmt::Formatter<'_>\\) -> fmt::Result \\{\\s*write!\\(\\s*formatter,\\s*\"~objects/\\{\\}/\\{\\}\",\\s*self\\.database_id\\.simple\\(\\),\\s*lex_hex\\(self\\.sequence\\),\\s*\\)\\s*\\}",
+        "allocation recovery checks both halves and both UUID attributes": "pub fn allocation_uuid\\(self\\) -> Option<Uuid> \\{\\s*let allocation = Uuid::from_bytes\\(object_step::allocation_half\\(&self\\.0\\)\\);\\s*object_step::names_allocation\\(\\s*object_step::is_default_space\\(&self\\.0\\),\\s*allocation\\.get_variant\\(\\) == Variant::RFC4122,\\s*allocation\\.get_version_num\\(\\),\\s*\\)\\s*\\.then_some\\(allocation\\)\\s*\\}",
+        "history resolution retains the sequence only for a recovered allocation": "pub fn from_history_name\\(name: ObjectName\\) -> Option<Self> \\{\\s*Some\\(Self \\{ database_id: name\\.space\\.allocation_uuid\\(\\)\\?, sequence: name\\.seq \\}\\)\\s*\\}",
+        "unresolvable names never become published keys": "pub fn published_object_key\\(name: ObjectName\\) -> Result<String> \\{\\s*PhysicalObjectName::from_history_name\\(name\\)\\.map\\(\\|name\\| name\\.to_string\\(\\)\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::UNRESOLVABLE_OBJECT_NAME, \"A published object name is not a default-producer allocation\"\\)\\)\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/value/src/ordered_hex.rs"],
       "require": {
         "the sixteen encoded bytes reach the formatter unchanged": "impl std::fmt::Display for Hex16 \\{\\s*fn fmt\\(&self, out: &mut std::fmt::Formatter<'_>\\) -> std::fmt::Result \\{\\s*let bytes = fixed::encode\\(self\\.0\\);\\s*out\\.write_str\\(std::str::from_utf8\\(&bytes\\)\\.map_err\\(\\|_\\| std::fmt::Error\\)\\?\\)\\s*\\}",

@@ -3,6 +3,8 @@
 #[path = "object_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod object_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod physical;
 
 use std::{fmt, str::FromStr};
 
@@ -10,7 +12,7 @@ use crate::{
     coord::SpaceId,
     hash::Digest,
     error::{Anomaly, Result},
-    ordered_hex::{invalid_storage_key, lex_hex, parse_lex_hex},
+    ordered_hex::{invalid_storage_key, lex_hex},
 };
 use uuid::{Uuid, Variant};
 
@@ -94,25 +96,12 @@ impl fmt::Display for PhysicalObjectName {
     }
 }
 
-/// The spellings of the database and of the sequence in an object key.
-fn key_parts(key: &str) -> Option<(&str, &str)> {
-    let (from, end, sequence) = object_step::split_key(key.as_bytes())?;
-    key.get(from..end).zip(key.get(sequence..))
-}
-
 impl FromStr for PhysicalObjectName {
     type Err = Anomaly;
 
     fn from_str(key: &str) -> Result<Self> {
-        let (database_id, sequence) = key_parts(key).ok_or_else(|| invalid_storage_key(key))?;
-        let name = Self {
-            database_id: Uuid::parse_str(database_id).map_err(|_| invalid_storage_key(key))?,
-            sequence: parse_lex_hex(sequence).map_err(|_| invalid_storage_key(key))?,
-        };
-        if !object_step::same_spelling(name.to_string().as_bytes(), key.as_bytes()) {
-            return Err(invalid_storage_key(key));
-        }
-        Ok(name)
+        let (database, sequence) = physical::read_key(key.as_bytes()).ok_or_else(|| invalid_storage_key(key))?;
+        Ok(Self { database_id: Uuid::from_bytes(database), sequence })
     }
 }
 
@@ -137,6 +126,14 @@ mod tests {
             "~objects/0000000000000000000000000000000A/00",
             "~objects/00000000-0000-0000-0000-00000000000a/00",
             "~objects/0000000000000000000000000000000a/100",
+            "~objects/0000000000000000000000000000000a/0A",
+            "~objects/0000000000000000000000000000000a/Fffffffffffffffff",
+            "~objects/0000000000000000000000000000000a/0a0",
+            "~objects/0000000000000000000000000000000a/0é",
+            "~objects/0000000000000000000000000000000a0a",
+            "~objects/0000000000000000000000000000000/00",
+            "~objects/0000000000000000000000000000000a/",
+            "~objectx/0000000000000000000000000000000a/00",
             "~objects/0000000000000000000000000000000a/00/extra",
             "tables/public$docs/data/l00-rc-b00.arrow",
         ] {

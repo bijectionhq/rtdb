@@ -99898,6 +99898,8 @@
         "rtdb_value::object::object_step::same_spelling": "rust/crates/value/src/object_step.rs",
         "rtdb_value::object::object_step::slash_from": "rust/crates/value/src/object_step.rs",
         "rtdb_value::object::object_step::split_key": "rust/crates/value/src/object_step.rs",
+        "rtdb_value::object::physical::components": "rust/crates/value/src/object/physical.rs",
+        "rtdb_value::object::physical::read_key": "rust/crates/value/src/object/physical.rs",
         "rtdb_value::order::coefficient::beside_zero": "rust/crates/value/src/order/coefficient.rs",
         "rtdb_value::order::coefficient::narrowed": "rust/crates/value/src/order/coefficient.rs",
         "rtdb_value::order::coefficient::stays_negative": "rust/crates/value/src/order/coefficient.rs",
@@ -104588,6 +104590,12 @@
           "find": "Held::Unsigned { bits: 8, value",
           "replace": "Held::Unsigned { bits: 64, value"
         },
+        "the_physical_object_loses_its_sequence": {
+          "function": "rtdb_value::object::physical::read_key",
+          "file": "rust/crates/value/src/object/physical.rs",
+          "find": "    Some((database, sequence))\n",
+          "replace": "    Some((database, 0))\n"
+        },
         "w23_c06_object_allocation_half": {
           "function": "rtdb_value::object::object_step::allocation_half",
           "file": "rust/crates/value/src/object_step.rs",
@@ -104603,8 +104611,8 @@
         "w23_c06_object_is_rooted": {
           "function": "rtdb_value::object::object_step::is_rooted",
           "file": "rust/crates/value/src/object_step.rs",
-          "find": "        if key[at] != root[at] { return false; }\n",
-          "replace": "        if key[at] != root[at] { return true; }\n"
+          "find": "    same_spelling(&root, prefix)\n",
+          "replace": "    same_spelling(prefix, prefix)\n"
         },
         "w23_c06_object_names_allocation": {
           "function": "rtdb_value::object::object_step::names_allocation",

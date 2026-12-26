@@ -76,25 +76,22 @@ pub(super) fn object_root() -> [u8; 9] {
     [126, 111, 98, 106, 101, 99, 116, 115, 47]
 }
 
-#[allow(clippy::indexing_slicing, reason = "The key has at least nine bytes, and `at` stays below nine.")]
+#[allow(clippy::indexing_slicing, reason = "The length check leaves room for the entire root.")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> rooted(key@)))]
 pub(super) fn is_rooted(key: &[u8]) -> bool {
     if key.len() < 9 { return false; }
     let root = object_root();
-    let mut at = 0usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            at <= 9,
-            key@.len() >= 9,
-            root@ == root_bytes(),
-            forall|i: int| 0 <= i < at ==> #[trigger] key@[i] == root_bytes()[i],
-        decreases 9 - at,
-    ))]
-    while at < 9 {
-        if key[at] != root[at] { return false; }
-        at += 1;
+    let prefix = &key[..9];
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if rooted(key@) { assert(prefix@ =~= root_bytes()); }
+        if prefix@ == root_bytes() {
+            assert forall|i: int| 0 <= i < 9 implies #[trigger] key@[i] == root_bytes()[i] by {
+                assert(key@[i] == prefix@[i]);
+            }
+        }
     }
-    true
+    same_spelling(&root, prefix)
 }
 
 /// The first slash at `from` or behind it.
@@ -132,7 +129,7 @@ pub(super) fn split_key(key: &[u8]) -> Option<(usize, usize, usize)> {
     }
 }
 
-/// Whether a key is spelled as its object writes it. No other spelling names the object.
+/// Whether the bytes are spelled exactly as written.
 #[allow(clippy::indexing_slicing, reason = "Both have one length, and `at` stays below it.")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> written@ == key@))]
 pub(super) fn same_spelling(written: &[u8], key: &[u8]) -> bool {

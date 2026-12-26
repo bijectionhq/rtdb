@@ -12,6 +12,13 @@
     "proof::fixed::write_digit": "rust/crates/value/src/ordered_hex/fixed.rs",
     "proof::fixed::decode_digits": "rust/crates/value/src/ordered_hex/fixed.rs",
     "proof::fixed::unique": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::decode_bytes": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::equal_bytes": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::object_step::split_key": "rust/crates/value/src/object_step.rs",
+    "proof::object_step::is_rooted": "rust/crates/value/src/object_step.rs",
+    "proof::object_step::same_spelling": "rust/crates/value/src/object_step.rs",
+    "proof::physical::components": "rust/crates/value/src/object/physical.rs",
+    "proof::physical::read_key": "rust/crates/value/src/object/physical.rs",
     "proof::lex::before_is_precedes": "rust/crates/value/src/lex.rs",
     "proof::shortest::count": "rust/crates/value/src/ordered_hex/shortest.rs",
     "proof::shortest::push_digits": "rust/crates/value/src/ordered_hex/shortest.rs",
@@ -26,6 +33,57 @@
     "proof::laws::ordered_keys": "verification/verus/ordered_number/laws.rs"
   },
   "controls": {
+    "a_key_recovers_another_database": {
+      "defect": "The reader replaces the parsed database with the nil UUID.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/object/physical.rs",
+          "find": "    Some((database, sequence))\n",
+          "replace": "    Some(([0u8; 16], sequence))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/object/physical.rs",
+          "function": "read_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_malformed_sequence_names_object_zero": {
+      "defect": "A valid database prefix licenses an invalid sequence suffix.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/object/physical.rs",
+          "find": "let Some(sequence) = number else { return None; };",
+          "replace": "let Some(sequence) = number else { return Some((database, 0)); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/object/physical.rs",
+          "function": "read_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_complete_spelling_is_discarded": {
+      "defect": "The reader refuses even the exact writer image of the database and sequence.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/object/physical.rs",
+          "find": "    Some((database, sequence))\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/object/physical.rs",
+          "function": "read_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_number_accepts_padding": {
       "defect": "A padded body with the right length digit for the shorter number is accepted.",
       "mutate": [

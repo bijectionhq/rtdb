@@ -4,6 +4,23 @@ from shell_tests.base import ShellCase
 
 
 class OrderedNumberShellTests(ShellCase):
+    def test_physical_object_keys_keep_the_decoded_allocation(self):
+        for law, original, mutant in (
+            ("physical object names keep the checked UUID bytes and sequence",
+             "database_id: Uuid::from_bytes(database), sequence", "database_id: Uuid::from_bytes(database), sequence: 0"),
+            ("object names write the exact root, simple database and shortest sequence",
+             "lex_hex(self.sequence)", "lex_hex(0)"),
+            ("allocation recovery checks both halves and both UUID attributes",
+             "allocation.get_variant() == Variant::RFC4122", "true"),
+            ("allocation recovery checks both halves and both UUID attributes",
+             "allocation.get_version_num()", "4"),
+            ("history resolution retains the sequence only for a recovered allocation",
+             "name.space.allocation_uuid()?, sequence: name.seq", "name.space.allocation_uuid()?, sequence: 0"),
+            ("unresolvable names never become published keys",
+             "PhysicalObjectName::from_history_name(name).map(|name| name.to_string())", "Some(String::new())"),
+        ):
+            self.check_rejected_replacements("ordered-number", law, original, (mutant,))
+
     def test_components_carry_the_supplied_bytes(self):
         for law, original, mutant in (
             ("the sixteen encoded bytes reach the formatter unchanged",

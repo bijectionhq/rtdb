@@ -195,8 +195,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/object_step.rs",
-          "find": "        if key[at] != root[at] { return false; }\n",
-          "replace": "        if key[at] != root[at] { return true; }\n"
+          "find": "    same_spelling(&root, prefix)\n",
+          "replace": "    same_spelling(prefix, prefix)\n"
         }
       ],
       "expect": [

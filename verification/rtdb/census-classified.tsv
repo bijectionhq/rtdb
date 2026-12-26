@@ -34694,8 +34694,7 @@ rust/crates/value/src/numeric_list.rs	value	shell	thin Arrow numeric list codec/
 rust/crates/value/src/object.rs	allocation_uuid	shell	names_allocation and is_default_space decide on the halves of the name
 rust/crates/value/src/object.rs	fmt	shell	writes the database and lex_hex of the sequence behind the root
 rust/crates/value/src/object.rs	from_history_name	shell	keeps the sequence beside the allocation; open callees: allocation_uuid (this file)
-rust/crates/value/src/object.rs	from_str	shell	parses both parts; same_spelling refuses any other spelling; open callees: fmt, key_parts (this file)
-rust/crates/value/src/object.rs	key_parts	shell	cuts the text at the places that split_key gives
+rust/crates/value/src/object.rs	from_str	shell	preserves both parts from physical::read_key and maps absence to invalid_storage_key
 rust/crates/value/src/object.rs	published_object_key	shell	writes the key, or one fixed error code; open callees: fmt, from_history_name (this file)
 rust/crates/value/src/order.rs	arrow_duration_ticks	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	arrow_time32_ticks	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
