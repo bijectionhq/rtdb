@@ -25707,6 +25707,7 @@
         "rtdb_effects::plan::lent::Lent::step": "rust/crates/effects/src/plan/lent.rs",
         "rtdb_effects::plan::lent::lent": "rust/crates/effects/src/plan/lent.rs",
         "rtdb_effects::recent_counts::window::add": "rust/crates/effects/src/recent_counts/window.rs",
+        "rtdb_effects::recent_counts::window::advance": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::live": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::needs_victim": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::slot": "rust/crates/effects/src/recent_counts/window.rs",
@@ -25745,6 +25746,12 @@
           "file": "rust/crates/effects/src/recent_counts/window.rs",
           "find": "left.saturating_add(right)",
           "replace": "left.wrapping_add(right)"
+        },
+        "a_reused_bucket_inherits_expired_demand": {
+          "function": "rtdb_effects::recent_counts::window::advance",
+          "file": "rust/crates/effects/src/recent_counts/window.rs",
+          "find": "if stamp != second { (true, count) }",
+          "replace": "if stamp != second { (true, add(previous, count)) }"
         },
         "a_full_bucket_keeps_an_extra_key": {
           "function": "rtdb_effects::recent_counts::window::needs_victim",

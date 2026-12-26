@@ -12,9 +12,14 @@ The bounds below concern the size of that map and the total, without claiming ex
 
 namespace RTDB.System.RecentCounts
 
+def slot (second : Nat) : Nat := second % 60
+
 def live (stamp now : Int) : Prop := 0 ≤ now - stamp ∧ now - stamp < 60
 
 def total (left right : Int) : Int := min (left + right) 18446744073709551615
+
+def advance (stamp second : Nat) (previous count : Int) : Bool × Int :=
+  if stamp = second then (false, total previous count) else (true, count)
 
 def full (keys : Nat) : Prop := keys = 64
 
@@ -23,6 +28,19 @@ theorem overwritten_expired {old fresh now : Int} (turn : old + 60 ≤ fresh) (c
     ¬ live old now := by
   unfold live
   omega
+
+/-- A sample either contributes to the same live second or replaces an expired total entirely. -/
+theorem same_slot_step {stamp second : Nat} (clock : stamp ≤ second) (same : slot stamp = slot second)
+    (previous count : Int) :
+    (live stamp second ∧ advance stamp second previous count = (false, total previous count)) ∨
+    (¬ live stamp second ∧ advance stamp second previous count = (true, count)) := by
+  by_cases equal : stamp = second
+  · exact Or.inl ⟨by unfold live; omega, by simp [advance, equal]⟩
+  · have old := Nat.mod_add_div stamp 60
+    have fresh := Nat.mod_add_div second 60
+    unfold slot at same
+    have turn : (stamp : Int) + 60 ≤ (second : Int) := by omega
+    exact Or.inr ⟨overwritten_expired turn (Int.le_refl _), by simp [advance, equal]⟩
 
 theorem live_stamps_fit_one_turn {a b now : Int} (left : live a now) (right : live b now) :
     a - b < 60 ∧ b - a < 60 := by

@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_slot_repeats_before_expiry",
+    "file": "rust/crates/effects/src/recent_counts/window.rs",
+    "find": "(second % 60) as nat",
+    "replace": "(second % 59) as nat",
+    "theorem": "link_slot_spec"
+  },
+  {
+    "name": "an_expired_slot_keeps_its_keys",
+    "file": "rust/crates/effects/src/recent_counts/window.rs",
+    "find": "(false, add_spec(previous, count)) } else { (true, count)",
+    "replace": "(false, add_spec(previous, count)) } else { (false, count)",
+    "theorem": "link_advance_spec"
+  },
+  {
     "name": "a_future_sample_counts",
     "file": "rust/crates/effects/src/recent_counts/window.rs",
     "find": "stamp <= now && now < stamp + 60",

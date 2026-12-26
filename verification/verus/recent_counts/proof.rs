@@ -20,6 +20,25 @@ fn distinct_live_seconds_use_distinct_buckets(earlier: u64, later: u64, now: u64
     }
 }
 
+/// A monotone update of the same slot forgets a count exactly when its stamp has expired.
+fn replacement_preserves_all_live_demand(stamp: u64, second: u64, previous: u64, count: u64)
+    requires stamp <= second,
+{
+    let old_slot = window::slot(stamp);
+    let next_slot = window::slot(second);
+    if old_slot == next_slot {
+        let visible = window::live(stamp, second);
+        let (reset, total) = window::advance(stamp, second, previous, count);
+        proof {
+            vstd::arithmetic::div_mod::lemma_fundamental_div_mod(stamp as int, 60);
+            vstd::arithmetic::div_mod::lemma_fundamental_div_mod(second as int, 60);
+            assert(reset == !visible);
+            assert(reset ==> total == count);
+            assert(visible ==> total == window::add_spec(previous as int, count as int));
+        }
+    }
+}
+
 /// Saturation commutes with grouping the observations by second.
 proof fn bucket_totals_can_be_folded_in_batches(a: u64, b: u64, c: u64)
     ensures window::add_spec(window::add_spec(a as int, b as int), c as int)

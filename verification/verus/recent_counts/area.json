@@ -6,8 +6,10 @@
     "proof::window::slot": "rust/crates/effects/src/recent_counts/window.rs",
     "proof::window::live": "rust/crates/effects/src/recent_counts/window.rs",
     "proof::window::add": "rust/crates/effects/src/recent_counts/window.rs",
+    "proof::window::advance": "rust/crates/effects/src/recent_counts/window.rs",
     "proof::window::needs_victim": "rust/crates/effects/src/recent_counts/window.rs",
     "proof::distinct_live_seconds_use_distinct_buckets": "verification/verus/recent_counts/proof.rs",
+    "proof::replacement_preserves_all_live_demand": "verification/verus/recent_counts/proof.rs",
     "proof::bucket_totals_can_be_folded_in_batches": "verification/verus/recent_counts/proof.rs"
   },
   "controls": {
@@ -25,6 +27,16 @@
       "defect": "A full demand counter drops back to zero.",
       "mutate": [{"file":"rust/crates/effects/src/recent_counts/window.rs","find":"left.saturating_add(right)","replace":"left.wrapping_add(right)"}],
       "expect": [{"file":"rust/crates/effects/src/recent_counts/window.rs","function":"add","category":"postcondition not satisfied"}]
+    },
+    "a_reused_bucket_inherits_expired_demand": {
+      "defect": "The first count in a new second includes the displaced bucket.",
+      "mutate": [{"file":"rust/crates/effects/src/recent_counts/window.rs","find":"if stamp != second { (true, count) }","replace":"if stamp != second { (true, add(previous, count)) }"}],
+      "expect": [{"file":"rust/crates/effects/src/recent_counts/window.rs","function":"advance","category":"postcondition not satisfied"}]
+    },
+    "same_second_erases_keys": {
+      "defect": "A second observation within a second discards the first key.",
+      "mutate": [{"file":"rust/crates/effects/src/recent_counts/window.rs","find":"(false, add(previous, count))","replace":"(true, add(previous, count))"}],
+      "expect": [{"file":"rust/crates/effects/src/recent_counts/window.rs","function":"advance","category":"postcondition not satisfied"}]
     },
     "a_full_bucket_keeps_an_extra_key": {
       "defect": "A missing key can take a sixty-fifth place.",

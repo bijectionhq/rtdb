@@ -39,10 +39,11 @@ impl<K: Ord + Copy> RecentCounts<K> {
     #[allow(clippy::indexing_slicing, reason = "A remainder is below `SECONDS`, the number of buckets.")]
     pub fn record(&mut self, second: u64, key: K, count: u64) {
         let bucket = &mut self.buckets[window::slot(second)];
-        if bucket.second != second {
+        let (reset, total) = window::advance(bucket.second, second, bucket.total, count);
+        if reset {
             *bucket = Bucket { second, ..Bucket::default() };
         }
-        bucket.total = window::add(bucket.total, count);
+        bucket.total = total;
         if window::needs_victim(bucket.keys.len()) && !bucket.keys.contains_key(&key)
             && let Some((&lightest, _)) = bucket.keys.iter().min_by_key(|(_, count)| *count)
         {
@@ -84,6 +85,19 @@ mod tests {
         let observed = counts.observe(u64::MAX);
         assert_eq!(observed.total, 18);
         assert_eq!(observed.heaviest, [(3, 11), (2, 7)]);
+    }
+
+    #[test]
+    fn repeating_a_second_saturates_but_reusing_its_slot_starts_over() {
+        let mut counts = RecentCounts::default();
+        counts.record(0, 7, u64::MAX - 3);
+        counts.record(0, 8, 4);
+        assert_eq!(counts.observe(0).total, u64::MAX);
+        counts.record(60, 7, 9);
+        counts.record(60, 7, 2);
+        let observed = counts.observe(60);
+        assert_eq!(observed.total, 11);
+        assert_eq!(observed.heaviest, [(7, 11)]);
     }
 
     #[test]
