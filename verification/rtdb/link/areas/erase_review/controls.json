@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_clear_member_is_departed",
+    "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "find": "ensures out == (!holding && !clear)",
+    "replace": "ensures out == (!holding)",
+    "theorem": "link_departed"
+  },
+  {
+    "name": "a_missing_member_skips_disposal",
+    "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "find": "ensures out == (admitted || settled)",
+    "replace": "ensures out == (!admitted || settled)",
+    "theorem": "link_can_retire"
+  },
+  {
+    "name": "unfinished_deadline_copies_grant_credit",
+    "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "find": "Some(complete) => if complete { Some((database, through)) }",
+    "replace": "Some(complete) => if !complete { Some((database, through)) }",
+    "theorem": "link_disposal_credit_spec"
+  },
+  {
     "name": "a_foreign_metadata_patch_is_ours",
     "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "find": "author matches Some(owner) && owner == issuer",

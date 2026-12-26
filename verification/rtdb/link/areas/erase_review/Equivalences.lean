@@ -297,6 +297,24 @@ theorem link_clear_to_write (waiting : Nat) :
     clear_to_write waiting ↔ Review.ClearToWrite waiting := by
   simp [clear_to_write, Review.ClearToWrite]
 
+theorem link_departed (holding clear : Bool) :
+    departed holding clear ↔ Review.Departed holding clear := by
+  cases holding <;> cases clear <;> simp [departed, Review.Departed]
+
+theorem link_can_retire (admitted settled : Bool) :
+    can_retire admitted settled ↔ Review.CanRetire admitted settled := by
+  cases admitted <;> cases settled <;> simp [can_retire, Review.CanRetire]
+
+theorem link_disposal_credit_spec {Db : Type} [Nonempty Db] (database : Db) (through : Nat) (cleared : Option Bool) :
+    disposal_credit_spec database through cleared = Review.disposalCredit database through cleared := by
+  cases cleared with
+  | none => rfl
+  | some complete => cases complete <;> rfl
+
+#print axioms link_departed
+#print axioms link_can_retire
+#print axioms link_disposal_credit_spec
+
 theorem link_is_asked (covers erased : Nat) :
     is_asked covers erased ↔ Review.Asked covers erased := by
   simp [is_asked, Review.Asked]

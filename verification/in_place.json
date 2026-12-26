@@ -31627,6 +31627,9 @@
         "rtdb_erasure::passes::erasure::deadline::pages": "rust/crates/erasure/src/passes/erasure/deadline.rs",
         "rtdb_erasure::passes::erasure::deadline::until_instant": "rust/crates/erasure/src/passes/erasure/deadline.rs",
         "rtdb_erasure::passes::erasure::drops::judge": "rust/crates/erasure/src/passes/erasure/drops.rs",
+        "rtdb_erasure::passes::erasure::erasure_step::can_retire": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_step::departed": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_step::disposal_credit": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::disposal_walk_accounts_for": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::disposal_walk_removed": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::disposed_archive_action": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
@@ -33873,6 +33876,24 @@
           "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
           "find": "    !images_retired || (has_follow_ups && !frames_destroyed)\n}",
           "replace": "    !images_retired\n}"
+        },
+        "retire_a_holding_member": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::departed",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "!(holding || clear)",
+          "replace": "!clear"
+        },
+        "retirement_ignores_settlement": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::can_retire",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    admitted || settled\n",
+          "replace": "    admitted\n"
+        },
+        "credit_an_unfinished_sweep": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::disposal_credit",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "Some(false) | None => None,",
+          "replace": "Some(false) | None => Some((database, end)),"
         },
         "w9_erasure_removal_began_ignores_settled": {
           "function": "rtdb_erasure::passes::erasure::erasure_step::removal_state_began",

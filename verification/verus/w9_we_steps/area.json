@@ -17,6 +17,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::erasure_step::departed": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::can_retire": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::disposal_credit": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::laws::retirement_needs_disposal": "verification/verus/w9_we_steps/laws.rs",
+    "proof::laws::disposal_pays_only_its_own_terminal_position": "verification/verus/w9_we_steps/laws.rs",
     "proof::guidance_step::afl_bucket": "rust/crates/effects/src/guidance_step.rs",
     "proof::guidance_step::merge_edge_slot": "rust/crates/effects/src/guidance_step.rs",
     "proof::guidance_step::edge_is_novel": "rust/crates/effects/src/guidance_step.rs",
@@ -106,6 +111,21 @@
     "proof::laws::writer_submission_intake_and_settle_sound": "verification/verus/w9_we_steps/laws.rs"
   },
   "controls": {
+    "retire_a_clear_live_image": {
+      "defect": "A member with a clear image is treated as departed.",
+      "mutate": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "find":"!(holding || clear)", "replace":"!holding"}],
+      "expect": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "function":"departed", "category":"postcondition not satisfied"}]
+    },
+    "an_interrupted_birth_is_disposed": {
+      "defect": "A missing image with no disposal evidence permits retirement.",
+      "mutate": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "find":"    admitted || settled\n", "replace":"    !admitted || settled\n"}],
+      "expect": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "function":"can_retire", "category":"postcondition not satisfied"}]
+    },
+    "charge_disposal_to_the_wrong_end": {
+      "defect": "A departed member is credited through a different log position.",
+      "mutate": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "find":"Some(true) => Some((database, end)),", "replace":"Some(true) => Some((database, 0)),"}],
+      "expect": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "function":"disposal_credit", "category":"postcondition not satisfied"}]
+    },
     "w9_guidance_afl_bucket_zero_nonzero": {
       "defect": "afl_bucket maps zero hits to bucket 1 instead of 0.",
       "mutate": [

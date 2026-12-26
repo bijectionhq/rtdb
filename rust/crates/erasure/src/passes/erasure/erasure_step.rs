@@ -9,6 +9,45 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Only an earlier claimant absent from both current root sets needs disposal evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!holding && !clear)))]
+// lean-link: erase_review = RTDB.Erase.Review.Departed
+pub(super) fn departed(holding: bool, clear: bool) -> bool {
+    !(holding || clear)
+}
+
+/// An interrupted birth may acquire an image again until its disposal has begun.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (admitted || settled)))]
+// lean-link: erase_review = RTDB.Erase.Review.CanRetire
+pub(super) fn can_retire(admitted: bool, settled: bool) -> bool {
+    admitted || settled
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: erase_review = RTDB.Erase.Review.disposalCredit
+pub(super) open spec fn disposal_credit_spec<T>(database: T, through: u64, cleared: Option<bool>) -> Option<(T, u64)> {
+    match cleared {
+        Some(complete) => if complete { Some((database, through)) } else { None },
+        None => None,
+    }
+}
+
+}
+
+/// After all leases expire, credit this member's terminal position only when its late writes
+/// and deadline copies have both cleared. An incomplete sweep has no deadline reading.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == disposal_credit_spec(database, end, cleared),
+))]
+pub(super) fn disposal_credit<T>(database: T, end: u64, cleared: Option<bool>) -> Option<(T, u64)> {
+    match cleared {
+        Some(true) => Some((database, end)),
+        Some(false) | None => None,
+    }
+}
+
 /// Scheduling visit outcome for a disposed issuer's archive invitation based on its lease deadline.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -112,3 +151,21 @@ pub fn disposed_archive_action(lease_past: bool) -> DisposedArchiveAction {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_departed_member_needs_disposal_and_both_late_readings() {
+        assert!(departed(false, false));
+        assert!(!departed(true, false));
+        assert!(!departed(false, true));
+        assert!(!can_retire(false, false));
+        assert!(can_retire(true, false));
+        assert!(can_retire(false, true));
+        for held in [None, Some(false)] {
+            assert_eq!(disposal_credit(13, 0, held), None);
+        }
+        assert_eq!(disposal_credit(13, u64::MAX, Some(true)), Some((13, u64::MAX)));
+    }
+}

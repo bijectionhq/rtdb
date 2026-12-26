@@ -1438,7 +1438,7 @@ rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs	rust
 rust/crates/erasure/src/passes/collection/withdrawal.rs	rust/crates/erasure	kernel+test	11	4	2	0	0	0	0	0	4	1	6	0	point_withdrawal
 rust/crates/erasure/src/passes/collector.rs	rust/crates/erasure	kernel	22	0	0	2	0	1	0	19	0	0	0	0	-
 rust/crates/erasure/src/passes/collector/collector_step.rs	rust/crates/erasure	kernel+test	10	6	1	0	0	0	0	0	1	2	7	0	w19_c05_steps
-rust/crates/erasure/src/passes/erasure.rs	rust/crates/erasure	kernel+test	82	0	0	4	0	11	0	59	4	4	0	0	-
+rust/crates/erasure/src/passes/erasure.rs	rust/crates/erasure	kernel+test	82	0	0	4	0	9	0	61	4	4	0	0	-
 rust/crates/erasure/src/passes/erasure/answers.rs	rust/crates/erasure	kernel+test	4	0	0	1	0	0	0	2	1	0	0	0	-
 rust/crates/erasure/src/passes/erasure/answers/retirement.rs	rust/crates/erasure	kernel+test	6	4	0	0	0	0	0	0	1	1	4	0	erase_joins
 rust/crates/erasure/src/passes/erasure/asked_step.rs	rust/crates/erasure	kernel	1	1	0	0	0	0	0	0	0	0	1	0	cold_line
@@ -1452,7 +1452,7 @@ rust/crates/erasure/src/passes/erasure/content.rs	rust/crates/erasure	kernel	7	0
 rust/crates/erasure/src/passes/erasure/deadline.rs	rust/crates/erasure	kernel+test	7	2	2	0	0	0	0	0	3	0	4	0	erase_deadline
 rust/crates/erasure/src/passes/erasure/drops.rs	rust/crates/erasure	kernel	2	1	0	0	0	0	0	0	0	1	1	0	covered_drops
 rust/crates/erasure/src/passes/erasure/ended_issuer.rs	rust/crates/erasure	kernel	6	0	0	0	0	1	0	5	0	0	0	0	-
-rust/crates/erasure/src/passes/erasure/erasure_step.rs	rust/crates/erasure	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w9_we_steps
+rust/crates/erasure/src/passes/erasure/erasure_step.rs	rust/crates/erasure	kernel+test	14	9	3	0	0	0	0	0	1	1	12	0	w9_we_steps
 rust/crates/erasure/src/passes/erasure/extent.rs	rust/crates/erasure	kernel+test	11	4	0	0	0	0	0	0	4	3	4	0	log_extent
 rust/crates/erasure/src/passes/erasure/fold.rs	rust/crates/erasure	kernel+test	45	0	0	2	0	0	0	30	12	1	0	0	-
 rust/crates/erasure/src/passes/erasure/fold/fold_step.rs	rust/crates/erasure	kernel	13	11	0	0	0	0	0	0	0	2	11	0	w17_c03_steps

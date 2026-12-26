@@ -1700,13 +1700,15 @@ impl Collector {
         }
         window.staged = self.staged_holding(issuer, members, units).await?;
         window.retired = earlier.iter().copied()
-            .filter(|database| !window.holding.contains(database) && !window.clear.contains(database))
+            .filter(|database| erasure_step::departed(window.holding.contains(database), window.clear.contains(database)))
             .collect();
         // An interrupted birth may acquire an image on retry. Do not permanently classify it as retired.
         let records = CollectionRecords::new(self.storage.store().as_ref());
         for database in &window.retired {
             let member = Uuid::from_bytes(*database);
-            if !records.disposal_admitted(member).await? && records.disposal_settled(member).await?.is_none() {
+            let admitted = records.disposal_admitted(member).await?;
+            let settled = !admitted && records.disposal_settled(member).await?.is_some();
+            if !erasure_step::can_retire(admitted, settled) {
                 return Err(Anomaly::from_code(crate::errors::ERASE_PROGRESS,
                     format!("Custody member {member} has neither an image nor disposal admission")));
             }
@@ -1820,15 +1822,18 @@ impl Collector {
         if receipts.is_empty() { return Ok(Some(BTreeMap::new())) }
         let now = self.time.witness_scope().await?;
         if !receipts.iter().all(|(_, receipt)| receipt.lease_deadline.judge(now) == DeadlineVerdict::Past) { return Ok(None); }
+        let mut covered = BTreeMap::new();
         for (database, receipt) in &receipts {
             // A writer that the End cut off can still store a file, a staged payload or an index page that no head names. It loses
             // its keys and then its last request ends, so the listings that discharge the erase come after both.
-            let Some(unread) = self.clear_late_writes(*database, receipt, now).await? else { return Ok(None) };
-            if self.clear_unread_deadlines(None, unread).await? != EndedCopies::Cleared {
-                return Ok(None);
-            }
+            let cleared = match self.clear_late_writes(*database, receipt, now).await? {
+                Some(unread) => Some(self.clear_unread_deadlines(None, unread).await? == EndedCopies::Cleared),
+                None => None,
+            };
+            let Some((member, end)) = erasure_step::disposal_credit(*database, receipt.end, cleared) else { return Ok(None) };
+            covered.insert(member, end);
         }
-        Ok(Some(receipts.into_iter().map(|(database, receipt)| (database, receipt.end)).collect()))
+        Ok(Some(covered))
     }
 
     async fn check_disposed_archive(&self, issuer: Uuid) -> Result<Option<ArchiveVisit>> {

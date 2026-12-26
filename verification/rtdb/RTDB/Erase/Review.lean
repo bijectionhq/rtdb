@@ -447,6 +447,33 @@ theorem passed_audit_clears_every_obligation {Object : Type} (required : Object 
   | true => rfl
   | false => exact Bool.noConfusion (finished.symm.trans (unread o needed ⟨clean, h⟩))
 
+/-- Earlier claimants missing from both sets of live images need a disposal record. -/
+def Departed (holding clear : Bool) : Prop := holding = false ∧ clear = false
+
+def CanRetire (admitted settled : Bool) : Prop := admitted = true ∨ settled = true
+
+def disposalCredit {Db : Type} (database : Db) (through : Nat) (cleared : Option Bool) : Option (Db × Nat) :=
+  match cleared with
+  | some true => some (database, through)
+  | _ => none
+
+theorem a_missing_image_without_disposal_stops_the_claim :
+    Departed false false ∧ ¬ CanRetire false false := by
+  simp [Departed, CanRetire]
+
+theorem a_disposal_credits_only_the_cleared_member {Db : Type} {database : Db} {through : Nat}
+    {cleared : Option Bool} {credit : Db × Nat} (paid : disposalCredit database through cleared = some credit) :
+    cleared = some true ∧ credit = (database, through) := by
+  cases cleared with
+  | none => cases paid
+  | some complete =>
+    cases complete with
+    | false => cases paid
+    | true => exact ⟨rfl, (Option.some.inj paid).symm⟩
+
+#print axioms a_missing_image_without_disposal_stops_the_claim
+#print axioms a_disposal_credits_only_the_cleared_member
+
 /-- The pass named by a claim finished without loss and held no staging for this database. -/
 def ClaimReady (loss : Option Bool) (staged : Bool) : Prop :=
   loss = some false ∧ staged = false

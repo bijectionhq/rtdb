@@ -14,6 +14,18 @@ use vstd::prelude::*;
 
 verus! {
 
+fn retirement_needs_disposal(holding: bool, clear: bool, admitted: bool, settled: bool) {
+    let gone = departed(holding, clear);
+    let allowed = can_retire(admitted, settled);
+    assert((gone && allowed) <==> (!holding && !clear && (admitted || settled)));
+}
+
+fn disposal_pays_only_its_own_terminal_position<T>(member: T, end: u64, copies: Option<bool>) {
+    let credit = disposal_credit(member, end, copies);
+    assert((credit is Some) <==> copies == Some(true));
+    assert(credit matches Some(pair) ==> pair == (member, end));
+}
+
 /// AFL++ bucketing maps zero exclusively to zero, maps every non-zero hit count into `[1, 128]`,
 /// and every JSON whitespace byte is one of space (32), tab (9), LF (10), or CR (13).
 proof fn guidance_bucket_and_json_delimiter_sound(count: u8, b: u8)
