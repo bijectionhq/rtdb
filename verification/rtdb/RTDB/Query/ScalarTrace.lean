@@ -102,6 +102,51 @@ def membership (next : Nat) (miss : Truth) : List (Except Failure Truth) → Lis
     let (reached, outcome) := membership (next + 1) miss rest
     (next :: reached, outcome)
 
+/-- Before the first match or failure, every comparison is read in order.
+The next comparison inherits the disjunction of the whole prefix, including any unknown. -/
+theorem membership_prefix (prior : List Truth) (later : List (Except Failure Truth)) :
+    ∀ (next : Nat) (miss : Truth), some true ∉ prior → miss ≠ some true →
+      membership next miss (prior.map Except.ok ++ later) =
+        let tail := membership (next + prior.length) (prior.foldl Relational.disj miss) later
+        (List.range' next prior.length ++ tail.1, tail.2) := by
+  induction prior with
+  | nil => intro next miss _ _; rfl
+  | cons equal prior ih =>
+    intro next miss unmatched live
+    have rest : some true ∉ prior := fun h => unmatched (List.mem_cons.mpr (.inr h))
+    have advance : next + (prior.length + 1) = next + 1 + prior.length := by omega
+    simp only [List.map_cons, List.cons_append, List.foldl_cons, List.length_cons, List.range'_succ, advance]
+    cases equal with
+    | none =>
+      have raised : Relational.disj miss none = none :=
+        (by decide : ∀ t : Relational.Truth, t ≠ some true → Relational.disj t none = none) miss live
+      rw [membership, ih (next + 1) none rest (by decide), raised]
+    | some b =>
+      cases b with
+      | false =>
+        have kept : Relational.disj miss (some false) = miss :=
+          (by decide : ∀ t : Relational.Truth, Relational.disj t (some false) = t) miss
+        rw [membership, ih (next + 1) miss rest live, kept]
+      | true => exact (unmatched (List.mem_cons.mpr (.inl rfl))).elim
+
+/-- A match hides a later conversion failure and a conversion failure hides a later match. -/
+theorem membership_first_decisive (next : Nat) (prior : List Truth) (stop : Except Failure Truth)
+    (later : List (Except Failure Truth)) (unmatched : some true ∉ prior)
+    (decisive : stop = .ok (some true) ∨ ∃ reason, stop = .error reason) :
+    membership next (some false) (prior.map Except.ok ++ (stop :: later)) =
+      (List.range' next prior.length ++ [next + prior.length], stop) := by
+  rw [membership_prefix prior (stop :: later) next (some false) unmatched (by decide)]
+  rcases decisive with rfl | ⟨reason, rfl⟩ <;> rfl
+
+theorem membership_exhausted (next : Nat) (prior : List Truth) (unmatched : some true ∉ prior) :
+    membership next (some false) (prior.map Except.ok) =
+      (List.range' next prior.length, .ok (prior.foldl Relational.disj (some false))) := by
+  simpa [membership] using membership_prefix prior [] next (some false) unmatched (by decide)
+
+#print axioms membership_prefix
+#print axioms membership_first_decisive
+#print axioms membership_exhausted
+
 theorem membership_stops_before_a_later_failure :
     membership 0 (some false) [.ok none, .ok (some true), .error .overflow] = ([0, 1], .ok (some true)) := by
   rfl

@@ -1,5 +1,6 @@
 import RTDB.Link.Generated
 import RTDB.Query.Relational
+import RTDB.Query.ScalarTrace
 
 namespace RTDB.Link.quantified_membership
 
@@ -44,6 +45,18 @@ theorem scan_is_within {α : Type} (order : α → α → Ordering) (needle : Op
   rw [fold_exact, List.foldl_map]
   exact Relational.fold_is_within order needle items
 
+/-- The Verus fold supplies the exact state from which the scalar trace resumes.
+The remaining comparisons may raise errors or find a match. -/
+theorem scan_resume (next : Nat) (prior : List Relational.Truth)
+    (later : List (Except ScalarTrace.Failure Relational.Truth)) (unmatched : some true ∉ prior) :
+    ScalarTrace.membership next (some false) (prior.map Except.ok ++ later) =
+      let tail := ScalarTrace.membership (next + prior.length)
+        (truthOf (prior.foldl id_eq_any_fold_step_spec .NoMatch)) later
+      (List.range' next prior.length ++ tail.1, tail.2) := by
+  rw [fold_exact]
+  exact ScalarTrace.membership_prefix prior later next (some false) unmatched (by decide)
+
+#print axioms scan_resume
 #print axioms link_id_eq_any_fold_step_spec
 #print axioms fold_exact
 #print axioms match_is_terminal

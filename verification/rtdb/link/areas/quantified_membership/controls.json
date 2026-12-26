@@ -1,5 +1,17 @@
 [
   {
+    "name": "resume_skips_the_next_comparison",
+    "find": "ScalarTrace.membership (next + prior.length)",
+    "replace": "ScalarTrace.membership (next + prior.length + 1)",
+    "theorem": "scan_resume"
+  },
+  {
+    "name": "resume_invents_an_unknown_before_the_scan",
+    "find": "truthOf (prior.foldl id_eq_any_fold_step_spec .NoMatch)",
+    "replace": "truthOf (prior.foldl id_eq_any_fold_step_spec .Unknown)",
+    "theorem": "scan_resume"
+  },
+  {
     "name": "a_match_cannot_overcome_an_unknown_prefix",
     "file": "rust/crates/lang/src/comparison_step.rs",
     "find": "Some(true) => IdEqAnyStep::Matched,",
