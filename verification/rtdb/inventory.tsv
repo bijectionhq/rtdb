@@ -4053,6 +4053,7 @@ rust/crates/geometry/src/predicates/box_sides.rs	box_sides	verus	keep	r-w4-query
 rust/crates/geometry/src/predicates/collection.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
 rust/crates/geometry/src/predicates/collection.rs	cover_reach	verus	keep	r-w4-query	A cover reaches every row that a test by distance accepts (cover_reach)	inferred	active
 rust/crates/geometry/src/predicates/evaluation.rs	w21_c14_steps	verus	keep	r-w1-core	W21-C14: EDN type forms, membership, LIKE matching, deadline sweeps, regional enrollment and spatial evaluation. (w21_c14_steps)	inferred	active
+rust/crates/geometry/src/predicates/evaluation.rs	w25_c09_steps	verus	keep	r-w1-core	W25-C09: Pure decisions for certificate ends, served claims, spatial operators, unheld segments, entity history builds and row cells. (w25_c09_steps)	inferred	active
 rust/crates/geometry/src/predicates/evaluation_step.rs	w21_c14_steps	verus	keep	r-w1-core	W21-C14: EDN type forms, membership, LIKE matching, deadline sweeps, regional enrollment and spatial evaluation. (w21_c14_steps)	design	active
 rust/crates/geometry/src/predicates/latitudes.rs	box_latitudes	verus	keep	r-w4-query	An edge meets a box where their latitudes overlap (box_latitudes)	design	active
 rust/crates/geometry/src/predicates/operation.rs	w25_c09_steps	verus	keep	r-w1-core	W25-C09: Pure decisions for certificate ends, served claims, spatial operators, unheld segments, entity history builds and row cells. (w25_c09_steps)	inferred	active

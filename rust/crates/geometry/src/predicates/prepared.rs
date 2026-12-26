@@ -27,13 +27,7 @@ use crate::{
 mod prepared_step;
 use prepared_step::DistanceRoute;
 
-/// Immutable derived representations. Choosing metric preparation does not
-/// change the distance contract; area membership remains exact when needed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Preparation {
-    Metric,
-    Topology,
-}
+pub use super::operation::operation_step::Preparation;
 
 pub struct PreparedGeometry {
     geometry: Geometry,

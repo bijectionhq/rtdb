@@ -2335,10 +2335,11 @@ rust/crates/geometry/src/predicates/collection.rs	rust/crates/geometry	kernel+te
 rust/crates/geometry/src/predicates/evaluation.rs	rust/crates/geometry	kernel+test	28	0	0	0	0	16	0	7	2	3	0	0	-
 rust/crates/geometry/src/predicates/evaluation_step.rs	rust/crates/geometry	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w21_c14_steps
 rust/crates/geometry/src/predicates/latitudes.rs	rust/crates/geometry	kernel	11	10	0	0	0	0	0	0	0	1	10	0	box_latitudes
-rust/crates/geometry/src/predicates/operation.rs	rust/crates/geometry	kernel	6	0	0	0	0	4	0	0	0	2	0	0	-
+rust/crates/geometry/src/predicates/operation.rs	rust/crates/geometry	test	1	0	0	0	0	0	0	0	1	0	0	0	-
+rust/crates/geometry/src/predicates/operation_step.rs	rust/crates/geometry	kernel+test	12	8	0	0	0	0	0	0	1	3	8	0	w25_c09_steps
 rust/crates/geometry/src/predicates/places.rs	rust/crates/geometry	kernel	11	10	0	0	0	0	0	0	0	1	10	0	box_latitudes;box_sides;box_tree;cover_reach;shape_answers;w22_c05_steps;w23_c05_steps
 rust/crates/geometry/src/predicates/predicates_step.rs	rust/crates/geometry	kernel	14	11	1	0	0	0	0	0	0	2	12	0	w14_c04_steps;w22_c05_steps;w23_c05_steps
-rust/crates/geometry/src/predicates/prepared.rs	rust/crates/geometry	kernel+test	40	0	0	3	0	2	0	27	7	1	0	0	-
+rust/crates/geometry/src/predicates/prepared.rs	rust/crates/geometry	kernel+test	39	0	0	3	0	2	0	27	7	0	0	0	-
 rust/crates/geometry/src/predicates/prepared/prepared_step.rs	rust/crates/geometry	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w15_c07_steps;w23_c05_steps
 rust/crates/geometry/src/predicates/reach.rs	rust/crates/geometry	kernel+test	8	5	0	0	0	0	0	0	2	1	5	0	cover_reach;shape_answers;w22_c05_steps;w23_c05_steps
 rust/crates/geometry/src/predicates/segment_distance.rs	rust/crates/geometry	kernel+test	11	0	0	0	0	5	0	4	2	0	0	0	-

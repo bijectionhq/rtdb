@@ -46777,6 +46777,14 @@
         "rtdb_geometry::predicates::latitudes::meridian_within": "rust/crates/geometry/src/predicates/latitudes.rs",
         "rtdb_geometry::predicates::latitudes::overlap": "rust/crates/geometry/src/predicates/latitudes.rs",
         "rtdb_geometry::predicates::latitudes::shorter_way": "rust/crates/geometry/src/predicates/latitudes.rs",
+        "rtdb_geometry::predicates::operation::operation_step::SpatialOperation::arity": "rust/crates/geometry/src/predicates/operation_step.rs",
+        "rtdb_geometry::predicates::operation::operation_step::SpatialOperation::converse": "rust/crates/geometry/src/predicates/operation_step.rs",
+        "rtdb_geometry::predicates::operation::operation_step::SpatialOperation::has_converse": "rust/crates/geometry/src/predicates/operation_step.rs",
+        "rtdb_geometry::predicates::operation::operation_step::SpatialOperation::preparation": "rust/crates/geometry/src/predicates/operation_step.rs",
+        "rtdb_geometry::predicates::operation::operation_step::SpatialOperation::reads_metric": "rust/crates/geometry/src/predicates/operation_step.rs",
+        "rtdb_geometry::predicates::operation::operation_step::SpatialOperation::result": "rust/crates/geometry/src/predicates/operation_step.rs",
+        "rtdb_geometry::predicates::operation::operation_step::SpatialOperation::transposed": "rust/crates/geometry/src/predicates/operation_step.rs",
+        "rtdb_geometry::predicates::operation::operation_step::described": "rust/crates/geometry/src/predicates/operation_step.rs",
         "rtdb_geometry::predicates::places::along_a_meridian": "rust/crates/geometry/src/predicates/places.rs",
         "rtdb_geometry::predicates::places::bounding_sides": "rust/crates/geometry/src/predicates/places.rs",
         "rtdb_geometry::predicates::places::box_has": "rust/crates/geometry/src/predicates/places.rs",
@@ -49377,11 +49385,23 @@
           "find": "            Self::Contains => Self::Within,\n",
           "replace": "            Self::Contains => Self::Contains,\n"
         },
+        "w25_c09_operation_described": {
+          "function": "rtdb_geometry::predicates::operation::operation_step::described",
+          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "find": "arity: id.arity(), result: id.result()",
+          "replace": "arity: 2, result: id.result()"
+        },
         "w25_c09_operation_has_converse": {
           "function": "rtdb_geometry::predicates::operation::operation_step::SpatialOperation::has_converse",
           "file": "rust/crates/geometry/src/predicates/operation_step.rs",
           "find": "            Self::Classify | Self::IsUnknown => false,\n",
           "replace": "            Self::Classify | Self::IsUnknown => true,\n"
+        },
+        "w25_c09_operation_preparation": {
+          "function": "rtdb_geometry::predicates::operation::operation_step::SpatialOperation::preparation",
+          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "find": "if self.reads_metric() { Preparation::Metric } else { Preparation::Topology }",
+          "replace": "if self.reads_metric() { Preparation::Topology } else { Preparation::Metric }"
         },
         "w25_c09_operation_reads_metric": {
           "function": "rtdb_geometry::predicates::operation::operation_step::SpatialOperation::reads_metric",

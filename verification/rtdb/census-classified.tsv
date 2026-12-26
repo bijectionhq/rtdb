@@ -38482,7 +38482,6 @@ rust/crates/fold-persisted/src/expiry_entries.rs	key_range	shell	opens the range
 rust/crates/fold-persisted/src/expiry_entries.rs	row_range	shell	asks for the point of one row
 rust/crates/fold-persisted/src/expiry_entries.rs	shown_end	shell	gives each case of end_seen its ShownEnd
 rust/crates/fold-persisted/src/expiry_entries.rs	shown_ends	shell	seeks each row by row_bound and collects the end that shown_end gives each version
-rust/crates/geometry/src/predicates/operation.rs	preparation	shell	names the prepared form that reads_metric selects
 rust/crates/host/src/local_listener.rs	grpc_address	shell	projects the bound address of shared or dedicated gRPC
 rust/crates/host/src/local_listener.rs	pgwire_loop	shell	connects pgwire admission and over-capacity replies to the bound listener
 rust/crates/host/src/local_listener.rs	serve	shell	hands ordered accept futures to supervision with their child cancellation tokens

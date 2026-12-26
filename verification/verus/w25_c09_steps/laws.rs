@@ -52,10 +52,11 @@ proof fn a_second_exchange_undoes_the_first(operation: operation_step::SpatialOp
 {
 }
 
-/// An exchange changes neither how many operands are read nor what the result means.
+/// Exchange preserves arity, preparation and result meaning.
 proof fn an_exchange_keeps_the_grammar(operation: operation_step::SpatialOperation)
     ensures match operation_step::transposition(operation) {
         Some(other) => operation_step::reads_pair(other) && operation_step::measures(other) == operation_step::measures(operation)
+            && operation_step::preparation_for(other) == operation_step::preparation_for(operation)
             && operation_step::result_of(other) == operation_step::result_of(operation),
         None => !operation_step::exchanges(operation),
     },

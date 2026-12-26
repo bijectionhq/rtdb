@@ -4,6 +4,20 @@ from shell_tests.base import ShellCase
 
 
 class GeometryShellTests(ShellCase):
+    def test_native_spatial_operands_follow_the_selected_operation(self):
+        prepare = "native spatial operands use the declared preparation and only classify flags its right operand as a region"
+        for law, original, mutant in (
+            (prepare, "first, space, false, operation.preparation()", "first, space, false, Preparation::Metric"),
+            (prepare, "operation == SpatialOperation::Classify,\n            operation.preparation(),",
+             "operation == SpatialOperation::Classify,\n            Preparation::Metric,"),
+            (prepare, "operands.get(1)", "operands.get(0)"),
+            ("native spatial arity is checked against the selected operator",
+             "step::arity(count, operation.arity())", "step::arity(count, 2)"),
+            ("native spatial arity is checked before null propagation",
+             "require_arity(operation, operands.len())?;", ""),
+        ):
+            self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
+
     def test_caps_use_the_measured_point_the_projected_count_and_the_declared_scale(self):
         project = "cap projection reserves every position and charges each keyed point before sorting"
         result = "the final cap keeps the frame scale and the widest angle after the extent checks"

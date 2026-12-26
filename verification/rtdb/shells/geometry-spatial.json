@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/geometry/src/predicates/evaluation.rs"],
+      "require": {
+        "native spatial operands use the declared preparation and only classify flags its right operand as a region": "let left = admit_operand\\(first, space, false, operation\\.preparation\\(\\), work\\)\\?;\\s*let right = match operands\\.get\\(1\\) \\{\\s*Some\\(value\\) => admit_operand\\(\\s*value,\\s*space,\\s*operation == SpatialOperation::Classify,\\s*operation\\.preparation\\(\\),\\s*work,\\s*\\)\\?,\\s*None => AdmittedOperand::Absent,\\s*\\};\\s*Ok\\(evaluate\\(\\s*operation,\\s*space,\\s*left\\.borrow\\(\\),\\s*right\\.borrow\\(\\),\\s*work,\\s*\\)\\?\\)",
+        "native spatial arity is checked against the selected operator": "^fn require_arity\\(operation: SpatialOperation, count: usize\\) -> anyhow::Result<\\(\\)> \\{\\s*anyhow::ensure!\\(\\s*step::arity\\(count, operation\\.arity\\(\\)\\),",
+        "native spatial arity is checked before null propagation": "^pub fn evaluate_values\\(\\s*operation: SpatialOperation,\\s*space: &GeometrySpace,\\s*operands: &\\[crate::Gv\\],\\s*work: &mut crate::GeometryWork,\\s*\\) -> anyhow::Result<SpatialResult> \\{\\s*require_arity\\(operation, operands\\.len\\(\\)\\)\\?;\\s*work\\.charge\\(1\\)\\?;\\s*if operands"
+      }
+    },
+    {
       "paths": ["rust/crates/geometry/src/construction.rs"],
       "require": {
         "cap containment compares the requested point to the current centre and edge": "^fn holds\\(cap: &UnitCap, p: &\\[f64; 3\\]\\) -> bool \\{\\s*step::holds\\(dot\\(p, &cap\\.0\\), cap\\.1\\)\\s*\\}",

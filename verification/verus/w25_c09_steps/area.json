@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/effects/src/lib.rs",
     "rust/crates/cell/src/peer/served_claims.rs",
+    "rust/crates/geometry/src/predicates/evaluation.rs",
     "rust/crates/geometry/src/predicates/operation.rs",
     "rust/crates/reclaim-ledger/src/segment_description.rs",
     "rust/crates/value/src/cell.rs",
@@ -29,6 +30,8 @@
     "proof::operation_step::SpatialOperation::arity": "rust/crates/geometry/src/predicates/operation_step.rs",
     "proof::operation_step::SpatialOperation::result": "rust/crates/geometry/src/predicates/operation_step.rs",
     "proof::operation_step::SpatialOperation::reads_metric": "rust/crates/geometry/src/predicates/operation_step.rs",
+    "proof::operation_step::SpatialOperation::preparation": "rust/crates/geometry/src/predicates/operation_step.rs",
+    "proof::operation_step::described": "rust/crates/geometry/src/predicates/operation_step.rs",
     "proof::operation_step::SpatialOperation::has_converse": "rust/crates/geometry/src/predicates/operation_step.rs",
     "proof::operation_step::SpatialOperation::converse": "rust/crates/geometry/src/predicates/operation_step.rs",
     "proof::operation_step::SpatialOperation::transposed": "rust/crates/geometry/src/predicates/operation_step.rs",
@@ -253,6 +256,32 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w25_c09_operation_preparation": {
+      "defect": "A topological predicate receives only the metric edges.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+        "find": "if self.reads_metric() { Preparation::Metric } else { Preparation::Topology }",
+        "replace": "if self.reads_metric() { Preparation::Topology } else { Preparation::Metric }"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+        "function": "preparation",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w25_c09_operation_described": {
+      "defect": "The published grammar advertises the unary unknown test as binary.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+        "find": "arity: id.arity(), result: id.result()",
+        "replace": "arity: 2, result: id.result()"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+        "function": "described",
+        "category": "postcondition not satisfied"
+      }]
     },
     "w25_c09_operation_has_converse": {
       "defect": "Exchanges the operands of a classification.",

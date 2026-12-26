@@ -40,6 +40,26 @@ pub enum SpatialOperation {
     IsUnknown,
 }
 
+/// Metric preparation keeps the same distance contract.
+/// Area membership remains exact when needed.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Preparation {
+    Metric,
+    Topology,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize)))]
+pub struct SpatialOperatorDescription {
+    pub id: SpatialOperation,
+    pub arity: usize,
+    pub result: SpatialResultKind,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -47,6 +67,10 @@ pub open spec fn reads_pair(operation: SpatialOperation) -> bool { !(operation i
 
 pub open spec fn measures(operation: SpatialOperation) -> bool {
     operation is Distance || operation is CenterDistance
+}
+
+pub open spec fn preparation_for(operation: SpatialOperation) -> Preparation {
+    if measures(operation) || !reads_pair(operation) { Preparation::Metric } else { Preparation::Topology }
 }
 
 pub open spec fn result_of(operation: SpatialOperation) -> SpatialResultKind {
@@ -80,6 +104,16 @@ pub open spec fn transposition(operation: SpatialOperation) -> Option<SpatialOpe
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.id == id,
+        out.arity == if reads_pair(id) { 2usize } else { 1usize },
+        out.result == result_of(id),
+))]
+pub(super) const fn described(id: SpatialOperation) -> SpatialOperatorDescription {
+    SpatialOperatorDescription { id, arity: id.arity(), result: id.result() }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl SpatialOperation {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if reads_pair(self) { 2usize } else { 1usize }))]
@@ -104,12 +138,17 @@ impl SpatialOperation {
 
     /// Whether an operand needs only its metric edges, and no topology.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> measures(self) || !reads_pair(self)))]
-    pub(super) const fn reads_metric(self) -> bool {
+    const fn reads_metric(self) -> bool {
         match self {
             Self::Distance | Self::CenterDistance | Self::IsUnknown => true,
             Self::Intersects | Self::Equals | Self::Disjoint | Self::CoveredBy | Self::Covers | Self::Contains
             | Self::Within | Self::Touches | Self::Crosses | Self::Overlaps | Self::Classify => false,
         }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == preparation_for(self)))]
+    pub fn preparation(self) -> Preparation {
+        if self.reads_metric() { Preparation::Metric } else { Preparation::Topology }
     }
 
     /// Position classification is directional, and an unknown test reads one operand.
