@@ -4890,7 +4890,8 @@ rust/crates/unit-store/tests/fork_staging.rs	rust/crates/unit-store	test	117	0	0
 rust/crates/unit-store/tests/read_tiers.rs	rust/crates/unit-store	test	50	0	0	0	0	0	0	0	50	0	0	0	-
 rust/crates/unit-store/tests/retirement.rs	rust/crates/unit-store	test	3	0	0	0	0	0	0	0	3	0	0	0	-
 rust/crates/value/build.rs	rust/crates/value	test	1	0	0	0	0	0	0	0	1	0	0	0	-
-rust/crates/value/src/admission.rs	rust/crates/value	kernel+test	5	0	0	1	0	3	0	0	1	0	0	0	-
+rust/crates/value/src/admission.rs	rust/crates/value	kernel+test	4	0	0	0	0	1	0	2	1	0	0	0	-
+rust/crates/value/src/admission/tag.rs	rust/crates/value	kernel	3	2	0	0	0	0	0	0	0	1	2	0	guarded_write
 rust/crates/value/src/algebra/cut.rs	rust/crates/value	kernel+test	11	6	0	0	0	0	0	0	5	0	6	0	adapter_submit_judge;algebra;change_images;chosen_rows;commit_walk;cow_range;declared_line;ended_slices;entry_changes;fold;footprint_cover;group_steps;iid_block;join_frontier;join_runs;label_lattice;label_slots;packet_cover;page_facts;page_hits;page_note;probe_rows;row_events;row_heads;row_runs;run_container;run_slice;run_starts;section_blocks;section_fences;section_selection;segment_chunks;shown_fragments;slice_instant;stepped_line;summary_stay;temporal;undone_versions;unnest_runs;value_line;visible_slices;window_rows;zone_compiled;zone_question
 rust/crates/value/src/algebra/heap.rs	rust/crates/value	kernel+test	6	3	0	0	0	0	0	0	3	0	3	0	algebra;first_rows;interval_tree;leaf_walk;ordered_selection;page_hits;page_note;page_steps;row_heads;top_rows;w20_c09_steps;w21_c08_steps
 rust/crates/value/src/algebra/join.rs	rust/crates/value	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	algebra;due_report;erase_fences;erase_relatives;fold;label_lattice;label_slots;lose_run;packet_cover;page_facts;receipt_evidence;restore_spans;seat_serving;segment_boundary;segment_collection;system_time;tag_marks;transaction_basis;zone_compiled;zone_question

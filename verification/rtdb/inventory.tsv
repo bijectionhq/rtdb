@@ -7883,6 +7883,8 @@ rust/crates/unit-store/src/unit_store.rs	unit_retirement	verus	keep	r-w3-reclaim
 rust/crates/unit-store/src/unit_store.rs	whole_walk	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	inferred	active
 rust/crates/unit-store/src/unit_store_step.rs	infra_engine_steps	verus	keep	r-w1-core	INFRA-ENGINE-STEPS-1..6: pure verified unit-store, lineage, and session-state transition steps (infra_engine_steps)	design	active
 rust/crates/value/Cargo.toml	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
+rust/crates/value/src/admission.rs	guarded_write	verus	keep	r-w1-core	Typed error mapping of client tag admission under spec/trust.allium (guarded_write)	inferred	active
+rust/crates/value/src/admission/tag.rs	guarded_write	verus	keep	r-w1-core	Only a version-one client tag of at most 1024 bytes can enter a guarded write, preserving every byte (guarded_write)	design	active
 rust/crates/value/src/algebra/cut.rs	adapter_submit_judge	verus	keep	r-w4-query	RTDB.Algebra (boundary_cuts, one_cut, page_is_filter, pages_join): one search finds where a test stops passing, and on ordered items that place is the one cut [spec/rtdb.allium]	design	active
 rust/crates/value/src/algebra/cut.rs	algebra	verus	keep	r-w4-query	RTDB.Algebra (boundary_cuts, one_cut, page_is_filter, pages_join): one search finds where a test stops passing, and on ordered items that place is the one cut [spec/rtdb.allium]	design	active
 rust/crates/value/src/algebra/cut.rs	bloom_container	verus	keep	r-w1-core	Shared input of bloom_container	design	active

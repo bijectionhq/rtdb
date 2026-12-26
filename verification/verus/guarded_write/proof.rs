@@ -10,7 +10,8 @@ extern crate self as rtdb_value;
 // A type that no checked function looks into has an opaque carrier of its own here, so each varies on its own.
 pub struct Payload<const FIELD: usize>(Vec<u8>);
 
-pub mod admission { pub type ClientAdmissionTag = crate::Payload<0>; }
+#[path = "../../../rust/crates/value/src/admission/tag.rs"]
+pub mod admission;
 pub mod error {
     pub type Anomaly = crate::Payload<1>;
     pub type Result<T> = std::result::Result<T, Anomaly>;

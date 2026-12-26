@@ -1,39 +1,31 @@
 use crate::error::{Anomaly, IncorrectKind, Kind, Result};
 use sha2::{Digest, Sha256};
 
-/// The client-owned bytes that accompany a committed event.
-#[derive(Clone, PartialEq, Eq)]
-pub struct ClientAdmissionTag(Vec<u8>);
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod tag;
+pub use tag::ClientAdmissionTag;
+use tag::Refusal;
 
 impl ClientAdmissionTag {
-    pub const VERSION: u32 = 1;
-    pub const MAX_BYTES: usize = 1024;
-
     pub fn from_versioned(version: u32, payload: &[u8]) -> Result<Self> {
-        if version != Self::VERSION {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::ClientAdmissionTagInvalid).code(),
-                "The client admission tag version is unsupported"));
+        match Self::checked(version, payload) {
+            Ok(tag) => Ok(tag),
+            Err(Refusal::Version) => Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::ClientAdmissionTagInvalid).code(),
+                "The client admission tag version is unsupported")),
+            Err(Refusal::Size) => Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::ClientAdmissionTagTooLarge).code(),
+                "The client admission tag exceeds 1024 bytes")),
         }
-        if payload.len() > Self::MAX_BYTES {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::ClientAdmissionTagTooLarge).code(),
-                "The client admission tag exceeds 1024 bytes"));
-        }
-        Ok(Self(payload.to_vec()))
     }
 
     pub fn commitment(&self) -> [u8; 32] {
         Sha256::new_with_prefix(b"rtdb.client-admission/payload/v1\0")
-            .chain_update(&self.0).finalize().into()
-    }
-
-    pub fn payload(&self) -> &[u8] {
-        &self.0
+            .chain_update(self.payload()).finalize().into()
     }
 }
 
 impl std::fmt::Debug for ClientAdmissionTag {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        out.debug_struct("ClientAdmissionTag").field("bytes", &self.0.len()).finish()
+        out.debug_struct("ClientAdmissionTag").field("bytes", &self.payload().len()).finish()
     }
 }
 
@@ -49,6 +41,8 @@ mod tests {
         for version in [0, 2, u32::MAX] {
             let error = ClientAdmissionTag::from_versioned(version, &payload).unwrap_err();
             assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::ClientAdmissionTagInvalid));
+            let both = ClientAdmissionTag::from_versioned(version, &[0; 1025]).unwrap_err();
+            assert_eq!(both.kind, Kind::Incorrect(IncorrectKind::ClientAdmissionTagInvalid));
         }
         let error = ClientAdmissionTag::from_versioned(1, &[0; 1025]).unwrap_err();
         assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::ClientAdmissionTagTooLarge));

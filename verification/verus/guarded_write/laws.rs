@@ -9,6 +9,27 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Even an empty payload is a present tag. Without Permit provenance it cannot be committed.
+fn a_client_tag_survives_only_with_provenance(
+    write: GuardedWrite, version: u32, payload: &[u8], permit: Option<u64>,
+) {
+    match crate::admission::ClientAdmissionTag::checked(version, payload) {
+        Err(_) => { assert(version != 1 || payload@.len() > 1024); }
+        Ok(tag) => {
+            assert(version == 1 && payload@.len() <= 1024);
+            let bound = write.with_client_admission_tag(Some(tag));
+            match crate::submission::evidence(permit, bound.client_admission_tag) {
+                Err(_) => { assert(permit is None); }
+                Ok(Some((provenance, Some(kept)))) => {
+                    let bytes = kept.payload();
+                    assert(permit == Some(provenance) && bytes@ == payload@);
+                }
+                Ok(None) | Ok(Some((_, None))) => { assert(false); }
+            }
+        }
+    }
+}
+
 /// A request without a typed submission takes nothing that the writer binds to one: it stays what was admitted.
 fn a_request_without_a_submission_takes_nothing(
     request: GuardedWrite, decision: Option<Binding>, lease: Option<GenerationLease>, retirement: Option<BindingRetirement>,

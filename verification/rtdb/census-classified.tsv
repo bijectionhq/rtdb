@@ -34449,6 +34449,8 @@ rust/crates/unit-store/src/unit_store.rs	with_read_context_source	shell	delegate
 rust/crates/unit-store/src/unit_store.rs	with_recovery_history	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	withdraw_recovery_point	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	withdrawn	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/value/src/admission.rs	fmt	shell	authz-client-admission checks that the formatter reports only the payload length
+rust/crates/value/src/admission.rs	from_versioned	shell	authz-client-admission checks that the wrapper forwards both inputs and translates the exact checked refusal
 rust/crates/value/src/aligned.rs	build	shell	aligned-directory checks that the adapter lifts infallible rows into the checked builder
 rust/crates/value/src/aligned.rs	fmt	shell	aligned-directory checks that the adapter formats the typed frame error
 rust/crates/value/src/aligned.rs	is_empty	shell	aligned-directory checks that the adapter reports whether the stored directory count is zero
@@ -35237,7 +35239,7 @@ rust/crates/wire/src/admission.rs	open_development_origin	shell	unpacks the loca
 rust/crates/wire/src/admission.rs	open_proved_actor	shell	requires Proved from read_proof and checks member_in(realm) on the decoded identity
 rust/crates/wire/src/admission.rs	open_write_admission	shell	calls open_admission_body and require_realm(realm)
 rust/crates/wire/src/admission.rs	proved_actor	shell	calls TenantSelector::from_member and encode_actor
-rust/crates/wire/src/admission.rs	try_from	shell	passes the version and payload to from_versioned, which decides; open callees: from_versioned (value/src/admission.rs)
+rust/crates/wire/src/admission.rs	try_from	shell	passes both wire fields through from_versioned to the guarded_write tag check
 rust/crates/wire/src/error_codec.rs	attach_diagnostics	shell	attaches optional prost diagnostic fields after rejected_root, admits_calibration_bound and native_duration check their inputs
 rust/crates/wire/src/error_codec.rs	decode_anomaly	shell	unpacks prost Error using verified table::decoded_kind, table::marks_prior_use_unknown, and native_remedy
 rust/crates/wire/src/error_codec.rs	decode_error_bytes	shell	one prost decoding into decode_anomaly

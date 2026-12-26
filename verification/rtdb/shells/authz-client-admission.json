@@ -5,9 +5,16 @@
         "rust/crates/value/src/admission.rs"
       ],
       "require": {
-        "reject unsupported tag versions": "(?s)pub const VERSION: u32 = 1;.*?if version != Self::VERSION \\{\\s*return Err\\(Anomaly::from_code\\(Kind::Incorrect\\(IncorrectKind::ClientAdmissionTagInvalid\\)",
-        "reject oversized tags before retaining bytes": "(?s)pub const MAX_BYTES: usize = 1024;.*?if payload.len\\(\\) > Self::MAX_BYTES \\{\\s*return Err\\(Anomaly::from_code\\(Kind::Incorrect\\(IncorrectKind::ClientAdmissionTagTooLarge\\)",
-        "preserve all accepted payload bytes": "Ok\\(Self\\(payload\\.to_vec\\(\\)\\)\\)"
+        "admit the supplied tag or report its exact refusal": "pub fn from_versioned\\(version: u32, payload: &\\[u8\\]\\) -> Result<Self> \\{\\s*match Self::checked\\(version, payload\\) \\{\\s*Ok\\(tag\\) => Ok\\(tag\\),\\s*Err\\(Refusal::Version\\) => Err\\(Anomaly::from_code\\(Kind::Incorrect\\(IncorrectKind::ClientAdmissionTagInvalid\\)\\.code\\(\\),\\s*\"[^\"]*\"\\)\\),\\s*Err\\(Refusal::Size\\) => Err\\(Anomaly::from_code\\(Kind::Incorrect\\(IncorrectKind::ClientAdmissionTagTooLarge\\)\\.code\\(\\),\\s*\"[^\"]*\"\\)\\),\\s*\\}\\s*\\}",
+        "debug output exposes only the length": "fn fmt\\(&self, out: &mut std::fmt::Formatter<'_>\\) -> std::fmt::Result \\{\\s*out\\.debug_struct\\(\"ClientAdmissionTag\"\\)\\.field\\(\"bytes\", &self\\.payload\\(\\)\\.len\\(\\)\\)\\.finish\\(\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/value/src/admission/tag.rs"],
+      "require": {
+        "reject unsupported tag versions": "(?s)pub const VERSION: u32 = 1;.*?if version != Self::VERSION \\{\\s*return Err\\(Refusal::Version\\);",
+        "reject oversized tags before retaining bytes": "(?s)pub const MAX_BYTES: usize = 1024;.*?if payload\\.len\\(\\) > Self::MAX_BYTES \\{\\s*return Err\\(Refusal::Size\\);\\s*\\}\\s*let mut bytes = Vec::new\\(\\);",
+        "preserve all accepted payload bytes": "(?s)bytes\\.extend_from_slice\\(payload\\);.*?Ok\\(Self\\(bytes\\)\\)"
       }
     },
     {

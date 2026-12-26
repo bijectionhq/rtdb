@@ -1,12 +1,16 @@
 {
   "summary": "What the writer binds to an admitted request, and what the effects of a request do. Each binding changes its own part of the typed submission and leaves every other part of the request as it was; a request without a typed submission takes none, or is refused where the writer relies on the binding. A request only validates where it has no submission and neither branch has an effect. A branch erases exactly where one of its row effects is an erase, of a placed table too, and writes where it has any other effect.",
   "caller_sources": [
-    "rust/crates/tx/src/model.rs"
+    "rust/crates/tx/src/model.rs",
+    "rust/crates/value/src/admission.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::admission::ClientAdmissionTag::checked": "rust/crates/value/src/admission/tag.rs",
+    "proof::admission::ClientAdmissionTag::payload": "rust/crates/value/src/admission/tag.rs",
+    "proof::laws::a_client_tag_survives_only_with_provenance": "verification/verus/guarded_write/laws.rs",
     "proof::effects::RowEffect::table": "rust/crates/tx/src/model/effects.rs",
     "proof::effects::RowEffect::does": "rust/crates/tx/src/model/effects.rs",
     "proof::effects::RowEffect::is_erase": "rust/crates/tx/src/model/effects.rs",
@@ -50,6 +54,21 @@
     "proof::submission::GuardedWrite::releasing": "rust/crates/tx/src/model/submission.rs"
   },
   "controls": {
+    "a_later_client_tag_is_accepted": {
+      "defect": "A later version is interpreted as a version-one payload.",
+      "mutate": [{"file": "rust/crates/value/src/admission/tag.rs", "find": "version != Self::VERSION", "replace": "version < Self::VERSION"}],
+      "expect": [{"file": "rust/crates/value/src/admission/tag.rs", "function": "checked", "category": "postcondition not satisfied"}]
+    },
+    "the_last_payload_byte_is_refused": {
+      "defect": "A client cannot retain exactly 1024 bytes.",
+      "mutate": [{"file": "rust/crates/value/src/admission/tag.rs", "find": "payload.len() > Self::MAX_BYTES", "replace": "payload.len() >= Self::MAX_BYTES"}],
+      "expect": [{"file": "rust/crates/value/src/admission/tag.rs", "function": "checked", "category": "postcondition not satisfied"}]
+    },
+    "the_checked_payload_disappears": {
+      "defect": "The stored bytes are hidden when the commitment or evidence reads the tag.",
+      "mutate": [{"file": "rust/crates/value/src/admission/tag.rs", "find": "self.0.as_slice()", "replace": "&[]"}],
+      "expect": [{"file": "rust/crates/value/src/admission/tag.rs", "function": "payload", "category": "postcondition not satisfied"}]
+    },
     "a_placed_erase_is_told_as_a_write": {
       "defect": "An erase of a placed table asks for the right to write.",
       "mutate": [
