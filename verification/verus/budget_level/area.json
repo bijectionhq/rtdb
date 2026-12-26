@@ -1,5 +1,5 @@
 {
-  "summary": "A bounded chain of node, ordinary, shared, overdraft and prepaid memory budgets implements the Account contract used by memory_reservation. Each return is bounded by the holder's charge. The per-caller history preserves coverage during admission, refusal and rollback. At a root, a successful change records one step and a refusal must report usage incompatible with the request. Two disjoint contributions preserve all coverage and settled accounting relations exactly when their combined counts fit at every level. On paths of ordinary and shared budgets, each admission and release visits each counter once, and a refusal names the request and compensates exactly the counters reached before it. When a competing claim is returned or refused, each observed intermediate step still covers the first live charge through every ordinary and shared ancestor. The concrete Books implementations remain assumptions, including atomic exchange, subtraction, share and lock semantics. The decomposition of actual concurrent executions into disjoint contributions remains unproved.",
+  "summary": "A bounded chain of node, ordinary, shared, overdraft and prepaid memory budgets implements the Account contract used by memory_reservation. Each return is bounded by the holder's charge. The per-caller history preserves coverage during admission, refusal and rollback. At a root, a successful change records one step and a refusal must report usage incompatible with the request. Two disjoint contributions preserve all coverage and settled accounting relations exactly when their combined counts fit at every level. On paths of ordinary and shared budgets, each admission and release visits each counter once, and a refusal names the request and compensates exactly the counters reached before it. When a competing claim is returned or refused, each observed intermediate step still covers the first live charge through every ordinary and shared ancestor. A third holder retains its full charge across the entire recorded sequence of two other holders' claims, transfers and returns. Its release restores the original balance in every ordinary and shared ancestor. The concrete Books implementations remain assumptions, including atomic exchange, subtraction, share and lock semantics. The decomposition of actual concurrent executions into disjoint contributions remains unproved.",
   "caller_sources": [
     "rust/crates/budget/src/memory.rs",
     "rust/crates/budget/src/memory/kinds.rs"
@@ -32,10 +32,50 @@
     "proof::laws::paired_changes": "verification/verus/budget_level/laws.rs",
     "proof::laws::charge_and_return": "verification/verus/budget_level/laws.rs",
     "proof::laws::retained_along_path": "verification/verus/budget_level/laws.rs",
+    "proof::laws::live_across_uses": "verification/verus/budget_level/laws.rs",
     "proof::laws::overlapping_claims": "verification/verus/budget_level/laws.rs",
     "proof::laws::delayed_root_charge": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "the_last_holder_leaves_its_charge": {
+      "defect": "The third holder gives back zero at the end of the other holders' activity, leaving the ancestors overcharged.",
+      "mutate": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "find": "give_at(level, &mut books, live);",
+          "replace": "give_at(level, &mut books, 0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "live_across_uses",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_live_charge_never_enters_the_history": {
+      "defect": "The third holder claims and releases zero while promising to preserve its requested bytes throughout the intervening history.",
+      "mutate": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "find": "let admitted = take_at(level, &mut books, live).is_ok();",
+          "replace": "let admitted = take_at(level, &mut books, 0).is_ok();"
+        },
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "find": "give_at(level, &mut books, live);",
+          "replace": "give_at(level, &mut books, 0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "live_across_uses",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
     "second_claim_uses_zero_bytes": {
       "defect": "The rival claims zero but announces that both full requests fit.",
       "mutate": [

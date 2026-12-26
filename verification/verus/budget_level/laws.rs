@@ -24,10 +24,19 @@ fn every_use_keeps_the_chain<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     ensures
         stands(*level, out.sheet()),
         out.sheet().held[level.depth as int] == books.sheet().held[level.depth as int],
+        out.sheet().others == books.sheet().others,
+        books.seen().len() <= out.seen().len(),
+        counters(*level) > 0 ==> books.seen().len() + 2 * counters(*level) <= out.seen().len(),
+        forall|i: int| 0 <= i < books.seen().len() ==> #[trigger] out.seen()[i] == books.seen()[i],
         forall|i: int| books.seen().len() <= i < out.seen().len() ==> covered(*level, #[trigger] out.seen()[i]),
+        forall|i: int| books.seen().len() <= i < out.seen().len() ==>
+            (#[trigger] out.seen()[i]).others == books.sheet().others
+            && out.seen()[i].held[level.depth as int] >= books.sheet().held[level.depth as int],
 {
     let ghost at_first = books.sheet().held[level.depth as int];
-    let ghost first = books.seen().len();
+    let ghost earlier = books.seen();
+    let ghost first = earlier.len();
+    let ghost others = books.sheet().others;
     let mut books = books;
     let mut one = 0usize;
     let mut two = 0usize;
@@ -38,8 +47,12 @@ fn every_use_keeps_the_chain<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
             at_first >= 0,
             stands(*level, books.sheet()),
             books.sheet().held[level.depth as int] == at_first + one + two,
+            books.sheet().others == others,
             first <= books.seen().len(),
+            forall|i: int| 0 <= i < first ==> #[trigger] books.seen()[i] == earlier[i],
             forall|i: int| first <= i < books.seen().len() ==> covered(*level, #[trigger] books.seen()[i]),
+            forall|i: int| first <= i < books.seen().len() ==> (#[trigger] books.seen()[i]).others == others
+                && books.seen()[i].held[level.depth as int] >= at_first,
         decreases uses@.len() - at,
     {
         match &uses[at] {
@@ -81,7 +94,10 @@ fn returned<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     ensures
         stands(*level, out.sheet()),
         out.sheet().held[level.depth as int] == books.sheet().held[level.depth as int] - bytes,
+        out.sheet().others == books.sheet().others,
+        watched(*level, books.sheet(), books.seen(), out.seen(), out.sheet().held[level.depth as int]),
         books.seen().len() <= out.seen().len(),
+        counters(*level) > 0 ==> out.seen().len() == books.seen().len() + counters(*level),
         forall|i: int| 0 <= i < books.seen().len() ==> #[trigger] out.seen()[i] == books.seen()[i],
         forall|i: int| books.seen().len() <= i < out.seen().len() ==> covered(*level, #[trigger] out.seen()[i]),
 {
@@ -352,6 +368,50 @@ fn overlapping_claims<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
         }
     }
     (books, kept, joined)
+}
+
+/// LEVEL-8: a third holder keeps a charge across any sequence of the two other holders' uses.
+/// Only the third holder's own admission and release are outside the observation interval.
+fn live_across_uses<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
+    level: &'a Level<C, T, E, L>, books: B, live: usize, uses: &[Use],
+) -> (out: (B, bool))
+    requires stands(*level, books.sheet()), counters(*level) > 0,
+    ensures
+        stands(*level, out.0.sheet()),
+        out.0.sheet().others == books.sheet().others,
+        out.0.sheet().held[level.depth as int] == books.sheet().held[level.depth as int],
+        retains(*level, books.sheet(), out.0.sheet(), 0),
+        retains(*level, out.0.sheet(), books.sheet(), 0),
+        forall|i: int| 0 <= i < books.seen().len() ==> #[trigger] out.0.seen()[i] == books.seen()[i],
+        out.1 ==> books.seen().len() + 4 * counters(*level) <= out.0.seen().len(),
+        out.1 ==> forall|i: int| books.seen().len() + counters(*level) <= i < out.0.seen().len() - counters(*level)
+            ==> retains(*level, books.sheet(), #[trigger] out.0.seen()[i], live as int),
+{
+    let ghost start = books.sheet();
+    let mut books = books;
+    let admitted = take_at(level, &mut books, live).is_ok();
+    if admitted {
+        let ghost first = books.seen().len();
+        books = every_use_keeps_the_chain(level, books, uses);
+        let ghost history = books.seen();
+        give_at(level, &mut books, live);
+        proof {
+            let seen = books.seen();
+            assert forall|i: int| first <= i < history.len()
+                implies retains(*level, start, #[trigger] seen[i], live as int) by {
+                assert(seen[i] == history[i]);
+                retained_along_path(*level, start, history[i], live as int);
+            }
+        }
+    }
+    proof {
+        let end = books.sheet();
+        at_rest_covers(*level, end);
+        at_rest_covers(*level, start);
+        retained_along_path(*level, start, end, 0);
+        retained_along_path(*level, end, start, 0);
+    }
+    (books, admitted)
 }
 
 }
