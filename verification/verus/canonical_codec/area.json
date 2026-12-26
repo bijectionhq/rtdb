@@ -6,6 +6,7 @@
     "rust/crates/typed/src/place_census.rs",
     "rust/crates/typed/src/submit/reaction/layout.rs",
     "rust/crates/typed-memory/src/durable/checkpoint.rs",
+    "rust/crates/typed-memory/src/durable/local/family/manifest.rs",
     "rust/crates/typed-memory/src/durable/writer.rs",
     "rust/crates/typed-memory/src/memory/family.rs"
   ],
@@ -96,6 +97,7 @@
     "proof::laws::vector_declaration_reads_back": "verification/verus/canonical_codec/laws.rs",
     "proof::durable_headers::checked_kind": "rust/crates/typed-memory/src/durable/stored.rs",
     "proof::laws::checkpoint_sequence_preserves_host": "verification/verus/canonical_codec/laws.rs",
+    "proof::laws::family_record_preserves_body": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::wal_prefix_is_not_a_whole_frame": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::family_cursor_preserves_position": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::census_cursor_preserves_place": "verification/verus/canonical_codec/laws.rs",
@@ -210,6 +212,19 @@
         "replace": "!body.is_empty()"
       }],
       "expect": [{"file": "rust/crates/typed-memory/src/durable/stored.rs", "function": "checked_kind", "category": "postcondition not satisfied"}]
+    },
+    "family_length_precedes_key": {
+      "defect": "A manifest record moves the payload length ahead of the ordered key.",
+      "mutate": [{
+        "file": "rust/crates/typed-memory/src/durable/stored.rs",
+        "find": "pub index: [u8; 25],\n    pub size: [u8; 4],",
+        "replace": "pub size: [u8; 4],\n    pub index: [u8; 25],"
+      }],
+      "expect": [{
+        "file": "verification/verus/canonical_codec/laws.rs",
+        "function": "family_record_preserves_body",
+        "category": "assertion failed"
+      }]
     },
     "checkpoint_sequence_loses_host": {
       "defect": "The checkpoint sequence consumes the host metadata that follows it.",

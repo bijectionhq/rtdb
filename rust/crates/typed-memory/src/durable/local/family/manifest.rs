@@ -3,8 +3,10 @@
 use std::{collections::BTreeMap, io, sync::Arc};
 
 use bincode::Options;
+use rtdb_value::{codec::{CanonicalCodec, Committed}, framing::Framing};
 use sha2::{Digest as _, Sha256};
 
+use crate::durable::stored::FamilyRecordHeader;
 use crate::memory::family::image::HistoryRoot;
 use super::{Families, FamilyMetadata, Id, Members, MemoryDatabase, Opening, Roster, delta, family_step, invalid, journal::IMAGE_LIMIT};
 
@@ -22,6 +24,12 @@ fn key(kind: u8, id: Id, at: u64) -> Key {
     bytes[1..17].copy_from_slice(&id);
     bytes[17..].copy_from_slice(&at.to_be_bytes());
     bytes
+}
+
+fn append_record(bytes: &mut Framing, index: Key, body: &[u8]) {
+    let size = u32::try_from(body.len()).expect("bounded family record").to_le_bytes();
+    FamilyRecordHeader { index, size }.commit(bytes);
+    bytes.fixed(body);
 }
 
 #[derive(Clone)]
@@ -159,19 +167,17 @@ impl Image {
     }
 
     pub(super) fn checkpoint(&self) -> Vec<u8> {
-        let mut bytes = Vec::new();
+        let mut bytes = Framing::new(&[]);
         for (index, part) in &self.0 {
-            bytes.extend_from_slice(index);
-            bytes.extend_from_slice(&(part.bytes.len() as u32).to_le_bytes());
-            bytes.extend_from_slice(&part.bytes);
+            append_record(&mut bytes, *index, &part.bytes);
         }
-        bytes
+        bytes.into_bytes()
     }
 
     /// A zero-length change drops a record. Even the delta for a present
     /// empty record starts with its four-byte decoded size.
     pub(super) fn changes(&self, before: &Self) -> Vec<u8> {
-        let mut bytes = Vec::new();
+        let mut bytes = Framing::new(&[]);
         let keys = self.0.keys().chain(before.0.keys()).collect::<std::collections::BTreeSet<_>>();
         for index in keys {
             let prior = before.0.get(index);
@@ -182,11 +188,9 @@ impl Image {
                 }
                 None => Vec::new(),
             };
-            bytes.extend_from_slice(index);
-            bytes.extend_from_slice(&(change.len() as u32).to_le_bytes());
-            bytes.extend_from_slice(&change);
+            append_record(&mut bytes, *index, &change);
         }
-        bytes
+        bytes.into_bytes()
     }
 
     pub(super) fn read(mut bytes: &[u8], previous: Option<&Self>) -> io::Result<Self> {
@@ -194,10 +198,11 @@ impl Image {
         let mut prior = None;
         let mut room = IMAGE_LIMIT;
         while !bytes.is_empty() {
-            let (&index, rest) = bytes.split_first_chunk::<25>().ok_or_else(|| invalid("short family record key"))?;
-            require!(prior.is_none_or(|old| old < index), "family records out of order");
-            prior = Some(index);
-            let (&size, rest) = rest.split_first_chunk::<4>().ok_or_else(|| invalid("short family record length"))?;
+            let next = bytes.first_chunk::<25>().ok_or_else(|| invalid("short family record key"))?;
+            require!(prior.is_none_or(|old| old < next), "family records out of order");
+            prior = Some(next);
+            let (FamilyRecordHeader { index, size }, rest) = FamilyRecordHeader::restore(bytes)
+                .map_err(|_| invalid("short family record length"))?;
             let (body, rest) = rest.split_at_checked(u32::from_le_bytes(size) as usize).ok_or_else(|| invalid("short family record"))?;
             bytes = rest;
             if previous.is_some() && body.is_empty() {
@@ -221,6 +226,27 @@ impl Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checkpoint_and_edits_share_the_exact_key_and_payload_boundary() -> io::Result<()> {
+        let index = key(HOST, [7; 16], 0x0102);
+        let mut image = Image::default();
+        image.0.insert(index, Part::new(Arc::from([9, 8, 7])));
+        let mut expected = vec![HOST];
+        expected.extend_from_slice(&[7; 16]);
+        expected.extend_from_slice(&[0, 0, 0, 0, 0, 0, 1, 2, 3, 0, 0, 0, 9, 8, 7]);
+        assert_eq!(image.checkpoint(), expected);
+        assert_eq!(Image::read(&expected, None)?.digest(), image.digest());
+        for n in 1..expected.len() {
+            assert!(Image::read(&expected[..n], None).is_err());
+        }
+        let deletion = Image::default().changes(&image);
+        assert_eq!(&deletion[..25], &index);
+        assert_eq!(&deletion[25..], &[0; 4]);
+        assert!(Image::read(&deletion, Some(&image))?.0.is_empty());
+        assert!(Image::read(&[expected.as_slice(), &deletion].concat(), None).is_err());
+        Ok(())
+    }
 
     #[test]
     fn stationary_edits_reuse_immutable_roots_and_replay_evidence_deletion() -> io::Result<()> {

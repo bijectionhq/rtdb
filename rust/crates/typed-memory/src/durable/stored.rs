@@ -27,6 +27,13 @@ pub struct FrameHeader {
     pub payload_crc: [u8; 4],
 }
 
+/// Both checkpoints and edits carry the ordered key before the encoded body length.
+#[derive(CanonicalCodec)]
+pub struct FamilyRecordHeader {
+    pub index: [u8; 25],
+    pub size: [u8; 4],
+}
+
 /// This byte precedes the five borrowed fields of a journal decision.
 #[derive(Clone, Copy, CanonicalCodec)]
 pub enum DecisionKind {

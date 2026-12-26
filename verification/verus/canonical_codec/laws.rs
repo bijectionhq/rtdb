@@ -17,7 +17,7 @@ use crate::{
 };
 use crate::member_cursor::{Coordinate, Header as MemberHeader};
 use crate::family_cursor::CursorHeader as FamilyCursor;
-use crate::durable_headers::CheckpointSequence;
+use crate::durable_headers::{CheckpointSequence, FamilyRecordHeader};
 use crate::cold_root::{EmptyBirth, ForkBirth, ImportedBirth, OwedErase, Position};
 use crate::tree_records::{DirectoryCommitment, PageLeaf, RowLeaf, TreeRoot};
 use crate::restored_arming::RestoredArming;
@@ -339,6 +339,24 @@ pub fn checkpoint_sequence_preserves_host(
     }
     a_written_record_reads_back(stamp);
     a_header_ends_where_it_was_written(stamp, stored, Ghost(host));
+}
+
+/// A manifest header leaves the entire encoded body and the next record for the caller.
+pub fn family_record_preserves_body(
+    header: &FamilyRecordHeader, stored: &[u8], Ghost(body): Ghost<Seq<u8>>,
+)
+    requires stored@ == header.ahead(body),
+{
+    proof {
+        reveal(FamilyRecordHeader::__codec_pack);
+        reveal(Pair::__fits);
+        reveal(Pair::__ahead);
+        assert(header.fits());
+        assert(header.ahead(body) == header.index@ + (header.size@ + body));
+        assert(stored@.len() == 29 + body.len());
+    }
+    a_written_record_reads_back(header);
+    a_header_ends_where_it_was_written(header, stored, Ghost(body));
 }
 
 /// The checksum and sequence follow the WAL fields.
