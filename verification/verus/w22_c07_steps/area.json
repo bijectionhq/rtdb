@@ -512,8 +512,8 @@
       "mutate": [
         {
           "file": "rust/crates/database/src/transaction_step.rs",
-          "find": "        None => false,\n",
-          "replace": "        None => true,\n"
+          "find": "        Some(unrestricted) => !unrestricted,\n        None => false,\n",
+          "replace": "        Some(unrestricted) => !unrestricted,\n        None => true,\n"
         }
       ],
       "expect": [

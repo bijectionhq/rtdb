@@ -24403,8 +24403,8 @@
         "w22_c07_transaction_is_restricted": {
           "function": "rtdb_database::transaction::transaction_step::is_restricted",
           "file": "rust/crates/database/src/transaction_step.rs",
-          "find": "        None => false,\n",
-          "replace": "        None => true,\n"
+          "find": "        Some(unrestricted) => !unrestricted,\n        None => false,\n",
+          "replace": "        Some(unrestricted) => !unrestricted,\n        None => true,\n"
         },
         "w22_c08_local_cut_local_head": {
           "function": "rtdb_database::held_read::local_cut_step::local_head",
