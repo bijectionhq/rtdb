@@ -895,38 +895,43 @@ impl Families {
     /// The directory owns the transition. Borrow both live members so that
     /// a stale copy, an advanced child or a restore copy cannot stand in for
     /// the attached birth. Only the shared ledger changes at the seal.
-    pub fn seal_successor(
-        &mut self, parent: &MemoryDatabase, expected: FamilyCut, child: &MemoryDatabase, retention: TerminalRetention,
+    /// Pass a lookup miss through to preserve the priority of a moved head.
+    pub fn seal_successor<'a>(
+        &mut self, parent: &MemoryDatabase, expected: FamilyCut,
+        child: impl Into<Option<&'a MemoryDatabase>>, retention: TerminalRetention,
     ) -> Result<TimedCut, SealError> {
         self.require_published(parent.id)?;
         self.check_member(parent)?;
-        self.check_member(child)?;
-        let successor = child.id;
+        let child = child.into();
+        if let Some(db) = child { self.check_member(db)?; }
         let mut family = parent.erasures.lock().expect("memory erase ledger");
         let id = DatabaseId(parent.id);
         if !family.open(id) { return Err(Anomaly::gone("The memory database is sealed").into()); }
-        let direct = self.root(successor) == self.root(parent.id)
-            && self.fork_source(successor).is_some_and(|cut| cut.agrees(expected))
-            && family.live_child_of(DatabaseId(successor), id, Version(parent.head))
-            && family.terminal(DatabaseId(successor)).is_none();
-        let kind = self.fork_kind(successor);
+        let direct = child.is_some_and(|db| self.root(db.id) == self.root(parent.id)
+            && self.fork_source(db.id).is_some_and(|cut| cut.agrees(expected))
+            && family.live_child_of(DatabaseId(db.id), id, Version(parent.head))
+            && family.terminal(DatabaseId(db.id)).is_none());
+        let kind = child.and_then(|db| self.fork_kind(db.id));
         // At its birth frame Continue has rebound ordinary deadlines and
         // reactions. Keyed lanes can instead reopen at the cut, which needs
         // a rebuild agreement this operation cannot convey.
         let keyed = parent.state.reactions.enrollments().any(|entry| entry.layout().is_some());
         let ordinary = !parent.state.deadlines.is_empty() || !parent.state.reactions.is_empty();
         match family_step::seal(
-            expected.agrees(parent.family_cut()), direct, self.published(successor),
+            expected.agrees(parent.family_cut()), direct, child.is_some_and(|db| self.published(db.id)),
             matches!(kind, Some(ForkKind::WholeBranch | ForkKind::Continue)),
-            child.first_frame_position() == Some(child.head), kind == Some(ForkKind::Continue), ordinary, keyed,
+            child.is_some_and(|db| db.first_frame_position() == Some(db.head)),
+            kind == Some(ForkKind::Continue), ordinary, keyed,
         ) {
             family_step::Seal::HeadMoved => Err(SealError::HeadMoved),
             family_step::Seal::WrongParent => Err(SealError::WrongParent),
             family_step::Seal::ChildAdvanced => Err(SealError::ChildAdvanced),
             family_step::Seal::OutstandingWork => Err(SealError::OutstandingWork),
             family_step::Seal::Admit => {
-                family.seal(id, Terminal { cut: parent.cut(), expired: false, route: TerminalRoute::Successor { child: successor, retention } });
-                Ok(parent.cut())
+                let successor = child.ok_or(SealError::WrongParent)?.id;
+                Ok(family.seal(id, Terminal {
+                    cut: parent.cut(), expired: false, route: TerminalRoute::Successor { child: successor, retention },
+                }))
             }
         }
     }

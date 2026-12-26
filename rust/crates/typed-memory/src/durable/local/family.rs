@@ -169,8 +169,7 @@ impl FamilyState {
     ) -> Result<TimedCut, SealError> {
         let parent = self.members.get(&closing.database)
             .ok_or_else(|| rtdb_value::error::Anomaly::gone("Missing seal parent"))?;
-        let child = self.members.get(&successor).ok_or(SealError::WrongParent)?;
-        self.families.seal_successor(parent, closing, child, retention)
+        self.families.seal_successor(parent, closing, self.members.get(&successor), retention)
     }
 
     /// Obtain the commitment over the exact filter materialized at birth.
@@ -713,6 +712,9 @@ mod tests {
                     ForkShare::Branch(None), lower(1_000))?;
             }
             let closing = state.member(root).unwrap().family_cut();
+            let stale = FamilyCut { position: 1, time: Some(Timestamp(1)), ..closing };
+            assert!(matches!(state.seal_successor(stale, [8; 16], TerminalRetention::NONE), Err(SealError::HeadMoved)));
+            assert!(matches!(state.seal_successor(closing, [8; 16], TerminalRetention::NONE), Err(SealError::WrongParent)));
             assert!(matches!(state.seal_successor(closing, [4; 16], TerminalRetention::NONE), Err(SealError::WrongParent)));
             assert!(!state.member(root).unwrap().is_terminal());
             state.attach([5; 16], lower(due - 1))?;

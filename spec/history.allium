@@ -1633,6 +1633,7 @@ rule AHoldSurvivesARangeSplitOnlyOnTheParent {
     -- Readable means both changes inspection (SealedChanges) and typed snapshot reads at an exact cut (SealedRead, read.allium SealedSnapshotRead), each refused below the pinned floor, above the terminal cut and outside the hold.
     -- A changes page carries its end's own frame under its Exact seal, or the birth record where it ends in inherited history, as a live page does.
     -- The embedded ledger installs the final cut, successor or ordered split targets and filter commitments, optional source cut, opening clock and granted duration in one decision.
+    -- A standing seal takes precedence over a moved head, which takes precedence over a missing successor.
     -- A single successor must be a live attached whole fork still at its first frame, born at this exact closing head.
     -- A row branch requires no live deadline or reaction. A continuation rebinds ordinary duties at birth.
     -- Neither proves keyed cursor reconstruction. Such an enrollment blocks single succession.
