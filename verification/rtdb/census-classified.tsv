@@ -8972,7 +8972,7 @@ rust/crates/domain/src/cell.rs	new	shell	adds the original start to the typed re
 rust/crates/domain/src/cell.rs	try_from	shell	serde tuple adapter that maps an absent KeyHashRange from new to its decode error
 rust/crates/domain/src/cell_account.rs	parse	shell	operator-names checks the account grammar, unmodified text and ACCOUNT_ID refusal
 rust/crates/domain/src/cell_account.rs	try_from	shell	operator-names checks the entire account is handed to parse
-rust/crates/domain/src/claim.rs	record_iids	shell	claim-reads binds the table and every standing row to coarsen_table and the shared recorder
+rust/crates/domain/src/claim.rs	record_iids	shell	claim-reads binds the table and every standing row to iid_read and the shared recorder
 rust/crates/domain/src/claim.rs	record_table	shell	claim-reads checks one whole-table region goes to the same recorder
 rust/crates/domain/src/names.rs	admitted	shell	operator-names checks all four grammar calls, their typed refusals and the unmodified accepted names
 rust/crates/domain/src/names.rs	fmt	shell	operator-names checks that each formatter writes the stored text or UUID
@@ -37360,8 +37360,6 @@ rust/crates/deploy/src/providers/key_home/companion.rs	replication	shell	reads r
 rust/crates/domain/src/claim.rs	default	shell	constructs an empty bounded footprint under the transaction mutex
 rust/crates/domain/src/claim.rs	record	shell	applies the merge plan under the footprint lock and normalizes the selected regions
 rust/crates/domain/src/claim.rs	record_database	shell	installs the database-wide footprint under the transaction lock
-rust/crates/domain/src/claim.rs	record_iids	shell	turns the batch precision plan into standing row or table claims
-rust/crates/domain/src/claim.rs	record_table	shell	wraps a single table claim in the bounded footprint
 rust/crates/effects/src/actor/tla.rs	exclusive_inputs	shell	pairs the current posture and ranks with eligible news and answers
 rust/crates/effects/src/actor/tla.rs	exclusive_transitions	shell	numbers reachable states and formats the exclusive transition rows
 rust/crates/effects/src/actor/tla.rs	set	shell	joins the rendered items in their supplied order

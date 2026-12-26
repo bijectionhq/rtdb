@@ -1235,7 +1235,8 @@ rust/crates/domain/src/cell/hash_range.rs	rust/crates/domain	kernel	5	5	0	0	0	0	
 rust/crates/domain/src/cell/interval.rs	rust/crates/domain	kernel	8	8	0	0	0	0	0	0	0	0	8	0	placement_intervals;w21_c02_steps
 rust/crates/domain/src/cell/ownership.rs	rust/crates/domain	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w21_c02_steps
 rust/crates/domain/src/cell_account.rs	rust/crates/domain	kernel+test	6	0	0	1	0	0	0	2	1	2	0	0	-
-rust/crates/domain/src/claim.rs	rust/crates/domain	kernel+test	8	0	0	1	0	3	0	2	2	0	0	0	-
+rust/crates/domain/src/claim.rs	rust/crates/domain	kernel+test	9	0	0	1	0	0	0	5	3	0	0	0	-
+rust/crates/domain/src/claim_step.rs	rust/crates/domain	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w24_c14_steps
 rust/crates/domain/src/key_home.rs	rust/crates/domain	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
 rust/crates/domain/src/name_validation_step.rs	rust/crates/domain	kernel	10	10	0	0	0	0	0	0	0	0	10	0	operator_names;w19_c14_steps
 rust/crates/domain/src/names.rs	rust/crates/domain	kernel+test	33	0	0	15	0	0	0	16	2	0	0	0	-

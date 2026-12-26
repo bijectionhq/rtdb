@@ -32,6 +32,14 @@
     "proof::record_reader_step::once": "rust/crates/value/src/record_reader_step.rs",
     "proof::record_reader_step::needs_order": "rust/crates/value/src/record_reader_step.rs",
     "proof::record_reader_step::ascending": "rust/crates/value/src/record_reader_step.rs",
+    "proof::claim_step::empty": "rust/crates/domain/src/claim_step.rs",
+    "proof::claim_step::combine": "rust/crates/domain/src/claim_step.rs",
+    "proof::claim_step::bounded": "rust/crates/domain/src/claim_step.rs",
+    "proof::claim_step::extend": "rust/crates/domain/src/claim_step.rs",
+    "proof::claim_step::merge": "rust/crates/domain/src/claim_step.rs",
+    "proof::claim_step::exceeds_limit": "rust/crates/domain/src/claim_step.rs",
+    "proof::claim_step::batch": "rust/crates/domain/src/claim_step.rs",
+    "proof::claim_step::iid_read": "rust/crates/domain/src/claim_step.rs",
     "proof::point_routes_step::pool_share": "rust/crates/fold-persisted/src/persisted/point_routes_step.rs",
     "proof::point_routes_step::cache_limit": "rust/crates/fold-persisted/src/persisted/point_routes_step.rs",
     "proof::point_routes_step::route_bytes": "rust/crates/fold-persisted/src/persisted/point_routes_step.rs",
@@ -343,43 +351,139 @@
     },
     "w24_c14_claim_empty": {
       "defect": "Mistakes a singleton for the empty footprint.",
-      "mutate": [],
-      "expect": []
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "find": "    count == 0\n",
+          "replace": "    count == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w24_c14_claim_combine": {
       "defect": "Loses existing regions on a nonempty union.",
-      "mutate": [],
-      "expect": []
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "find": "    if empty(held) { Merge::Take(new) } else { Merge::Union(old, new) }\n",
+          "replace": "    Merge::Take(new)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "combine",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w24_c14_claim_bounded": {
       "defect": "Rebuilds the union for an empty read.",
-      "mutate": [],
-      "expect": []
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "find": "    if empty(new.1) { Merge::Keep } else { combine(old.0, new.0, old.1) }\n",
+          "replace": "    combine(old.0, new.0, old.1)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "bounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w24_c14_claim_extend": {
       "defect": "Discards a database-wide read.",
-      "mutate": [],
-      "expect": []
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "find": "    match read { Some(new) => bounded(old, new), None => Merge::Database }\n",
+          "replace": "    match read { Some(new) => bounded(old, new), None => Merge::Keep }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "extend",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w24_c14_claim_merge": {
       "defect": "Replaces an already database-wide footprint.",
-      "mutate": [],
-      "expect": []
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "find": "    match held { Some(old) => extend(old, read), None => Merge::Keep }\n",
+          "replace": "    match held { Some(old) => extend(old, read), None => Merge::Database }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "merge",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w24_c14_claim_exceeds_limit": {
       "defect": "Coarsens the last permitted row.",
-      "mutate": [],
-      "expect": []
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "find": "    limit < count\n",
+          "replace": "    limit <= count\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "exceeds_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w24_c14_claim_batch": {
       "defect": "Retains a batch over the table limit.",
-      "mutate": [],
-      "expect": []
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "find": "    if exceeds_limit(count, limit) { Batch::Table } else { Batch::Rows(rows) }\n",
+          "replace": "    Batch::Rows(rows)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w24_c14_claim_iid_read": {
       "defect": "Issues a row read for an empty batch.",
-      "mutate": [],
-      "expect": []
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "find": "    if empty(count) { None } else { Some(batch(rows, count, limit)) }\n",
+          "replace": "    Some(batch(rows, count, limit))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "iid_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w24_c14_staged_needs_sort": {
       "defect": "Leaves a pair of markers unordered.",
