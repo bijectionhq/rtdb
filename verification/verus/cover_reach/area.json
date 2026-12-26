@@ -20,12 +20,102 @@
     "proof::reach::within_slack": "rust/crates/geometry/src/predicates/reach.rs",
     "proof::reach::distance_reach": "rust/crates/geometry/src/predicates/reach.rs",
     "proof::reach::CoverPredicate::reach": "rust/crates/geometry/src/predicates/reach.rs",
+    "proof::reach::CoverPredicate::seeks_unknown_accuracy": "rust/crates/geometry/src/predicates/reach.rs",
+    "proof::selection::Predicate::cover_predicate": "rust/crates/geometry/src/spatial_read/selection.rs",
+    "proof::selection::Predicate::reference_indexes": "rust/crates/geometry/src/spatial_read/selection.rs",
+    "proof::laws::apart_matches_scan_the_place": "verification/verus/cover_reach/laws.rs",
+    "proof::laws::bounded_nearest_seeks_the_distance_cover": "verification/verus/cover_reach/laws.rs",
     "proof::laws::what_is_taken_is_not_past": "verification/verus/cover_reach/laws.rs",
     "proof::laws::a_greater_limit_takes_more": "verification/verus/cover_reach/laws.rs",
     "proof::laws::an_uncertain_position_is_in_reach": "verification/verus/cover_reach/laws.rs",
     "proof::laws::a_row_within_a_distance_is_in_reach": "verification/verus/cover_reach/laws.rs"
   },
   "controls": {
+    "empty_equality_masks_the_touch_cover": {
+      "defect": "Testing empty rather than nonempty shapes makes every equality scan the whole place.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "find": "if operation.apart(false, false) {",
+          "replace": "if operation.apart(true, true) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "function": "cover_predicate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nearest_drops_reference_segments": {
+      "defect": "A nearest search prepares only the reference points.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "find": "Self::WithinDistance(_) | Self::Nearest { .. } => (true, true)",
+          "replace": "Self::WithinDistance(_) | Self::Nearest { .. } => (true, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "function": "reference_indexes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "distance_drops_positions_of_unknown_accuracy": {
+      "defect": "The distance cover excludes the entire unknown-accuracy class.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "find": "matches!(self, Self::Touches | Self::Within { .. })",
+          "replace": "matches!(self, Self::Touches)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "function": "seeks_unknown_accuracy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_matching_disjoint_pair_is_pruned": {
+      "defect": "The law uses an intersects cover even when the chosen predicate matches disjoint shapes.",
+      "mutate": [
+        {
+          "file": "verification/verus/cover_reach/laws.rs",
+          "find": "Predicate::Topology(operation).cover_predicate()",
+          "replace": "Predicate::Topology(TopologyPredicate::Intersects).cover_predicate()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cover_reach/laws.rs",
+          "function": "apart_matches_scan_the_place",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "nearest_uses_the_wrong_radius": {
+      "defect": "The compared distance cover has radius zero regardless of the nearest limit.",
+      "mutate": [
+        {
+          "file": "verification/verus/cover_reach/laws.rs",
+          "find": "let within = Predicate::WithinDistance(radius);",
+          "replace": "let within = Predicate::WithinDistance(0.0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cover_reach/laws.rs",
+          "function": "bounded_nearest_seeks_the_distance_cover",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_slack_is_a_part_of_the_distance_alone": {
       "defect": "The slack has no millimetre of its own.",
       "mutate": [

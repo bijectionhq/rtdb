@@ -31428,6 +31428,7 @@
         "rtdb_geometry::predicates::prepared::prepared_step::held_bytes": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
         "rtdb_geometry::predicates::prepared::prepared_step::within_reach": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
         "rtdb_geometry::predicates::reach::CoverPredicate::reach": "rust/crates/geometry/src/predicates/reach.rs",
+        "rtdb_geometry::predicates::reach::CoverPredicate::seeks_unknown_accuracy": "rust/crates/geometry/src/predicates/reach.rs",
         "rtdb_geometry::predicates::reach::distance_reach": "rust/crates/geometry/src/predicates/reach.rs",
         "rtdb_geometry::predicates::reach::distance_slack": "rust/crates/geometry/src/predicates/reach.rs",
         "rtdb_geometry::predicates::reach::within_slack": "rust/crates/geometry/src/predicates/reach.rs",
@@ -31445,6 +31446,8 @@
         "rtdb_geometry::spatial_index::sought::class_of": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::class_stays_sought": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::sought_ranges": "rust/crates/geometry/src/spatial_index/sought.rs",
+        "rtdb_geometry::spatial_read::selection::Predicate::cover_predicate": "rust/crates/geometry/src/spatial_read/selection.rs",
+        "rtdb_geometry::spatial_read::selection::Predicate::reference_indexes": "rust/crates/geometry/src/spatial_read/selection.rs",
         "rtdb_geometry::spatial_key::append_cell_ranges": "rust/crates/geometry/src/spatial_key.rs",
         "rtdb_geometry::spatial_key::append_cover_ranges": "rust/crates/geometry/src/spatial_key.rs",
         "rtdb_geometry::spatial_key::appended": "rust/crates/geometry/src/spatial_key.rs",
@@ -31695,6 +31698,24 @@
           "file": "rust/crates/geometry/src/predicates/answers.rs",
           "find": "!at_most(a, GREATEST)",
           "replace": "!at_most(a, a)"
+        },
+        "geometry_unknown_distance_omitted": {
+          "function": "rtdb_geometry::predicates::reach::CoverPredicate::seeks_unknown_accuracy",
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "find": "matches!(self, Self::Touches | Self::Within { .. })",
+          "replace": "matches!(self, Self::Touches)"
+        },
+        "geometry_omitted_uncertainty": {
+          "function": "rtdb_geometry::spatial_read::selection::Predicate::cover_predicate",
+          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "find": "Self::Classification(Classification::Uncertain) => CoverPredicate::Classify,",
+          "replace": "Self::Classification(Classification::Uncertain) => CoverPredicate::ClassifyInside,"
+        },
+        "geometry_no_reference_segments": {
+          "function": "rtdb_geometry::spatial_read::selection::Predicate::reference_indexes",
+          "file": "rust/crates/geometry/src/spatial_read/selection.rs",
+          "find": "Self::WithinDistance(_) | Self::Nearest { .. } => (true, true)",
+          "replace": "Self::WithinDistance(_) | Self::Nearest { .. } => (true, false)"
         },
         "encounter_epoch_origin": {
           "function": "rtdb_geometry::encounters::time_step::offsets",

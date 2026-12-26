@@ -3274,6 +3274,7 @@ rust/crates/geometry/src/spatial_key.rs	spatial_candidates	verus	keep	r-w4-query
 rust/crates/geometry/src/spatial_key.rs	spatial_key	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): the key ranges that a spatial read seeks hold a key of every shape whose cover has a leaf in common with its own	design	active
 rust/crates/geometry/src/spatial_read.rs	cover_reach	verus	keep	r-w4-query	A cover reaches every row that a test by distance accepts (cover_reach)	inferred	active
 rust/crates/geometry/src/spatial_read.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	inferred	active
+rust/crates/geometry/src/spatial_read/selection.rs	cover_reach	verus	keep	r-w4-query	The chosen cover reaches every bounded nearest result and scans the place for disjoint matches (cover_reach)	design	active
 rust/crates/geometry/src/spatial_tree.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
 rust/crates/geometry/src/spatial_tree.rs	w17_c02_steps	verus	keep	r-w1-core	W17-C02: Pure decisions for flush turns, packed trees, index sections, recovery shipments, followed reads and minted keys. (w17_c02_steps)	inferred	active
 rust/crates/geometry/src/spatial_tree/frontier.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
@@ -3289,8 +3290,10 @@ rust/crates/geometry/src/topology.rs	polygon_regions	verus	keep	r-w4-query	A poi
 rust/crates/geometry/src/topology.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
 rust/crates/geometry/src/topology.rs	w13_c10_steps	verus	keep	r-w1-core	W13-C10: pool watch, change feed, native submit, typed rows, topology and recovery image decisions (w13_c10_steps)	inferred	active
 rust/crates/geometry/src/topology/exposed.rs	exposed_pieces	verus	keep	r-w4-query	The boundary of a union has each piece once (exposed_pieces)	design	active
+rust/crates/geometry/src/topology/matrix.rs	cover_reach	verus	keep	r-w4-query	No matching pair of apart nonempty shapes is pruned by a touching cover (cover_reach)	design	active
 rust/crates/geometry/src/topology/matrix.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
 rust/crates/geometry/src/topology/poles.rs	pole_angles	verus	keep	r-w4-query	No longitude at a pole counts twice (pole_angles)	design	active
+rust/crates/geometry/src/topology/regions.rs	cover_reach	verus	keep	r-w4-query	The region labels used by the matrix of apart nonempty shapes (cover_reach)	design	active
 rust/crates/geometry/src/topology/regions.rs	exposed_pieces	verus	keep	r-w4-query	The boundary of a union has each piece once (exposed_pieces)	design	active
 rust/crates/geometry/src/topology/regions.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
 rust/crates/geometry/src/topology/regions.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active

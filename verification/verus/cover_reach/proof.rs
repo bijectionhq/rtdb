@@ -13,6 +13,15 @@ mod boxes;
 mod places;
 #[path = "../../../rust/crates/geometry/src/predicates/reach.rs"]
 mod reach;
+#[path = "../../../rust/crates/geometry/src/topology/regions.rs"]
+mod regions;
+#[path = "../../../rust/crates/geometry/src/topology/matrix.rs"]
+mod matrix;
+mod predicates {
+    pub use crate::{matrix::Predicate as TopologyPredicate, places::Classification, reach::CoverPredicate};
+}
+#[path = "../../../rust/crates/geometry/src/spatial_read/selection.rs"]
+mod selection;
 
 mod laws;
 

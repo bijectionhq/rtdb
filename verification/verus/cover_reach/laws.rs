@@ -1,8 +1,39 @@
 use crate::float::{ieee, in_order, less, margin, number, one_is_at_most, ordered_are_numbers};
 use crate::reach::{CoverPredicate, MAX_POINT_DISTANCE_METRES, eased, past, refused, slack_of, taken, within_slack};
+use crate::matrix::{Predicate as TopologyPredicate, apart_cells, evaluate_matrix};
+use crate::selection::Predicate;
 use vstd::prelude::*;
 
 verus! {
+
+/// A matching pair of nonempty shapes with no common point cannot be filtered by touching cells.
+fn apart_matches_scan_the_place(left: (i8, i8), right: (i8, i8), outside: i8, operation: TopologyPredicate)
+    requires left.0 >= 0, right.0 >= 0,
+{
+    let cells = apart_cells(left, right, outside);
+    let accepted = evaluate_matrix(cells, left.0, right.0, operation);
+    let apart = operation.apart(false, false);
+    assert(operation.says(cells, left.0, right.0) == accepted);
+    assert(accepted == apart);
+    let cover = Predicate::Topology(operation).cover_predicate();
+    assert(accepted == (cover is None));
+    if let Some(predicate) = cover {
+        let sought = predicate.seeks_unknown_accuracy();
+        assert(sought);
+    }
+}
+
+/// Ordering by a reported centre affects refinement, never the reach of a bounded nearest search.
+fn bounded_nearest_seeks_the_distance_cover(radius: f64, reported_center: bool) {
+    let nearest = Predicate::Nearest { radius_m: Some(radius), reported_center };
+    let within = Predicate::WithinDistance(radius);
+    let cover = nearest.cover_predicate();
+    let distance = within.cover_predicate();
+    assert(cover == distance && cover is Some);
+    let sought = cover.unwrap().seeks_unknown_accuracy();
+    let indexes = nearest.reference_indexes();
+    assert(sought && indexes.0 && indexes.1);
+}
 
 /// PREMISE on two distances: the greater one less its slack is no smaller. It holds from a millimetre on, where a step of the
 /// distance is at least as long as one of its slack. A test tries it on neighbours.

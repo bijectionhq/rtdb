@@ -220,6 +220,7 @@ impl Predicate {
     /// The answer for two shapes without a common point. Empty shapes equal each other, and an empty shape neither covers
     /// nor is covered. Every other answer is that of the matrix.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (self is Disjoint || (self is Equals && left_empty && right_empty)),
         self is Disjoint ==> out,
         out ==> self is Disjoint || self is Equals,
         !(self is Covers || self is CoveredBy) ==> forall|cells: Cells, left: i8, right: i8|

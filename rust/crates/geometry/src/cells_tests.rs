@@ -499,6 +499,24 @@ fn signed_cover_nominates_empty_equality_and_closed_aliases() -> anyhow::Result<
 }
 
 #[test]
+fn bounded_nearest_and_distance_seek_the_same_unknown_accuracy_keys() -> anyhow::Result<()> {
+    use crate::spatial_index::point_key;
+    use crate::spatial_read::Predicate;
+
+    let point = Geometry::new(Kind::Point, Coords::Point([1.0, 0.0]), GeometrySpace::wgs84_xy());
+    let prepared = PreparedGeometry::new(point, Preparation::Topology, &mut work())?;
+    let key = point_key(&[1.0, 0.0], None)?;
+    let within = Predicate::WithinDistance(100.0).cover(&prepared, &mut work())?.unwrap();
+    assert!(within.iter().any(|range| range.start <= key && key <= range.end));
+    for reported_center in [false, true] {
+        let nearest = Predicate::parse("nearest", Some(100.0), reported_center)?;
+        assert_eq!(nearest.cover(&prepared, &mut work())?.unwrap(), within);
+        assert!(Predicate::parse("nearest", None, reported_center)?.cover_predicate().is_none());
+    }
+    Ok(())
+}
+
+#[test]
 fn one_merge_keeps_shape_ancestors_and_closed_descendants_in_their_class() {
     use crate::{spatial_index::merge, spatial_key::{append_cover_ranges, descendants, key}};
     let leaf = leaf_of([179.99, 45.0]);

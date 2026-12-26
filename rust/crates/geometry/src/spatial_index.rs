@@ -137,11 +137,7 @@ pub fn candidate_ranges(
         work.allocate(2 * max_ranges * std::mem::size_of::<KeyRange>())?;
         let reaches = ACCURACY_BOUNDS.map(|accuracy| predicate.reach(accuracy));
         let exact_reach = predicate.reach(0.0);
-        // Unknown accuracy never satisfies a positive classification.
-        let unknown = matches!(
-            predicate,
-            CoverPredicate::Touches | CoverPredicate::Within { .. }
-        );
+        let unknown = predicate.seeks_unknown_accuracy();
         let exact = cover_for_reach(region, exact_reach, work)?;
         let mut wider = Vec::with_capacity(reaches.len());
         for &reach in &reaches {

@@ -1,7 +1,7 @@
 //! Exact spatial read predicates and tagged location admission.
 
 use crate::predicates::{
-    self, CoverPredicate, TopologyPredicate,
+    self, TopologyPredicate,
     prepared::{Preparation, PreparedGeometry},
 };
 use crate::spatial_index::candidate_ranges;
@@ -51,17 +51,9 @@ impl Location {
 
 }
 
-#[derive(Clone, Copy, Debug)]
-pub enum Predicate {
-    All,
-    Topology(TopologyPredicate),
-    WithinDistance(f64),
-    Classification(Classification),
-    Nearest {
-        radius_m: Option<f64>,
-        reported_center: bool,
-    },
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod selection;
+pub use selection::Predicate;
 
 pub use crate::predicates::Classification;
 
@@ -107,24 +99,6 @@ impl Predicate {
         }))
     }
 
-    pub fn cover_predicate(self) -> Option<CoverPredicate> {
-        Some(match self {
-            Self::All
-            | Self::Classification(Classification::Outside | Classification::Unknown)
-            | Self::Nearest { radius_m: None, .. } => return None,
-            // Shapes without a common point satisfy it, so no cover holds them all.
-            Self::Topology(operation) if operation.apart(false, false) => return None,
-            Self::Topology(_) => CoverPredicate::Touches,
-            Self::WithinDistance(distance_m)
-            | Self::Nearest {
-                radius_m: Some(distance_m),
-                ..
-            } => CoverPredicate::Within { distance_m },
-            Self::Classification(Classification::Inside) => CoverPredicate::ClassifyInside,
-            Self::Classification(Classification::Uncertain) => CoverPredicate::Classify,
-        })
-    }
-
     pub fn prepare_geometry(
         self,
         region: Geometry,
@@ -133,14 +107,7 @@ impl Predicate {
     ) -> std::result::Result<PreparedGeometry, (Geometry, Anomaly)> {
         let mut prepared = PreparedGeometry::try_new(region, Preparation::Topology, work)
             .map_err(|(region, error)| (region, geometry_error(error)))?;
-        let points = matches!(
-            self,
-            Self::Topology(_) | Self::WithinDistance(_) | Self::Nearest { .. }
-        );
-        let segments = matches!(
-            self,
-            Self::WithinDistance(_) | Self::Nearest { .. }
-        );
+        let (points, segments) = self.reference_indexes();
         let mut reference = 0usize;
         if points {
             reference = prepared.reference_points_bound();

@@ -116,6 +116,12 @@ pub fn distance_reach(limit: f64) -> f64 {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CoverPredicate {
+    /// The unknown-accuracy class contributes to topology and distance, never to positive classifications.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is Touches || self is Within)))]
+    pub(crate) fn seeks_unknown_accuracy(self) -> bool {
+        matches!(self, Self::Touches | Self::Within { .. })
+    }
+
     /// Metres beyond the region's bounds that hold every row that this predicate accepts when the row's accuracy is at most
     /// `accuracy_m` (zero for a shape). The rounding of a direction to its cell is held by the padding of each cell, not by
     /// these metres.
