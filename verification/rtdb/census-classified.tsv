@@ -10167,7 +10167,6 @@ rust/crates/fold-persisted/src/catalog/pages.rs	collect_delta_aux_edges	shell	th
 rust/crates/fold-persisted/src/catalog/pages.rs	collect_delta_root_edges	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	collect_delta_table_edges	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	corrupt	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/fold-persisted/src/catalog/pages.rs	database_id	shell	gives back what `catalog` answers for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/pages.rs	decide	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	empty	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	empty_projection	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
@@ -10199,7 +10198,6 @@ rust/crates/fold-persisted/src/catalog/pages.rs	resident_step	shell	thin catalog
 rust/crates/fold-persisted/src/catalog/pages.rs	retired_at	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	root	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	root_key	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
-rust/crates/fold-persisted/src/catalog/pages.rs	root_ref	shell	gives back what `root_name`, `database_id` answer for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/pages.rs	sha256	shell	gives back what `digest` answers for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/pages.rs	step	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
 rust/crates/fold-persisted/src/catalog/pages.rs	step_drop_sketches	shell	thin catalog-pages wrapper delegating pure frontier sparseness, history-floor clamping, taint, erase watermarks, cold targets, and directory checks to pages_step/floor_step/readback
@@ -10449,7 +10447,6 @@ rust/crates/fold-persisted/src/catalog/roots.rs	require_certified	shell	hands wh
 rust/crates/fold-persisted/src/catalog/roots.rs	require_projected_cut	shell	compares the cut of a projection with its record by `census_fits` and `is_met`
 rust/crates/fold-persisted/src/catalog/roots.rs	require_whole_reads	shell	refuses the page that `beyond` finds
 rust/crates/fold-persisted/src/catalog/roots.rs	rewrite_root	shell	writes a published root again
-rust/crates/fold-persisted/src/catalog/roots.rs	root	shell	gives back what `root_name`, `database_id` answer for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/roots.rs	rootless	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/catalog/roots.rs	schemas	shell	gives back what `head_codec`, `inventory` answer for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/roots.rs	stand	shell	builds the head of a birth from its catalog and fold
@@ -18457,8 +18454,6 @@ rust/crates/log/src/database_scope/keeper_release.rs	members_not_empty	shell	ask
 rust/crates/log/src/database_scope/keeper_release.rs	names_the_same	shell	projects database, segment, member and exact issue equality into release_step::same_duty
 rust/crates/log/src/database_scope/keeper_release.rs	owing	shell	translates Logkeeper absence evidence and passes unsettled replies to release_step::answered
 rust/crates/log/src/database_scope/keeper_release.rs	owns_keepers_of	shell	projects the port and database and pool identities into keeper_release_step::owns
-rust/crates/log/src/database_scope/keeper_release.rs	released_by	shell	asks each signed drop whether it settles this exact store, segment and issue time
-rust/crates/log/src/database_scope/keeper_release.rs	released_on_record	shell	looks up each recorded member's outstanding answer and applies recorded_release
 rust/crates/log/src/database_scope/keeper_release.rs	with_own_keepers	shell	wraps the supplied keeper port in an inspection handle
 rust/crates/log/src/deadline.rs	at_head	shell	head reads and writes around the deadline roots; append_step, step and pending decide what a reservation and its roots become
 rust/crates/log/src/deadline.rs	cancel_over_head	shell	head reads and writes around the deadline roots; append_step, step and pending decide what a reservation and its roots become
