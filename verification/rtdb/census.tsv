@@ -41,8 +41,8 @@ rust/crates/adapter-api/src/evidence/cut/cut_step.rs	rust/crates/adapter-api	ker
 rust/crates/adapter-api/src/evidence/cut/judge.rs	rust/crates/adapter-api	kernel+test	6	4	0	0	0	0	0	0	1	1	4	0	answer_evidence
 rust/crates/adapter-api/src/evidence/database_end.rs	rust/crates/adapter-api	kernel+test	15	0	0	1	0	7	0	4	3	0	0	0	-
 rust/crates/adapter-api/src/evidence/database_end_step.rs	rust/crates/adapter-api	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w20_c07_steps;w21_c19_steps
-rust/crates/adapter-api/src/evidence/edep.rs	rust/crates/adapter-api	kernel+test	25	0	0	1	0	7	0	10	7	0	0	0	-
-rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs	rust/crates/adapter-api	kernel	3	2	0	0	0	0	0	0	0	1	2	0	w20_c01_steps
+rust/crates/adapter-api/src/evidence/edep.rs	rust/crates/adapter-api	kernel+test	26	0	0	1	0	0	0	17	8	0	0	0	-
+rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs	rust/crates/adapter-api	kernel	5	4	0	0	0	0	0	0	0	1	4	0	w20_c01_steps
 rust/crates/adapter-api/src/evidence/edep/edep_step.rs	rust/crates/adapter-api	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w19_c09_steps;w20_c01_steps
 rust/crates/adapter-api/src/evidence/floors.rs	rust/crates/adapter-api	kernel+test	41	0	0	0	0	4	0	26	11	0	0	0	-
 rust/crates/adapter-api/src/evidence/floors/admission_step.rs	rust/crates/adapter-api	kernel+test	12	9	0	0	0	0	0	0	3	0	9	0	answer_fit;w18_c10_steps;w19_c02_steps

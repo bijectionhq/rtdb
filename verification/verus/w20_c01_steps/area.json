@@ -21,6 +21,10 @@
     "proof::edep_step::has_wire_form": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
     "proof::edep_opening_step::stated": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
     "proof::edep_opening_step::certificate_of": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
+    "proof::edep_opening_step::named_owner": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
+    "proof::edep_opening_step::owner_progress": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
+    "proof::edep_step::seen": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+    "proof::laws::owner_progress_at_its_cut": "verification/verus/w20_c01_steps/laws.rs",
     "proof::edep_step::later": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
     "proof::edep_step::newest": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
     "proof::reads_step::is_after": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
@@ -68,6 +72,21 @@
     "proof::laws::run_ends_are_integers": "verification/verus/w20_c01_steps/laws.rs"
   },
   "controls": {
+    "w20_edep_default_owner": {
+      "defect": "The registry accepts a missing owner as owner zero.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs","find":"None => Err(MissingOwner),","replace":"None => Ok(0),"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs","function":"named_owner","category":"postcondition not satisfied"}]
+    },
+    "w20_edep_owner_genesis": {
+      "defect": "The progress cut is replaced by genesis before opening the evidence.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs","find":"named_owner(owner)?;\n            Ok(Some((cut, evidence)))","replace":"named_owner(owner)?;\n            Ok(Some((0, evidence)))"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs","function":"owner_progress","category":"postcondition not satisfied"}]
+    },
+    "w20_edep_owner_borrows_page_version": {
+      "defect": "The page version hides a newer positive owner observation.",
+      "mutate": [{"file":"verification/verus/w20_c01_steps/laws.rs","find":"let progress = edep_step::seen(version);","replace":"let progress = edep_step::seen(Some(page_version));"}],
+      "expect": [{"file":"verification/verus/w20_c01_steps/laws.rs","function":"owner_progress_at_its_cut","category":"assertion failed"}]
+    },
     "w20_edep_missing_cut": {
       "defect": "A refusal with evidence skips its opening.",
       "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "if present { Some(0) } else { None }", "replace": "None"}],

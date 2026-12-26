@@ -71,7 +71,9 @@ impl wire::Refusal {
 
 impl wire::refusal::RegistryOwnerEvidence {
     /// The owner that this evidence is about. One that was lost is never owner 0.
-    pub fn told_owner(&self) -> Result<u32> { self.owner.ok_or_else(|| invalid("The registry evidence names no owner")) }
+    pub fn told_owner(&self) -> Result<u32> {
+        edep_opening_step::named_owner(self.owner).map_err(|_| invalid("The registry evidence names no owner"))
+    }
 
     /// Admits the observation of a placed registry owner.
     pub fn admitted_edep(&self) -> Result<Option<(Opening, u64)>> {
@@ -164,9 +166,10 @@ impl wire::RowChangePage {
         ).map_err(|_| invalid("A change page with owner progress carries its certificate only on that progress"))?;
         let opening = certificate.map(Opening::of).transpose()?;
         let page = admit(self.edep_evidence.as_ref(), opening, position(self.through.as_ref())?)?;
-        let Some(owner) = owner else { return Ok(page) };
-        if owner.owner.is_none() { return Err(invalid("Change progress names no owner")); }
-        let progress = admit(owner.edep_evidence.as_ref(), opening, owner.version)?;
+        let report = owner.map(|o| (o.owner, o.version, o.edep_evidence.as_ref()));
+        let Some((cut, evidence)) = edep_opening_step::owner_progress(report)
+            .map_err(|_| invalid("Change progress names no owner"))? else { return Ok(page) };
+        let progress = admit(evidence, opening, cut)?;
         edep_step::newest(page, progress).map_err(|_| invalid("Change page and owner progress name different logs"))
     }
 }
@@ -286,6 +289,27 @@ mod tests {
         assert!(admit_page(&page, None).is_err());
         page.edep_evidence = encode(None, Opening::SingleLog, 8).unwrap();
         assert_eq!(admit_page(&page, None).unwrap(), None);
+    }
+
+    #[test]
+    fn missing_progress_and_an_unnamed_owner_are_distinct_from_owner_zero() {
+        let mut page = wire::RowChangePage {
+            through: Some(wire::Cut { database_id: vec![1; 16].into(), position: Some(5), ..Default::default() }),
+            edep_evidence: encode(None, Opening::SingleLog, 5).unwrap(),
+            ..Default::default()
+        };
+        assert_eq!(page.admitted_edep().unwrap(), None);
+        page.owner_complete_through = Some(wire::OwnerCompleteThrough {
+            version: 3, edep_evidence: encode(Some(0), Opening::SingleLog, 3).unwrap(),
+            ..Default::default()
+        });
+        assert_eq!(page.admitted_edep().unwrap_err().code, CERTIFICATE_INVALID);
+        page.owner_complete_through.as_mut().unwrap().owner = Some(0);
+        assert_eq!(page.admitted_edep().unwrap(), Some((Opening::SingleLog, 0)));
+        let mut registry = wire::refusal::RegistryOwnerEvidence::default();
+        assert_eq!(registry.told_owner().unwrap_err().code, CERTIFICATE_INVALID);
+        registry.owner = Some(u32::MAX);
+        assert_eq!(registry.told_owner().unwrap(), u32::MAX);
     }
 
     #[test]

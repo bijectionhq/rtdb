@@ -63,6 +63,8 @@
         "rtdb_adapter_api::evidence::database_end_step::shared_cut_items": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
         "rtdb_adapter_api::evidence::database_end_step::statement_items": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
         "rtdb_adapter_api::evidence::edep::edep_opening_step::certificate_of": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
+        "rtdb_adapter_api::evidence::edep::edep_opening_step::named_owner": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
+        "rtdb_adapter_api::evidence::edep::edep_opening_step::owner_progress": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
         "rtdb_adapter_api::evidence::edep::edep_opening_step::stated": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
         "rtdb_adapter_api::evidence::edep::edep_step::has_wire_form": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
         "rtdb_adapter_api::evidence::edep::edep_step::later": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
@@ -2301,6 +2303,18 @@
           "file": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
           "find": "(Some(_), Some(_)) => Err(MisplacedCertificate),",
           "replace": "(Some(certificate), Some(_)) => Ok(Some(certificate)),"
+        },
+        "w20_edep_default_owner": {
+          "function": "rtdb_adapter_api::evidence::edep::edep_opening_step::named_owner",
+          "file": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
+          "find": "None => Err(MissingOwner),",
+          "replace": "None => Ok(0),"
+        },
+        "w20_edep_skips_owner": {
+          "function": "rtdb_adapter_api::evidence::edep::edep_opening_step::owner_progress",
+          "file": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
+          "find": "            named_owner(owner)?;",
+          "replace": "            let _ = owner;"
         },
         "w20_edep_later": {
           "function": "rtdb_adapter_api::evidence::edep::edep_step::later",

@@ -38,6 +38,38 @@ proof fn a_stated_dependency_of_a_refusal_opens(observed: Observed)
 }
 
 
+/// A report with no owner never becomes an absent report, even at cut zero.
+/// In particular a negative observation is judged against the owner's own horizon.
+fn owner_progress_at_its_cut(id: u32, through: u64, observation: Sent, page_version: u64) {
+    let absent = edep_opening_step::owner_progress(None::<(Option<u32>, u64, Sent)>);
+    let lost = edep_opening_step::owner_progress(Some((None, through, observation)));
+    assert(absent == Ok(None));
+    assert(lost is Err);
+    match edep_opening_step::owner_progress(Some((Some(id), through, observation))) {
+        Ok(Some((cut, evidence))) => {
+            assert(cut == through && evidence == observation);
+            let opened = crate::custody_observation::observed(evidence, cut);
+            assert((opened is Ok) == covers(observation, through));
+            if let Ok(version) = opened {
+                let page = edep_step::seen(Some(page_version));
+                let progress = edep_step::seen(version);
+                let joined = edep_step::newest(page, progress);
+                match observation {
+                    Sent::Version(v) => {
+                        assert(joined == Ok(Some((edep_step::Opening::SingleLog,
+                            if page_version >= v { page_version } else { v }))));
+                    },
+                    Sent::NoneThrough(looked) => {
+                        assert(through <= looked && joined == Ok(page));
+                    },
+                    Sent::Nothing | Sent::Unnamed => assert(false),
+                }
+            }
+        },
+        _ => assert(false),
+    }
+}
+
 /// Reversing the observations preserves both the maximum and a refusal of incompatible logs.
 fn the_newest_version_ignores_the_order(
     page: Option<(edep_step::Opening, u64)>, owner: Option<(edep_step::Opening, u64)>,
