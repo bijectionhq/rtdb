@@ -139,6 +139,7 @@
 -- Every reader opened on that imported root, live, sealed or ended, holds its owed family erases.
 -- The export never reads the serving writer's head, refuses a cut above the committed position or below the first root of the database's own, and refuses a cut whose records are no longer retained or whose recorded time differs.
 -- The record at the cut must carry the writer epoch the barrier names; a cut written under another tenure is refused.
+-- Replay starts just above the root or at the cut itself, whichever comes first, so even a root at the greatest position has its tenure checked.
 -- A single-log retirement pass sees one local owner at the writer's published job root, or an unavailable Home before that root can be offered.
 -- A single-log census folds only its own head at the selected cut.
 -- A single-log read has only the durable admission floor.

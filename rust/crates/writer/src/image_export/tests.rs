@@ -235,3 +235,13 @@ fn an_image_with_an_open_erase_of_whole_rows_is_told_with_its_newest_one() {
     assert!(told.detail.contains("version 9") && told.detail.contains("2 erases") && told.detail.contains("version 7")
         && told.detail.contains("end by 90 "), "{}", told.detail);
 }
+
+#[test]
+fn the_last_possible_root_still_scans_its_tenure_record() {
+    use super::export_step::scan_from;
+
+    assert_eq!(scan_from(u64::MAX, u64::MAX), u64::MAX);
+    assert_eq!(scan_from(u64::MAX - 1, u64::MAX), u64::MAX);
+    assert_eq!(scan_from(3, 7), 4);
+    assert_eq!(scan_from(0, 0), 0);
+}

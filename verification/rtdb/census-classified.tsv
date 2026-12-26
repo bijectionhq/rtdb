@@ -30766,8 +30766,10 @@ rust/crates/writer/src/flush_cut.rs	write_nodes	shell	writes each stored node in
 rust/crates/writer/src/flush_cut.rs	write_sections	shell	puts one object for each section and names it
 rust/crates/writer/src/image_export.rs	answered_erases	shell	decodes the image ledger, delegates closure coverage to ImageErases::answered and translates Unmasked to the recovery anomaly
 rust/crates/writer/src/image_export.rs	export_base	shell	projects root coordinates, encodes the publication and loads its catalog closure
+rust/crates/writer/src/image_export.rs	export_deadlines	shell	Reads retained slots and floor, then follows deadlines_from to read inherited evidence, return an empty image, or refuse
 rust/crates/writer/src/image_export.rs	export_open_erases	shell	loads the bounded open ledger, emits the incident from not_covered and returns encoded bytes with the last whole-row position
 rust/crates/writer/src/image_export.rs	export_park_image	shell	assembles a root-only image from the parked publication and delegates its deadlines and open ledger reads at that frontier
+rust/crates/writer/src/image_export.rs	through	shell	Projects the last suffix record and lets export_step::reaches select the complete position and timestamp pair
 rust/crates/writer/src/image_export.rs	uncommitted	shell	constructs the typed refusal for a position above the committed head
 rust/crates/writer/src/image_export.rs	unreachable_cut	shell	translates keeper scan errors to recovery anomalies and forwards underlying read errors
 rust/crates/writer/src/image_export.rs	unrooted	shell	attaches the recovery root anomaly code to the supplied diagnostic

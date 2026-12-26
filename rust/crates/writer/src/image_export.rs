@@ -37,6 +37,9 @@ use cut_step::{Verdict, certify, contribution};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod export_step;
+use export_step::Deadlines;
 
 /// The most committed batches one suffix object holds.
 pub const SUFFIX_RECORDS: usize = 1024;
@@ -88,8 +91,9 @@ pub struct ExportedHistory {
 impl ExportedHistory {
     /// The keeper position and system time the export reaches.
     pub fn through(&self) -> (u64, Timestamp) {
-        self.suffix.iter().flat_map(|extent| extent.records.last()).last()
-            .map_or((self.base.position, self.base.cut.system_time), |record| (record.position, record.system_time))
+        let last = self.suffix.iter().flat_map(|extent| extent.records.last()).last()
+            .map(|record| (record.position, record.system_time));
+        export_step::reaches((self.base.position, self.base.cut.system_time), last)
     }
 }
 
@@ -108,7 +112,7 @@ impl DatabaseOpener {
         let reader = self.reader_state_at_head(log.clone(), head.clone(), self.store().as_ref()).await?;
         let db_log = reader.segment_log();
         let committed = db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
-        if committed < at.position {
+        if !export_step::is_committed(committed.0, at.position.0) {
             return Err(uncommitted());
         }
 
@@ -119,20 +123,18 @@ impl DatabaseOpener {
         let mut cut_epoch = None;
         let mut time = publish.t_through;
         let mut version = publish.frontier;
-        let mut scan = db_log.records_for_replay(Lsn(publish.through.0 + 1).min(at.position)..=at.position);
+        let mut scan = db_log.records_for_replay(Lsn(export_step::scan_from(publish.through.0, at.position.0))..=at.position);
         while let Some(record) = scan.next().await {
             let (lsn, bytes) = record.map_err(unreachable_cut)?;
             let (header, coordinates, framed, _) = db_log.decode_record_frame(&bytes)?;
             let part = contribution(publish.through.0, lsn.0, at.position.0);
-            if part.epoch {
-                cut_epoch = Some(framed.epoch);
-            }
+            cut_epoch = export_step::tenure_of(cut_epoch, part.epoch, framed.epoch);
             if !part.suffix {
                 continue;
             }
             collect_publications(db_log, lsn, &bytes, &mut published, &mut roots)?;
             // An untimed frame (a beacon) keeps the time the cut already reached.
-            time = header.system_time()?.unwrap_or(time);
+            time = export_step::time_after(time, header.system_time()?);
             version = coordinates.version(lsn)?;
             records.push(ImageRecord {
                 position: lsn.0, version: version.0, system_time: time,
@@ -196,14 +198,14 @@ impl DatabaseOpener {
 
         let slots = log.retained_deadline_slots(head).await.map_err(rtdb_log::log_error)?;
         let kept_from = Version(rtdb_log::restorable_floor::RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?.position);
-        let inherited = match self.row_deadline_store() {
-            Some(objects) => {
+        let inherited = match export_step::deadlines_from(self.row_deadline_store(), slots.is_some()) {
+            Deadlines::Read(objects) => {
                 RowDeadlineIndex::new(objects, &self.settings().memory, log.db.cell.as_str(), Db(log.database()))
                     .with_lineage(&self.lineage_keys(log.database()).await?)
                     .inherited(rtdb_log::deadline::RowDeadlineRoots { slots, fired: None }, at, kept_from).await?
             }
-            None if slots.is_none() => InheritedDeadlines::none(at),
-            None => return Err(Anomaly::from_code(
+            Deadlines::Empty => InheritedDeadlines::none(at),
+            Deadlines::Unreadable => return Err(Anomaly::from_code(
                 crate::errors::RECOVERY_UNROOTED, "The database has deadline slots that this node has no store to read",
             )),
         };
@@ -242,17 +244,15 @@ impl DatabaseOpener {
         };
         let publish = &root.root_publish;
         let (mut recorded_time, mut writer_epoch) = (publish.t_through, None);
-        let mut scan = db_log.records_for_replay(Lsn(publish.through.0 + 1).min(committed)..=committed);
+        let mut scan = db_log.records_for_replay(Lsn(export_step::scan_from(publish.through.0, committed.0))..=committed);
         while let Some(record) = scan.next().await {
             let (lsn, bytes) = record.map_err(unreachable_cut)?;
             let (header, _, framed, _) = db_log.decode_record_frame(&bytes)?;
             let part = contribution(publish.through.0, lsn.0, committed.0);
             if part.suffix {
-                recorded_time = header.system_time()?.unwrap_or(recorded_time);
+                recorded_time = export_step::time_after(recorded_time, header.system_time()?);
             }
-            if part.epoch {
-                writer_epoch = Some(framed.epoch);
-            }
+            writer_epoch = export_step::tenure_of(writer_epoch, part.epoch, framed.epoch);
         }
         let writer_epoch = writer_epoch.ok_or_else(|| unreachable_cut(ScanError::Gap))?;
         Ok(ExportCut { position: committed, recorded_time, writer_epoch })

@@ -72079,6 +72079,13 @@
         "rtdb_writer::flush_cut::cut_step::weighing_bytes": "rust/crates/writer/src/flush_cut/cut_step.rs",
         "rtdb_writer::flush_cut::cut_step::with_label": "rust/crates/writer/src/flush_cut/cut_step.rs",
         "rtdb_writer::flush_cut::receipt::observe": "rust/crates/writer/src/flush_cut/receipt.rs",
+        "rtdb_writer::image_export::export_step::is_committed": "rust/crates/writer/src/image_export/export_step.rs",
+        "rtdb_writer::image_export::export_step::is_in_root": "rust/crates/writer/src/image_export/export_step.rs",
+        "rtdb_writer::image_export::export_step::scan_from": "rust/crates/writer/src/image_export/export_step.rs",
+        "rtdb_writer::image_export::export_step::time_after": "rust/crates/writer/src/image_export/export_step.rs",
+        "rtdb_writer::image_export::export_step::reaches": "rust/crates/writer/src/image_export/export_step.rs",
+        "rtdb_writer::image_export::export_step::tenure_of": "rust/crates/writer/src/image_export/export_step.rs",
+        "rtdb_writer::image_export::export_step::deadlines_from": "rust/crates/writer/src/image_export/export_step.rs",
         "rtdb_writer::image_export::cut_step::certify": "rust/crates/writer/src/image_export/cut_step.rs",
         "rtdb_writer::image_export::cut_step::contribution": "rust/crates/writer/src/image_export/cut_step.rs",
         "rtdb_writer::opener::opener_step::answers_receipts": "rust/crates/writer/src/opener/opener_step.rs",
@@ -73080,6 +73087,48 @@
           "file": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
           "find": "            Self::Suspended { .. } => true,\n            Self::Serving { .. } => false,",
           "replace": "            Self::Suspended { .. } => false,\n            Self::Serving { .. } => false,"
+        },
+        "image_export_is_committed": {
+          "function": "rtdb_writer::image_export::export_step::is_committed",
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "find": "    requested <= committed\n",
+          "replace": "    requested >= committed\n"
+        },
+        "image_export_is_in_root": {
+          "function": "rtdb_writer::image_export::export_step::is_in_root",
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "find": "    cut <= root\n",
+          "replace": "    cut < root\n"
+        },
+        "image_export_scan_from": {
+          "function": "rtdb_writer::image_export::export_step::scan_from",
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "find": "if is_in_root(root, cut) { cut } else { root + 1 }",
+          "replace": "cut"
+        },
+        "image_export_time_after": {
+          "function": "rtdb_writer::image_export::export_step::time_after",
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "find": "    match recorded { Some(time) => time, None => prior }",
+          "replace": "    prior"
+        },
+        "image_export_reaches": {
+          "function": "rtdb_writer::image_export::export_step::reaches",
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "find": "    match last { Some(pair) => pair, None => base }",
+          "replace": "    base"
+        },
+        "image_export_tenure_of": {
+          "function": "rtdb_writer::image_export::export_step::tenure_of",
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "find": "    if at_cut { Some(epoch) } else { prior }",
+          "replace": "    Some(epoch)"
+        },
+        "image_export_deadlines_from": {
+          "function": "rtdb_writer::image_export::export_step::deadlines_from",
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "find": "None if slots => Deadlines::Unreadable,",
+          "replace": "None if slots => Deadlines::Empty,"
         },
         "image_export_cut_without_epoch": {
           "function": "rtdb_writer::image_export::cut_step::certify",

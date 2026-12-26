@@ -49,6 +49,125 @@
     "proof::laws::an_entry_without_pages_is_never_read": "verification/verus/w19_c01_steps/laws.rs"
   },
   "controls": {
+    "image_export_deadlines_from": {
+      "defect": "Retained slots with no store are exported as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "find": "None if slots => Deadlines::Unreadable,",
+          "replace": "None if slots => Deadlines::Empty,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "function": "deadlines_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "image_export_tenure_of": {
+      "defect": "An earlier record supplies the barrier epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "find": "    if at_cut { Some(epoch) } else { prior }",
+          "replace": "    Some(epoch)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "function": "tenure_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "image_export_reaches": {
+      "defect": "A nonempty suffix reports only its base.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "find": "    match last { Some(pair) => pair, None => base }",
+          "replace": "    base"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "image_export_time_after": {
+      "defect": "A timed frame loses its recorded time.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "find": "    match recorded { Some(time) => time, None => prior }",
+          "replace": "    prior"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "function": "time_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "image_export_scan_from": {
+      "defect": "The first suffix record is skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "find": "if is_in_root(root, cut) { cut } else { root + 1 }",
+          "replace": "cut"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "function": "scan_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "image_export_is_in_root": {
+      "defect": "The root at the cut is treated as earlier.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "find": "    cut <= root\n",
+          "replace": "    cut < root\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "function": "is_in_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "image_export_is_committed": {
+      "defect": "A cut above the committed head is exported.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "find": "    requested <= committed\n",
+          "replace": "    requested >= committed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "function": "is_committed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w19_c01_codec_step_format_of": {
       "defect": "Accepts a retired extension as current.",
       "mutate": [
