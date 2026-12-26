@@ -74,6 +74,20 @@ impl Place {
     }
 }
 
+/// Without a percent, the final run is the entire pattern.
+/// Otherwise only the runs strictly between the two anchors are searched for.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    complete@.len() == 0 ==> out == (last, None),
+    complete@.len() > 0 ==> (out.0 == complete@[0] && (out.1 is Some)),
+    out.1 matches Some(pair) ==> (complete@.len() > 0 && pair.0@ == complete@.remove(0) && pair.1 == last),
+))]
+pub(crate) fn finish_runs<R>(complete: Vec<R>, last: R) -> (R, Option<(Vec<R>, R)>) {
+    if complete.is_empty() { return (last, None); }
+    let mut middle = complete;
+    let first = middle.remove(0);
+    (first, Some((middle, last)))
+}
+
 /// One step at a pattern character outside an escape pair.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -127,6 +141,27 @@ verus! {
 
 /// The characters of a text. Nothing is known of it here but what the questions answer, so the proof holds for any reading.
 pub uninterp spec fn letters<T>(text: T) -> Seq<char>;
+
+/// A reader visits the scalars in the same direction as the places.
+pub open spec fn reading<T>(text: T, backwards: bool) -> Seq<char> {
+    if backwards { letters(text).reverse() } else { letters(text) }
+}
+
+pub open spec fn reads_scalar<T, F: Fn(T) -> (Option<char>, T)>(read: F, backwards: bool) -> bool {
+    &&& forall|text: T| #[trigger] read.requires((text,))
+    &&& forall|text: T, pair: (Option<char>, T)| #[trigger] read.ensures((text,), pair) ==> {
+        let s = reading(text, backwards);
+        match pair.0 {
+            None => s.len() == 0,
+            Some(ch) => s.len() > 0 && ch == s[0] && reading(pair.1, backwards) == s.drop_first(),
+        }
+    }
+}
+
+pub(crate) open spec fn accepts_at(places: Seq<Place>, s: Seq<char>, backwards: bool, at: int) -> bool {
+    let index = if backwards { places.len() - 1 - at } else { at };
+    at < s.len() && admits_scalar(places[index], s[at])
+}
 
 /// Whether a run matches these characters, all of them.
 pub uninterp spec fn fits<R>(run: R, part: Seq<char>) -> bool;
@@ -301,6 +336,66 @@ proof fn an_end_is_needed<R>(s: Seq<char>, first: R, middle: Seq<R>, last: R, n:
     }
 }
 
+}
+
+/// Consume exactly one admitted Unicode scalar per place, from the requested end.
+/// Only the UTF-8 scalar reader and the exact-string fast path stay with the caller.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires reads_scalar::<T, F>(read, backwards),
+    ensures
+        out is Some <==> (forall|i: int| 0 <= i < places@.len() ==>
+            #[trigger] accepts_at(places@, reading(text, backwards), backwards, i)),
+        out matches Some(after) ==> (
+            places@.len() <= reading(text, backwards).len()
+            && reading(after, backwards) == reading(text, backwards).subrange(
+                places@.len() as int, reading(text, backwards).len() as int)),
+))]
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the place at either end.")]
+pub(crate) fn strip_places<T: Copy, F: Fn(T) -> (Option<char>, T)>(
+    places: &[Place], text: T, backwards: bool, read: F,
+) -> Option<T> {
+    let mut rest = text;
+    let mut used = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let s = reading(text, backwards);
+        assert(s.subrange(0, s.len() as int) =~= s);
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            reads_scalar::<T, F>(read, backwards),
+            used <= places@.len(),
+            used <= reading(text, backwards).len(),
+            reading(rest, backwards) == reading(text, backwards).subrange(
+                used as int, reading(text, backwards).len() as int),
+            forall|i: int| 0 <= i < used ==>
+                #[trigger] accepts_at(places@, reading(text, backwards), backwards, i),
+        decreases places@.len() - used,
+    ))]
+    while used < places.len() {
+        let index = if backwards { places.len() - 1 - used } else { used };
+        let (ch, tail) = read(rest);
+        if !places[index].fits_next(ch) {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let s = reading(text, backwards);
+                if ch is Some { assert(reading(rest, backwards)[0] == s[used as int]); }
+                assert(!accepts_at(places@, s, backwards, used as int));
+            }
+            return None;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let s = reading(text, backwards);
+            assert(ch is Some);
+            assert(reading(rest, backwards)[0] == s[used as int]);
+            assert(accepts_at(places@, s, backwards, used as int));
+            assert(reading(tail, backwards) =~= s.subrange(used + 1, s.len() as int));
+        }
+        rest = tail;
+        used += 1;
+    }
+    Some(rest)
 }
 
 /// Whether the runs stand in `text` in order and apart. Each is taken where it fits first.

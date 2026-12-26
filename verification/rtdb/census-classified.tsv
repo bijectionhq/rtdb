@@ -19946,6 +19946,10 @@ rust/crates/lang/src/kernel.rs	read_row	shell	Projects NULL and constant cells d
 rust/crates/lang/src/lift.rs	eval_column_as_row	shell	Wraps each constant_cell as an operand, invokes the column callback for one row and decodes that row at the supplied type.
 rust/crates/lang/src/like.rs	compiled	shell	On a compile_needed miss, drops the old lease, reserves retained_size plus key bytes and installs a successfully compiled pattern.
 rust/crates/lang/src/like.rs	is_match	shell	Borrows the middle runs as a slice and passes the three Run readers and the emptiness check to like_runs::like.
+rust/crates/lang/src/like.rs	new	shell	Reads pattern scalars and any escape operand, builds runs from token and run_flags, and installs the anchors from finish_runs and cost from retained_size. The cache constructor stores its arguments.
+rust/crates/lang/src/like.rs	of	shell	Collects Place::literal results into an exact string when all are present. For a character, wraps case_mode and needs_class around the regex-syntax Unicode case table lookup.
+rust/crates/lang/src/like.rs	strip_end	shell	Calls strip_suffix for an exact string or provides next_back and the unconsumed UTF-8 slice to strip_places.
+rust/crates/lang/src/like.rs	strip_start	shell	Calls strip_prefix for an exact string or provides next and the unconsumed UTF-8 slice to strip_places.
 rust/crates/lang/src/pg_catalog.rs	format_regclass	shell	delegates to the available catalog
 rust/crates/lang/src/pg_catalog.rs	format_regproc	shell	finds a procedure by OID and reserves its spelling
 rust/crates/lang/src/pg_catalog.rs	format_relation_name	shell	reserves the checked byte count and formats the selected spelling

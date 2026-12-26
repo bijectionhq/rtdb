@@ -10,7 +10,7 @@ use regex_syntax::hir::{ClassUnicode, ClassUnicodeRange};
 use rtdb_budget::{allocation::{AllocationScope, checked_add}, memory::MemoryReservation};
 use rtdb_value::error::Result;
 
-use crate::like_runs::{Place, Token, token};
+use crate::like_runs::{Place, Token, finish_runs, strip_places, token};
 use crate::like_step::{CaseMode, case_mode, compile_needed, needs_class, retained_size, run_flags};
 
 /// A compiled `LIKE` pattern.
@@ -48,13 +48,8 @@ impl LikeProgram {
             };
             places.push(place);
         }
-        let last = Run::of(places);
-        let retained = retained_size(pattern.len());
-        let mut runs = runs.into_iter();
-        Some(match runs.next() {
-            None => Self { first: last, after: None, retained },
-            Some(first) => Self { first, after: Some((runs.collect(), last)), retained },
-        })
+        let (first, after) = finish_runs(runs, Run::of(places));
+        Some(Self { first, after, retained: retained_size(pattern.len()) })
     }
 
     pub fn retained_bytes(&self) -> usize { self.retained }
@@ -75,10 +70,10 @@ impl Run {
     fn strip_start<'a>(&self, text: &'a str) -> Option<&'a str> {
         match self {
             Self::Exact(run) => text.strip_prefix(run.as_str()),
-            Self::Places(places) => {
-                let mut chars = text.chars();
-                places.iter().all(|place| place.fits_next(chars.next())).then(|| chars.as_str())
-            }
+            Self::Places(places) => strip_places(places, text, false, |rest| {
+                let mut chars = rest.chars();
+                (chars.next(), chars.as_str())
+            }),
         }
     }
 
@@ -86,10 +81,10 @@ impl Run {
     fn strip_end<'a>(&self, text: &'a str) -> Option<&'a str> {
         match self {
             Self::Exact(run) => text.strip_suffix(run.as_str()),
-            Self::Places(places) => {
-                let mut chars = text.chars();
-                places.iter().rev().all(|place| place.fits_next(chars.next_back())).then(|| chars.as_str())
-            }
+            Self::Places(places) => strip_places(places, text, true, |rest| {
+                let mut chars = rest.chars();
+                (chars.next_back(), chars.as_str())
+            }),
         }
     }
 
@@ -189,6 +184,18 @@ mod tests {
                 assert_eq!(program.is_match(text), defined.is_match(text), "{text:?} LIKE {pattern:?}, any case: {case_insensitive}");
             }
         }
+    }
+
+    #[test]
+    fn anchors_consume_distinct_scalars_at_both_ends() {
+        let program = LikeProgram::new("x_%_y", None, false).unwrap();
+        assert!(program.is_match("x🦀éy"));
+        assert!(!program.is_match("x🦀y"));
+        assert!(!program.is_match("x🦀yé"));
+        let program = LikeProgram::new("%_a%b_%", None, false).unwrap();
+        assert!(program.is_match("éab🦀"));
+        assert!(!program.is_match("éb🦀a"));
+        assert!(!LikeProgram::new("_", None, false).unwrap().is_match("é🦀"));
     }
 
     #[test]

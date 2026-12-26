@@ -1,5 +1,5 @@
 {
-  "summary": "Escapes precede wildcards and only adjacent percent signs coalesce. Each place accepts one scalar by literal equality, wildcard, the four I variants or membership in the supplied case set. A text is LIKE a pattern exactly where the pattern's first run stands at its start, the last at its end, and the others between them in order and apart. Taking each run where it fits first decides that. The Unicode case table, compilation of runs, their fixed lengths and the contracts of Run::strip_start, strip_end and strip_through remain caller obligations.",
+  "summary": "Escapes precede wildcards and only adjacent percent signs coalesce. Each place accepts one scalar by literal equality, wildcard, the four I variants or membership in the supplied case set. A text is LIKE a pattern exactly where the pattern's first run stands at its start, the last at its end, and the others between them in order and apart. Taking each run where it fits first decides that. Run finalization fixes both anchors and preserves every middle run in order. With a reader returning the next scalar and the remaining text, strip_places consumes exactly one admitted scalar per place from either end. The Unicode case table, scalar reader, compilation of places, exact string fast path, first fit search and instantiation of the abstract run contracts remain caller obligations.",
   "caller_sources": [
     "rust/crates/lang/src/like.rs"
   ],
@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::like_runs::finish_runs": "rust/crates/lang/src/like_runs.rs",
+    "proof::like_runs::strip_places": "rust/crates/lang/src/like_runs.rs",
+    "proof::like_runs::Place::fits_next": "rust/crates/lang/src/like_runs.rs",
     "proof::like_runs::Place::admits": "rust/crates/lang/src/like_runs.rs",
     "proof::like_step::i_variant": "rust/crates/lang/src/like_step.rs",
     "proof::like_step::in_class": "rust/crates/lang/src/like_step.rs",
@@ -18,6 +21,32 @@
     "proof::like_runs::the_ends_are_fixed": "rust/crates/lang/src/like_runs.rs"
   },
   "controls": {
+    "like_swapped_anchors": {
+      "defect": "The last run becomes the first and the first becomes the last.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/like_runs.rs",
+        "find": "(first, Some((middle, last)))\n}",
+        "replace": "(last, Some((middle, first)))\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/like_runs.rs",
+        "function": "finish_runs",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "like_reuses_consumed_scalars": {
+      "defect": "A successful strip returns the original text so the next run can overlap it.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/like_runs.rs",
+        "find": "    Some(rest)\n}",
+        "replace": "    Some(text)\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/like_runs.rs",
+        "function": "strip_places",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "like_excludes_newline": {
       "defect": "The underscore wildcard misses a newline.",
       "mutate": [{

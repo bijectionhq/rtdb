@@ -58863,6 +58863,8 @@
         "rtdb_lang::like_runs::Place::admits": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::Place::fits_next": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::Place::literal": "rust/crates/lang/src/like_runs.rs",
+        "rtdb_lang::like_runs::finish_runs": "rust/crates/lang/src/like_runs.rs",
+        "rtdb_lang::like_runs::strip_places": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::first_fit_is_enough": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::in_order": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::like": "rust/crates/lang/src/like_runs.rs",
@@ -59532,6 +59534,18 @@
           "file": "rust/crates/lang/src/kernel_step.rs",
           "find": "match bytes.checked_mul(6)",
           "replace": "match bytes.checked_mul(3)"
+        },
+        "like_swapped_anchors": {
+          "function": "rtdb_lang::like_runs::finish_runs",
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "(first, Some((middle, last)))\n}",
+          "replace": "(last, Some((middle, first)))\n}"
+        },
+        "like_reuses_consumed_scalars": {
+          "function": "rtdb_lang::like_runs::strip_places",
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "    Some(rest)\n}",
+          "replace": "    Some(text)\n}"
         },
         "leading_percent_lost": {
           "function": "rtdb_lang::like_runs::token",
