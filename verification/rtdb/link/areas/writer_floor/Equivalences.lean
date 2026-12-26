@@ -5,9 +5,9 @@ namespace RTDB.Link.writer_floor
 
 open RTDB.Writer
 
-theorem link_boundary_limit_spec (recorded : Nat) (seal : Option Nat) :
-    boundary_limit_spec recorded seal = FloorRaise.boundaryLimit recorded seal := by
-  cases seal <;> simp [boundary_limit_spec, FloorRaise.boundaryLimit]
+theorem link_boundary_limit_spec (recorded : Nat) (sealedEnd : Option Nat) :
+    boundary_limit_spec recorded sealedEnd = FloorRaise.boundaryLimit recorded sealedEnd := by
+  cases sealedEnd <;> simp [boundary_limit_spec, FloorRaise.boundaryLimit]
 
 theorem link_within_head_spec (requested head : Nat) :
     within_head_spec requested head ↔ FloorRaise.admitted requested head := by
