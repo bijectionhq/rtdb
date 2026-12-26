@@ -582,7 +582,7 @@ fn read_restore_chain_page(
 fn verify_genesis_floor(
     start_position: u64,
     start_time_micros: Option<i64>,
-    genesis: &proto::GenesisEvidence,
+    genesis: &proto::GenesisStart,
 ) -> Result<u64, SealRefused> {
     if !seal_evidence_step::genesis_floor_header_valid(start_position, start_time_micros.is_some(), genesis.position) {
         return Err(SealRefused::Malformed);

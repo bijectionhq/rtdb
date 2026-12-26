@@ -500,12 +500,12 @@ pub fn replaced_stands(db: Db, waits: &rtdb_log::unread::UndecidedOn) -> Anomaly
              whatever the declaration says. Nothing was declared. Let the keeper finish its start and declare the loss again \
              under a new retry key: the records are then recovered from it", keepers(answering),
         )),
-        (decide_step::ReplacedStandsKind::SilentUnlisted | decide_step::ReplacedStandsKind::Refuted, UndecidedOn::Members { silent, .. }) => Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, format!(
+        (_, UndecidedOn::Members { silent, .. }) => Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, format!(
             "Keeper {} of the segment before the lost one of {db} does not answer, and replaced does not name it. It may hold \
              acknowledged records that no checkpoint covers. Nothing was declared. Bring it back, or name it in replaced under a \
              new retry key once the provider's own record shows its instance terminated and its store deleted", keepers(silent),
         )),
-        (decide_step::ReplacedStandsKind::OtherPool | decide_step::ReplacedStandsKind::Refuted | decide_step::ReplacedStandsKind::SilentUnlisted, UndecidedOn::OtherPool { pool }) => Anomaly::from_code(rtdb_cell_records::errors::LOSS_UNCOVERED, format!(
+        (_, UndecidedOn::OtherPool { pool }) => Anomaly::from_code(rtdb_cell_records::errors::LOSS_UNCOVERED, format!(
             "The segment before the lost one of {db} is on keepers of pool {pool}, which this node cannot ask. Nothing was declared",
         )),
     }

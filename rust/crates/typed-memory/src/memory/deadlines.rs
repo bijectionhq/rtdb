@@ -300,7 +300,8 @@ impl MemoryDatabase {
         if matches!(deadlines_step::lane_retention_plan(edit.commit.lost().is_some()), deadlines_step::LaneRetentionPlan::CheckAfterAndThrough) {
             self.retained(lane.retained_after().version().0)?;
         }
-        self.retained(edit.commit.through().version().0)
+        self.retained(edit.commit.through().version().0)?;
+        Ok(())
     }
 
     /// What a lane whose wake has observed `observed` has to do after its frontier: the newest change it owes, or else an erase
@@ -436,7 +437,7 @@ impl MemoryDatabase {
     ) -> Result<bool> {
         let Some(slot) = slots.get(REACTION_PURPOSE) else { return Ok(false); };
         if matches!(slot, Slot::Armed(armed) if armed.at_micros > now) { return Ok(false); }
-        let Some((firing, key, layout)) = self.due_conversion_target(row, slot)? else { return Ok(false); };
+        let Some((firing, key, layout)) = self.due_conversion_target(row, &slot)? else { return Ok(false); };
         if !firing.is_superseded_by(layout) { return Ok(false); }
 
         let progress = self.state.reaction_progress.get(firing.address()).ok_or_else(stale_lane)?;
@@ -854,7 +855,7 @@ impl State {
         Ok(())
     }
 
-    fn forked_reaction_wakes(&self, birth: [u8; 32], at: Version) -> (BTreeMap<ReactionAddress, BTreeSet<u32>>, BTreeMap<RowAddress, Slots>) {
+    fn forked_reaction_wakes(&self, birth: [u8; 32], at: Version) -> (BTreeMap<ReactionAddress, BTreeSet<Option<u32>>>, BTreeMap<RowAddress, Slots>) {
         let mut waiting = BTreeMap::<_, BTreeSet<_>>::new();
         let mut woken = BTreeMap::new();
         let rows = &self.deadlines;
@@ -866,7 +867,7 @@ impl State {
 
     fn fork_one_reaction_row(
         &self, row: &RowAddress, held: &Slots, birth: [u8; 32], at: Version,
-        waiting: &mut BTreeMap<ReactionAddress, BTreeSet<u32>>, woken: &mut BTreeMap<RowAddress, Slots>,
+        waiting: &mut BTreeMap<ReactionAddress, BTreeSet<Option<u32>>>, woken: &mut BTreeMap<RowAddress, Slots>,
     ) {
         let Some((_, id)) = ReactionAddress::parts(&row.row_key) else { return; };
         let held = held.fork_reaction(birth);
@@ -983,7 +984,7 @@ fn collect_consumed_table_rows(
 
 fn decode_embedded_lane_commit(
     db: &MemoryDatabase, commit: LaneCommit<WriterChangeCursor>,
-    guard: LaneGuard, firing: u64,
+    guard: LaneGuard, firing: Uuid,
 ) -> Result<LaneCommit<ChangeCursor>> {
     match commit {
         LaneCommit::Advance { through, lost, .. } =>

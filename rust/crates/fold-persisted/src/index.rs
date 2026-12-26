@@ -1081,7 +1081,7 @@ fn scan_live_unit_mask(
     table: &TableRef,
     selected: crate::persisted::EventSelection<'_>,
     columns: &[String],
-    observe: &mut impl FnMut(StoredEvent) -> Result<()>,
+    observe: &mut (impl FnMut(StoredEvent) -> Result<()> + Send),
 ) -> Result<()> {
     for segment in snapshot.iter_segments(table) {
         for row in segment.ordered_events()? {
@@ -1104,7 +1104,7 @@ async fn scan_file_unit_mask(
     budget: &Arc<MemoryBudget>,
     selected: crate::persisted::EventSelection<'_>,
     columns: &[String],
-    observe: &mut impl FnMut(StoredEvent) -> Result<()>,
+    observe: &mut (impl FnMut(StoredEvent) -> Result<()> + Send),
 ) -> Result<()> {
     let Some(entry) = snapshot.table_entry(table) else { return Ok(()); };
     let cancellation = CancellationToken::new();

@@ -886,7 +886,7 @@ impl HeadAccess {
         log: &DatabaseLog,
         database: Uuid,
         observed: &HeadObservation,
-    ) -> Result<Option<(Vec<u8>, Option<(Arc<logkeeper_contract::SegmentGenesis>, logkeeper_contract::SealedBatch)>)>> {
+    ) -> Result<Option<(Vec<u8>, Option<(Arc<logkeeper_contract::SegmentGenesis>, logkeeper_contract::BatchSeal)>)>> {
         match &observed.head.value {
             Head::Hot { genesis, .. } => {
                 let seal = log.latest_seal_from(observed).await.map_err(keeper_refusal)?;

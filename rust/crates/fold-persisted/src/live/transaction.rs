@@ -358,7 +358,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         if !crate::live::event_revision::matches_transaction(event.system_from.0, self.tx_key.system_time.0) {
             return Err(invalid("Transaction event has another system time"));
         }
-        if !transaction_step::event_positions_unassigned(event.commit_position, event.position.is_some()) {
+        if !transaction_step::event_positions_unassigned(event.commit_position.into(), event.position.is_some()) {
             return Err(invalid("The transaction buffer assigns commit and event positions"));
         }
         if let StoredOperation::Put(document) = &mut event.operation {

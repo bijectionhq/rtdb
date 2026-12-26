@@ -502,7 +502,7 @@ fn compute_shape_bounds(shape: &Shape) -> [f64; 4] {
     bounds
 }
 
-fn extend_pole_bounds(mut bounds: [f64; 4], rings: &[arcs::Ring]) -> [f64; 4] {
+fn extend_pole_bounds(mut bounds: [f64; 4], rings: &[RingInfo]) -> [f64; 4] {
     for ring in rings.iter().filter(|ring| !ring.hole) {
         for (k, north) in [(0, true), (1, false)] {
             if ring.region(k, false) {

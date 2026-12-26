@@ -427,11 +427,11 @@ fn encode_database_cut(cut: &DatabaseCut) -> wire::RecoveryDatabaseCut {
                 HeldRows::None => HeldRowsTag::None,
                 HeldRows::Some => HeldRowsTag::Some,
             };
-            match recovery_certificate_step::held_rows_tag_ordinal(tag) {
+            (match recovery_certificate_step::held_rows_tag_ordinal(tag) {
                 0 => wire::RecoveryHeldRows::NotKnown,
                 1 => wire::RecoveryHeldRows::None,
                 _ => wire::RecoveryHeldRows::Some,
-            } as i32
+            }) as i32
         },
         covered_time_micros: cut.covered_time.0,
         bucket_time_micros: cut.bucket_time.0,

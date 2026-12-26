@@ -1012,7 +1012,8 @@ fn trace_closed_frame_ring(
         let gap = (frame_parameter(open[next][0]) - end).rem_euclid(1080.0);
         append_frame_corners(&mut ring, end, gap);
         if next == first {
-            append_dedup_points(&mut ring, &[ring[0]]);
+            let first_pt = ring[0];
+            append_dedup_points(&mut ring, &[first_pt]);
             break;
         }
         current = next;

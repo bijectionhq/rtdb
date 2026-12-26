@@ -197,7 +197,7 @@ impl Node {
         read: &HeldRead,
         history: [u8; 32],
         principal_binding: &str,
-        keyring: &crate::snapshot_token::SessionStateKeyring,
+        keyring: &crate::portable::SessionStateKeyring,
     ) -> Result<Arc<str>> {
         let capture = read.catalog_capture(held.storage())?.with_system_time_cap(basis.snapshot_time)?;
         let capture = rtdb_query::CommittedCapture::single(database, capture);
@@ -215,7 +215,7 @@ impl Node {
         system_reader: Option<&Arc<Principal>>,
         snapshot: DatabaseSnapshot,
         snapshot_token: Option<Arc<str>>,
-        guard: rtdb_query::DeliveryGuard,
+        guard: Arc<dyn rtdb_query::QueryDeliveryGuard>,
         application_name: Option<&str>,
         cancellation: &CancellationToken,
     ) -> Result<QueryAdmission> {
@@ -243,7 +243,7 @@ impl Node {
         restored: Option<crate::snapshot_token::SnapshotToken>,
         snapshot: DatabaseSnapshot,
         read: Option<&HeldRead>,
-        guard: rtdb_query::DeliveryGuard,
+        guard: Arc<dyn rtdb_query::QueryDeliveryGuard>,
         application_name: Option<&str>,
         cancellation: &CancellationToken,
     ) -> Result<QueryAdmission> {
