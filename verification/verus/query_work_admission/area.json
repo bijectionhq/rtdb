@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::work_step::read_tags": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::completion": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::completed_join_requires_accounting": "verification/verus/query_work_admission/proof.rs",
     "proof::work_step::required": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::reported": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::alternatives_fit": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -18,6 +21,16 @@
     "proof::work_step::permits_strategy": "rust/crates/adapter-api/src/typed/work/work_step.rs"
   },
   "controls": {
+    "query_work_crossed_tags": {
+      "defect": "Use the executor tag as a read access path.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","find":"if submit { None } else { Some((access, executor)) }","replace":"if submit { None } else { Some((executor, access)) }"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","function":"read_tags","category":"postcondition not satisfied"}]
+    },
+    "query_work_probe_left": {
+      "defect": "Require probes for left rows instead of right rows.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","find":"joined(j.spatial, j.typed, j.left, j.right, j.total, j.probes)","replace":"joined(j.spatial, j.typed, j.right, j.left, j.total, j.probes)"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","function":"completion","category":"postcondition not satisfied"}]
+    },
     "query_work_unknown_tag": {
       "defect": "Reports an unrecognized tag as a known unset field.",
       "mutate": [{

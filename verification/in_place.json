@@ -400,10 +400,12 @@
         "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::valid_start": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
         "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::value_charge": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
         "rtdb_adapter_api::typed::work::work_step::alternatives_fit": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::completion": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::joined": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::permits_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::permits_strategy": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::precision": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::read_tags": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::reason_fits": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::receipt": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::refused": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -886,6 +888,18 @@
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
           "find": "    exact || !fallback\n",
           "replace": "    exact || fallback\n"
+        },
+        "query_work_crossed_tags": {
+          "function": "rtdb_adapter_api::typed::work::work_step::read_tags",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "if submit { None } else { Some((access, executor)) }",
+          "replace": "if submit { None } else { Some((executor, access)) }"
+        },
+        "query_work_probe_left": {
+          "function": "rtdb_adapter_api::typed::work::work_step::completion",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "joined(j.spatial, j.typed, j.left, j.right, j.total, j.probes)",
+          "replace": "joined(j.spatial, j.typed, j.right, j.left, j.total, j.probes)"
         },
         "query_work_fallback": {
           "function": "rtdb_adapter_api::typed::work::work_step::precision",

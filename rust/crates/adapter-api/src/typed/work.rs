@@ -136,11 +136,10 @@ pub fn validate_wire_read_query_work(
     work: &proto::QueryWork,
     expect_plan: bool,
 ) -> Result<Option<PlanReceipt>, Status> {
-    if work.submit.is_some() {
-        return Err(invalid("completed read query work cannot carry submit work"));
-    }
-    let access = access_path_from_wire(work.access)?;
-    let executor = executor_from_wire(work.executor)?;
+    let (access, executor) = work_step::read_tags(work.submit.is_some(), work.access, work.executor)
+        .ok_or_else(|| invalid("completed read query work cannot carry submit work"))?;
+    let access = access_path_from_wire(access)?;
+    let executor = executor_from_wire(executor)?;
     if let Some(exec) = executor {
         if !work_step::permits_access(
             requirement(exec),
@@ -152,17 +151,15 @@ pub fn validate_wire_read_query_work(
         }
     }
     let exact_fallback = exact_fallback_from_wire(work.exact_fallback)?;
-    if !work_step::reason_fits(work.exact, exact_fallback.is_some()) {
-        return Err(invalid("exact fallback contradicts approximate query work"));
-    }
-    if let Some(join) = &work.join {
-        if !work_step::joined(
-            access == AccessPath::Spatial, executor == Some(Executor::TypedPages),
-            join.left_rows_examined, join.right_rows_examined, work.rows_examined, join.right_probes,
-        ) {
-            return Err(invalid("query work join breakdown is inconsistent"));
-        }
-    }
+    let join = work.join.as_ref().map(|join| work_step::Join {
+        spatial: access == AccessPath::Spatial, typed: executor == Some(Executor::TypedPages),
+        left: join.left_rows_examined, right: join.right_rows_examined,
+        total: work.rows_examined, probes: join.right_probes,
+    });
+    work_step::completion(work.exact, exact_fallback.is_some(), join).map_err(|fault| match fault {
+        work_step::CompletionFault::Fallback => invalid("exact fallback contradicts approximate query work"),
+        work_step::CompletionFault::Join => invalid("query work join breakdown is inconsistent"),
+    })?;
     use work_step::Receipt;
     match work_step::receipt(expect_plan, work.plan.as_ref()) {
         Receipt::Described => Ok(None),
@@ -508,6 +505,31 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn completed_work_refuses_submit_before_tags_and_impossible_totals_before_a_missing_plan() {
+        let mut work = proto::QueryWork {
+            access: -1,
+            executor: proto::query_work::Executor::TypedPages as i32,
+            submit: Some(Default::default()),
+            join: Some(proto::JoinWork {
+                left_rows_examined: u64::MAX, right_rows_examined: 1, right_probes: 1, ..Default::default()
+            }),
+            exact: false,
+            exact_fallback: proto::query_work::ExactFallback::NoActiveRouter as i32,
+            ..Default::default()
+        };
+        let refusal = |work: &proto::QueryWork| validate_wire_read_query_work(work, true).unwrap_err();
+        assert_eq!(refusal(&work).message(), "completed read query work cannot carry submit work");
+        work.submit = None;
+        assert_eq!(refusal(&work).message(), "unknown query work access path");
+        work.access = proto::query_work::AccessPath::Spatial as i32;
+        assert_eq!(refusal(&work).message(), "exact fallback contradicts approximate query work");
+        work.exact = true;
+        assert_eq!(refusal(&work).message(), "query work join breakdown is inconsistent");
+        work.join = None;
+        assert_eq!(refusal(&work).message(), "completed read query work is missing its plan receipt");
     }
 
     #[test]

@@ -123,8 +123,8 @@ rust/crates/adapter-api/src/typed/submit_refusal.rs	rust/crates/adapter-api	kern
 rust/crates/adapter-api/src/typed/submit_refusal_step.rs	rust/crates/adapter-api	kernel	4	2	0	0	0	0	0	0	0	2	2	0	w24_c09_steps
 rust/crates/adapter-api/src/typed/wire_ipc.rs	rust/crates/adapter-api	kernel	54	0	0	2	0	0	0	51	0	1	0	0	-
 rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs	rust/crates/adapter-api	kernel	17	16	0	0	0	0	0	0	0	1	16	0	w17_c09_steps
-rust/crates/adapter-api/src/typed/work.rs	rust/crates/adapter-api	kernel+test	25	0	0	0	0	3	0	14	8	0	0	0	-
-rust/crates/adapter-api/src/typed/work/work_step.rs	rust/crates/adapter-api	kernel	13	10	0	0	0	0	0	0	0	3	10	0	query_work_admission;w19_c08_steps
+rust/crates/adapter-api/src/typed/work.rs	rust/crates/adapter-api	kernel+test	26	0	0	0	0	1	0	16	9	0	0	0	-
+rust/crates/adapter-api/src/typed/work/work_step.rs	rust/crates/adapter-api	kernel	16	12	0	0	0	0	0	0	0	4	12	0	query_work_admission;w19_c08_steps
 rust/crates/adapter-api/src/typed_step.rs	rust/crates/adapter-api	kernel	24	18	0	0	0	0	0	0	0	6	18	0	w7_db_cell_sql_steps
 rust/crates/adapter-api/src/whole_stream.rs	rust/crates/adapter-api	kernel+test	22	0	0	1	0	0	4	7	10	0	0	0	-
 rust/crates/adapter-api/src/whole_stream/step.rs	rust/crates/adapter-api	kernel	8	4	0	0	0	0	0	0	0	4	4	0	whole_stream

@@ -65,6 +65,26 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
 
+    def test_completed_read_uses_the_reported_executor_counters_and_plan(self):
+        requirement = "Each typed executor selects its access and strategy requirement"
+        tags = "Read tags and executor access are checked before the reported fallback"
+        counts = "Completed read admission binds the two sides probes and original total before the plan"
+        plan = "Only the original checked plan can answer a completed read"
+        for law, original, mutant in (
+            (requirement, "Executor::IndexOnlyCount => Requirement::IndexCount", "Executor::IndexOnlyCount => Requirement::IndexRows"),
+            (requirement, "Executor::StrictScan => Requirement::Scan", "Executor::StrictScan => Requirement::Any"),
+            (tags, "read_tags(work.submit.is_some(),", "read_tags(false,"),
+            (tags, "requirement(exec),", "work_step::Requirement::Any,"),
+            (counts, "right: join.right_rows_examined", "right: join.left_rows_examined"),
+            (counts, "total: work.rows_examined", "total: work.rows_returned"),
+            (counts, "probes: join.right_probes", "probes: 1"),
+            (counts, "work_step::completion(work.exact, exact_fallback.is_some(), join)", "work_step::completion(work.exact, false, None)"),
+            (plan, 'Receipt::Missing => Err(invalid("completed read query work is missing its plan receipt"))',
+             "Receipt::Missing => Ok(None)"),
+            (plan, "work.join.is_some(),\n            )", "true,\n            )"),
+        ):
+            self.check_rejected_replacements("read-consistency", law, original, (mutant,))
+
     def test_signed_selection_requires_the_requested_scope_and_all_windows(self):
         scope = "The original request and signer scope are checked before pairing any signed bindings"
         binding = "Each placed query carries its exact tables ordered windows and strict scan certificate"

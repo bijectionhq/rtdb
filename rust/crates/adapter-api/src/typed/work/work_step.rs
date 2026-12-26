@@ -8,6 +8,15 @@ pub(super) enum TagFault {
     Unspecified,
 }
 
+/// Submit reports share the message but cannot supply a read's access or executor tags.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None <==> submit,
+        out matches Some(tags) ==> tags == (access, executor),
+))]
+pub(super) fn read_tags(submit: bool, access: i32, executor: i32) -> Option<(i32, i32)> {
+    if submit { None } else { Some((access, executor)) }
+}
+
 /// A required tag must be both recognized by protobuf and assigned a value.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match decoded {
@@ -77,6 +86,47 @@ pub(super) fn receipt<T>(expect_plan: bool, plan: Option<T>) -> Receipt<T> {
 ))]
 pub(super) fn joined(spatial: bool, typed: bool, left: u64, right: u64, total: u64, probes: u64) -> bool {
     spatial && typed && left.checked_add(right) == Some(total) && (probes != 0 || right == 0)
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Join {
+    pub spatial: bool,
+    pub typed: bool,
+    pub left: u64,
+    pub right: u64,
+    pub total: u64,
+    pub probes: u64,
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum CompletionFault {
+    Fallback,
+    Join,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn accounts_for_rows(join: Option<Join>) -> bool {
+    match join {
+        None => true,
+        Some(j) => j.spatial && j.typed && j.left + j.right == j.total && (j.right == 0 || j.probes > 0),
+    }
+}
+}
+
+/// Check the declared precision before the join, and both before opening any plan.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Err(CompletionFault::Fallback) <==> (fallback && !exact),
+    out == Err(CompletionFault::Join) <==> ((exact || !fallback) && !accounts_for_rows(join)),
+    out is Ok <==> ((exact || !fallback) && accounts_for_rows(join)),
+))]
+pub(super) fn completion(exact: bool, fallback: bool, join: Option<Join>) -> Result<(), CompletionFault> {
+    if !reason_fits(exact, fallback) { return Err(CompletionFault::Fallback); }
+    if let Some(j) = join {
+        if !joined(j.spatial, j.typed, j.left, j.right, j.total, j.probes) { return Err(CompletionFault::Join); }
+    }
+    Ok(())
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

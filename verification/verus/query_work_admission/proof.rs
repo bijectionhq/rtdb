@@ -6,6 +6,23 @@ mod work_step;
 use vstd::prelude::*;
 
 verus! {
+/// Even a well-formed plan cannot excuse a wrapped row total, an unprobed right side or a fallback on an approximate read.
+fn completed_join_requires_accounting(
+    submit: bool, access: i32, executor: i32, exact: bool, fallback: bool, join: work_step::Join,
+) {
+    let tags = work_step::read_tags(submit, access, executor);
+    let checked = work_step::completion(exact, fallback, Some(join));
+    if let Some((path, method)) = tags {
+        assert(!submit && path == access && method == executor);
+        if checked.is_ok() {
+            assert(join.spatial && join.typed && join.total >= join.left && join.total >= join.right);
+            assert(join.probes == 0 ==> join.total == join.left && join.right == 0);
+            assert(fallback ==> exact);
+        }
+    }
+    assert(!exact && fallback ==> checked == Err(work_step::CompletionFault::Fallback));
+}
+
 /// The wire prefix is always bounded. Decoding the count accepts the original
 /// evidence exactly when encoding preserves every alternative in order.
 fn rejection_window_preserves_admitted_evidence<T>(items: &[T], limit: usize) {
