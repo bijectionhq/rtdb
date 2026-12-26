@@ -389,8 +389,30 @@ fn write_synced<F: Medium>(file: &mut F, bytes: &[u8]) -> Result<(), F::Error> {
 
 /// Only covered frames can stream through scratch space without retaining a body.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (number <= checkpoint)))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.covered
 pub(super) fn covered(number: u64, checkpoint: u64) -> bool {
     number <= checkpoint
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.follows
+pub(super) open spec fn follows_frame(previous: Option<u64>, number: u64, checkpoint: u64) -> bool {
+    match previous {
+        Some(prior) => number as nat == prior as nat + 1,
+        None => 0 < number && number as nat <= checkpoint as nat + 1,
+    }
+}
+
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.head
+pub(super) open spec fn recovered_sequence_spec(previous: Option<u64>, checkpoint: u64) -> u64 {
+    match previous {
+        Some(prior) => if prior > checkpoint { prior } else { checkpoint },
+        None => checkpoint,
+    }
+}
+
 }
 
 pub(super) enum Chain {
@@ -402,6 +424,7 @@ pub(super) enum Chain {
 /// The first frame may overlap the checkpoint or start at its successor.
 /// Every later frame must be the exact successor, even in a covered prefix.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Continuous) == follows_frame(previous, number, checkpoint),
     previous matches Some(prior) ==> (
         ((out is Continuous) == (number as int == prior as int + 1))
         && ((out is Noncontiguous) == (number as int != prior as int + 1))
@@ -430,6 +453,7 @@ pub(super) fn chain(previous: Option<u64>, number: u64, checkpoint: u64) -> Chai
 
 /// Empty and fully covered logs retain the checkpoint sequence.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == recovered_sequence_spec(previous, checkpoint),
     out >= checkpoint,
     previous is None ==> out == checkpoint,
     previous matches Some(last) ==> out >= last && (out == last || out == checkpoint),

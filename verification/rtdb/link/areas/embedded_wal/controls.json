@@ -1,0 +1,23 @@
+[
+  {
+    "name": "replay_the_checkpoint",
+    "file": "rust/crates/typed-memory/src/durable/wal.rs",
+    "find": "    number <= checkpoint\n}",
+    "replace": "    number < checkpoint\n}",
+    "theorem": "link_covered"
+  },
+  {
+    "name": "permit_duplicate_sequence",
+    "file": "rust/crates/typed-memory/src/durable/wal.rs",
+    "find": "Some(prior) => number as nat == prior as nat + 1,",
+    "replace": "Some(prior) => number as nat == prior as nat,",
+    "theorem": "link_follows_frame"
+  },
+  {
+    "name": "forget_the_covered_head",
+    "file": "rust/crates/typed-memory/src/durable/wal.rs",
+    "find": "Some(prior) => if prior > checkpoint { prior } else { checkpoint },",
+    "replace": "Some(prior) => prior,",
+    "theorem": "link_recovered_sequence_spec"
+  }
+]

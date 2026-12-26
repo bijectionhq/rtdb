@@ -3987,7 +3987,7 @@ rust/crates/tx/tests/single_row_commit_alloc_budget.rs	rust/crates/tx	test	9	0	0
 rust/crates/typed-memory/examples/local.rs	rust/crates/typed-memory	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/typed-memory/src/durable.rs	rust/crates/typed-memory	kernel+test	13	0	0	1	0	6	0	2	4	0	0	0	-
 rust/crates/typed-memory/src/durable/local.rs	rust/crates/typed-memory	kernel+test	38	0	0	0	0	9	0	20	9	0	0	2	-
-rust/crates/typed-memory/src/durable/wal.rs	rust/crates/typed-memory	kernel	22	20	0	0	0	0	0	0	0	2	20	0	embedded_wal
+rust/crates/typed-memory/src/durable/wal.rs	rust/crates/typed-memory	kernel	22	18	2	0	0	0	0	0	0	2	20	0	embedded_wal
 rust/crates/typed-memory/src/memory.rs	rust/crates/typed-memory	kernel+test	223	0	0	10	0	2	0	196	3	12	0	0	-
 rust/crates/typed-memory/src/memory/ancestry.rs	rust/crates/typed-memory	kernel	2	0	0	0	0	1	0	0	0	1	0	0	-
 rust/crates/typed-memory/src/memory/deadlines.rs	rust/crates/typed-memory	kernel	77	0	0	2	0	1	0	74	0	0	0	0	-
