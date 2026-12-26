@@ -2,6 +2,7 @@
   "summary": "A scan can retain its place restriction after its point budget is exhausted. A standing row claim requires the cut and excludes ended versions. A side-index declaration must match the table, provider kind, name and generation together.",
   "caller_sources": [
     "rust/crates/plan/src/access.rs",
+    "rust/crates/plan/src/physical.rs",
     "rust/crates/plan/src/side_index.rs",
     "rust/crates/plan/src/rules/membership.rs"
   ],
@@ -9,6 +10,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::access_step::scan_path": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::declared_claim": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::coverage": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::expansion_fits": "rust/crates/plan/src/access_step.rs",
@@ -20,6 +22,23 @@
     "proof::access_step::identity_read": "rust/crates/plan/src/access_step.rs"
   },
   "controls": {
+    "plan_points_override_claim": {
+      "defect": "A point restriction overrides the selected side index.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "if claimed { ScanPath::Claimed }",
+          "replace": "if claimed && !points { ScanPath::Claimed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "function": "scan_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "plan_stale_declaration": {
       "defect": "Admits an old claim against a newer declaration of the same name.",
       "mutate": [

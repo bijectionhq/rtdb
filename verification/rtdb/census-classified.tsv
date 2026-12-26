@@ -19427,6 +19427,8 @@ rust/crates/plan/src/optimize.rs	select_memberships	shell	rewrites memberships a
 rust/crates/plan/src/optimize.rs	selected_apply	shell	tries a selected mark before the underlying apply rewrite
 rust/crates/plan/src/optimize.rs	stacked_selection	shell	orders deciding predicates before swapping stacked selections
 rust/crates/plan/src/optimize.rs	take_conditions_apart	shell	splits conditions into conjuncts from the leaves
+rust/crates/plan/src/physical.rs	planned	shell	Passes claim and point-set presence to access_step::scan_path
+rust/crates/plan/src/physical.rs	projection_source	shell	Looks up the projected field by id and reads its direct source column
 rust/crates/plan/src/relation.rs	aggregate_supports_distinct	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	apply_kind_tag	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	apply_mark_or_scalar_type	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step

@@ -4373,6 +4373,7 @@ rust/crates/plan/src/optimize.rs	w13_c01_steps	verus	keep	r-w1-core	W13-C01: Pur
 rust/crates/plan/src/optimize_step.rs	w13_c01_steps	verus	keep	r-w1-core	W13-C01: Pure decisions for Flight SQL admission, mutation batching, lineage recovery, join planning and seal archive searches. (w13_c01_steps)	design	active
 rust/crates/plan/src/output_sources.rs	output_sources	verus	keep	r-w4-query	SOURCES-1, SOURCES-2: a test beneath a projection reads the sources of its columns, and a fused projection draws each volatile output once (output_sources)	design	active
 rust/crates/plan/src/physical.rs	number_bound	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, NUMBER-BOUND-1	design	active
+rust/crates/plan/src/physical.rs	plan_access	verus	keep	r-w4-query	Scan path selection gives an attached index claim precedence over a point restriction (plan_access)	design	active
 rust/crates/plan/src/physical.rs	sorted_prefix	verus	keep	r-w4-query	RTDB.Query.Semantics.Same .sequence: a window reads its rows in the order that it asks for, SORTED-PREFIX-1	design	active
 rust/crates/plan/src/physical.rs	w19_c16_steps	verus	keep	r-w1-core	W19-C16: Buffer sampling, physical planning, lost erases, index routing, runtime selection and move settlement. (w19_c16_steps)	inferred	active
 rust/crates/plan/src/physical_step.rs	w19_c16_steps	verus	keep	r-w1-core	W19-C16: Buffer sampling, physical planning, lost erases, index routing, runtime selection and move settlement. (w19_c16_steps)	design	active

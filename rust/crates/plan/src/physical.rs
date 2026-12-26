@@ -8,7 +8,7 @@ use rtdb_value::{
 
 use crate::{
     AggregateExpr, ApplyKind, BinaryOp, ColumnId, Expr, Field, JoinBuildReason, JoinKind, JoinPlanEvidence, LiteralArrowPages, MaterializedBinding, NamedExpr,
-    OrdinalityScope, Relation, RelationNode, Scan, ScanAccess, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
+    OrdinalityScope, Relation, RelationNode, Scan, ScanAccess, ScanPath, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
     WindowFunction, number_bound::{Compared, partition_limit}, sorted_prefix::{Key, prefix_width, sorted_by},
 };
 
@@ -261,22 +261,9 @@ enum Shape {
     Join { inputs: [Arc<PhysicalNode>; 2], evidence: Option<JoinPlanEvidence> },
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ScanPath {
-    Full,
-    Points,
-    Claimed,
-}
-
 impl ScanPath {
     pub fn planned(access: &ScanAccess) -> Self {
-        if access.claim().is_some() {
-            return Self::Claimed;
-        }
-        match access {
-            ScanAccess::Full { .. } => Self::Full,
-            ScanAccess::Points { .. } => Self::Points,
-        }
+        crate::access_step::scan_path(access.claim().is_some(), access.points().is_some())
     }
 
     pub fn name(self) -> &'static str {

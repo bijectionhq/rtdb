@@ -43253,6 +43253,7 @@
         "rtdb_plan::access_step::identity_read": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::plain_run": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::reads_ended": "rust/crates/plan/src/access_step.rs",
+        "rtdb_plan::access_step::scan_path": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::selection_fits": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::standing_claim": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::apply_push::selection_moves": "rust/crates/plan/src/apply_push.rs",
@@ -43870,6 +43871,12 @@
           "file": "rust/crates/plan/src/bound_reach.rs",
           "find": "predicates != 0 || points",
           "replace": "predicates != 0 && points"
+        },
+        "plan_points_override_claim": {
+          "function": "rtdb_plan::access_step::scan_path",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "if claimed { ScanPath::Claimed }",
+          "replace": "if claimed && !points { ScanPath::Claimed }"
         },
         "plan_stale_declaration": {
           "function": "rtdb_plan::access_step::declared_claim",

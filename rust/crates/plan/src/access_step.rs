@@ -3,6 +3,25 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A side-index claim determines the path even when point restrictions remain on the scan.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum ScanPath {
+    Full,
+    Points,
+    Claimed,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Claimed <==> claimed,
+    out is Points <==> (!claimed && points),
+    out is Full <==> (!claimed && !points),
+))]
+pub(crate) fn scan_path(claimed: bool, points: bool) -> ScanPath {
+    if claimed { ScanPath::Claimed } else if points { ScanPath::Points } else { ScanPath::Full }
+}
+
 /// Maximum keys or places materialized by one table selection.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const SELECTION_LIMIT: usize = 4096;
@@ -109,6 +128,14 @@ pub(crate) fn identity_read(width: Option<i32>, utf8: bool, tag: IdentityTag) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_claim_precedes_a_point_restriction() {
+        assert_eq!(scan_path(false, false), ScanPath::Full);
+        assert_eq!(scan_path(false, true), ScanPath::Points);
+        assert_eq!(scan_path(true, false), ScanPath::Claimed);
+        assert_eq!(scan_path(true, true), ScanPath::Claimed);
+    }
 
     #[test]
     fn identity_reads_require_both_physical_type_and_extension() {

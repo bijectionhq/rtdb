@@ -391,6 +391,10 @@ mod tests {
             declarations: &declarations,
         };
         assert_eq!(select_claim(&[&a, &b], &context), Some(cheap.clone()));
+        let mut restricted = crate::ScanAccess::from_points(Some(Default::default()));
+        assert_eq!(crate::ScanPath::planned(&restricted), crate::ScanPath::Points);
+        restricted.set_claim(select_claim(&[&a, &b], &context));
+        assert_eq!(crate::ScanPath::planned(&restricted), crate::ScanPath::Claimed);
         let mut unrelated = declarations[0].clone();
         unrelated.table = TableRef::new("other", "docs");
         let mut renamed = declarations[0].clone();
