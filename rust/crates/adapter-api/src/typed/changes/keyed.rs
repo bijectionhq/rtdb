@@ -40,6 +40,7 @@ pub fn reaction_firing(wire: &proto::LookupReactionLaneRequest) -> Result<Reacti
 /// Its only positive answer is the authenticated loss named by the writer.
 pub fn enrollment_loss_request(database_id: bytes::Bytes, firing: &EnrollmentFiring) -> proto::LookupReactionLaneRequest {
     let row = firing.address().row();
+    let (position, event) = keyed_step::enrollment_host();
     proto::LookupReactionLaneRequest {
         database_id,
         address: Some(proto::RowDeadlineAddress {
@@ -48,17 +49,15 @@ pub fn enrollment_loss_request(database_id: bytes::Bytes, firing: &EnrollmentFir
             purpose: rtdb_history::row_deadline::REACTION_PURPOSE.into(),
         }),
         event_id: bytes::Bytes::copy_from_slice(firing.event().as_bytes()),
-        host: Some(proto::ChangeCursor { position: Some(0), event: None }),
+        host: Some(proto::ChangeCursor { position, event }),
         ..Default::default()
     }
 }
 
 /// Admit only the enrollment-wide loss, never a member's expired cursor.
 pub fn enrollment_loss_through(lost: LostHistory) -> Result<Version, Status> {
-    if lost.reason != LossReason::Erased || lost.through.0 == 0 {
-        return Err(invalid("An enrollment firing names a nonzero erased version"));
-    }
-    Ok(lost.through)
+    keyed_step::enrollment_loss(lost.reason == LossReason::Erased, lost.through.0)
+        .map(Version).ok_or_else(|| invalid("An enrollment firing names a nonzero erased version"))
 }
 
 /// The pending wake of an unkeyed reaction, or of a whole enrollment, where the lookup names the cursor of its host.
@@ -269,14 +268,19 @@ mod tests {
         let table = rtdb_typed::model::TableName::new("app", "jobs").unwrap();
         let firing = EnrollmentFiring::new(table.table_ref(), Uuid::from_u128(1), Uuid::from_u128(2)).unwrap();
         let request = enrollment_loss_request(bytes::Bytes::from_static(&[7; 16]), &firing);
+        assert_eq!(request.host, Some(proto::ChangeCursor { position: Some(0), event: None }));
         let wake = member_wake(&request).unwrap().unwrap();
+        assert_eq!(wake.host, WriterChangeCursor::commit(Version(0)));
         assert_eq!(&wake.address, firing.address());
         assert_eq!(wake.event, firing.event());
         assert!(reaction_firing(&request).is_err());
         let lost = |at, reason| enrollment_loss_through(LostHistory { through: Version(at), reason });
         assert_eq!(lost(9, LossReason::Erased).unwrap(), Version(9));
         assert!(lost(0, LossReason::Erased).is_err());
-        assert!(lost(9, LossReason::BelowFloor).is_err());
+        assert_eq!(lost(u64::MAX, LossReason::Erased).unwrap(), Version(u64::MAX));
+        for reason in [LossReason::BelowFloor, LossReason::Inherited, LossReason::Unsigned] {
+            assert!(lost(9, reason).is_err());
+        }
     }
 
     #[test]

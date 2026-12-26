@@ -6,7 +6,8 @@
     "rust/crates/reclaim-ledger/src/collection/keeper_release.rs",
     "rust/crates/tx/src/adapter/frame.rs",
     "rust/crates/cell/src/lifecycle/seats/wake.rs",
-    "rust/crates/database/src/attached.rs"
+    "rust/crates/database/src/attached.rs",
+    "rust/crates/adapter-server/src/data/service/reaction_lanes.rs"
   ],
   "flags": [
     "--edition",
@@ -75,7 +76,10 @@
     "proof::laws::dense_ordinals_rise_and_never_fall": "verification/verus/w18_c09_steps/laws.rs",
     "proof::laws::a_frame_gives_one_reason": "verification/verus/w18_c09_steps/laws.rs",
     "proof::laws::a_segment_continues_one_end": "verification/verus/w18_c09_steps/laws.rs",
-    "proof::laws::an_empty_snapshot_weighs_its_container": "verification/verus/w18_c09_steps/laws.rs"
+    "proof::laws::an_empty_snapshot_weighs_its_container": "verification/verus/w18_c09_steps/laws.rs",
+    "proof::keyed_step::enrollment_host": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
+    "proof::keyed_step::enrollment_loss": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
+    "proof::laws::enrollment_host_and_erasure": "verification/verus/w18_c09_steps/laws.rs"
   },
   "controls": {
     "w18_c09_keyed_wakes_whole": {
@@ -941,6 +945,57 @@
         {
           "file": "rust/crates/database/src/attached/catalog_step.rs",
           "function": "supersedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "enrollment_skips_genesis": {
+      "defect": "Begin the enrollment lookup after the first commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
+          "find": "    (Some(0), None)\n",
+          "replace": "    (Some(1), None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
+          "function": "enrollment_host",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "enrollment_accepts_cursor_expiry": {
+      "defect": "Accept an ordinary loss as enrollment-wide erasure.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
+          "find": "if erased { stated(Some(through)) } else { None }",
+          "replace": "stated(Some(through))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
+          "function": "enrollment_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "enrollment_erased_at_zero": {
+      "defect": "Report the empty version as erased.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
+          "find": "if erased { stated(Some(through)) } else { None }",
+          "replace": "if erased { Some(through) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
+          "function": "enrollment_loss",
           "category": "postcondition not satisfied"
         }
       ]

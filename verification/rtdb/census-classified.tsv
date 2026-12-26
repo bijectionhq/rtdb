@@ -579,6 +579,8 @@ rust/crates/adapter-api/src/typed/changes.rs	transition_shape	shell	transition_s
 rust/crates/adapter-api/src/typed/changes/keyed.rs	binding	shell	is_unbound and starts_range of the verified keyed_step decide
 rust/crates/adapter-api/src/typed/changes/keyed.rs	change_cursor	shell	cursor_form of the verified keyed_step decides; one answer for each form
 rust/crates/adapter-api/src/typed/changes/keyed.rs	change_cursor_to_wire	shell	gives each field of a cursor its wire field
+rust/crates/adapter-api/src/typed/changes/keyed.rs	enrollment_loss_request	shell	Serializes the firing address and event with the commit cursor supplied by enrollment_host
+rust/crates/adapter-api/src/typed/changes/keyed.rs	enrollment_loss_through	shell	Maps the erased reason and through version into enrollment_loss and renders a rejected loss as invalid
 rust/crates/adapter-api/src/typed/changes/keyed.rs	hash_range	shell	KeyHashRange::new decides; a missing start is refused
 rust/crates/adapter-api/src/typed/changes/keyed.rs	key_selector	shell	maps each selector; declared_identifier decides
 rust/crates/adapter-api/src/typed/changes/keyed.rs	key_selector_to_wire	shell	gives each selector its wire form
@@ -1855,6 +1857,7 @@ rust/crates/adapter-server/src/data/service/publication.rs	admit_publish	shell	d
 rust/crates/adapter-server/src/data/service/publication.rs	publication	shell	Routes the decoded target with publication_verb and asks_at through unary_write, installing the request digest on the local call
 rust/crates/adapter-server/src/data/service/publication.rs	publish	shell	passes the admitted publish call to publication with local and tonic handlers
 rust/crates/adapter-server/src/data/service/publication.rs	publish_pages	shell	Uses asks_at for the serving writer, holds the charge across the stream and forwards local pages under the account checks or relays peer replies under the caller deadline
+rust/crates/adapter-server/src/data/service/reaction_lanes.rs	lookup_reaction_lane	shell	Passes the decoded member wake or lane firing to the scoped writer and renders typed losses before releasing the reply
 rust/crates/adapter-server/src/data/service/reaction_lanes.rs	lookup_reaction_layout	shell	Admits the database and reaction UUID, invokes the scoped writer read and releases its layout, cut and witness together
 rust/crates/adapter-server/src/data/service/recovery.rs	read_recovery_certificate	shell	maps recovery_request failures to invalid requests, checks unrestricted read at admission and binding, then forwards or returns the writer's refusal or unavailable response
 rust/crates/adapter-server/src/data/service/unary.rs	refusal	shell	wraps Refusal::for_verb before handoff in a gRPC status

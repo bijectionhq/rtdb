@@ -69,6 +69,22 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
 
+    def test_reaction_lane_firing_and_loss(self):
+        request = "An enrollment sends the exact firing with a present empty host cursor"
+        response = "The scoped writer returns the matching lane or member answer and preserves typed history loss"
+        for law, original, mutant in (
+            (request, "host: Some(proto::ChangeCursor { position, event }),", "host: None,"),
+            (request, "bytes::Bytes::copy_from_slice(firing.event().as_bytes())", "bytes::Bytes::new()"),
+            ("The writer must report the erased reason and exact frontier",
+             "keyed_step::enrollment_loss(lost.reason == LossReason::Erased, lost.through.0)",
+             "keyed_step::enrollment_loss(true, lost.through.0)"),
+            ("The lane read decodes the host before consulting the keyed firing route",
+             "match member_wake(body)?", "match None"),
+            (response, "Some(lost) => refused(Reason::HistoryLost(lost_history_to_wire(lost)))", "Some(_) => pre(error)"),
+            (response, "NoErasable::ReactionLane), release", "NoErasable::ReactionLane), other"),
+        ):
+            self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
+
     def test_reaction_layout_cut_and_witness(self):
         layout = "The same scoped layout supplies the released cut generation count and witness"
         for law, original, mutant in (

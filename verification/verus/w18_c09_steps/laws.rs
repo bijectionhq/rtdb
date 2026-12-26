@@ -5,6 +5,21 @@ use vstd::prelude::*;
 
 verus! {
 
+/// The wire host selects the empty commit. An accepted loss always lies strictly beyond it.
+fn enrollment_host_and_erasure(erased: bool, through: u64) {
+    let (position, receipt) = keyed_step::enrollment_host::<usize>();
+    let loss = keyed_step::enrollment_loss(erased, through);
+    assert(position is Some);
+    if let Some(at) = position {
+        let host = keyed_step::cursor_form(at, receipt);
+        assert(host is Commit && at == 0);
+        assert((loss is Some) <==> (erased && through > at));
+        if let Some(last) = loss {
+            assert(at < last && last == through);
+        }
+    }
+}
+
 /// A layout that a lane had at one revision stays one that it may name at every later revision.
 proof fn a_later_revision_keeps_the_layout(layout: Option<u64>, revised: u64, later: u64)
     requires keyed_step::lays_out(layout, revised), revised <= later,

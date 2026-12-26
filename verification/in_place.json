@@ -265,6 +265,8 @@
         "rtdb_adapter_api::typed::changes::changes_step::take_image": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::transition_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::keyed::keyed_step::cursor_form": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
+        "rtdb_adapter_api::typed::changes::keyed::keyed_step::enrollment_host": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
+        "rtdb_adapter_api::typed::changes::keyed::keyed_step::enrollment_loss": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
         "rtdb_adapter_api::typed::changes::keyed::keyed_step::guard_form": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
         "rtdb_adapter_api::typed::changes::keyed::keyed_step::is_receipt": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
         "rtdb_adapter_api::typed::changes::keyed::keyed_step::is_unbound": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
@@ -723,6 +725,24 @@
           "file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
           "find": "if position == 0 { None } else { Some(time) }",
           "replace": "if position == 0 || time == 0 { None } else { Some(time) }"
+        },
+        "enrollment_skips_genesis": {
+          "function": "rtdb_adapter_api::typed::changes::keyed::keyed_step::enrollment_host",
+          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
+          "find": "    (Some(0), None)\n",
+          "replace": "    (Some(1), None)\n"
+        },
+        "enrollment_accepts_cursor_expiry": {
+          "function": "rtdb_adapter_api::typed::changes::keyed::keyed_step::enrollment_loss",
+          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
+          "find": "if erased { stated(Some(through)) } else { None }",
+          "replace": "stated(Some(through))"
+        },
+        "enrollment_erased_at_zero": {
+          "function": "rtdb_adapter_api::typed::changes::keyed::keyed_step::enrollment_loss",
+          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
+          "find": "if erased { stated(Some(through)) } else { None }",
+          "replace": "if erased { Some(through) } else { None }"
         },
         "epoch_accepts_unchanged": {
           "function": "rtdb_adapter_api::typed::epochs::mismatch_step::changed",

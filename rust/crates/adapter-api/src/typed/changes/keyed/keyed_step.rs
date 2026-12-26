@@ -64,6 +64,22 @@ pub(super) fn wakes_whole(reaction: bool, in_lane: bool) -> bool {
     reaction && !in_lane
 }
 
+/// An enrollment asks as a member at the empty commit, without an event receipt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == Some(0u64), out.1 is None,
+))]
+pub(super) fn enrollment_host<E>() -> (Option<u64>, Option<E>) {
+    (Some(0), None)
+}
+
+/// A member's own expired cursor is not evidence that the whole enrollment was erased.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if erased && through > 0 { Some(through) } else { None::<u64> },
+))]
+pub(super) fn enrollment_loss(erased: bool, through: u64) -> Option<u64> {
+    if erased { stated(Some(through)) } else { None }
+}
+
 /// Whether a typed place of `length` bytes is there and no longer than a key may be.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (0 < length <= most),
