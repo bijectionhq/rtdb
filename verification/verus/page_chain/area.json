@@ -9,6 +9,7 @@
   ],
   "required_functions": {
     "proof::page_span::due": "rust/crates/database/src/feeds/page_span.rs",
+    "proof::page_span::definition_index": "rust/crates/database/src/feeds/page_span.rs",
     "proof::page_span::reached": "rust/crates/database/src/feeds/page_span.rs",
     "proof::page_span::end_of": "rust/crates/database/src/feeds/page_span.rs",
     "proof::page_span::stands_later": "rust/crates/database/src/feeds/page_span.rs",
@@ -31,6 +32,23 @@
     "proof::laws::no_erase_is_overwritten": "verification/verus/page_chain/laws.rs"
   },
   "controls": {
+    "feed_definition_missed": {
+      "defect": "The page ignores the newest applicable definition.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "find": "if history[i].0 <= version { return Some(i); }",
+          "replace": "if history[i].0 <= version { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "function": "definition_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_page_forgets_the_receipt_at_its_start": {
       "defect": "A page does not owe the receipt that it starts at, so another interest loses it.",
       "mutate": [

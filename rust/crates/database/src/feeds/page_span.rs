@@ -166,9 +166,44 @@ pub(super) fn last_of_page<I: Iterator>(events: I, most: usize) -> Option<I::Ite
     }
 }
 
+/// The first entry in newest-first order at or before the cut, including a drop.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the history index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Some(i) => i < history@.len() && history@[i as int].0 <= version
+            && forall|j: int| 0 <= j < i ==> (#[trigger] history@[j]).0 > version,
+        None => forall|j: int| 0 <= j < history@.len() ==> (#[trigger] history@[j]).0 > version,
+    },
+))]
+pub(super) fn definition_index<T>(history: &[(u64, T)], version: u64) -> Option<usize> {
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= history@.len(),
+            forall|j: int| 0 <= j < i ==> (#[trigger] history@[j]).0 > version,
+        decreases history@.len() - i,
+    ))]
+    while i < history.len() {
+        if history[i].0 <= version { return Some(i); }
+        i += 1;
+    }
+    None
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn definition_lookup_stops_at_a_drop_until_recreation() {
+        let history = [(9, Some("new")), (6, None), (2, Some("old"))];
+        assert_eq!(definition_index(&history, 1), None);
+        assert_eq!(definition_index(&history, 2), Some(2));
+        assert_eq!(definition_index(&history, 6), Some(1));
+        assert_eq!(definition_index(&history, 8), Some(1));
+        assert_eq!(definition_index(&history, 9), Some(0));
+        assert_eq!(definition_index(&history, u64::MAX), Some(0));
+    }
 
     /// Unrun.
     #[test]

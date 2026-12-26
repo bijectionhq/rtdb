@@ -15296,6 +15296,7 @@
         "rtdb_database::feeds::page_span::due": "rust/crates/database/src/feeds/page_span.rs",
         "rtdb_database::feeds::page_span::end_of": "rust/crates/database/src/feeds/page_span.rs",
         "rtdb_database::feeds::page_span::last_of_page": "rust/crates/database/src/feeds/page_span.rs",
+        "rtdb_database::feeds::page_span::definition_index": "rust/crates/database/src/feeds/page_span.rs",
         "rtdb_database::feeds::page_span::reached": "rust/crates/database/src/feeds/page_span.rs",
         "rtdb_database::feeds::page_span::scan_start": "rust/crates/database/src/feeds/page_span.rs",
         "rtdb_database::feeds::page_span::stands_later": "rust/crates/database/src/feeds/page_span.rs",
@@ -15459,6 +15460,12 @@
         "rtdb_database::view_cache::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs"
       },
       "controls": {
+        "feed_definition_missed": {
+          "function": "rtdb_database::feeds::page_span::definition_index",
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "find": "if history[i].0 <= version { return Some(i); }",
+          "replace": "if history[i].0 <= version { return None; }"
+        },
         "a_later_image_tells_of_the_erase": {
           "function": "rtdb_database::feeds::line_point::LinePoint::is_before",
           "file": "rust/crates/database/src/feeds/line_point.rs",

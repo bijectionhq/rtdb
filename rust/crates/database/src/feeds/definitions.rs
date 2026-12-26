@@ -115,6 +115,6 @@ impl Registered {
 
     /// The definition in force at `version`.
     fn at(&self, version: u64) -> Option<&Defined> {
-        self.0.iter().find(|(at, _)| *at <= version).and_then(|(_, defined)| defined.as_ref())
+        self.0.get(page_span::definition_index(&self.0, version)?)?.1.as_ref()
     }
 }
