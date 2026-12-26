@@ -5,6 +5,15 @@ namespace RTDB.Link.peer_expiry
 
 open RTDB.Trust.CertificateEnd
 
+theorem link_can_bind (tls bound backwards : Bool) :
+    can_bind tls bound backwards ↔ initialBinding tls bound backwards := by
+  cases tls <;> cases bound <;> cases backwards <;> simp [can_bind, initialBinding]
+
+/-- A fresh handshake sample cannot replace a lifetime already bound to this stream. -/
+theorem binding_is_final (tls backwards : Bool) : ¬ can_bind tls true backwards := by
+  rw [link_can_bind]
+  simp [initialBinding]
+
 theorem link_tick_window (regressed reversed due : Bool) :
     tick_window regressed reversed due ↔ orderedSample regressed reversed due := by
   cases regressed <;> cases reversed <;> cases due <;> simp [tick_window, orderedSample]
@@ -23,6 +32,8 @@ theorem poll_precedes_end {elapsed lifetime reading time notAfter behind : Nat} 
   unfold Live
   omega
 
+#print axioms link_can_bind
+#print axioms binding_is_final
 #print axioms link_tick_window
 #print axioms link_peer_window
 #print axioms poll_precedes_end

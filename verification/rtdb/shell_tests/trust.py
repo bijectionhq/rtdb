@@ -1666,6 +1666,8 @@ class TrustShellTests(ShellCase):
 
     def test_peer_io_lifetime_is_terminal(self):
         for law, original, mutant in (
+            ("only a fresh TLS stream with ordered samples enters verification",
+             "step::can_bind(self.is_tls(), self.expiry.is_some(), after < before)", "step::can_bind(self.is_tls(), false, after < before)"),
             ("the earliest tick and checked wall remainder bound admission",
              "before.checked_add(remaining)", "after.checked_add(remaining)"),
             ("the earliest tick and checked wall remainder bound admission",

@@ -38,8 +38,9 @@ pub(crate) fn wall_usable(micros: i64, representable: bool) -> bool {
 /// Whether a stream can take the lifetime of its peer's certificate: a TLS stream that holds none yet, on a clock that did not
 /// run backwards.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> tls && !bound && !backwards,
+    ensures out == (tls && !(bound || backwards)),
 ))]
+// lean-link: peer_expiry = RTDB.Trust.CertificateEnd.initialBinding
 pub(crate) fn can_bind(tls: bool, bound: bool, backwards: bool) -> bool {
     tls && !bound && !backwards
 }

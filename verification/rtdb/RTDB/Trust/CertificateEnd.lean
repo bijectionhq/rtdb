@@ -27,6 +27,10 @@ theorem without_the_margin_a_late_use_passes :
     ∃ reading time notAfter, time ≤ reading + hostWallBehind ∧ Live reading notAfter 0 ∧ notAfter < time :=
   ⟨0, 2, 1, by decide, by unfold Live; decide, by decide⟩
 
+/-- Only an unbound TLS stream with an ordered handshake sample can acquire a lifetime. -/
+def initialBinding (tls bound backwards : Bool) : Prop :=
+  tls = true ∧ bound = false ∧ backwards = false
+
 /-- A monotonic sample brackets the wall read without going backwards or reaching the deadline. -/
 def orderedSample (regressed reversed due : Bool) : Prop :=
   regressed = false ∧ reversed = false ∧ due = false

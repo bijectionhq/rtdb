@@ -2762,6 +2762,12 @@ class ProtocolsShellTests(ShellCase):
 
     def test_one_listener_mutants(self):
         for law, original, mutant in (
+            ("service capacity comes from the configured limit",
+             "listen_step::capacity(config.max_connections)", "config.max_connections"),
+            ("refusals use the same configured limit",
+             "listen_step::capacity(self.config.max_connections)", "self.config.max_connections"),
+            ("the alarm deducts elapsed time",
+             "listen_step::elapsed(since, now)", "listen_step::elapsed(now, since)"),
             ("TLS admission checks the negotiated protocol before serving",
              "listen_step::permits_alpn(alpn_protocols, stream.alpn_protocol())", "listen_step::permits_alpn(&[], stream.alpn_protocol())"),
             ("the listener gives a place as its step says",

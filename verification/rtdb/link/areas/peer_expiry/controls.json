@@ -19,5 +19,26 @@
     "find": "    now < end && usable",
     "replace": "    now <= end && usable",
     "theorem": "link_peer_window"
+  },
+  {
+    "name": "allows_rebinding",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "ensures out == (tls && !(bound || backwards)),",
+    "replace": "ensures out == (tls && !backwards),",
+    "theorem": "link_can_bind"
+  },
+  {
+    "name": "allows_plaintext",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "ensures out == (tls && !(bound || backwards)),",
+    "replace": "ensures out == (!(bound || backwards)),",
+    "theorem": "link_can_bind"
+  },
+  {
+    "name": "allows_reversed_handshake",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "ensures out == (tls && !(bound || backwards)),",
+    "replace": "ensures out == (tls && !bound),",
+    "theorem": "link_can_bind"
   }
 ]
