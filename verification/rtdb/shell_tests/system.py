@@ -50,6 +50,37 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("budget-counters", law, original, (mutant,))
 
+    def test_allocation_scope_debt(self):
+        for law, original, mutant in (
+            ("a fresh scope opens a credit on the supplied budget",
+             "Credit::new(memory)", "Credit::new(other)"),
+            ("a sized scope forwards its entire chunk",
+             "Credit::with_chunk(memory, chunk_bytes)", "Credit::with_chunk(memory, 0)"),
+            ("a funded arena draws on the same credit",
+             "FundedArena::new(self.credit.clone())", "FundedArena::new(other)"),
+            ("scratch uses a separate credit on the same budget and chunk size",
+             "Credit::with_chunk(self.credit.budget(), self.credit.chunk_bytes())", "self.credit.clone()"),
+            ("transfer consumes the debt before handing the credit to its next owner",
+             "credit.into_or_split_reservation(direct)?", "credit.into_or_split_reservation(0)?"),
+            ("reset releases the taken amount before flushing unused credit",
+             "self.credit.release(released);", ""),
+            ("the handoff installs the remaining debt under the same lock", "*direct = left;", "*direct = taken;"),
+            ("the handoff installs the remaining debt under the same lock", "Ok(taken)", "Ok(left)"),
+            ("only a successful charge updates the checked debt",
+             "step::owed_with(*direct, bytes)", "step::owed_with(0, bytes)"),
+            ("only a successful charge updates the checked debt",
+             "self.credit.charge(bytes)?;\n        *direct = next;", "*direct = next;\n        self.credit.charge(bytes)?;"),
+            ("dropping a scope releases only the debt still owed",
+             "if step::owes_release(direct)", "if !step::owes_release(direct)"),
+            ("a poisoned scope names the scope error",
+             "crate::errors::ALLOCATION_SCOPE", "crate::errors::ALLOCATION_OVERFLOW"),
+            ("a size overflow names the address space error",
+             "crate::errors::ALLOCATION_OVERFLOW", "crate::errors::ALLOCATION_SCOPE"),
+            ("the checked sum forwards both sizes and the overflow refusal", ".plus(right)", ".plus(left)"),
+            ("the checked product forwards the size and factor and the overflow refusal", ".times(factor)", ".plus(factor)"),
+        ):
+            self.check_rejected_replacements("budget-counters", law, original, (mutant,))
+
     def test_owner_need_and_disclosure(self):
         for law, original, mutant in (
             ("a refusal reports the demand of its own reservation",

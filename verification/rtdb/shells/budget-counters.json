@@ -1,6 +1,24 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/budget/src/allocation.rs"],
+      "require": {
+        "a fresh scope opens a credit on the supplied budget": "fn new\\([^{}]+\\{\\s*Ok\\(Self::from_credit\\(Credit::new\\(memory\\)\\)\\)\\s*\\}",
+        "a sized scope forwards its entire chunk": "fn with_chunk\\([^{}]+\\{\\s*Self::from_credit\\(Credit::with_chunk\\(memory, chunk_bytes\\)\\)\\s*\\}",
+        "a funded arena draws on the same credit": "fn arena\\([^{}]+\\{\\s*FundedArena::new\\(self\\.credit\\.clone\\(\\)\\)\\s*\\}",
+        "scratch uses a separate credit on the same budget and chunk size": "fn scratch\\([^{}]+\\{\\s*Self::from_credit\\(Credit::with_chunk\\(self\\.credit\\.budget\\(\\), self\\.credit\\.chunk_bytes\\(\\)\\)\\)\\s*\\}",
+        "transfer consumes the debt before handing the credit to its next owner": "fn into_reservation\\([^{}]+\\{\\s*let direct = self\\.take_direct\\(\\)\\?;\\s*let credit = self\\.credit\\.clone\\(\\);\\s*drop\\(self\\);\\s*Ok\\(Some\\(credit\\.into_or_split_reservation\\(direct\\)\\?\\)\\)\\s*\\}",
+        "reset releases the taken amount before flushing unused credit": "fn reset\\([^{}]+\\{\\s*let released = self\\.take_direct\\(\\)\\?;\\s*self\\.credit\\.release\\(released\\);\\s*self\\.credit\\.flush_unused\\(\\);\\s*Ok\\(\\(\\)\\)\\s*\\}",
+        "the handoff installs the remaining debt under the same lock": "fn take_direct\\([^{}]+\\{\\s*let mut direct = self\\.direct\\.lock\\(\\)\\.map_err\\(\\|_\\| scope_poisoned\\(\\)\\)\\?;\\s*let \\(taken, left\\) = step::handed_over\\(\\*direct\\);\\s*\\*direct = left;\\s*Ok\\(taken\\)\\s*\\}",
+        "only a successful charge updates the checked debt": "fn reserve\\([^{}]+\\{\\s*let mut direct = self\\.direct\\.lock\\(\\)\\.map_err\\(\\|_\\| scope_poisoned\\(\\)\\)\\?;\\s*let next = step::owed_with\\(\\*direct, bytes\\)\\.ok_or_else\\(allocation_size_overflow\\)\\?;\\s*self\\.credit\\.charge\\(bytes\\)\\?;\\s*\\*direct = next;\\s*Ok\\(\\(\\)\\)\\s*\\}",
+        "dropping a scope releases only the debt still owed": "impl Drop for AllocationScope \\{\\s*fn drop\\(&mut self\\) \\{\\s*let direct = \\*self\\.direct\\.get_mut\\(\\)\\.unwrap_or_else\\(\\|poisoned\\| poisoned\\.into_inner\\(\\)\\);\\s*if step::owes_release\\(direct\\) \\{\\s*self\\.credit\\.release\\(direct\\);\\s*\\}\\s*\\}\\s*\\}",
+        "a poisoned scope names the scope error": "fn scope_poisoned\\([^{}]+\\{\\s*Anomaly::from_code\\(crate::errors::ALLOCATION_SCOPE, \"Expression allocation scope was poisoned\"\\)\\s*\\}",
+        "a size overflow names the address space error": "fn allocation_overflow\\([^{}]+\\{\\s*Anomaly::from_code\\(crate::errors::ALLOCATION_OVERFLOW, \"Transaction allocation exceeds address space\"\\)\\s*\\}",
+        "the checked sum forwards both sizes and the overflow refusal": "fn checked_add\\([^{}]+\\{\\s*rtdb_value::byte_sum::ByteSum::of\\(left\\)\\.plus\\(right\\)\\.bytes_or\\(allocation_size_overflow\\)\\s*\\}",
+        "the checked product forwards the size and factor and the overflow refusal": "fn checked_mul\\([^{}]+\\{\\s*rtdb_value::byte_sum::ByteSum::of\\(value\\)\\.times\\(factor\\)\\.bytes_or\\(allocation_size_overflow\\)\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/budget/src/future.rs"],
       "require": {
         "a future is made once and pinned without polling": "fn boxed<[^{}]+\\{\\s*Box::pin\\(make\\(\\)\\)\\s*\\}",
