@@ -3465,7 +3465,7 @@ rust/crates/query-operators/src/batch_join_step.rs	rust/crates/query-operators	k
 rust/crates/query-operators/src/batch_keys_step.rs	rust/crates/query-operators	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w7_query_plan_steps
 rust/crates/query-operators/src/batch_shape.rs	rust/crates/query-operators	kernel+test	52	29	1	0	0	0	0	0	15	7	30	0	batch_shape
 rust/crates/query-operators/src/batches.rs	rust/crates/query-operators	kernel	19	0	0	3	0	0	0	15	0	1	0	0	-
-rust/crates/query-operators/src/batches_step.rs	rust/crates/query-operators	kernel+test	23	15	2	0	0	0	0	0	3	3	17	0	batch_shape;w19_c15_steps
+rust/crates/query-operators/src/batches_step.rs	rust/crates/query-operators	kernel+test	23	14	3	0	0	0	0	0	3	3	17	0	batch_shape;w19_c15_steps
 rust/crates/query-operators/src/cell_scan.rs	rust/crates/query-operators	kernel+test	10	7	0	0	0	0	0	0	3	0	7	0	cell_scan
 rust/crates/query-operators/src/column_table.rs	rust/crates/query-operators	kernel	16	0	0	0	0	0	0	16	0	0	0	0	-
 rust/crates/query-operators/src/column_table_step.rs	rust/crates/query-operators	kernel	13	13	0	0	0	0	0	0	0	0	13	0	w23_c15_steps
@@ -3515,7 +3515,7 @@ rust/crates/query-operators/src/keys/batch.rs	rust/crates/query-operators	kernel
 rust/crates/query-operators/src/keys/batch/list_node.rs	rust/crates/query-operators	kernel+test	7	3	0	2	0	0	0	0	1	1	3	0	flat_key
 rust/crates/query-operators/src/keys/equality.rs	rust/crates/query-operators	kernel+test	38	0	0	4	0	0	0	19	14	1	0	0	-
 rust/crates/query-operators/src/keys/equality/equality_step.rs	rust/crates/query-operators	kernel+test	15	12	1	0	0	0	0	0	1	1	13	0	w17_c05_steps
-rust/crates/query-operators/src/keys/member_hash.rs	rust/crates/query-operators	kernel	3	3	0	0	0	0	0	0	0	0	3	0	member_hash
+rust/crates/query-operators/src/keys/member_hash.rs	rust/crates/query-operators	kernel	3	0	3	0	0	0	0	0	0	0	3	0	-
 rust/crates/query-operators/src/keys/mod.rs	rust/crates/query-operators	kernel	4	0	0	0	0	0	0	4	0	0	0	0	-
 rust/crates/query-operators/src/keys/number_word.rs	rust/crates/query-operators	kernel	3	2	1	0	0	0	0	0	0	0	3	0	equal_keys
 rust/crates/query-operators/src/keys/purpose.rs	rust/crates/query-operators	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	key_purpose
