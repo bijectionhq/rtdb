@@ -5142,12 +5142,10 @@ rust/crates/cell/src/head_evidence.rs	routed_binding	shell	covers and name_refus
 rust/crates/cell/src/head_evidence.rs	told_by_name	shell	told maps the records for told_end
 rust/crates/cell/src/head_evidence.rs	unrouted	shell	told decides; the shell reads the name, the loss and the end
 rust/crates/cell/src/keeper_releases.rs	due	shell	waits the configured retry interval before yielding a pass
-rust/crates/cell/src/keeper_releases.rs	emptied	shell	reads live segments before checking ledger debt as directed by inspect_ledger
 rust/crates/cell/src/keeper_releases.rs	pass	shell	drives release I/O with window, credit, next_start and outstanding
 rust/crates/cell/src/keeper_releases.rs	release_hold	shell	releases the observed hold only after the pool is empty
 rust/crates/cell/src/keeper_releases.rs	release_holds	shell	tries each pool hold and logs individual failures
 rust/crates/cell/src/keeper_releases.rs	run	shell	runs the rounds as a job until they are stopped
-rust/crates/cell/src/keeper_releases.rs	settle	shell	reads the row and keeper destruction records before ledger settlement
 rust/crates/cell/src/lib.rs	fresh_uuid	shell	draws one id
 rust/crates/cell/src/lifecycle.rs	dispatch_unavailable	shell	constructs NO_NODE for a lifecycle deadline
 rust/crates/cell/src/lifecycle/acts.rs	apply_seal_again	shell	passes the call to apply_seal; keeps no look
@@ -5512,7 +5510,6 @@ rust/crates/cell/src/lifecycle/node_heads.rs	waits_for_counters	shell	reads one 
 rust/crates/cell/src/lifecycle/node_heads.rs	woken	shell	tells the seats of an open that passed or was refused
 rust/crates/cell/src/lifecycle/node_heads.rs	written_elsewhere	shell	names one refusal
 rust/crates/cell/src/lifecycle/placed_caller.rs	admit	shell	decodes the chain and passes the observed grant roots and clocks to capability admission
-rust/crates/cell/src/lifecycle/placed_caller.rs	covers_fork_parent	shell	checks reservation ownership before reading the parent binding under the attach rule
 rust/crates/cell/src/lifecycle/placed_caller.rs	covers_only	shell	checks exclusivity through covers_only with the parsed pool ceiling
 rust/crates/cell/src/lifecycle/placed_caller.rs	covers_pool	shell	projects the pool name and cell-wide authority into covers
 rust/crates/cell/src/lifecycle/placed_caller.rs	not_admitted	shell	constructs ACCESS_DENIED for an inadmissible order
@@ -5749,12 +5746,10 @@ rust/crates/cell/src/lifecycle/region_recovery/root.rs	another_birth	shell	const
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	bear	shell	checks image evidence and drives the replacement plan
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	birth_error	shell	translates the unfinished plan into typed anomalies
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	disposed	shell	reports a disposed replacement by database id
-rust/crates/cell/src/lifecycle/region_recovery/root.rs	inherit	shell	records the family birth under the disposal fence
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	keep_open_erases	shell	records the open erases in the masking domain
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	published	shell	loads and decodes the birth before comparing its evidence
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	realm	shell	names its Cell; open callees: try_from (cell/src/peer.rs)
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	reopen	shell	reads the published root and returns its digest
-rust/crates/cell/src/lifecycle/region_recovery/root.rs	stand_head	shell	stages deadlines and reconciles an existing head
 rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	admits	shell	admits_coordinator decides; open callees: admits_coordinator (this file)
 rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	admits_coordinator	shell	ship_step::may_ask decides; compares the peer's scope
 rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	certified	shell	ship_step::pass_failed decides; splits the answers of a pass
@@ -6012,8 +6007,6 @@ rust/crates/cell/src/lifecycle/seats/terminal.rs	can_pass	shell	Passes FailedRea
 rust/crates/cell/src/lifecycle/seats/terminal.rs	counters_pending	shell	Constructs the typed outstanding counter refusal.
 rust/crates/cell/src/lifecycle/seats/terminal.rs	counters_unread	shell	Retains the original refusal and adds the abandonment instructions.
 rust/crates/cell/src/lifecycle/seats/terminal.rs	owed_counters	shell	Reads the exact checked head and hands the frontier result to counter_answer.
-rust/crates/cell/src/lifecycle/seats/terminal.rs	require_parked_home_history	shell	Checks the parked head and retained history in the order locked by sealed-changes.
-rust/crates/cell/src/lifecycle/seats/terminal.rs	terminal_cut_at	shell	Pairs the observed cut with its recorded version under terminal-cut-time.
 rust/crates/cell/src/lifecycle/seats/wake.rs	arm_next_writer	shell	arms_next of the verified seating_step decides; a due that is not armed is logged
 rust/crates/cell/src/lifecycle/seats/wake.rs	continues_parked	shell	continues_end of the verified seating_step decides
 rust/crates/cell/src/lifecycle/seats/wake.rs	failed_over	shell	Won::failover decides; a refusal is reported and passed on; open callees: report_damaged_root (this file)
@@ -6237,11 +6230,9 @@ rust/crates/cell/src/peer/node.rs	release	shell	released (relay_admission) decid
 rust/crates/cell/src/peer/node.rs	serve	shell	puts the relay permit on the stream and passes it to the ingress
 rust/crates/cell/src/peer/node.rs	unarmed	shell	writes one warning
 rust/crates/cell/src/peer/pool_dues.rs	ask	shell	asks the pool through ask_ranked, tells note the answer and gives it back; open callees: ask_ranked (this file), note (this file)
-rust/crates/cell/src/peer/pool_dues.rs	ask_ranked	shell	Dispatches to the bounded peer prefix until success and returns the last failure
 rust/crates/cell/src/peer/pool_dues.rs	holder	shell	Validates the database head and returns its pool or an absent holder
 rust/crates/cell/src/peer/pool_dues.rs	millis_since	shell	Samples the monotonic duration and converts it with the bounded clock step
 rust/crates/cell/src/peer/pool_dues.rs	new	shell	Captures the clock origin and initializes empty per-pool state
-rust/crates/cell/src/peer/pool_dues.rs	note	shell	Updates the refusal map under lock and emits incidents with the computed duration
 rust/crates/cell/src/peer/pool_dues.rs	take	shell	Charges the bounded work count under the window lock and stores only an admitted window
 rust/crates/cell/src/peer/served_claims.rs	keep	shell	sends the database, the segment and the position to the control process; open callees: ask (this file)
 rust/crates/cell/src/peer/served_claims.rs	no_node	shell	constructs SERVED_CLAIMS for a missing reader
@@ -8013,8 +8004,6 @@ rust/crates/database/src/held_read.rs	erasure_fingerprint	shell	asks the head fo
 rust/crates/database/src/held_read.rs	floor_held	shell	delegates the floor check to the held view
 rust/crates/database/src/held_read.rs	fragment_capture	shell	opens the named table and its batch records
 rust/crates/database/src/held_read.rs	history_incarnation	shell	asks the head for the incarnation at the cut
-rust/crates/database/src/held_read.rs	require_erasure	shell	one comparison of two fingerprints, held by the shell law captured-erasure
-rust/crates/database/src/held_read.rs	statement_head	shell	fetches the head that instant_head chose, held by the shell law view-cache
 rust/crates/database/src/lib.rs	applied_head	shell	seat_head of the verified handle_step decides where a seat's head comes from
 rust/crates/database/src/lib.rs	assembled	shell	gives each capability of the writer handle its field
 rust/crates/database/src/lib.rs	bind_jobs	shell	puts a token in a field and cancels the one before it
@@ -17690,13 +17679,10 @@ rust/crates/keys/src/family_head.rs	open_checked	shell	reads one header; FamilyH
 rust/crates/keys/src/family_head.rs	read	shell	reads the witness index and passes the committed head to open_witnessed or reports an absent head
 rust/crates/keys/src/family_head.rs	successor	shell	header_revision selects the revision or fault before header_bytes and the digest bind the same fields
 rust/crates/keys/src/family_head/erase_seal.rs	activation_for_test	shell	constructs the test activation token
-rust/crates/keys/src/family_head/erase_seal.rs	check_target	shell	maps the witnessed floor and closure into seal refusals
 rust/crates/keys/src/family_head/erase_seal.rs	commit_erase_seal	shell	translates the committed or superseded witness outcome
 rust/crates/keys/src/family_head/erase_seal.rs	committed_erase	shell	checks the effect at the first header reaching the position
 rust/crates/keys/src/family_head/erase_seal.rs	committed_seal	shell	binds the group to the committed revision and predecessor
 rust/crates/keys/src/family_head/erase_seal.rs	encode_erase	shell	checks unit coverage before encoding the erase effect
-rust/crates/keys/src/family_head/erase_seal.rs	require	shell	reports the closed family erase activation gate
-rust/crates/keys/src/family_head/erase_seal.rs	seal_operation	shell	feeds ordered group and source evidence to the digest
 rust/crates/keys/src/family_head/erase_seal.rs	validate_group	shell	projects group coordinates and source membership into admission checks
 rust/crates/keys/src/family_head/recovery.rs	activation_for_test	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/keys/src/family_head/recovery.rs	admit_restore	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
@@ -25220,7 +25206,6 @@ rust/crates/session/src/connection/control.rs	update_string	shell	thin session c
 rust/crates/session/src/connection/control.rs	value_contains_regclass	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	visible_show_databases	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
 rust/crates/session/src/connection/control.rs	wrap_execute_list	shell	thin session control admission/commit/SHOW/EXECUTE shell delegating decisions to verified control_step
-rust/crates/session/src/connection/control/set.rs	control_catalog	shell	Opens the inspection context only for catalog-dependent expressions.
 rust/crates/session/src/connection/control/set.rs	declare_transaction	shell	Checks BEGIN before evaluation and installs settings under the selected command.
 rust/crates/session/src/connection/control/set.rs	evaluate_control	shell	Builds the evaluation context and dispatches to the requested evaluator.
 rust/crates/session/src/connection/control/set.rs	evaluate_options	shell	Passes the current session inputs to transaction settings evaluation.
