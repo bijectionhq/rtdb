@@ -4114,6 +4114,7 @@
         "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::restored_opening_continuity_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
         "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::seal_has_batch_bytes": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
         "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::write_floor": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+        "rtdb_adapter_server::protocol::status::class::fenced": "rust/crates/adapter-server/src/protocol/status/class.rs",
         "rtdb_adapter_server::protocol::status::class::number": "rust/crates/adapter-server/src/protocol/status/class.rs",
         "rtdb_adapter_server::protocol::status::class::outcome_unknown": "rust/crates/adapter-server/src/protocol/status/class.rs",
         "rtdb_adapter_server::protocol::status::class::retry_is_final": "rust/crates/adapter-server/src/protocol/status/class.rs",
@@ -4750,6 +4751,12 @@
           "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
           "find": "if !recorded && uncertain { exchange } else { prior }",
           "replace": "if !recorded { exchange } else { prior }"
+        },
+        "fence_ends_every_writer_epoch": {
+          "function": "rtdb_adapter_server::protocol::status::class::fenced",
+          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "find": "if named { Class::StateForbids } else { Class::EpochOver }",
+          "replace": "Class::EpochOver"
         },
         "floor_drops_frame": {
           "function": "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::write_floor",

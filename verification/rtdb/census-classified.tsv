@@ -2262,6 +2262,7 @@ rust/crates/adapter-server/src/protocol/status.rs	after_handoff_reason	shell	gRP
 rust/crates/adapter-server/src/protocol/status.rs	anomaly_effect	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	attach_read_evidence	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	cancelled_status	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
+rust/crates/adapter-server/src/protocol/status.rs	class	shell	exhaustive protobuf reason to Class projection, passing Fenced identity presence to fenced for the writer epoch decision
 rust/crates/adapter-server/src/protocol/status.rs	decode_status_refusal	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	effect_behind	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	effect_for	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect

@@ -75,6 +75,24 @@ pub(super) enum Told {
     Aborted,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: write_told = RTDB.Core.WriteTold.writerFenced
+pub(crate) open spec fn writer_fenced(named: bool) -> bool {
+    !named
+}
+}
+
+/// A named fence belongs to the transaction. An unnamed one ends the writer epoch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is EpochOver <==> writer_fenced(named),
+        out is StateForbids <==> named,
+))]
+pub(super) fn fenced(named: bool) -> Class {
+    if named { Class::StateForbids } else { Class::EpochOver }
+}
+
 /// How a class is told.
 #[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns told(class)))]
 pub(super) fn told(class: Class) -> Told {

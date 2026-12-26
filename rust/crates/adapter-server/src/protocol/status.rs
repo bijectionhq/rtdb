@@ -194,8 +194,8 @@ fn class(reason: &Reason) -> Class {
         Reason::SealUnavailable(_) => Class::SealUnavailable,
         Reason::RetryHistoryLost(_) | Reason::RetryAnotherPlace(_) | Reason::KeyMissing(_) => Class::KeyUnanswered,
         Reason::RetryUnverifiable(_) | Reason::KeyExpired(_) => Class::KeyClosed,
-        // A fence without an identity is the epoch of the writer.
-        Reason::Fenced(Fenced { fence: None, .. }) | Reason::WriterEpochStale(_) | Reason::LogRegressed(_)
+        Reason::Fenced(Fenced { fence, .. }) => class::fenced(fence.is_some()),
+        Reason::WriterEpochStale(_) | Reason::LogRegressed(_)
         | Reason::HistoryTruncated(_) => Class::EpochOver,
         Reason::Gone(_) | Reason::Moved(_) => Class::DatabaseLeft,
         Reason::NotWriter(_) | Reason::Redirect(_) => Class::NotTheWriter,
@@ -222,8 +222,7 @@ fn class(reason: &Reason) -> Class {
         Reason::FencesUnenrolled(_) | Reason::Busy(_) | Reason::NoBirthPool(_) | Reason::Unindexed(_) | Reason::IncompleteHistory(_)
         | Reason::NotSeat(_) | Reason::NotResident(_) | Reason::VectorUncalibrated(_) | Reason::CertificateRequired(_) =>
             Class::NotYet,
-        Reason::Fenced(Fenced { fence: Some(_), .. })
-        | Reason::BasisRetired(_) | Reason::CursorExpired(_) | Reason::BackupErased(_) | Reason::FencesUnconfirmed(_)
+        Reason::BasisRetired(_) | Reason::CursorExpired(_) | Reason::BackupErased(_) | Reason::FencesUnconfirmed(_)
         | Reason::LayoutGenerationStale(_) | Reason::ReactionFiringNotPending(_) | Reason::ReactionSourcesRetired(_)
         | Reason::HistoryLost(_) | Reason::NothingLost(_) | Reason::GlobalChanged(_) | Reason::RankedContinuationStale(_)
         | Reason::FusionImageConflict(_) | Reason::BindingClosed(_) | Reason::BindingConflict(_)

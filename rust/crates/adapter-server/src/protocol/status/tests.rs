@@ -367,7 +367,9 @@ fn a_submit_session_ends_on_a_refusal_against_its_binding_or_of_a_request_that_c
         assert_eq!(ends(RefusalEffect::MayHaveApplied), against_the_binding || !final_for_its_key, "{reason:?}");
     }
     let named = Reason::Fenced(refusal::Fenced { fence: Some(Default::default()), ..Default::default() });
-    assert!(!ends_submit_session(&Refusal::new(named, RefusalEffect::NotApplied)));
+    assert_eq!(status_code(&named), Code::FailedPrecondition);
+    assert!(!ends_submit_session(&Refusal::new(named.clone(), RefusalEffect::NotApplied)));
+    assert!(ends_submit_session(&Refusal::new(named, RefusalEffect::MayHaveApplied)));
 }
 
 #[test]

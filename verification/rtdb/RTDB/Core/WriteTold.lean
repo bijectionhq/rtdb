@@ -47,6 +47,15 @@ A bound session can survive an open refusal only when retry is final. -/
 def endSession (detached unresolved finalRetry : Bool) : Bool :=
   detached || (unresolved && !finalRetry)
 
+/-- A fence without a named transaction fence refers to the writer epoch. -/
+def writerFenced (named : Bool) : Bool := !named
+
+/-- Neither kind of fence makes retry final.
+Only a definite refusal at a transaction fence preserves the session. -/
+theorem fence_continuation (named unresolved : Bool) :
+    endSession (writerFenced named) unresolved false = false ↔ named = true ∧ unresolved = false := by
+  cases named <;> cases unresolved <;> decide
+
 /-- Continuing after a bare refusal with retry still possible implies a definite answer,
 even accounting for earlier uses of the same key. -/
 theorem continuing_settles (prior writes handed detached : Bool)

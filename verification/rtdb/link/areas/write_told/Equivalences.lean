@@ -26,6 +26,10 @@ theorem link_reason_leaves_open_spec (writes handed : Bool) :
     reason_leaves_open_spec writes handed ↔ WriteTold.bareReasonOpen writes handed = true := by
   cases writes <;> cases handed <;> simp [reason_leaves_open_spec, WriteTold.bareReasonOpen]
 
+theorem link_writer_fenced (named : Bool) :
+    writer_fenced named ↔ WriteTold.writerFenced named = true := by
+  cases named <;> simp [writer_fenced, WriteTold.writerFenced]
+
 theorem link_ends_session_spec (detached unresolved last : Bool) :
     ends_session_spec detached unresolved last ↔ WriteTold.endSession detached unresolved last = true := by
   cases detached <;> cases unresolved <;> cases last <;> simp [ends_session_spec, WriteTold.endSession]
@@ -74,6 +78,7 @@ theorem definite_unsigned_excludes_prior (recorded reason prior current : Bool)
 #print axioms link_key_claim_spec
 #print axioms link_reason_leaves_open_spec
 #print axioms link_ends_session_spec
+#print axioms link_writer_fenced
 #print axioms link_told_not_applied
 #print axioms link_left_open
 

@@ -219,6 +219,17 @@ pub(crate) fn a_number_names_one_code(a: Told, b: Told)
     assert(x != y);
 }
 
+/// The gRPC code alone cannot say whether the writer binding survived the fence.
+pub(crate) fn a_fence_keeps_only_a_settled_named_session(named: bool, unresolved: bool) {
+    let class = crate::class::fenced(named);
+    let code = told(class);
+    let detached = unbinds(class);
+    let ends = ends_session(detached, unresolved, retry_is_final(class));
+    assert(code is FailedPrecondition);
+    assert(detached == crate::class::writer_fenced(named));
+    assert(!ends <==> named && !unresolved);
+}
+
 /// A session ends with the writer that it is bound to, whatever became of the submit.
 pub(crate) fn a_session_ends_with_its_writer(class: Class, open: bool)
     requires class is Lost || class is EpochOver || class is DatabaseLeft || class is NotTheWriter,

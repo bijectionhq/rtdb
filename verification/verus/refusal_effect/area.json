@@ -57,6 +57,8 @@
     "proof::laws::a_lost_submit_ends_its_session": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_settled_refusal_keeps_the_session": "verification/verus/refusal_effect/laws.rs",
     "proof::class::told": "rust/crates/adapter-server/src/protocol/status/class.rs",
+    "proof::class::fenced": "rust/crates/adapter-server/src/protocol/status/class.rs",
+    "proof::laws::a_fence_keeps_only_a_settled_named_session": "verification/verus/refusal_effect/laws.rs",
     "proof::class::outcome_unknown": "rust/crates/adapter-server/src/protocol/status/class.rs",
     "proof::class::unbinds": "rust/crates/adapter-server/src/protocol/status/class.rs",
     "proof::class::retry_is_final": "rust/crates/adapter-server/src/protocol/status/class.rs",
@@ -74,6 +76,11 @@
     "proof::laws::an_open_order_says_so_in_its_detail": "verification/verus/refusal_effect/laws.rs"
   },
   "controls": {
+    "unnamed_fence_keeps_the_writer": {
+      "defect": "The writer epoch ends but its session can serve another request.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/status/class.rs","find":"if named { Class::StateForbids } else { Class::EpochOver }","replace":"Class::StateForbids"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/status/class.rs","function":"fenced","category":"postcondition not satisfied"}]
+    },
     "zero_cursor_loses_enrolment": {
       "defect": "The writer may have enrolled a zero pin, but the relay reports a read.",
       "mutate": [

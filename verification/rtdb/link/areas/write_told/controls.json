@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_named_fence_detaches_the_writer",
+    "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+    "find": "    !named\n}",
+    "replace": "    named\n}",
+    "theorem": "link_writer_fenced"
+  },
+  {
     "name": "a_recorded_refusal_stays_open",
     "file": "rust/crates/adapter-api/src/message_step.rs",
     "find": "ensures out == (uncertain && !recorded),",
