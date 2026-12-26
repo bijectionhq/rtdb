@@ -9,6 +9,29 @@ from shell_tests.base import ShellCase
 
 
 class SystemShellTests(ShellCase):
+    def test_operator_names_preserve_admission_and_display(self):
+        for law, original, mutant in (
+            ("cell names keep their own admission result and display the stored text",
+             "Self::admitted(name) }\n}\n\nimpl From<CellName>", "Ok(Self(name)) }\n}\n\nimpl From<CellName>"),
+            ("data pool names keep the reserved name check and display the stored text",
+             "Self::admitted(name) }\n}\n\nimpl From<PoolName>", "Ok(Self(name)) }\n}\n\nimpl From<PoolName>"),
+            ("domain names keep their own admission result and display the stored text",
+             "Self::admitted(name) }\n}\n\nimpl From<DomainName>", "Self::admitted(name.to_lowercase()) }\n}\n\nimpl From<DomainName>"),
+            ("root ids keep their own admission result and display the stored text",
+             "self.0.fmt(formatter) }\n}\n\nimpl Deref for RootId", "self.0.to_lowercase().fmt(formatter) }\n}\n\nimpl Deref for RootId"),
+            ("a node wraps the tested UUID or returns the typed refusal",
+             "!names_step::names_node(id.as_u128())", "names_step::names_node(id.as_u128())"),
+            ("a node wraps the tested UUID or returns the typed refusal",
+             "rtdb_value::errors::INVALID_NODE_ID", "rtdb_value::errors::INVALID_CELL_NAME"),
+            ("a node wraps the tested UUID or returns the typed refusal",
+             "Ok(Self(id))", "Ok(Self(Uuid::nil()))"),
+            ("node deserialization keeps the checked conversion and display uses the stored UUID",
+             "Self::new(id)", "Ok(Self(id))"),
+            ("node deserialization keeps the checked conversion and display uses the stored UUID",
+             "        self.0.fmt(formatter)\n", "        Uuid::nil().fmt(formatter)\n"),
+        ):
+            self.check_rejected_replacements("operator-names", law, original, (mutant,))
+
     def test_standardized_heights_follow_the_sorted_points(self):
         for law, original, mutant in (
             ("each incoming point consumes one vertex in traversal order",

@@ -1172,7 +1172,7 @@ rust/crates/domain/src/cell_account.rs	rust/crates/domain	kernel	5	0	0	1	0	2	0	0
 rust/crates/domain/src/claim.rs	rust/crates/domain	kernel+test	8	0	0	1	0	5	0	0	2	0	0	0	-
 rust/crates/domain/src/key_home.rs	rust/crates/domain	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
 rust/crates/domain/src/name_validation_step.rs	rust/crates/domain	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w19_c14_steps
-rust/crates/domain/src/names.rs	rust/crates/domain	kernel+test	42	0	0	15	0	12	0	12	2	1	0	0	-
+rust/crates/domain/src/names.rs	rust/crates/domain	kernel+test	42	0	0	15	0	13	0	11	2	1	0	0	-
 rust/crates/domain/src/names_step.rs	rust/crates/domain	kernel	7	7	0	0	0	0	0	0	0	0	7	0	w15_c01_steps
 rust/crates/domain/src/principal_revocation.rs	rust/crates/domain	kernel+test	30	0	0	7	0	12	0	6	4	1	0	0	-
 rust/crates/domain/src/principal_revocation/revocation_step.rs	rust/crates/domain	kernel	2	1	0	0	0	0	0	0	0	1	1	0	w18_c04_steps

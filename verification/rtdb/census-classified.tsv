@@ -8153,10 +8153,9 @@ rust/crates/domain/src/admission.rs	recorded	shell	Propagates structural and rea
 rust/crates/domain/src/cell.rs	end_bound	shell	adds the original coordinate to the typed refusal returned by checked_end
 rust/crates/domain/src/cell.rs	new	shell	adds the original start to the typed refusal returned by checked
 rust/crates/domain/src/cell.rs	try_from	shell	serde tuple adapter that maps an absent KeyHashRange from new to its decode error
-rust/crates/domain/src/names.rs	fmt	shell	writes the name or the id through its own formatter
-rust/crates/domain/src/names.rs	new	shell	names_node of names_step.rs decides; builds the refusal or wraps the id
-rust/crates/domain/src/names.rs	parse	shell	validates zone size and composes the letter, number and zone marker checks
-rust/crates/domain/src/names.rs	try_from	shell	gives back what `admitted` or `new` answers for the text or the id
+rust/crates/domain/src/names.rs	fmt	shell	operator-names checks that each formatter writes the stored text or UUID
+rust/crates/domain/src/names.rs	new	shell	operator-names checks that names_node decides and NodeId preserves the UUID or returns INVALID_NODE_ID
+rust/crates/domain/src/names.rs	try_from	shell	operator-names checks that each conversion forwards its input and admission result intact
 rust/crates/domain/src/principal_revocation.rs	all_at	shell	copies each row under its principal, with the given value beside it
 rust/crates/domain/src/principal_revocation.rs	deserialize	shell	reads a Uuid and takes its bytes
 rust/crates/domain/src/principal_revocation.rs	new	shell	identified_by decides; this passes the bytes of the Uuid
