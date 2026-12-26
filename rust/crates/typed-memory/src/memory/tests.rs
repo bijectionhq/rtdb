@@ -2194,6 +2194,28 @@ fn held_census_reports_transient_places_at_fresh_cuts_and_guards_only_the_passed
 }
 
 #[test]
+fn renewal_replays_the_first_record_only_after_admitting_the_requested_deadline() {
+    use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinTerms, PIN_EXPIRY};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let hold = FeedPinRequest {
+        database: DatabaseId(db.id), client_id: 7, after: db.cut().basis.version(),
+        until: Timestamp(100), class: PinClass::Read,
+    };
+    let place = |db: &mut MemoryDatabase, until: i64, stamp| db.pin_feed(
+        FeedPinRequest { until: Timestamp(until), ..hold }, b"reader", PinTerms::default(), Timestamp(stamp),
+    );
+    let first = place(&mut db, 100, 2).unwrap();
+    db.witness_time(Timestamp(20));
+    assert_eq!(place(&mut db, 20, 21).unwrap_err().code, PIN_EXPIRY);
+    assert_eq!(place(&mut db, 21, 21).unwrap(), first);
+    assert_eq!(db.cut(), first);
+    assert_eq!(place(&mut db, 120, 22).unwrap(), first);
+    assert_eq!(db.live_feed_pin(b"reader", 7).unwrap().expires, Timestamp(120));
+}
+
+#[test]
 fn early_feed_close_absorbs_replayed_placements_until_the_latest_expiry() {
     use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinTerms, feed_pin_name};
 

@@ -824,14 +824,18 @@ fn is_feed_hold(held: HistoryPinState, after: u64, class: PinClass) -> bool {
 }
 
 /// A live feed hold keeps its original cut, class and account. Record only a longer hold or a new arming.
+/// Even a no-op repeat must name an admissible deadline at the observed lower bound.
 pub fn feed_renewal(
     name: &str, held: HistoryPinState, after: u64, until: Timestamp, class: PinClass, terms: PinTerms,
+    witnessed: Option<WitnessedLower>,
 ) -> Result<Option<Timestamp>> {
     if !is_feed_hold(held, after, class) {
         return Err(Anomaly::from_code(CONFLICT, "The hold id names a hold from another cursor")
             .with_context("pin", name.into()));
     }
     require_same_account(name, held, terms.account)?;
+    check_window(HistoryPinState { expires: until, ..held }, witnessed)?;
+    if rtdb_value::lapse::lapsed(until, witnessed) { return Err(expiry_refusal(until, witnessed)); }
     Ok(longer(held, until, terms.settling))
 }
 
@@ -1767,8 +1771,14 @@ mod tests {
     #[test]
     fn feed_pin_renewal_preserves_its_cursor_and_never_shortens_expiry() {
         let pin = HistoryPinState { time: Timestamp(10), expires: Timestamp(20), at: Some(3), after: Some(2), cursor_started: None, class: PinClass::Read, settling: None, account: None };
-        let renew = |after, until, class| feed_renewal("feed", pin, after, Timestamp(until), class, PinTerms::default());
+        let renew = |after, until, class| feed_renewal("feed", pin, after, Timestamp(until), class, PinTerms::default(), None);
         assert_eq!(renew(2, 19, PinClass::Read).unwrap(), None);
+        assert_eq!(renew(2, 10, PinClass::Read).unwrap_err().code, OUT_OF_WINDOW);
+        let at = at_least(Timestamp(17));
+        let repeat = |end| feed_renewal("feed", pin, 2, Timestamp(end), pin.class, PinTerms::default(), at);
+        assert_eq!(repeat(17).unwrap_err().code, PIN_EXPIRY);
+        assert_eq!(repeat(18).unwrap(), None);
+        assert_eq!(renew(3, 10, PinClass::Read).unwrap_err().code, CONFLICT);
         assert_eq!(renew(2, 21, PinClass::Read).unwrap(), Some(Timestamp(21)));
         assert_eq!(renew(3, 21, PinClass::Read).unwrap_err().code, CONFLICT);
         assert_eq!(renew(2, 21, PinClass::Durable).unwrap_err().code, CONFLICT);
@@ -1788,10 +1798,10 @@ mod tests {
             let held = HistoryPinState { account, ..pin };
             let live = BTreeMap::from([(String::from("full"), pin), (String::from("held"), held)]);
             let terms = PinTerms { account: Some(full), settling: Some(release) };
-            assert_eq!(feed_renewal("held", held, 2, Timestamp(30), held.class, terms).unwrap_err().code, CONFLICT);
+            assert_eq!(feed_renewal("held", held, 2, Timestamp(30), held.class, terms, None).unwrap_err().code, CONFLICT);
             assert_eq!(fold_pin("held", pin, &live, DEFAULT_PIN_LIMITS, None).unwrap_err().code, CONFLICT);
             let terms = PinTerms { account: None, ..terms };
-            assert_eq!(feed_renewal("held", held, 2, Timestamp(20), held.class, terms).unwrap(), Some(held.expires));
+            assert_eq!(feed_renewal("held", held, 2, Timestamp(20), held.class, terms, None).unwrap(), Some(held.expires));
             let armed = HistoryPinState { account: None, settling: Some(release), ..held };
             assert_eq!(fold_pin("held", armed, &live, DEFAULT_PIN_LIMITS, None).unwrap(), HistoryPinState { account, ..armed });
         }

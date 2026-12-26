@@ -288,7 +288,7 @@
         "rust/crates/writer/src/pipeline/backup.rs"
       ],
       "require": {
-        "a later feed hold deadline is passed to the pin append": "pub\\s*async\\s*fn\\s*pin_feed\\([\\s\\S]*?match\\s*feed_renewal\\(name,\\s*held,\\s*after,\\s*until,\\s*class,\\s*terms\\)\\?\\s*\\{\\s*Some\\(expires\\)\\s*=>\\s*self\\.pin_from\\(name,\\s*held\\.time,\\s*expires,\\s*Some\\(after\\),\\s*class,\\s*terms\\)\\.await\\?,"
+        "a later feed hold deadline is passed to the pin append": "pub\\s*async\\s*fn\\s*pin_feed\\([\\s\\S]*?match\\s*feed_renewal\\(name,\\s*held,\\s*after,\\s*until,\\s*class,\\s*terms,\\s*witnessed\\)\\?\\s*\\{\\s*Some\\(expires\\)\\s*=>\\s*self\\.pin_from\\(name,\\s*held\\.time,\\s*expires,\\s*Some\\(after\\),\\s*class,\\s*terms\\)\\.await\\?,"
       }
     },
     {
@@ -296,7 +296,7 @@
         "rust/crates/history/src/history_pin.rs"
       ],
       "require": {
-        "a feed renewal selects the requested expiry only when later": "pub fn feed_renewal\\([\\s\\S]*?require_same_account\\(name, held, terms\\.account\\)\\?;\\s*Ok\\(longer\\(held, until, terms\\.settling\\)\\)"
+        "a feed renewal selects the requested expiry only when later": "pub fn feed_renewal\\([\\s\\S]*?require_same_account\\(name, held, terms\\.account\\)\\?;\\s*check_window\\(HistoryPinState \\{ expires: until, \\.\\.held \\}, witnessed\\)\\?;\\s*if rtdb_value::lapse::lapsed\\(until, witnessed\\) \\{ return Err\\(expiry_refusal\\(until, witnessed\\)\\); \\}\\s*Ok\\(longer\\(held, until, terms\\.settling\\)\\)"
       }
     },
     {

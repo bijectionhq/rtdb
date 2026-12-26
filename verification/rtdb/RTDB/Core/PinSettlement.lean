@@ -590,6 +590,48 @@ theorem placed_is_lease_renewal (s : State) (p h : Pin) (a : Req × SettlesOn)
   rw [Logkeeper.Lease.renew_keeps_first]
   simp [placed, hfind, armed]
 
+/-- At the same admitted cursor and account, the writer selects the deadline before
+appending. The local register can fold a renewal into the held record.
+The two forms agree even when a shorter request arms a release.
+Here `release` means the old record is unarmed and this request arms it on commit. -/
+def writerRenewal (held asked : Time) (release : Bool) : Option Time :=
+  if held < asked then some asked else if release then some held else none
+
+def localRenewal (held asked : Time) (release : Bool) : Option Time :=
+  if asked ≤ held ∧ release = false then none else some (max held asked)
+
+theorem renewal_same_record (held asked : Time) (release : Bool) :
+    writerRenewal held asked release = localRenewal held asked release := by
+  by_cases later : held < asked
+  · have h : ¬ asked ≤ held := by omega
+    simp [writerRenewal, localRenewal, later, h, Int.max_eq_right (Int.le_of_lt later)]
+  · have h : asked ≤ held := by omega
+    cases release <;> simp [writerRenewal, localRenewal, later, h, Int.max_eq_left h]
+
+/-- The trace records each append or replay for an admitted sequence on one hold.
+A replay leaves the deadline unchanged. A new arming can append even at equal expiry. -/
+def renewalTrace (select : Time → Time → Bool → Option Time) (held : Time) :
+    List (Time × Bool) → List (Option Time)
+  | [] => []
+  | (asked, release) :: rest =>
+    let record := select held asked release
+    record :: renewalTrace select (record.getD held) rest
+
+theorem renewal_same_trace (held : Time) (requests : List (Time × Bool)) :
+    renewalTrace writerRenewal held requests = renewalTrace localRenewal held requests := by
+  have same : writerRenewal = localRenewal := by
+    funext h a r
+    exact renewal_same_record h a r
+  rw [same]
+
+/-- Admission is judged on the requested expiry, before deciding to replay.
+A still-live record cannot turn an already elapsed request into success. -/
+theorem elapsed_repeat_refused (basis lo asked held : Time)
+    (live : lo < held) (elapsed : asked ≤ lo) :
+    writerRenewal held asked false = none ∧ ¬ (basis < asked ∧ lo < asked) := by
+  have h : ¬ held < asked := by omega
+  simp [writerRenewal, h, show ¬ lo < asked by omega]
+
 /-- **The fence settlement is sound in true time** (`Logkeeper.Lease.expire_sound`): a request the witness fold settles
 by an arming's fence was truly past that fence, at every true instant `e` the folded floor bounds (`lo ≤ e`, premise
 G's folded keeper-witnessed lower bound). -/

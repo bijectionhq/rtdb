@@ -273,7 +273,8 @@ impl Forks<'_> {
         self.database.refresh().await?;
         self.database.authority()?;
         // An arming whose fence the folded witnessed lower bound has reached would arm nothing (`PinFenceSettlement`).
-        rtdb_history::history_pin::check_arm(terms.settling, self.database.applied_head()?.meta.index().witnessed_lower())?;
+        let witnessed = self.database.applied_head()?.meta.index().witnessed_lower();
+        rtdb_history::history_pin::check_arm(terms.settling, witnessed)?;
         if self.database.applied_head()?.meta.pin_closed(name, None) {
             return Err(rtdb_history::history_pin::closed_refusal(name));
         }
@@ -286,7 +287,7 @@ impl Forks<'_> {
         let existing = self.database.applied_head()?.meta.pin(name);
         rtdb_history::history_pin::require_feed_owner(name, existing, terms)?;
         let held = match existing {
-            Some(held) => match feed_renewal(name, held, after, until, class, terms)? {
+            Some(held) => match feed_renewal(name, held, after, until, class, terms, witnessed)? {
                 Some(expires) => self.pin_from(name, held.time, expires, Some(after), class, terms).await?,
                 None => {
                     // An earlier call set the hold, so a head that cannot be read does not say that nothing holds.
@@ -299,6 +300,8 @@ impl Forks<'_> {
                             expiry_refusal(held.expires, witnessed)
                         });
                     }
+                    let lower = next.index().witnessed_lower();
+                    if rtdb_value::lapse::lapsed(until, lower) { return Err(expiry_refusal(until, lower)); }
                     held
                 }
             },

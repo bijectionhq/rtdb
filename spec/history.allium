@@ -829,6 +829,9 @@ entity FeedPin {
     -- A recorded PinFeedReply follows the read timing rule (configured principals without fleet observations receive no timed authority) and with fleet observations carries authenticated conservative X-7 ClockBoundsEvidence from DatabaseLog::fleet_clock_bounds() bound to the recorded cut (sealed by PoolSigner on capability routes, unsealed on configured-principal routes; capability routes fail closed Unavailable when bounds or signer are absent).
     -- The pin expires when the folded keeper-witnessed lower bound on now reaches until (reclamation.allium claim ends: the one lapse law).
     -- A repeat at the same after renews to a later until, and the same pin id at another after refuses PinConflict.
+    -- The hosted and local registers compare the live cursor, class and account before judging the requested end, including a repeat requiring no append.
+    -- Arming a release with a shorter admissible end retains the later live end and the first pin record.
+    -- The ordinary collection window selects unprotected history. It never shortens a named hold's maximum span.
     -- An until more than the maximum history window (36,525 days) after the pinned time refuses OutOfWindow, on a renewal as on the first hold, so a client caps a renewal at that time plus the window.
     -- An until that is not after the pinned time refuses OutOfWindow too, and that refusal names the earliest until that can be admitted.
     -- An until that the witness has reached refuses InvalidRequest whose remedy PIN_END_TOO_EARLY names the earliest until that can be admitted, on a new pin and on a repeat alike.

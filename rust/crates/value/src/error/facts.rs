@@ -151,6 +151,10 @@ impl Anomaly {
             .map(|(database, marker, cap)| UndoneBy { database, marker, cap, cap_time_micros: self.time(CAP_TIME) })
     }
 
+    /// The observed retention floor, if a refusal supplies one. A missing
+    /// batch or a cursor beyond the head does not establish a floor.
+    pub fn retired_floor(&self) -> Option<u64> { self.number("floor") }
+
     pub fn with_taken_name(self, name: &str) -> Self { self.with_context(NAME, name.into()) }
 
     pub fn taken_name(&self) -> Option<&str> { self.text(NAME) }

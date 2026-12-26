@@ -353,7 +353,7 @@ fn member_error(error: Anomaly) -> Status {
     let reason = match step::told(failure(&error.kind)) {
         Told::BasisRetired => Reason::BasisRetired(proto::refusal::BasisRetired {
             cause: proto::refusal::RetiredCause::Floor.into(),
-            floor: error.context.get("floor").and_then(|floor| floor.as_u64()),
+            floor: error.retired_floor(),
             guard_index: None,
         }),
         Told::Protected => Reason::ProtectedRowUnreadable(proto::Empty {}),

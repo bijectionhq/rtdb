@@ -478,6 +478,11 @@ fn retained_floor(
     RaisedFloor { floor, clamp }
 }
 
+enum FeedPlacement {
+    Repeat(TimedCut),
+    Record { time: Timestamp, expires: Timestamp },
+}
+
 impl MemoryDatabase {
     fn sealed_closed_units(&self) -> Result<BTreeSet<UnitDigest>> {
         let id = DatabaseId(self.id);
@@ -770,6 +775,9 @@ impl MemoryDatabase {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "The hold names another database"));
         }
         check_arm(terms.settling, self.retention.lapse_bound())?;
+        if self.retention.closed.rejects(name, request.until, self.retention.lapse_bound()) {
+            return Err(closed_refusal(name));
+        }
         if let Some(settling) = terms.settling
             && retention_step::pin_feed_refused_check(settling.on == SettlesOn::Refusal, self.retention.is_request_refused(&settling.request))
         {
@@ -781,15 +789,15 @@ impl MemoryDatabase {
 
     fn resolve_pin_feed_basis(
         &self, name: &str, held: Option<HistoryPinState>, request: &FeedPinRequest, terms: PinTerms,
-    ) -> Result<std::result::Result<Timestamp, TimedCut>> {
+    ) -> Result<FeedPlacement> {
         let after = request.after.0;
         match held {
             Some(held) => {
-                if feed_renewal(name, held, after, request.until, request.class, terms)?.is_none() {
+                let Some(expires) = feed_renewal(name, held, after, request.until, request.class, terms, self.retention.lapse_bound())? else {
                     let at = held.at.expect("a logged hold has a position");
-                    return Ok(Err(self.timed_cut(at, &self.history[&at].state)));
-                }
-                Ok(Ok(held.time))
+                    return Ok(FeedPlacement::Repeat(self.timed_cut(at, &self.history[&at].state)));
+                };
+                Ok(FeedPlacement::Record { time: held.time, expires })
             }
             None => {
                 let state = self.retained(after).map_err(|error| {
@@ -799,7 +807,10 @@ impl MemoryDatabase {
                         error
                     }
                 })?;
-                Ok(Ok(self.timed_cut(after, state).system_time))
+                let time = state.time.ok_or_else(|| Anomaly::from_code(
+                    Kind::NotFound(NotFoundKind::CutRetired).code(), "A feed hold needs a recorded batch time",
+                ))?;
+                Ok(FeedPlacement::Record { time, expires: request.until })
             }
         }
     }
@@ -813,19 +824,16 @@ impl MemoryDatabase {
     ) -> Result<TimedCut> {
         self.require_open_register()?;
         let name = feed_pin_name(principal, request.client_id);
-        if self.retention.closed.rejects(&name, request.until, self.retention.lapse_bound()) {
-            return Err(closed_refusal(&name));
-        }
         self.check_pin_feed_request(&request, &name, terms)?;
         let held = self.live_feed_pin(principal, request.client_id);
         rtdb_history::history_pin::require_feed_owner(&name, held, terms)?;
-        let basis_time = match self.resolve_pin_feed_basis(&name, held, &request, terms)? {
-            Ok(basis_time) => basis_time,
-            Err(existing) => return Ok(existing),
+        let (basis_time, expires) = match self.resolve_pin_feed_basis(&name, held, &request, terms)? {
+            FeedPlacement::Record { time, expires } => (time, expires),
+            FeedPlacement::Repeat(existing) => return Ok(existing),
         };
         let at = self.next_cut(time)?;
         let pin = HistoryPinState {
-            time: basis_time, expires: request.until, at: Some(at), after: Some(request.after.0), cursor_started: None,
+            time: basis_time, expires, at: Some(at), after: Some(request.after.0), cursor_started: None,
             class: request.class, settling: terms.settling, account: terms.account,
         };
         check_window(pin, self.retention.lapse_bound())?;
