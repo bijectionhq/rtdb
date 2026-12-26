@@ -732,6 +732,33 @@ theorem another_moves_fence_retires_nothing (service : Service) (mark : Option Q
     stepHeld ⟨.live service mark, retired⟩ (.retireMove id (some other)) = .error (.live .invalidState) := by
   simp [stepHeld, retires, differ]
 
+inductive WriterSeat where
+  | serving
+  | wake
+  | ended
+  deriving DecidableEq
+
+/-- Only the seat observed after hygiene can serve the act. -/
+def writerSeat (held ended : Bool) : WriterSeat :=
+  match held, ended with
+  | true, _ => .serving
+  | false, true => .ended
+  | false, false => .wake
+
+def releaseAfterPark (unservedOnFailure : Option Bool) : Prop :=
+  unservedOnFailure = some true
+
+theorem a_transient_wake_requires_a_live_unseated_database (held ended : Bool) :
+    writerSeat held ended = .wake ↔ held = false ∧ ended = false := by
+  cases held <;> cases ended <;> simp [writerSeat]
+
+theorem successful_parking_and_served_seats_are_never_released :
+    ¬ releaseAfterPark none ∧ ¬ releaseAfterPark (some false) := by
+  simp [releaseAfterPark]
+
+#print axioms a_transient_wake_requires_a_live_unseated_database
+#print axioms successful_parking_and_served_seats_are_never_released
+
 /-! ## Controls
 
 Each control is `step` with one guard ablated; the theorem exhibits the law it breaks. -/

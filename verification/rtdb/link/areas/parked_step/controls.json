@@ -1,5 +1,19 @@
 [
   {
+    "name": "an_ended_unseated_database_wakes",
+    "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+    "find": "else if ended { Seat::Ended } else { Seat::Wake }",
+    "replace": "else if ended { Seat::Wake } else { Seat::Ended }",
+    "theorem": "link_seat_priority"
+  },
+  {
+    "name": "a_served_seat_is_released_after_a_park_failure",
+    "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+    "find": "unserved_on_failure == Some(true)",
+    "replace": "unserved_on_failure is Some",
+    "theorem": "link_should_release"
+  },
+  {
     "name": "a_moved_terminal_cut_keeps_its_time",
     "file": "rust/crates/cell/src/lifecycle/seats/terminal_step.rs",
     "find": "        Some(version) => version == expected,",

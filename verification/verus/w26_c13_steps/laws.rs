@@ -1,9 +1,23 @@
 //! Composition laws for writer turns, keeper identity, spatial reservations and typed reads.
 
-use crate::{expiry_step, keepers_step, spatial_sought, staged_admission};
+use crate::{expiry_step, keepers_step, on_writer_step, spatial_sought, staged_admission};
 use vstd::prelude::*;
 
 verus! {
+
+fn a_released_seat_follows_standing(ended: bool) {
+    let before = on_writer_step::needs_hygiene(Some(()));
+    let after = on_writer_step::seat_after_hygiene(None::<()>, ended);
+    assert(before);
+    assert(after is Ended <==> ended);
+    assert(after is Wake <==> !ended);
+}
+
+fn the_act_error_precedes_a_park_error(act: u64, park: u64) {
+    let outcome = on_writer_step::park_result(Err(park));
+    let finished = on_writer_step::finish(Err::<u64, u64>(act), outcome);
+    assert(finished == Err(on_writer_step::Failure::Act(act)));
+}
 
 /// One more accuracy class adds two ranges per cell in both the raw and joined arrays.
 fn each_new_level_reserves_two_ranges_per_cell(known: usize)

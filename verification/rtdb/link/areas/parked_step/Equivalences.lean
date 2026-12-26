@@ -83,4 +83,20 @@ theorem link_resuming (identity : Standing.SuspensionId) (cut : Standing.Cut) (e
 #print axioms link_erasing
 #print axioms link_resuming
 
+private def seat : Seat → Standing.WriterSeat
+  | .Serving => .serving
+  | .Ended => .ended
+  | .Wake => .wake
+
+theorem link_seat_priority (held ended : Bool) :
+    seat (seat_priority held ended) = RTDB.Cell.Standing.writerSeat held ended := by
+  cases held <;> cases ended <;> simp [seat_priority, seat, Standing.writerSeat]
+
+theorem link_should_release (unserved : Option Bool) :
+    should_release unserved ↔ RTDB.Cell.Standing.releaseAfterPark unserved := by
+  simp [should_release, Standing.releaseAfterPark]
+
+#print axioms link_seat_priority
+#print axioms link_should_release
+
 end RTDB.Link.parked_step

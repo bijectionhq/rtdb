@@ -12328,6 +12328,14 @@
         "rtdb_cell::lifecycle::acts::movement::movement_step::quarantine_verb": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
         "rtdb_cell::lifecycle::acts::movement::movement_step::refusal_result": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
         "rtdb_cell::lifecycle::acts::movement::movement_step::successor": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+        "rtdb_cell::lifecycle::acts::on_writer::on_writer_step::finish": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+        "rtdb_cell::lifecycle::acts::on_writer::on_writer_step::needs_hygiene": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+        "rtdb_cell::lifecycle::acts::on_writer::on_writer_step::park_result": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+        "rtdb_cell::lifecycle::acts::on_writer::on_writer_step::reason": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+        "rtdb_cell::lifecycle::acts::on_writer::on_writer_step::release_after_park": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+        "rtdb_cell::lifecycle::acts::on_writer::on_writer_step::seat_after_hygiene": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+        "rtdb_cell::lifecycle::acts::on_writer::on_writer_step::unseated": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+        "rtdb_cell::lifecycle::acts::on_writer::on_writer_step::wake_result": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
         "rtdb_cell::lifecycle::acts::parking::parking_step::derive_park": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
         "rtdb_cell::lifecycle::acts::parking::parking_step::read_head": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
         "rtdb_cell::lifecycle::acts::parking::parking_step::recheck_on_failure": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
@@ -18144,6 +18152,66 @@
           "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
           "find": "        Reply::Forks(value) => Some(value),",
           "replace": "        Reply::Forks(value) => None,"
+        },
+        "w26_c13_writer_hygiene": {
+          "function": "rtdb_cell::lifecycle::acts::on_writer::on_writer_step::needs_hygiene",
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "find": "    held.is_some()",
+          "replace": "    held.is_none()"
+        },
+        "w26_c13_writer_unseated": {
+          "function": "rtdb_cell::lifecycle::acts::on_writer::on_writer_step::unseated",
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "find": "    if ended { Seat::Ended } else { Seat::Wake }\n}",
+          "replace": "    if ended { Seat::Wake } else { Seat::Ended }\n}"
+        },
+        "w26_c13_writer_stale": {
+          "function": "rtdb_cell::lifecycle::acts::on_writer::on_writer_step::seat_after_hygiene",
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "find": "None => unseated(ended),",
+          "replace": "None => Seat::Serving,"
+        },
+        "w26_c13_writer_redirect": {
+          "function": "rtdb_cell::lifecycle::acts::on_writer::on_writer_step::wake_result",
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "find": "\n        Wake::Redirect => Err(Refusal::NotHeld(None)),",
+          "replace": "\n        Wake::Redirect => Ok(()),"
+        },
+        "w26_c13_writer_pool": {
+          "function": "rtdb_cell::lifecycle::acts::on_writer::on_writer_step::wake_result",
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "find": "\n        Wake::Elsewhere(pool) => Err(Refusal::NotHeld(Some(pool))),",
+          "replace": "\n        Wake::Elsewhere(_) => Err(Refusal::NotHeld(None)),"
+        },
+        "w26_c13_writer_reason": {
+          "function": "rtdb_cell::lifecycle::acts::on_writer::on_writer_step::reason",
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "find": "Refusal::Ended => Reason::Standing,",
+          "replace": "Refusal::Ended => Reason::NotHeld,"
+        },
+        "w26_c13_writer_release": {
+          "function": "rtdb_cell::lifecycle::acts::on_writer::on_writer_step::release_after_park",
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "find": "matches!(unserved_on_failure, Some(true))",
+          "replace": "unserved_on_failure.is_some()"
+        },
+        "w26_c13_writer_equivocation": {
+          "function": "rtdb_cell::lifecycle::acts::on_writer::on_writer_step::park_result",
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "find": "\n        Ok(false) => Park::Quarantined,",
+          "replace": "\n        Ok(false) => Park::Sealed,"
+        },
+        "w26_c13_writer_precedence": {
+          "function": "rtdb_cell::lifecycle::acts::on_writer::on_writer_step::finish",
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "find": "(Err(error), _) => Err(Failure::Act(error)),",
+          "replace": "(Err(error), _) => Err(Failure::Park(error)),"
+        },
+        "w26_c13_writer_prior_use": {
+          "function": "rtdb_cell::lifecycle::acts::on_writer::on_writer_step::finish",
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "find": "(Ok(_), Park::Failed(error)) => Err(Failure::Park(error)),",
+          "replace": "(Ok(_), Park::Failed(error)) => Err(Failure::Act(error)),"
         },
         "w25_c16_parking_derive_park": {
           "function": "rtdb_cell::lifecycle::acts::parking::parking_step::derive_park",

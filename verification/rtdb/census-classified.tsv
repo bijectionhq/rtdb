@@ -5914,10 +5914,15 @@ rust/crates/cell/src/lifecycle/acts/movement.rs	mark_moved	shell	check placement
 rust/crates/cell/src/lifecycle/acts/movement.rs	move_out	shell	hold the turn through restore settlement and prepare, ending an unplaceable fork on refusal
 rust/crates/cell/src/lifecycle/acts/movement.rs	quarantine	shell	format the seal failure with its operation
 rust/crates/cell/src/lifecycle/acts/movement.rs	refuse_move	shell	report the guarded refusal seal or quarantine
+rust/crates/cell/src/lifecycle/acts/on_writer.rs	after_act	shell	Preserves the original act error. Marks both parking errors and quarantine as prior use unknown after a successful act.
 rust/crates/cell/src/lifecycle/acts/on_writer.rs	edit_census_register	shell	passes the declaration to edit_census_register on the writer
 rust/crates/cell/src/lifecycle/acts/on_writer.rs	edit_history_window	shell	passes the window to append_history_window on the writer; open callees: append_history_window (cell/src/lifecycle/seats.rs)
+rust/crates/cell/src/lifecycle/acts/on_writer.rs	not_writing_here	shell	Renders the typed refusal code chosen by reason and carries the destination pool only for a redirect to another pool.
 rust/crates/cell/src/lifecycle/acts/on_writer.rs	on_writer	shell	takes the turn of the database and passes the act on; open callees: tenancy (cell/src/residency.rs), on_writer_locked (this file)
+rust/crates/cell/src/lifecycle/acts/on_writer.rs	on_writer_locked	shell	Under the turn reads the seat after hygiene, dispatches seat_after_hygiene and wake_result, then parks a transient writer even on failure. release_after_park and finish decide cleanup and error precedence.
+rust/crates/cell/src/lifecycle/acts/on_writer.rs	release_unserved	shell	Under the tenancy turn, calls release_locked only on the unserved verdict from residency_step through has_unserved_seat.
 rust/crates/cell/src/lifecycle/acts/on_writer.rs	restore_points	shell	passes the call to restore_points on the writer
+rust/crates/cell/src/lifecycle/acts/on_writer.rs	wake_answer	shell	Exhaustively projects the wake outcome for wake_result, preserving the destination pool.
 rust/crates/cell/src/lifecycle/acts/parking.rs	park	shell	takes the turn of the database and passes the call on; open callees: tenancy (cell/src/residency.rs), park_locked (this file)
 rust/crates/cell/src/lifecycle/acts/parking.rs	park_left	shell	Checks the last handle under the turn before entering the unserved path.
 rust/crates/cell/src/lifecycle/acts/parking.rs	park_locked	shell	Sequences incident settlement, standing admission, derivation and sealing with the observed and successor versions.

@@ -11,6 +11,25 @@ from shell_tests.base import ShellCase
 
 
 class ControlPlaneShellTests(ShellCase):
+    def test_writer_turn_evidence(self):
+        seat = "the writer turn refreshes the seat before choosing a serving or transient act"
+        wake = "only a writing wake admits a transient act and a redirect preserves the pool"
+        park = "the transient writer parks even on act failure and releases only a stranded seat"
+        certainty = "only the failed act preserves the original certainty of its refusal"
+        release = "the unserved seat is rechecked under its own turn"
+        for law, original, mutant in (
+            (seat, "self.heads.run_hygiene(db).await?;", ""),
+            (seat, "step::seat_after_hygiene(tenancy.held(),", "step::seat_after_hygiene(None::<()>,"),
+            (seat, "Seat::Serving => return act(WriterSeat::Serving).await,", "Seat::Serving => {}"),
+            (wake, "Outcome::Redirect { .. } => Wake::Redirect,", "Outcome::Redirect { .. } => Wake::Writing,"),
+            (park, "let acted = act(WriterSeat::Transient).await;", "let acted = act(WriterSeat::Transient).await?;"),
+            (park, "step::release_after_park(unserved)", "step::release_after_park(Some(true))"),
+            (park, "SealOutcome::Equivocated(_) => false,", "SealOutcome::Equivocated(_) => true,"),
+            (certainty, "Failure::Park(error) => error.with_prior_use_unknown(),", "Failure::Park(error) => error,"),
+            (release, "if self.residency.has_unserved_seat(db) {", "if true {"),
+        ):
+            self.check_rejected_replacements("lifecycle-receipts", law, original, (mutant,))
+
     def test_prepared_fork_replay(self):
         order = "a fork is told as none only after the evidence and then the receipt were read"
         identity = "replay binds the preparation to the same child, complete retry key and fingerprint"

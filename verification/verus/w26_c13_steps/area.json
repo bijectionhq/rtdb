@@ -66,6 +66,7 @@
     "proof::staged_admission::valid_address": "rust/crates/typed/src/query/staged/admission.rs",
     "proof::staged_admission::storage_fits": "rust/crates/typed/src/query/staged/admission.rs",
     "proof::staged_admission::sample_fits": "rust/crates/typed/src/query/staged/admission.rs",
+    "proof::laws::the_act_error_precedes_a_park_error": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::a_released_seat_follows_standing": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::one_certificate_cannot_name_two_homes": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::each_new_level_reserves_two_ranges_per_cell": "verification/verus/w26_c13_steps/laws.rs",
@@ -75,6 +76,176 @@
     "proof::laws::spatial_and_staged_reservations_agree_on_overflow": "verification/verus/w26_c13_steps/laws.rs"
   },
   "controls": {
+    "w26_c13_writer_hygiene": {
+      "defect": "A held seat skips hygiene.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "find": "    held.is_some()",
+          "replace": "    held.is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "function": "needs_hygiene",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_writer_unseated": {
+      "defect": "An ended database wakes.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "find": "    if ended { Seat::Ended } else { Seat::Wake }\n}",
+          "replace": "    if ended { Seat::Wake } else { Seat::Ended }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "function": "unseated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_writer_stale": {
+      "defect": "A stale seat is used after hygiene.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "find": "None => unseated(ended),",
+          "replace": "None => Seat::Serving,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "function": "seat_after_hygiene",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_writer_redirect": {
+      "defect": "A redirected wake runs a local act.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "find": "\n        Wake::Redirect => Err(Refusal::NotHeld(None)),",
+          "replace": "\n        Wake::Redirect => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "function": "wake_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_writer_pool": {
+      "defect": "Another pool loses its route.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "find": "\n        Wake::Elsewhere(pool) => Err(Refusal::NotHeld(Some(pool))),",
+          "replace": "\n        Wake::Elsewhere(_) => Err(Refusal::NotHeld(None)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "function": "wake_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_writer_reason": {
+      "defect": "An end is reported as a missing route.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "find": "Refusal::Ended => Reason::Standing,",
+          "replace": "Refusal::Ended => Reason::NotHeld,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "function": "reason",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_writer_release": {
+      "defect": "A serving seat is released after failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "find": "matches!(unserved_on_failure, Some(true))",
+          "replace": "unserved_on_failure.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "function": "release_after_park",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_writer_equivocation": {
+      "defect": "A quarantined writer reports a seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "find": "\n        Ok(false) => Park::Quarantined,",
+          "replace": "\n        Ok(false) => Park::Sealed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "function": "park_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_writer_precedence": {
+      "defect": "A parking error masks an unsuccessful act.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "find": "(Err(error), _) => Err(Failure::Act(error)),",
+          "replace": "(Err(error), _) => Err(Failure::Park(error)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_writer_prior_use": {
+      "defect": "A parking error after a successful act implies no prior use.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "find": "(Ok(_), Park::Failed(error)) => Err(Failure::Park(error)),",
+          "replace": "(Ok(_), Park::Failed(error)) => Err(Failure::Act(error)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "staged_field_recovers_after_exhaustion": {
       "defect": "A second field restarts an exhausted reservation at zero.",
       "mutate": [{"file":"verification/verus/w26_c13_steps/laws.rs","find":"staged_admission::charge_bytes(mid, second, limit)","replace":"staged_admission::charge_bytes(Some(0), second, limit)"}],

@@ -1,6 +1,16 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/cell/src/lifecycle/acts/on_writer.rs"],
+      "require": {
+        "the writer turn refreshes the seat before choosing a serving or transient act": "(?s)let _turn = tenancy\\.lock_turn\\(\\)\\.await;\\s*self\\.on_writer_locked\\(db, &tenancy, act\\)\\.await.*?self\\.settle_incident\\(db, tenancy\\)\\.await\\?;\\s*let \\(_, _, standing\\) = self\\.heads\\.read_standing\\(db\\)\\.await\\?;\\s*standing\\.require_not_resuming\\(\\)\\?;\\s*if step::needs_hygiene\\(tenancy\\.held\\(\\)\\) \\{\\s*self\\.heads\\.run_hygiene\\(db\\)\\.await\\?;\\s*\\}\\s*match step::seat_after_hygiene\\(tenancy\\.held\\(\\), matches!\\(standing, Standing::Ended\\(_\\)\\)\\) \\{\\s*Seat::Serving => return act\\(WriterSeat::Serving\\)\\.await,\\s*Seat::Ended => return Err\\(not_writing_here\\(db, Refusal::Ended\\)\\),\\s*Seat::Wake => \\{\\}\\s*\\}\\s*let _permit = self\\.residency\\.admit_wake\\(db\\)\\?;\\s*let answer = self\\.wake_locked\\(db, tenancy, &super::WakeBasis::Ordinary, SeatKind::Serving, None\\)\\.await\\?;\\s*step::wake_result\\(wake_answer\\(answer\\)\\)\\.map_err\\(\\|refusal\\| not_writing_here\\(db, refusal\\)\\)\\?;\\s*let acted = act\\(WriterSeat::Transient\\)\\.await;",
+        "only a writing wake admits a transient act and a redirect preserves the pool": "Outcome::Writing \\{ \\.\\. \\} => Wake::Writing,\\s*Outcome::Redirect \\{ \\.\\. \\} => Wake::Redirect,\\s*Outcome::Elsewhere \\{ pool \\} => Wake::Elsewhere\\(pool\\),\\s*Outcome::Gone => Wake::Gone,\\s*Outcome::Done \\| Outcome::Created \\{ \\.\\. \\} => Wake::Unexpected,",
+        "the transient writer parks even on act failure and releases only a stranded seat": "let acted = act\\(WriterSeat::Transient\\)\\.await;\\s*let parked = self\\.park_locked\\(db, tenancy\\)\\.await;\\s*let unserved = parked\\.as_ref\\(\\)\\.err\\(\\)\\.map\\(\\|_\\| self\\.residency\\.has_unserved_seat\\(db\\)\\);\\s*if step::release_after_park\\(unserved\\) \\{\\s*self\\.release_locked\\(db, tenancy\\)\\.await;\\s*\\}\\s*let result = step::park_result\\(parked\\.map\\(\\|seal\\| match seal \\{\\s*SealOutcome::Sealed \\{ \\.\\. \\} => true,\\s*SealOutcome::Equivocated\\(_\\) => false,\\s*\\}\\)\\);\\s*step::finish\\(acted, result\\)\\.map_err\\(\\|failure\\| after_act\\(db, failure\\)\\)",
+        "only the failed act preserves the original certainty of its refusal": "(?s)Failure::Act\\(error\\) => error,\\s*Failure::Park\\(error\\) => error\\.with_prior_use_unknown\\(\\),\\s*Failure::Quarantined => Anomaly::from_code\\(rtdb_writer::errors::WRITER_QUARANTINED,\\s*format!\\(\"[^\"]*\"\\)\\)\\s*\\.with_prior_use_unknown\\(\\),",
+        "the unserved seat is rechecked under its own turn": "let _turn = tenancy\\.lock_turn\\(\\)\\.await;\\s*if self\\.residency\\.has_unserved_seat\\(db\\) \\{\\s*self\\.release_locked\\(db, &tenancy\\)\\.await;"
+      }
+    },
+    {
       "paths": [
         "rust/crates/cell-records/src/records/receipts.rs"
       ],
