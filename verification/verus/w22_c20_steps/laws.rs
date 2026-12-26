@@ -23,6 +23,18 @@ proof fn sealed_directory_has_no_next_slot(written: usize, count: usize)
 {
 }
 
+/// A row of an admitted directory owns four words entirely before the payload.
+fn each_directory_slot_precedes_the_payload(index: usize, count: usize)
+    requires aligned_step::within(index, count), 16 + count * 16 <= usize::MAX,
+{
+    let span = aligned_step::entry_span(index, 16, 16);
+    assert(span is Some);
+    if let Some((at, end)) = span {
+        assert(16 <= at && at + 16 == end && end <= 16 + count * 16);
+        assert((end == 16 + count * 16) == (index + 1 == count));
+    }
+}
+
 proof fn consecutive_fields_never_retreat(start: usize, middle: usize, end: usize)
     requires aligned_step::ordered(start, middle), aligned_step::ordered(middle, end),
     ensures aligned_step::ordered(start, end),

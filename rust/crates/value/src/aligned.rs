@@ -87,8 +87,8 @@ fn read_entry(bytes: &[u8], entry: &[u8], mut cursor: usize) -> Result<usize, Fr
     layout::epoch_end(cursor, bytes.len()).ok_or(FrameError::Bounds)
 }
 
-fn offsets(bytes: &[u8], at: usize) -> Result<[usize; 4], FrameError> {
-    Ok([word(bytes, at)?, word(bytes, at + 4)?, word(bytes, at + 8)?, word(bytes, at + 12)?])
+fn offsets(entry: &[u8]) -> Result<[usize; 4], FrameError> {
+    Ok([word(entry, 0)?, word(entry, 4)?, word(entry, 8)?, word(entry, 12)?])
 }
 
 impl<'a> AlignedFrameRef<'a> {
@@ -119,8 +119,8 @@ impl<'a> AlignedFrameRef<'a> {
         if !aligned_step::has_entry(index, self.count) {
             return None;
         }
-        let at = aligned_step::entry_at(index, HEADER, ENTRY);
-        let [key, k, v, l] = offsets(self.bytes, at).ok()?;
+        let (at, end) = aligned_step::entry_span(index, HEADER, ENTRY)?;
+        let [key, k, v, l] = offsets(self.bytes.get(at..end)?).ok()?;
         let e = aligned(l)?;
         Some(AlignedRowView {
             key: self.bytes.get(key..k)?,
@@ -169,8 +169,9 @@ impl AlignedFrameBuilder {
     }
 
     fn write_entry(&mut self, written: usize, offsets: [u32; 4]) -> Result<(), FrameError> {
-        let at = self.start + aligned_step::entry_at(written, HEADER, ENTRY);
-        let entry = self.storage.get_mut(at..at + ENTRY).ok_or(FrameError::Bounds)?;
+        let (at, end) = aligned_step::entry_span(written, HEADER, ENTRY).ok_or(FrameError::Bounds)?;
+        let frame = self.storage.get_mut(self.start..).ok_or(FrameError::Bounds)?;
+        let entry = frame.get_mut(at..end).ok_or(FrameError::Bounds)?;
         for (slot, offset) in entry.chunks_exact_mut(4).zip(offsets) {
             slot.copy_from_slice(&offset.to_le_bytes());
         }
@@ -237,6 +238,11 @@ mod tests {
 
     #[test]
     fn offsets_at_host_and_wire_limits() {
+        assert_eq!(aligned_step::entry_span(0, HEADER, ENTRY), Some((16, 32)));
+        assert_eq!(aligned_step::entry_span(1, HEADER, ENTRY), Some((32, 48)));
+        assert_eq!(aligned_step::entry_span(0, usize::MAX - ENTRY, ENTRY), Some((usize::MAX - ENTRY, usize::MAX)));
+        assert_eq!(aligned_step::entry_span(0, usize::MAX - ENTRY + 1, ENTRY), None);
+        assert_eq!(aligned_step::entry_span(usize::MAX, HEADER, ENTRY), None);
         let last = (u32::MAX as usize - HEADER) / ENTRY;
         assert_eq!(payload(last), Some(u32::MAX as usize - 15));
         assert_eq!(payload(last + 1), None);

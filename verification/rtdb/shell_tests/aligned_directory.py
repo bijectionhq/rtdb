@@ -1,0 +1,23 @@
+"""Mutations of the production directory readers and writers."""
+
+from shell_tests.base import ShellCase
+
+
+class AlignedDirectoryTests(ShellCase):
+    def test_wire_order_and_aligned_base_are_preserved(self):
+        for law, original, mutant in (
+            ("frame errors retain the refusal variant", "invalid aligned frame ({self:?})", "invalid aligned frame"),
+            ("directory words borrow four bytes and decode little endian", "u32::from_le_bytes(*word)", "u32::from_be_bytes(*word)"),
+            ("the four offsets are read in wire order", "word(entry, 8)?, word(entry, 12)?", "word(entry, 12)?, word(entry, 8)?"),
+            ("the reader passes exactly the checked slice to the offsets reader",
+             "offsets(self.bytes.get(at..end)?)", "offsets(self.bytes.get(..end)?)"),
+            ("the writer addresses the same entry relative to the aligned base",
+             "self.storage.get_mut(self.start..)", "self.storage.get_mut(0..)"),
+            ("the writer addresses the same entry relative to the aligned base",
+             "slot.copy_from_slice(&offset.to_le_bytes());", "slot.copy_from_slice(&offset.to_be_bytes());"),
+            ("only a zero row count is empty", "self.count == 0", "self.count <= 1"),
+            ("iteration visits each advertised row in order", "self.row(i).expect", "self.row(0).expect"),
+            ("the infallible builder passes every row to the checked builder", "self.try_build(rows.map(Ok))", "self.try_build(rows.skip(1).map(Ok))"),
+            ("the header and directory each use four words", "const ENTRY: usize = 16;", "const ENTRY: usize = 12;"),
+        ):
+            self.check_rejected_replacements("aligned-directory", law, original, (mutant,))

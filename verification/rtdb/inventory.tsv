@@ -10737,6 +10737,7 @@ verification/rtdb/shells/adapter-window.json	-	shell	keep	r-shard-xact	a history
 verification/rtdb/shells/adopted-census.json	-	shell	keep	r-w7-erase	The ordered erase suffix joins the adopted census prefix [rtdb-erase-ledger]	design	active
 verification/rtdb/shells/adopted-replay.json	-	shell	keep	r-shard-xact	owner metadata sections keep the selected text and row addresses and default the other fields [rtdb-tx, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/age-flush.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/aligned-directory.json	-	shell	keep	r-w1-core	RTDBAF01 directory offsets preserve wire order and the frame base (spec/read.allium)	design	active
 verification/rtdb/shells/aligned-switch.json	-	shell	keep	r-shard-xact	an aligned home replay switches at the first multiplexing frame, before anything of it is read [rtdb-tx]	design	active
 verification/rtdb/shells/anchor-attempt-qualifiers.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/anchor-table-compaction.json	-	shell	retire	r-w2-fold	retired anchor tables with the Home checkpoint cutover (2fe95c886c); former binding: a tombstone is never purged: a row that is already its tombstone is no hit, and the rewrite keeps the row rather than removing it (SHARD-v2 §5.1 §2) [rtdb-fold-persisted]	design	retired

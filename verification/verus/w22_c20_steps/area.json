@@ -34,6 +34,7 @@
     "proof::aligned_step::has_entry": "rust/crates/value/src/aligned_step.rs",
     "proof::aligned_step::complete": "rust/crates/value/src/aligned_step.rs",
     "proof::aligned_step::entry_at": "rust/crates/value/src/aligned_step.rs",
+    "proof::aligned_step::entry_span": "rust/crates/value/src/aligned_step.rs",
     "proof::aligned_step::growth": "rust/crates/value/src/aligned_step.rs",
     "proof::aligned_step::field_limit": "rust/crates/value/src/aligned_step.rs",
     "proof::trace_step::counter_name": "rust/crates/query-operators/src/trace_step.rs",
@@ -77,6 +78,7 @@
     "proof::laws::exclusive_claim_has_one_database": "verification/verus/w22_c20_steps/laws.rs",
     "proof::laws::unknown_claimant_has_no_decoder": "verification/verus/w22_c20_steps/laws.rs",
     "proof::laws::sealed_directory_has_no_next_slot": "verification/verus/w22_c20_steps/laws.rs",
+    "proof::laws::each_directory_slot_precedes_the_payload": "verification/verus/w22_c20_steps/laws.rs",
     "proof::laws::consecutive_fields_never_retreat": "verification/verus/w22_c20_steps/laws.rs",
     "proof::laws::a_retained_row_has_a_bounded_rank": "verification/verus/w22_c20_steps/laws.rs",
     "proof::laws::more_memory_preserves_admission": "verification/verus/w22_c20_steps/laws.rs",
@@ -381,8 +383,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/aligned_step.rs",
-          "find": "    header + index * stride\n",
-          "replace": "    header\n"
+          "find": "    header.checked_add(index.checked_mul(stride)?)\n",
+          "replace": "    Some(header)\n"
         }
       ],
       "expect": [
@@ -392,6 +394,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_partial_entry_has_a_directory_span": {
+      "defect": "An entry whose exclusive end exceeds the address space still returns a slice range.",
+      "mutate": [{"file":"rust/crates/value/src/aligned_step.rs","find":"Some((at, at.checked_add(stride)?))","replace":"Some((at, at.saturating_add(stride)))"}],
+      "expect": [{"file":"rust/crates/value/src/aligned_step.rs","function":"entry_span","category":"postcondition not satisfied"}]
     },
     "w22_c20_aligned_growth": {
       "defect": "Reserves the whole target in addition to the live bytes.",

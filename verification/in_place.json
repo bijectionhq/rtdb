@@ -87181,6 +87181,7 @@
         "rtdb_value::aligned::aligned_step::complete": "rust/crates/value/src/aligned_step.rs",
         "rtdb_value::aligned::aligned_step::consumed": "rust/crates/value/src/aligned_step.rs",
         "rtdb_value::aligned::aligned_step::entry_at": "rust/crates/value/src/aligned_step.rs",
+        "rtdb_value::aligned::aligned_step::entry_span": "rust/crates/value/src/aligned_step.rs",
         "rtdb_value::aligned::aligned_step::field_end": "rust/crates/value/src/aligned_step.rs",
         "rtdb_value::aligned::aligned_step::field_limit": "rust/crates/value/src/aligned_step.rs",
         "rtdb_value::aligned::aligned_step::frame_size": "rust/crates/value/src/aligned_step.rs",
@@ -92484,8 +92485,14 @@
         "w22_c20_aligned_entry_at": {
           "function": "rtdb_value::aligned::aligned_step::entry_at",
           "file": "rust/crates/value/src/aligned_step.rs",
-          "find": "    header + index * stride\n",
-          "replace": "    header\n"
+          "find": "    header.checked_add(index.checked_mul(stride)?)\n",
+          "replace": "    Some(header)\n"
+        },
+        "a_partial_entry_has_a_directory_span": {
+          "function": "rtdb_value::aligned::aligned_step::entry_span",
+          "file": "rust/crates/value/src/aligned_step.rs",
+          "find": "Some((at, at.checked_add(stride)?))",
+          "replace": "Some((at, at.saturating_add(stride)))"
         },
         "w22_c20_aligned_field_end": {
           "function": "rtdb_value::aligned::aligned_step::field_end",

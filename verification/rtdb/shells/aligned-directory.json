@@ -1,0 +1,23 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/value/src/aligned.rs"],
+      "require": {
+        "frame errors retain the refusal variant": "impl std::fmt::Display for FrameError \\{\\s*fn fmt\\([^{}]+\\{\\s*write!\\(f, \"invalid aligned frame \\(\\{self:\\?\\}\\)\"\\)\\s*\\}\\s*\\}",
+        "directory words borrow four bytes and decode little endian": "fn word\\(bytes: &\\[u8\\], at: usize\\) -> Result<usize, FrameError> \\{\\s*let word = bytes\\.get\\(at\\.\\.\\)\\.and_then\\(\\|rest\\| rest\\.first_chunk::<4>\\(\\)\\);\\s*word\\.map\\(\\|word\\| u32::from_le_bytes\\(\\*word\\) as usize\\)\\.ok_or\\(FrameError::Bounds\\)\\s*\\}",
+        "the four offsets are read in wire order": "fn offsets\\(entry: &\\[u8\\]\\) -> Result<\\[usize; 4\\], FrameError> \\{\\s*Ok\\(\\[word\\(entry, 0\\)\\?, word\\(entry, 4\\)\\?, word\\(entry, 8\\)\\?, word\\(entry, 12\\)\\?\\]\\)\\s*\\}",
+        "the reader passes exactly the checked slice to the offsets reader": "let \\(at, end\\) = aligned_step::entry_span\\(index, HEADER, ENTRY\\)\\?;\\s*let \\[key, k, v, l\\] = offsets\\(self\\.bytes\\.get\\(at\\.\\.end\\)\\?\\)\\.ok\\(\\)\\?;",
+        "the writer addresses the same entry relative to the aligned base": "fn write_entry\\(&mut self, written: usize, offsets: \\[u32; 4\\]\\) -> Result<\\(\\), FrameError> \\{\\s*let \\(at, end\\) = aligned_step::entry_span\\(written, HEADER, ENTRY\\)\\.ok_or\\(FrameError::Bounds\\)\\?;\\s*let frame = self\\.storage\\.get_mut\\(self\\.start\\.\\.\\)\\.ok_or\\(FrameError::Bounds\\)\\?;\\s*let entry = frame\\.get_mut\\(at\\.\\.end\\)\\.ok_or\\(FrameError::Bounds\\)\\?;\\s*for \\(slot, offset\\) in entry\\.chunks_exact_mut\\(4\\)\\.zip\\(offsets\\) \\{\\s*slot\\.copy_from_slice\\(&offset\\.to_le_bytes\\(\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}",
+        "only a zero row count is empty": "pub fn is_empty\\(self\\) -> bool \\{\\s*self\\.count == 0\\s*\\}",
+        "iteration visits each advertised row in order": "pub fn rows\\(self\\) -> impl ExactSizeIterator<Item = AlignedRowView<'a>> \\{\\s*\\(0\\.\\.self\\.count\\)\\.map\\(move \\|i\\| self\\.row\\(i\\)\\.expect\\(\"validated directory\"\\)\\)\\s*\\}",
+        "the infallible builder passes every row to the checked builder": "pub fn build<'a>\\([^{}]*\\) -> Result<AlignedFrameRef<'_>, FrameError> \\{\\s*self\\.try_build\\(rows\\.map\\(Ok\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/value/src/aligned/layout.rs"],
+      "require": {
+        "the header and directory each use four words": "pub\\(super\\) const HEADER: usize = 16;\\s*pub\\(super\\) const ENTRY: usize = 16;"
+      }
+    }
+  ]
+}

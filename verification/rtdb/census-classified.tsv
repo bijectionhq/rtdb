@@ -33179,19 +33179,13 @@ rust/crates/unit-store/src/unit_store.rs	with_read_context_source	shell	delegate
 rust/crates/unit-store/src/unit_store.rs	with_recovery_history	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	withdraw_recovery_point	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	withdrawn	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
-rust/crates/value/src/aligned.rs	build	shell	Lifts infallible rows into the checked builder
-rust/crates/value/src/aligned.rs	fmt	shell	Formats the typed frame error
-rust/crates/value/src/aligned.rs	header_count	shell	Applies alignment, wire size, magic and version checks before reading the count
-rust/crates/value/src/aligned.rs	is_empty	shell	Reports whether the stored directory count is zero
-rust/crates/value/src/aligned.rs	offsets	shell	Reads the four directory words at the validated entry position
-rust/crates/value/src/aligned.rs	parse	shell	Walks directory entries and requires exact frame consumption
-rust/crates/value/src/aligned.rs	read_entry	shell	Reads three field ends and checks cursor continuity, padding and epoch bounds
-rust/crates/value/src/aligned.rs	reserve	shell	Reserves the calculated slack and moves the prefix after reallocation
-rust/crates/value/src/aligned.rs	row	shell	Borrows the validated fields at the directory offsets for one row
-rust/crates/value/src/aligned.rs	rows	shell	Iterates validated directory indices and borrows their rows
-rust/crates/value/src/aligned.rs	try_build	shell	Writes fields and offsets using checked layout steps and seals the exact row count
-rust/crates/value/src/aligned.rs	word	shell	Borrows one four-byte chunk and decodes the little-endian word
-rust/crates/value/src/aligned.rs	write_entry	shell	Copies the four wire offsets to the selected directory entry
+rust/crates/value/src/aligned.rs	build	shell	aligned-directory checks that the adapter lifts infallible rows into the checked builder
+rust/crates/value/src/aligned.rs	fmt	shell	aligned-directory checks that the adapter formats the typed frame error
+rust/crates/value/src/aligned.rs	is_empty	shell	aligned-directory checks that the adapter reports whether the stored directory count is zero
+rust/crates/value/src/aligned.rs	offsets	shell	aligned-directory checks that the adapter reads the four directory words at the validated entry position
+rust/crates/value/src/aligned.rs	rows	shell	aligned-directory checks that the adapter iterates validated directory indices and borrows their rows
+rust/crates/value/src/aligned.rs	word	shell	aligned-directory checks that the adapter borrows one four-byte chunk and decodes the little-endian word
+rust/crates/value/src/aligned.rs	write_entry	shell	aligned-directory checks that the adapter copies the four wire offsets to the selected directory entry
 rust/crates/value/src/calendar.rs	clock_fraction	shell	iso-clocks checks the optional point and passes all digits to read_fraction
 rust/crates/value/src/calendar.rs	deserialize	shell	parse_iso decides
 rust/crates/value/src/calendar.rs	fmt	shell	form_of decides how the year is written

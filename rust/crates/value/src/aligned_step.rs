@@ -90,11 +90,23 @@ pub(crate) fn complete(written: usize, count: usize) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires header + index * stride <= usize::MAX,
-    ensures out == header + index * stride,
+    ensures
+        out is Some <==> header + index * stride <= usize::MAX,
+        out matches Some(at) ==> at == header + index * stride,
 ))]
-pub(crate) fn entry_at(index: usize, header: usize, stride: usize) -> usize {
-    header + index * stride
+pub(crate) fn entry_at(index: usize, header: usize, stride: usize) -> Option<usize> {
+    header.checked_add(index.checked_mul(stride)?)
+}
+
+/// Exclusive byte bounds relative to the frame, independent of the allocation's alignment slack.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> header + index * stride + stride <= usize::MAX,
+        out matches Some(span) ==> span.0 == header + index * stride && span.1 == span.0 + stride,
+))]
+pub(crate) fn entry_span(index: usize, header: usize, stride: usize) -> Option<(usize, usize)> {
+    let at = entry_at(index, header, stride)?;
+    Some((at, at.checked_add(stride)?))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
